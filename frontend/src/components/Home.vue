@@ -1,13 +1,10 @@
 <script setup lang="ts">
-import Login from "@/components/Login.vue";
-
 const LOGIN_BUTTON_POSITION = 0;
-const register = defineModel({default: LOGIN_BUTTON_POSITION});
+const register = defineModel({ default: LOGIN_BUTTON_POSITION });
 
 const registered = () => {
-  register.value = LOGIN_BUTTON_POSITION;
-}
-
+	register.value = LOGIN_BUTTON_POSITION;
+};
 </script>
 
 <template>

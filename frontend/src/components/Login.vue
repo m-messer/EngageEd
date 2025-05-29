@@ -1,13 +1,13 @@
 <script setup lang="ts">
-  import router from "@/router";
+import router from "@/router";
 
-  const email = defineModel('email');
-  const password = defineModel('password');
-  // TODO: Add login logic
-  const login = () => {
-    console.log("Login");
-    router.push("/EducatorHome");
-  }
+const email = defineModel("email");
+const password = defineModel("password");
+// TODO: Add login logic
+const login = () => {
+	console.log("Login");
+	router.push("/EducatorHome");
+};
 </script>
 
 <template>

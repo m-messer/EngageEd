@@ -1,18 +1,17 @@
 <script setup lang="ts">
-const email = defineModel('email');
-const confirmEmail = defineModel('confirmEmail');
-const password = defineModel('password');
-const confirmPassword = defineModel('confirmPassword');
+const email = defineModel("email");
+const confirmEmail = defineModel("confirmEmail");
+const password = defineModel("password");
+const confirmPassword = defineModel("confirmPassword");
 
-const emit = defineEmits(['registered'])
+const emit = defineEmits(["registered"]);
 
 const register = () => {
-  console.log('Register')
-  // TODO: Add register logic and notification that they are registered
+	console.log("Register");
+	// TODO: Add register logic and notification that they are registered
 
-  emit('registered')
-
-}
+	emit("registered");
+};
 </script>
 
 <template>
