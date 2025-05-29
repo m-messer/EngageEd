@@ -6,7 +6,6 @@ const register = defineModel({default: 0});
 </script>
 
 <template>
-  <!-- TODO: How to align vertically -->
   <v-container class="fill-height align-center justify-center" max-width="900">
     <div>
 <!--      <v-img-->
