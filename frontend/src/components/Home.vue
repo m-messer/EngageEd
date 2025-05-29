@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import Login from "@/components/Login.vue";
 
-const register = defineModel({default: 0});
+const LOGIN_BUTTON_POSITION = 0;
+const register = defineModel({default: LOGIN_BUTTON_POSITION});
+
+const registered = () => {
+  register.value = LOGIN_BUTTON_POSITION;
+}
 
 </script>
 
@@ -30,7 +35,7 @@ const register = defineModel({default: 0});
       </v-row>
       <v-row>
         <v-col col="12" v-if="register">
-          <Register/>
+          <Register @registered="registered"></Register>
         </v-col>
         <v-col col="12" v-else>
           <Login/>
