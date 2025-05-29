@@ -1,21 +1,27 @@
 <script setup lang="ts">
 import Login from "@/components/Login.vue";
 
-const toggle = defineModel({default: 0});
+const register = defineModel({default: 0});
 
 </script>
 
 <template>
   <!-- TODO: How to align vertically -->
-  <v-container class="d-flex align-center flex-column fill-height" max-width="900">
+  <v-container class="fill-height align-center justify-center" max-width="900">
     <div>
+<!--      <v-img-->
+<!--          class="mb-4"-->
+<!--          height="150"-->
+<!--          src="@/assets/logo.png"-->
+<!--      />-->
+
       <div class="mb-8 text-center">
         <h1 class="text-h2 font-weight-bold">Engage Ed</h1>
       </div>
-      <v-row>
+      <v-row >
         <v-col col="12">
-          <div class="d-flex justify-center align-center">
-            <v-btn-toggle v-model="toggle" divided mandatory>
+          <div class="d-flex justify-center">
+            <v-btn-toggle v-model="register" divided mandatory>
               <v-btn>Login</v-btn>
               <v-btn>Register</v-btn>
             </v-btn-toggle>
@@ -24,7 +30,10 @@ const toggle = defineModel({default: 0});
         </v-col>
       </v-row>
       <v-row>
-        <v-col col="12">
+        <v-col col="12" v-if="register">
+          <Register/>
+        </v-col>
+        <v-col col="12" v-else>
           <Login/>
         </v-col>
       </v-row>

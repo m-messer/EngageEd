@@ -1,6 +1,7 @@
 <script setup lang="ts">
   const email = defineModel('email');
   const password = defineModel('password');
+  // TODO: Add login logic
 
 </script>
 
