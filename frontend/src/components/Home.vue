@@ -35,10 +35,10 @@ const registered = () => {
       </v-row>
       <v-row>
         <v-col col="12" v-if="register">
-          <Register @registered="registered"></Register>
+          <Register id="register" @registered="registered"/>
         </v-col>
         <v-col col="12" v-else>
-          <Login/>
+          <Login id="login"/>
         </v-col>
       </v-row>
     </div>
