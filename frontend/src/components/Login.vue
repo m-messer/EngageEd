@@ -1,20 +1,12 @@
 <script setup lang="ts">
 import router from "@/router";
-import {validateEmail} from "@/validators/LoginRegisterValidator.ts";
+import {validatePasswordPresent, validateEmail} from "@/validators/LoginRegisterValidator.ts";
 
 const email = defineModel("email");
 const password = defineModel("password");
 
 const emailRules = [(value: string) => validateEmail(value)];
-
-const passwordRules = [
-	(value: string) => {
-		if (value) {
-			return true;
-		}
-		return "You must enter your password.";
-	},
-];
+const passwordRules = [(value: string) => validatePasswordPresent(value)];
 
 // TODO: Add login logic
 const login = () => {

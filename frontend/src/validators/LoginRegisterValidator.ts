@@ -12,3 +12,10 @@ export const validateEmail = (value: any) => {
 
     return true;
 };
+
+export const validatePasswordPresent = (value: string) => {
+    if (value) {
+        return true;
+    }
+    return "You must enter your password.";
+}
