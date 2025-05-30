@@ -29,3 +29,46 @@ test("login shown on default", () => {
 	// Assert the rendered text of the component
 	expect(wrapper.find("#login").exists()).toBe(true);
 });
+
+test("register form shown on click", async () => {
+	const wrapper = mount(Home, {
+		props: {},
+		global: {
+			components: {
+				Login,
+				Register,
+			},
+			plugins: [vuetify],
+		},
+	});
+
+	expect(wrapper.find("#login").exists()).toBe(true)
+
+	await wrapper.findComponent('#register-btn').trigger('click')
+
+	expect(wrapper.find("#login").exists()).toBe(false)
+	expect(wrapper.find("#register").exists()).toBe(true)
+});
+
+test("login form shown on click", async () => {
+	const wrapper = mount(Home, {
+		props: {},
+		global: {
+			components: {
+				Login,
+				Register,
+			},
+			plugins: [vuetify],
+		},
+	});
+
+	await wrapper.findComponent('#register-btn').trigger('click')
+
+	expect(wrapper.find("#login").exists()).toBe(false)
+	expect(wrapper.find("#register").exists()).toBe(true)
+
+	await wrapper.findComponent('#login-btn').trigger('click')
+
+	expect(wrapper.find("#login").exists()).toBe(true)
+	expect(wrapper.find("#register").exists()).toBe(false)
+});

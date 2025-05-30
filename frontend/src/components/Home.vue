@@ -23,8 +23,8 @@ const registered = () => {
         <v-col col="12">
           <div class="d-flex justify-center">
             <v-btn-toggle v-model="register" divided mandatory>
-              <v-btn>Login</v-btn>
-              <v-btn>Register</v-btn>
+              <v-btn id="login-btn">Login</v-btn>
+              <v-btn id="register-btn">Register</v-btn>
             </v-btn-toggle>
           </div>
 
