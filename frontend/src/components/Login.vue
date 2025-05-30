@@ -10,7 +10,6 @@ const passwordRules = [(value: string) => validatePasswordPresent(value)];
 
 // TODO: Add login logic
 const login = () => {
-	// validate email returns an error message or true
 	if (validateEmail(email.value) !== true) {
 		return;
 	}
