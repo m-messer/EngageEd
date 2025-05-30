@@ -1,5 +1,5 @@
 import { mount } from "@vue/test-utils";
-import { expect, test } from "vitest";
+import {describe, expect, test} from "vitest";
 import { createVuetify } from "vuetify";
 import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
@@ -12,150 +12,156 @@ const vuetify = createVuetify({
 
 global.ResizeObserver = require("resize-observer-polyfill");
 
-test("empty email - blur", async () => {
-	const wrapper = mount(Login, {
-		props: {},
-		global: {
-			plugins: [vuetify],
-		},
+describe("Email Validation", () => {
+	test("empty email - blur", async () => {
+		const wrapper = mount(Login, {
+			props: {},
+			global: {
+				plugins: [vuetify],
+			},
+		});
+
+		const email = wrapper.get("#email");
+
+		await email.setValue("");
+		await email.trigger("blur");
+
+		expect(wrapper.html()).toContain("You must enter your email.");
 	});
 
-	const email = wrapper.get("#email");
+	test("invalid email - blur", async () => {
+		const wrapper = mount(Login, {
+			props: {},
+			global: {
+				plugins: [vuetify],
+			},
+		});
 
-	await email.setValue("");
-	await email.trigger("blur");
+		const email = wrapper.get("#email");
 
-	expect(wrapper.html()).toContain("You must enter your email.");
-});
+		await email.setValue("test");
+		await email.trigger("blur");
 
-test("invalid email - blur", async () => {
-	const wrapper = mount(Login, {
-		props: {},
-		global: {
-			plugins: [vuetify],
-		},
+		expect(wrapper.html()).toContain("You must enter a valid email.");
 	});
 
-	const email = wrapper.get("#email");
+	test("valid email - blur", async () => {
+		const wrapper = mount(Login, {
+			props: {},
+			global: {
+				plugins: [vuetify],
+			},
+		});
 
-	await email.setValue("test");
-	await email.trigger("blur");
+		const email = wrapper.get("#email");
 
-	expect(wrapper.html()).toContain("You must enter a valid email.");
-});
+		await email.setValue("test@test.com");
+		await email.trigger("blur");
 
-test("valid email - blur", async () => {
-	const wrapper = mount(Login, {
-		props: {},
-		global: {
-			plugins: [vuetify],
-		},
+		expect(wrapper.html()).not.toContain("v-messages__message");
+	});
+})
+
+describe("Password Validation", () => {
+	test("empty password - blur", async () => {
+		const wrapper = mount(Login, {
+			props: {},
+			global: {
+				plugins: [vuetify],
+			},
+		});
+
+		const email = wrapper.get("#password");
+
+		await email.setValue("");
+		await email.trigger("blur");
+
+		expect(wrapper.html()).toContain("You must enter your password.");
 	});
 
-	const email = wrapper.get("#email");
+	test("valid password - blur", async () => {
+		const wrapper = mount(Login, {
+			props: {},
+			global: {
+				plugins: [vuetify],
+			},
+		});
 
-	await email.setValue("test@test.com");
-	await email.trigger("blur");
+		const email = wrapper.get("#password");
 
-	expect(wrapper.html()).not.toContain("v-messages__message");
-});
+		await email.setValue("some_password");
+		await email.trigger("blur");
 
-test("empty password - blur", async () => {
-	const wrapper = mount(Login, {
-		props: {},
-		global: {
-			plugins: [vuetify],
-		},
+		expect(wrapper.html()).not.toContain("v-messages__message");
 	});
 
-	const email = wrapper.get("#password");
+	test("empty email and password - submit", async () => {
+		const wrapper = mount(Login, {
+			props: {},
+			global: {
+				plugins: [vuetify],
+			},
+		});
 
-	await email.setValue("");
-	await email.trigger("blur");
+		await wrapper.get("#email").setValue("");
+		await wrapper.get("#password").setValue("");
 
-	expect(wrapper.html()).toContain("You must enter your password.");
-});
+		await wrapper.find("button").trigger("click");
 
-test("valid password - blur", async () => {
-	const wrapper = mount(Login, {
-		props: {},
-		global: {
-			plugins: [vuetify],
-		},
+		expect(wrapper.html()).toContain("You must enter your email.");
+		expect(wrapper.html()).toContain("You must enter your password.");
+	});
+})
+
+describe("Submit button validation", () => {
+	test("invalid email and no password - submit", async () => {
+		const wrapper = mount(Login, {
+			props: {},
+			global: {
+				plugins: [vuetify],
+			},
+		});
+
+		await wrapper.get("#email").setValue("test");
+		await wrapper.get("#password").setValue("");
+
+		await wrapper.find("button").trigger("click");
+
+		expect(wrapper.html()).toContain("You must enter a valid email.");
+		expect(wrapper.html()).toContain("You must enter your password.");
 	});
 
-	const email = wrapper.get("#password");
+	test("valid email, and no password - submit", async () => {
+		const wrapper = mount(Login, {
+			props: {},
+			global: {
+				plugins: [vuetify],
+			},
+		});
 
-	await email.setValue("some_password");
-	await email.trigger("blur");
+		await wrapper.get("#email").setValue("test@test.com");
+		await wrapper.get("#password").setValue("");
 
-	expect(wrapper.html()).not.toContain("v-messages__message");
-});
+		await wrapper.find("button").trigger("click");
 
-test("empty email and password - submit", async () => {
-	const wrapper = mount(Login, {
-		props: {},
-		global: {
-			plugins: [vuetify],
-		},
+		expect(wrapper.get("#email-messages").html()).not.toContain(
+			"v-messages__message",
+		);
+		expect(wrapper.html()).toContain("You must enter your password.");
 	});
 
-	await wrapper.get("#email").setValue("");
-	await wrapper.get("#password").setValue("");
+	test("valid email, and valid password - submit", async () => {
+		const wrapper = mount(Login, {
+			props: {},
+			global: {
+				plugins: [vuetify],
+			},
+		});
 
-	await wrapper.find("button").trigger("click");
+		await wrapper.get("#email").setValue("test@test.com");
+		await wrapper.get("#password").setValue("some_password");
 
-	expect(wrapper.html()).toContain("You must enter your email.");
-	expect(wrapper.html()).toContain("You must enter your password.");
-});
-
-test("invalid email and no password - submit", async () => {
-	const wrapper = mount(Login, {
-		props: {},
-		global: {
-			plugins: [vuetify],
-		},
+		await wrapper.find("button").trigger("click");
+		expect(wrapper.html()).not.toContain("v-messages__message");
 	});
-
-	await wrapper.get("#email").setValue("test");
-	await wrapper.get("#password").setValue("");
-
-	await wrapper.find("button").trigger("click");
-
-	expect(wrapper.html()).toContain("You must enter a valid email.");
-	expect(wrapper.html()).toContain("You must enter your password.");
-});
-
-test("valid email, and no password - submit", async () => {
-	const wrapper = mount(Login, {
-		props: {},
-		global: {
-			plugins: [vuetify],
-		},
-	});
-
-	await wrapper.get("#email").setValue("test@test.com");
-	await wrapper.get("#password").setValue("");
-
-	await wrapper.find("button").trigger("click");
-
-	expect(wrapper.get("#email-messages").html()).not.toContain(
-		"v-messages__message",
-	);
-	expect(wrapper.html()).toContain("You must enter your password.");
-});
-
-test("valid email, and valid password - submit", async () => {
-	const wrapper = mount(Login, {
-		props: {},
-		global: {
-			plugins: [vuetify],
-		},
-	});
-
-	await wrapper.get("#email").setValue("test@test.com");
-	await wrapper.get("#password").setValue("some_password");
-
-	await wrapper.find("button").trigger("click");
-	expect(wrapper.html()).not.toContain("v-messages__message");
-});
+})
