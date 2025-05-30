@@ -3,9 +3,9 @@ import { expect, test } from "vitest";
 import { createVuetify } from "vuetify";
 import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
-import Home from "../../src/components/Home.vue";
-import Login from "../../src/components/Login.vue";
-import Register from "../../src/components/Register.vue";
+import Home from "../../../src/components/Home.vue";
+import Login from "../../../src/components/Login.vue";
+import Register from "../../../src/components/Register.vue";
 
 const vuetify = createVuetify({
 	components,

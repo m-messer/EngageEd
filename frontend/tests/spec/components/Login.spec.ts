@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { createVuetify } from "vuetify";
 import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
-import Login from "../../src/components/Login.vue";
+import Login from "../../../src/components/Login.vue";
 
 const vuetify = createVuetify({
 	components,

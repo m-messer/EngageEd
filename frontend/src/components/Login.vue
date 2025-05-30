@@ -1,22 +1,9 @@
 <script setup lang="ts">
 import router from "@/router";
+import {validateEmail} from "@/validators/LoginRegisterValidator.ts";
 
 const email = defineModel("email");
 const password = defineModel("password");
-
-const validateEmail = (value: any) => {
-	if (!value) {
-		return "You must enter your email.";
-	}
-
-	const emailRegex = new RegExp(/^[a-z.-]+@[a-z.-]+\.[a-z]+$/i);
-
-	if (!emailRegex.test(value)) {
-		return "You must enter a valid email.";
-	}
-
-	return true;
-};
 
 const emailRules = [(value: string) => validateEmail(value)];
 
@@ -46,7 +33,6 @@ const login = () => {
 </script>
 
 <template>
-  <!-- TODO: Add validation for email and password -->
   <v-form class="w-100" @submit.stop.prevent="login">
     <v-text-field
       id="email"
