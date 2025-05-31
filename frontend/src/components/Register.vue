@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
-  validateEmail, validateEmailMatch,
-  validatePasswordPresent,
+  validateEmail, validateFieldMatch,
+  validateFieldPresent,
   validatePasswordRequirement
 } from "@/validators/LoginRegisterValidator.ts";
 
@@ -12,13 +12,12 @@ const confirmPassword = defineModel("confirmPassword");
 
 const emit = defineEmits(["registered"]);
 
-const emailRules = [(value: string) => validateEmail(value)]
-const passwordRules = [(value: string) => validatePasswordPresent(value),
+const emailRules = [(value: string) => validateFieldPresent(value), (value: string) => validateEmail(value)]
+const passwordRules = [(value: string) => validateFieldPresent(value, "You must enter a password."),
   (value: string) => validatePasswordRequirement(value)]
 
-const confirmEmailRules = [(value: string) => validateEmail(value)]
-const confirmPasswordRules = [(value: string) => validatePasswordPresent(value),
-  (value: string) => validatePasswordRequirement(value)]
+const confirmEmailRules = [(value: string) => validateFieldPresent(value, "You must confirm your email.")]
+const confirmPasswordRules = [(value: string) => validateFieldPresent(value, "You must confirm your password.")]
 
 const register = () => {
 	console.log("Register");

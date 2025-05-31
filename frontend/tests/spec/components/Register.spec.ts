@@ -77,23 +77,7 @@ describe("Email validation", () => {
         expect(wrapper.html()).toContain("You must confirm your email.");
     });
 
-    test("invalid confirm email - blur", async () => {
-        const wrapper = mount(Register, {
-            props: {},
-            global: {
-                plugins: [vuetify],
-            },
-        });
-
-        const email = wrapper.get("#confirm-email");
-
-        await email.setValue("test");
-        await email.trigger("blur");
-
-        expect(wrapper.html()).toContain("You must confirm a valid email.");
-    });
-
-    test("valid confirm email - blur", async () => {
+    test("present confirm email - blur", async () => {
         const wrapper = mount(Register, {
             props: {},
             global: {
@@ -160,7 +144,7 @@ describe("Password Validation", () => {
         await password.setValue("");
         await password.trigger("blur");
 
-        expect(wrapper.html()).toContain("You must enter your password.");
+        expect(wrapper.html()).toContain("You must enter a password.");
     });
 
     test("invalid password - blur", async () => {
@@ -209,7 +193,7 @@ describe("Password Validation", () => {
         await password.setValue("");
         await password.trigger("blur");
 
-        expect(wrapper.html()).toContain("You must enter your password.");
+        expect(wrapper.html()).toContain("You must confirm your password.");
     });
 
     test("valid confirm password - blur", async () => {
