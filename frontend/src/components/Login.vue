@@ -30,6 +30,7 @@ const login = () => {
       v-model="email"
       label="Email"
       :rules="emailRules"
+      class="ma-4"
       required
     ></v-text-field>
     <v-text-field
@@ -38,6 +39,7 @@ const login = () => {
       label="Password"
       :rules="passwordRules"
       type="password"
+      class="ma-4"
       required
       ></v-text-field>
     <v-btn type="submit" block>

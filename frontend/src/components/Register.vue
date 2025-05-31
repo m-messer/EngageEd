@@ -38,12 +38,16 @@ const register = () => {
         v-model="email"
         label="Email"
         :rules="emailRules"
+        class="ma-4"
+        required
     ></v-text-field>
     <v-text-field
         id="confirm-email"
         v-model="confirmEmail"
         label="Confirm Email"
         :rules="confirmEmailRules"
+        class="ma-4"
+        required
     ></v-text-field>
     <v-text-field
         id="password"
@@ -51,6 +55,8 @@ const register = () => {
         label="New Password"
         type="password"
         :rules="passwordRules"
+        class="ma-4"
+        required
     ></v-text-field>
     <v-text-field
         id="confirm-password"
@@ -58,6 +64,8 @@ const register = () => {
         label="Confirm Password"
         type="password"
         :rules="confirmPasswordRules"
+        class="ma-4"
+        required
     ></v-text-field>
     <v-btn type="submit" block>
       Register

@@ -8,7 +8,7 @@ const registered = () => {
 </script>
 
 <template>
-  <v-container class="fill-height align-center justify-center" max-width="900">
+  <v-container max-width="900">
     <div>
 <!--      <v-img-->
 <!--          class="mb-4"-->
@@ -17,21 +17,19 @@ const registered = () => {
 <!--      />-->
 
       <div class="mb-8 text-center">
-        <h1 class="text-h2 font-weight-bold">Engage Ed</h1>
+        <h1 class="text-h2 font-weight-bold ma-6">Engage Ed</h1>
+        <h3 class="text-h5"> Educator Login</h3>
       </div>
       <v-row >
-        <v-col col="12">
-          <div class="d-flex justify-center">
-            <v-btn-toggle v-model="register" divided mandatory>
-              <v-btn id="login-btn">Login</v-btn>
-              <v-btn id="register-btn">Register</v-btn>
+        <v-col col="12" >
+            <v-btn-toggle v-model="register" divided mandatory class="w-100 ma-4">
+              <v-btn class="flex-grow-1" id="login-btn">Login</v-btn>
+              <v-btn class="flex-grow-1" id="register-btn">Register</v-btn>
             </v-btn-toggle>
-          </div>
-
         </v-col>
       </v-row>
       <v-row>
-        <v-col col="12" v-if="register">
+        <v-col col="12" md="12" sm="12" v-if="register">
           <Register id="register" @registered="registered"/>
         </v-col>
         <v-col col="12" v-else>
