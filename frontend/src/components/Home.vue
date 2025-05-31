@@ -1,8 +1,14 @@
 <script setup lang="ts">
+import {ref} from "vue";
+
 const LOGIN_BUTTON_POSITION = 0;
 const register = defineModel({ default: LOGIN_BUTTON_POSITION });
 
+const registeredToast = ref(false)
+
 const registered = () => {
+  console.log("Registered")
+  registeredToast.value = true
 	register.value = LOGIN_BUTTON_POSITION;
 };
 </script>
@@ -34,6 +40,14 @@ const registered = () => {
         </v-col>
         <v-col col="12" v-else>
           <Login id="login"/>
+        </v-col>
+      </v-row>
+      <v-row>
+        <v-col col="12">
+          <v-snackbar
+            v-model="registeredToast"
+            :timeout="4000"
+          >You have successfully registered, please login.</v-snackbar>
         </v-col>
       </v-row>
     </div>

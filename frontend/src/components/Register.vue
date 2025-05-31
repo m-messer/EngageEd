@@ -23,14 +23,14 @@ const confirmPasswordRules = [(value: string) => validateFieldPresent(value, "Yo
 
 const register = () => {
 	console.log("Register");
-	// TODO: Add register logic and notification that they are registered
+  // TODO: Add resister button validation!
+	// TODO: Add register logic
 
 	emit("registered");
 };
 </script>
 
 <template>
-  <!-- TODO: Add validation for email and password -->
   <!-- TODO: Add checking if email exists - this will be an API call, will need to mock the test-->
   <v-form class="w-100" @submit.stop.prevent="register">
     <v-text-field
@@ -67,7 +67,7 @@ const register = () => {
         class="ma-4"
         required
     ></v-text-field>
-    <v-btn type="submit" block>
+    <v-btn id="register-submit" type="submit" block>
       Register
     </v-btn>
   </v-form>
