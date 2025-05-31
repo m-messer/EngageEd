@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import {
-  validateEmail, validateFieldMatch,
+  validateEmail, validateEmailIsAvailable, validateFieldMatch,
   validateFieldPresent,
   validatePasswordRequirement
 } from "@/validators/LoginRegisterValidator.ts";
+import {ref} from "vue";
 
 const email = defineModel("email");
 const confirmEmail = defineModel("confirmEmail");
 const password = defineModel("password");
 const confirmPassword = defineModel("confirmPassword");
+const emailAvailableError = ref(<string[]>[])
 
 const emit = defineEmits(["registered"]);
 
@@ -21,7 +23,7 @@ const confirmEmailRules = [(value: string) => validateFieldPresent(value, "You m
 const confirmPasswordRules = [(value: string) => validateFieldPresent(value, "You must confirm your password."),
   (confirmPasswordValue: string) => validateFieldMatch(password.value, confirmPasswordValue, "Your password does not match.")]
 
-const register = () => {
+function register() {
   const emailErrors = emailRules.map(rule => rule(email.value as string)).filter(result => result !== true)
   const confirmEmailErrors = confirmEmailRules.map(rule => rule(confirmEmail.value as string)).filter(result => result !== true)
   const passwordErrors = passwordRules.map(rule => rule(password.value as string)).filter(result => result !== true)
@@ -34,9 +36,17 @@ const register = () => {
   }
 
   // TODO: Add register logic
-  console.log("Emit")
 	emit("registered");
-};
+}
+
+async function checkIfEmailAvailable() {
+  const response = await validateEmailIsAvailable(email.value as string)
+
+  if (response !== true){
+    emailAvailableError.value.push(response as string)
+  }
+}
+
 </script>
 
 <template>
@@ -47,6 +57,8 @@ const register = () => {
         v-model="email"
         label="Email"
         :rules="emailRules"
+        :error-messages="emailAvailableError"
+        @blur="checkIfEmailAvailable"
         class="ma-4"
         required
     ></v-text-field>

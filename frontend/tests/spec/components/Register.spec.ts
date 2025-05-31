@@ -1,9 +1,11 @@
 import { mount } from "@vue/test-utils";
-import {describe, expect, test} from "vitest";
+import {beforeEach, describe, expect, test, vi} from "vitest";
 import { createVuetify } from "vuetify";
 import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
 import Register from "../../../src/components/Register.vue";
+import axios from "axios";
+import {nextTick} from "vue";
 
 const vuetify = createVuetify({
     components,
@@ -13,6 +15,10 @@ const vuetify = createVuetify({
 global.ResizeObserver = require("resize-observer-polyfill");
 
 describe("Email validation", () => {
+    beforeEach(() => {
+        // @ts-ignore
+        axios.post.mockResolvedValueOnce({data: { success: false}})
+    })
     test("empty email - blur", async () => {
         const wrapper = mount(Register, {
             props: {},
@@ -45,6 +51,26 @@ describe("Email validation", () => {
         expect(wrapper.html()).toContain("You must enter a valid email.");
     });
 
+    test("email taken - blur", async () => {
+        const wrapper = mount(Register, {
+            props: {},
+            global: {
+                plugins: [vuetify],
+            },
+        });
+
+        // @ts-ignore
+        axios.post.mockResolvedValueOnce({data: { success: false}})
+
+        const email = wrapper.get("#email");
+
+        await email.setValue("test@test.com");
+        await email.trigger("blur");
+        await new Promise(resolve => setTimeout(resolve, 0))
+
+        expect(wrapper.html()).toContain("This email is already in use.");
+    });
+
     test("valid email - blur", async () => {
         const wrapper = mount(Register, {
             props: {},
@@ -52,6 +78,9 @@ describe("Email validation", () => {
                 plugins: [vuetify],
             },
         });
+
+        // @ts-ignore
+        axios.post.mockResolvedValueOnce({data: { success: true}})
 
         const email = wrapper.get("#email");
 

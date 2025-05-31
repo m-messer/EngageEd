@@ -1,4 +1,4 @@
-import {beforeAll, describe, expect, test, vi} from "vitest";
+import { describe, expect, test} from "vitest";
 import {
     validateEmail, validateEmailIsAvailable,
     validateFieldMatch,
@@ -6,8 +6,6 @@ import {
     validatePasswordRequirement
 } from "../../../src/validators/LoginRegisterValidator";
 import axios from "axios";
-
-vi.mock('axios')
 
 describe("Email and Password Validation Tests", () => {
 
@@ -76,7 +74,7 @@ describe("API Validation Tests", () => {
 
     test('email entered is already in use', async () => {
         // @ts-ignore
-        axios.post.mockResolvedValue({data: { success: false}})
+        axios.post.mockResolvedValueOnce({data: { success: false}})
 
         const isValidEmail = await validateEmailIsAvailable("some_email")
         expect(isValidEmail).toBe("This email is already in use.")
@@ -85,7 +83,7 @@ describe("API Validation Tests", () => {
 
     test('email entered is not in use', async () => {
         // @ts-ignore
-        axios.post.mockResolvedValue({data: { success: true}})
+        axios.post.mockResolvedValueOnce({data: { success: true}})
 
         const isValidEmail = await validateEmailIsAvailable("some_email")
         expect(isValidEmail).toBe(true)
