@@ -1,9 +1,8 @@
 import { expect, test, describe } from "vitest";
 import {
-    validatePasswordPresent,
+    validateFieldPresent,
     validateEmail,
-    validateEmailMatch,
-    validatePasswordMatch,
+    validateFieldMatch,
     validatePasswordRequirement
 } from "../../../src/validators/LoginRegisterValidator";
 
@@ -11,7 +10,7 @@ import {
 describe("Email and Password Validation Tests", () => {
 
     test('empty email', () => {
-        expect(validateEmail("")).toBe("You must enter your email.")
+        expect(validateFieldPresent("")).toBe("You must enter your email.")
     })
 
     test('invalid email', () => {
@@ -22,28 +21,22 @@ describe("Email and Password Validation Tests", () => {
         expect(validateEmail("test@test.com")).toBe(true)
     })
 
-    test('email match', () => {
-        expect(validateEmailMatch('Some_Password', 'Some_Password')).toBe(true)
+    test('field match', () => {
+        expect(validateFieldMatch('Some_Password', 'Some_Password',
+            "Your email address must match.")).toBe(true)
     })
 
-    test('email do not match', () => {
-        expect(validateEmailMatch('Some_Password', 'SomeOtherPassword')).toBe("Your email address must match.")
+    test('field do not match', () => {
+        expect(validateFieldMatch('Some_Password', 'SomeOtherPassword',
+            "Your email address must match.")).toBe("Your email address must match.")
     })
 
     test('empty password', () => {
-        expect(validatePasswordPresent('')).toBe("You must enter your password.")
+        expect(validateFieldPresent('', "You must enter your password.")).toBe("You must enter your password.")
     })
 
     test('password present', () => {
-        expect(validatePasswordPresent('some_password')).toBe(true)
-    })
-
-    test('password match', () => {
-        expect(validatePasswordMatch('Some_Password', 'Some_Password')).toBe(true)
-    })
-
-    test('password do not match', () => {
-        expect(validatePasswordMatch('Some_Password', 'SomeOtherPassword')).toBe("Your password does not match.")
+        expect(validateFieldPresent('some_password', "You must enter your password.")).toBe(true)
     })
 
     test('new password matches required format', () => {
