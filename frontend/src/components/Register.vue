@@ -22,10 +22,19 @@ const confirmPasswordRules = [(value: string) => validateFieldPresent(value, "Yo
   (confirmPasswordValue: string) => validateFieldMatch(password.value, confirmPasswordValue, "Your password does not match.")]
 
 const register = () => {
-	console.log("Register");
-  // TODO: Add resister button validation!
-	// TODO: Add register logic
+  const emailErrors = emailRules.map(rule => rule(email.value as string)).filter(result => result !== true)
+  const confirmEmailErrors = confirmEmailRules.map(rule => rule(confirmEmail.value as string)).filter(result => result !== true)
+  const passwordErrors = passwordRules.map(rule => rule(password.value as string)).filter(result => result !== true)
+  const confirmPasswordErrors = confirmPasswordRules.map(rule => rule(confirmPassword.value as string)).filter(result => result !== true)
+  const allErrors = [...emailErrors, ...confirmEmailErrors, ...passwordErrors, ...confirmPasswordErrors]
 
+  if (allErrors.length > 0) {
+    console.log("Error")
+    return
+  }
+
+  // TODO: Add register logic
+  console.log("Emit")
 	emit("registered");
 };
 </script>

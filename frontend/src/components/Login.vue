@@ -10,7 +10,7 @@ const passwordRules = [(value: string) => validateFieldPresent(value, "You must 
 
 // TODO: Add login logic
 const login = () => {
-	if (!validateEmail(email.value) || !password.value) {
+	if (!validateEmail(email.value) || validateFieldPresent(password.value)) {
 		return;
 	}
 

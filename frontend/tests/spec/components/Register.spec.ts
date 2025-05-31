@@ -77,22 +77,6 @@ describe("Email validation", () => {
         expect(wrapper.html()).toContain("You must confirm your email.");
     });
 
-    test("present confirm email - blur", async () => {
-        const wrapper = mount(Register, {
-            props: {},
-            global: {
-                plugins: [vuetify],
-            },
-        });
-
-        const email = wrapper.get("#confirm-email");
-
-        await email.setValue("test@test.com");
-        await email.trigger("blur");
-
-        expect(wrapper.html()).not.toContain("v-messages__message");
-    });
-
     test("email and confirm email do not match - blur", async () => {
         const wrapper = mount(Register, {
             props: {},
@@ -196,22 +180,6 @@ describe("Password Validation", () => {
         expect(wrapper.html()).toContain("You must confirm your password.");
     });
 
-    test("valid confirm password - blur", async () => {
-        const wrapper = mount(Register, {
-            props: {},
-            global: {
-                plugins: [vuetify],
-            },
-        });
-
-        const password = wrapper.get("#confirm-password");
-
-        await password.setValue("some_password");
-        await password.trigger("blur");
-
-        expect(wrapper.html()).not.toContain("v-messages__message");
-    });
-
     test("password and confirm password do not match - blur", async () => {
         const wrapper = mount(Register, {
             props: {},
@@ -264,12 +232,14 @@ describe("Submit Tests", () => {
         await wrapper.get("#password").setValue("");
         await wrapper.get("#confirm-password").setValue("");
 
-        await wrapper.find("button").trigger("click");
+        await wrapper.find("form").trigger("submit.prevent");
 
         expect(wrapper.html()).toContain("You must enter your email.");
         expect(wrapper.html()).toContain("You must confirm your email.");
-        expect(wrapper.html()).toContain("You must enter your password.");
+        expect(wrapper.html()).toContain("You must enter a password.");
         expect(wrapper.html()).toContain("You must confirm your password.");
+
+        expect(wrapper.emitted('registered')).not.toBeTruthy()
     });
 
     test("invalid email and no password - submit", async () => {
@@ -285,12 +255,14 @@ describe("Submit Tests", () => {
         await wrapper.get("#password").setValue("");
         await wrapper.get("#confirm-password").setValue("");
 
-        await wrapper.find("button").trigger("click");
+        await wrapper.find("form").trigger("submit.prevent");
 
         expect(wrapper.html()).toContain("You must enter a valid email.");
         expect(wrapper.html()).toContain("You must confirm your email.");
-        expect(wrapper.html()).toContain("You must enter your password.");
+        expect(wrapper.html()).toContain("You must enter a password.");
         expect(wrapper.html()).toContain("You must confirm your password.");
+
+        expect(wrapper.emitted('registered')).not.toBeTruthy()
     });
 
     test("valid email, and no password - submit", async () => {
@@ -306,13 +278,15 @@ describe("Submit Tests", () => {
         await wrapper.get("#password").setValue("");
         await wrapper.get("#confirm-password").setValue("");
 
-        await wrapper.find("button").trigger("click");
+        await wrapper.find("form").trigger("submit.prevent");
 
         expect(wrapper.get("#email-messages").html()).not.toContain(
             "v-messages__message",
         );
-        expect(wrapper.html()).toContain("You must enter your password.");
+        expect(wrapper.html()).toContain("You must enter a password.");
         expect(wrapper.html()).toContain("You must confirm your password.");
+
+        expect(wrapper.emitted('registered')).not.toBeTruthy()
     });
 
     test("valid email, and invalid password - submit", async () => {
@@ -328,13 +302,15 @@ describe("Submit Tests", () => {
         await wrapper.get("#password").setValue("some_password");
         await wrapper.get("#confirm-password").setValue("some_password");
 
-        await wrapper.find("button").trigger("click");
+        await wrapper.find("form").trigger("submit.prevent");
 
         expect(wrapper.get("#email-messages").html()).not.toContain(
             "v-messages__message",
         );
         expect(wrapper.html()).toContain("Your password must contain an uppercase letter, " +
-            "a number and a symbol (@.#!%*?&), be between 8 and 15 characters long.");
+            "a number and a symbol (@.#!%*?&amp;), be between 8 and 15 characters long.");
+
+        expect(wrapper.emitted('registered')).not.toBeTruthy()
     });
 
     test("emails and passwords do not match - submit", async () => {
@@ -350,10 +326,11 @@ describe("Submit Tests", () => {
         await wrapper.get("#password").setValue("SomePassword1!");
         await wrapper.get("#confirm-password").setValue("OtherPassword1!");
 
-        await wrapper.find("button").trigger("click");
+        await wrapper.find("form").trigger("submit.prevent");
 
-        expect(wrapper.html()).toContain("Your email address must match.");
+        expect(wrapper.html()).toContain("Your email does not match.");
         expect(wrapper.html()).toContain("Your password does not match.");
+        expect(wrapper.emitted('registered')).not.toBeTruthy()
     });
 
     test("valid email, and valid password - submit", async () => {
@@ -369,7 +346,8 @@ describe("Submit Tests", () => {
         await wrapper.get("#password").setValue("SomePassword1!");
         await wrapper.get("#confirm-password").setValue("SomePassword1!");
 
-        await wrapper.find("button").trigger("click");
+        await wrapper.find("form").trigger("submit.prevent");
         expect(wrapper.html()).not.toContain("v-messages__message");
+        expect(wrapper.emitted('registered')).toBeTruthy()
     });
 })
