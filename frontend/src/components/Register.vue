@@ -16,8 +16,10 @@ const emailRules = [(value: string) => validateFieldPresent(value), (value: stri
 const passwordRules = [(value: string) => validateFieldPresent(value, "You must enter a password."),
   (value: string) => validatePasswordRequirement(value)]
 
-const confirmEmailRules = [(value: string) => validateFieldPresent(value, "You must confirm your email.")]
-const confirmPasswordRules = [(value: string) => validateFieldPresent(value, "You must confirm your password.")]
+const confirmEmailRules = [(value: string) => validateFieldPresent(value, "You must confirm your email."),
+  (confirmEmailValue: string) => validateFieldMatch(email.value, confirmEmailValue, "Your email does not match.")]
+const confirmPasswordRules = [(value: string) => validateFieldPresent(value, "You must confirm your password."),
+  (confirmPasswordValue: string) => validateFieldMatch(password.value, confirmPasswordValue, "Your password does not match.")]
 
 const register = () => {
 	console.log("Register");

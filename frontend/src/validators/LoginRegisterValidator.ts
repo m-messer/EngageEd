@@ -24,7 +24,7 @@ export function validateFieldPresent(value: any, message: string = "You must ent
  * @param secondFieldText The content of the second field ot test.
  * @param message The error message to display to the user if they do not match.
  */
-export function validateFieldMatch(firstFieldText: string, secondFieldText: string, message: string) {
+export function validateFieldMatch(firstFieldText: any, secondFieldText: any, message: string) {
     if (firstFieldText === secondFieldText) {
         return true
     }
