@@ -71,10 +71,10 @@ describe("Password Validation", () => {
 			},
 		});
 
-		const email = wrapper.get("#password");
+		const password = wrapper.get("#password");
 
-		await email.setValue("");
-		await email.trigger("blur");
+		await password.setValue("");
+		await password.trigger("blur");
 
 		expect(wrapper.html()).toContain("You must enter your password.");
 	});
@@ -87,10 +87,10 @@ describe("Password Validation", () => {
 			},
 		});
 
-		const email = wrapper.get("#password");
+		const password = wrapper.get("#password");
 
-		await email.setValue("some_password");
-		await email.trigger("blur");
+		await password.setValue("some_password");
+		await password.trigger("blur");
 
 		expect(wrapper.html()).not.toContain("v-messages__message");
 	});
