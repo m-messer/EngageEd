@@ -1,11 +1,13 @@
-import { expect, test, describe } from "vitest";
+import {beforeAll, describe, expect, test, vi} from "vitest";
 import {
-    validateFieldPresent,
-    validateEmail,
+    validateEmail, validateEmailIsAvailable,
     validateFieldMatch,
+    validateFieldPresent,
     validatePasswordRequirement
 } from "../../../src/validators/LoginRegisterValidator";
+import axios from "axios";
 
+vi.mock('axios')
 
 describe("Email and Password Validation Tests", () => {
 
@@ -66,5 +68,26 @@ describe("Email and Password Validation Tests", () => {
     test('password to long', () => {
         expect(validatePasswordRequirement('LongerLongerLonger!1')).toBe("Your password must contain an uppercase letter, " +
             "a number and a symbol (@.#!%*?&), be between 8 and 15 characters long.")
+    })
+})
+
+
+describe("API Validation Tests", () => {
+
+    test('email entered is already in use', async () => {
+        // @ts-ignore
+        axios.post.mockResolvedValue({data: { success: false}})
+
+        const isValidEmail = await validateEmailIsAvailable("some_email")
+        expect(isValidEmail).toBe("This email is already in use.")
+
+    })
+
+    test('email entered is not in use', async () => {
+        // @ts-ignore
+        axios.post.mockResolvedValue({data: { success: true}})
+
+        const isValidEmail = await validateEmailIsAvailable("some_email")
+        expect(isValidEmail).toBe(true)
     })
 })

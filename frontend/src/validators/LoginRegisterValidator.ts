@@ -1,12 +1,7 @@
-/**
- * Validates if  an email is present and valid.
- * @param value The email to validate
- * @param message The error message to display to the use. Default: "You must enter a valid email."
- * @return The error message if empty or invalid, otherwise true.
- */
+import axios from "axios";
 
 /**
- * Checks if a password is present, or return an error if empty.
+ * Checks if a field is present, or return an error if empty.
  * @param value The password string to validate.
  * @param message The error message to display to the user. Default: "You must enter your password."
  * @return An error if the string is empty, otherwise true.
@@ -59,4 +54,19 @@ export function validatePasswordRequirement(password: string) {
     }
 
     return true
+}
+
+/**
+ * Validates if the entered email is already used.
+ * @param email The email to validate
+ * @return true if the email is available, otherwise "This email is already in use."
+ */
+export async function validateEmailIsAvailable(email: string) {
+    // TODO: Add API URL once created in the backend
+    return  axios.post('TO_ENTER_API', {email: email}).then((response) => {
+        if (!response.data.success) {
+            return "This email is already in use."
+        }
+        return true
+    })
 }
