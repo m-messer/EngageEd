@@ -150,6 +150,21 @@ describe("Submit button validation", () => {
 		expect(wrapper.html()).toContain("You must enter your password.");
 	});
 
+	test("no email, and valid password - submit", async () => {
+		const wrapper = mount(Login, {
+			props: {},
+			global: {
+				plugins: [vuetify],
+			},
+		});
+
+		await wrapper.get("#email").setValue("");
+		await wrapper.get("#password").setValue("some_password");
+
+		await wrapper.find("button").trigger("click");
+		expect(wrapper.html()).toContain("You must enter your email.");
+	});
+
 	test("valid email, and valid password - submit", async () => {
 		const wrapper = mount(Login, {
 			props: {},
