@@ -27,8 +27,8 @@ const registered = () => {
         <h3 class="text-h5"> Educator Login</h3>
       </div>
       <v-row >
-        <v-col col="12" >
-            <v-btn-toggle v-model="register" divided mandatory class="w-100 ma-4">
+        <v-col col="12">
+            <v-btn-toggle v-model="register" divided mandatory class="w-100">
               <v-btn class="flex-grow-1" id="login-btn">Login</v-btn>
               <v-btn class="flex-grow-1" id="register-btn">Register</v-btn>
             </v-btn-toggle>
