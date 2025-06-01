@@ -5,11 +5,14 @@ import {
   validatePasswordRequirement
 } from "@/validators/LoginRegisterValidator.ts";
 import {ref} from "vue";
+import axios from "axios";
 
 const email = defineModel("email");
 const confirmEmail = defineModel("confirmEmail");
 const password = defineModel("password");
 const confirmPassword = defineModel("confirmPassword");
+const errorMessage = defineModel("errorMessage")
+
 const emailAvailableError = ref(<string[]>[])
 
 const emit = defineEmits(["registered"]);
@@ -23,7 +26,7 @@ const confirmEmailRules = [(value: string) => validateFieldPresent(value, "You m
 const confirmPasswordRules = [(value: string) => validateFieldPresent(value, "You must confirm your password."),
   (confirmPasswordValue: string) => validateFieldMatch(password.value, confirmPasswordValue, "Your password does not match.")]
 
-function register() {
+async function register() {
   const emailErrors = emailRules.map(rule => rule(email.value as string)).filter(result => result !== true)
   const confirmEmailErrors = confirmEmailRules.map(rule => rule(confirmEmail.value as string)).filter(result => result !== true)
   const passwordErrors = passwordRules.map(rule => rule(password.value as string)).filter(result => result !== true)
@@ -35,8 +38,26 @@ function register() {
     return
   }
 
-  // TODO: Add register logic
-	emit("registered");
+  await registerUser()
+}
+
+async function registerUser() {
+  // TODO: ADD API STRING
+  await axios.postForm("TO_ADD_API", {
+    email: email.value,
+    confirmEmail: confirmEmail.value,
+    password: password.value,
+    confirmPassword: confirmPassword.value
+  }).then((response) => {
+    if (response.data.registered !== true) {
+      errorMessage.value = response.data.registered
+      return
+    }
+    emit("registered");
+  }).catch((error) => {
+    console.error("Error registering:", error)
+    errorMessage.value = "Cannot connect to server, please try again later."
+  })
 }
 
 async function checkIfEmailAvailable() {
@@ -50,8 +71,10 @@ async function checkIfEmailAvailable() {
 </script>
 
 <template>
-  <!-- TODO: Add checking if email exists - this will be an API call, will need to mock the test-->
-  <v-form class="w-100" @submit.stop.prevent="register">
+  <v-form
+      class="w-100"
+      @submit.stop.prevent="register"
+  >
     <v-text-field
         id="email"
         v-model="email"
@@ -88,7 +111,11 @@ async function checkIfEmailAvailable() {
         class="ma-4"
         required
     ></v-text-field>
-    <v-btn id="register-submit" type="submit" block>
+    <v-alert v-if="errorMessage" type="error" class="mb-4">{{errorMessage}}</v-alert>
+    <v-btn
+        id="register-submit"
+        type="submit"
+        block>
       Register
     </v-btn>
   </v-form>

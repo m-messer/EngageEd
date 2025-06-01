@@ -68,7 +68,8 @@ export async function validateEmailIsAvailable(email: string) {
             return "This email is already in use."
         }
         return true
-    }).catch(() => {
+    }).catch((error) => {
+        console.error("Error Validating email:", error)
         return "Can't reach server, please try again later."
     })
 }

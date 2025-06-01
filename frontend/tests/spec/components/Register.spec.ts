@@ -5,7 +5,6 @@ import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
 import Register from "../../../src/components/Register.vue";
 import axios from "axios";
-import {nextTick} from "vue";
 
 const vuetify = createVuetify({
     components,
@@ -362,6 +361,32 @@ describe("Submit Tests", () => {
         expect(wrapper.emitted('registered')).not.toBeTruthy()
     });
 
+    test("error from server on - submit", async () => {
+        const wrapper = mount(Register, {
+            props: {},
+            global: {
+                plugins: [vuetify],
+            },
+        });
+
+        await wrapper.get("#email").setValue("test@test.com");
+        await wrapper.get("#confirm-email").setValue("test@test.com");
+        await wrapper.get("#password").setValue("SomePassword1!");
+        await wrapper.get("#confirm-password").setValue("SomePassword1!");
+
+        // @ts-ignore
+        axios.postForm.mockResolvedValueOnce({data: { registered: 'An error has occurred when registering.'}})
+
+        await wrapper.find("form").trigger("submit.prevent");
+        await new Promise(resolve => setTimeout(resolve, 0))
+        // TODO: Add expect for loading wheel on submit
+
+        expect(wrapper.html()).toContain('An error has occurred when registering.')
+        expect(wrapper.emitted('registered')).not.toBeTruthy()
+
+
+    });
+
     test("valid email, and valid password - submit", async () => {
         const wrapper = mount(Register, {
             props: {},
@@ -375,8 +400,15 @@ describe("Submit Tests", () => {
         await wrapper.get("#password").setValue("SomePassword1!");
         await wrapper.get("#confirm-password").setValue("SomePassword1!");
 
+        // TODO: Mock axios call to API
+        // @ts-ignore
+        axios.postForm.mockResolvedValueOnce({data: { registered: true}})
+
         await wrapper.find("form").trigger("submit.prevent");
+        // TODO: Add expect for loading wheel on submit
+
         expect(wrapper.html()).not.toContain("v-messages__message");
+        expect(wrapper.findComponent('.v-alert').exists()).toBeFalsy();
         expect(wrapper.emitted('registered')).toBeTruthy()
     });
 })
