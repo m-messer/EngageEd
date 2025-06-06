@@ -411,4 +411,29 @@ describe("Submit Tests", () => {
         expect(wrapper.findComponent('.v-alert').exists()).toBeFalsy();
         expect(wrapper.emitted('registered')).toBeTruthy()
     });
+
+    test("valid email - different cases, and valid password - submit", async () => {
+        const wrapper = mount(Register, {
+            props: {},
+            global: {
+                plugins: [vuetify],
+            },
+        });
+
+        await wrapper.get("#email").setValue("test@test.com");
+        await wrapper.get("#confirm-email").setValue("TEST@test.com");
+        await wrapper.get("#password").setValue("SomePassword1!");
+        await wrapper.get("#confirm-password").setValue("SomePassword1!");
+
+        // TODO: Mock axios call to API
+        // @ts-ignore
+        axios.postForm.mockResolvedValueOnce({data: { registered: true}})
+
+        await wrapper.find("form").trigger("submit.prevent");
+        // TODO: Add expect for loading wheel on submit
+
+        expect(wrapper.html()).not.toContain("v-messages__message");
+        expect(wrapper.findComponent('.v-alert').exists()).toBeFalsy();
+        expect(wrapper.emitted('registered')).toBeTruthy()
+    });
 })

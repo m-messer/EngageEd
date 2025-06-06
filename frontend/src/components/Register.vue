@@ -22,7 +22,7 @@ const passwordRules = [(value: string) => validateFieldPresent(value, "You must 
   (value: string) => validatePasswordRequirement(value)]
 
 const confirmEmailRules = [(value: string) => validateFieldPresent(value, "You must confirm your email."),
-  (confirmEmailValue: string) => validateFieldMatch(email.value, confirmEmailValue, "Your email does not match.")]
+  (confirmEmailValue: string) => validateFieldMatch((email.value as String).toLowerCase(), confirmEmailValue.toLowerCase(), "Your email does not match.")]
 const confirmPasswordRules = [(value: string) => validateFieldPresent(value, "You must confirm your password."),
   (confirmPasswordValue: string) => validateFieldMatch(password.value, confirmPasswordValue, "Your password does not match.")]
 
@@ -112,6 +112,7 @@ async function checkIfEmailAvailable() {
         required
     ></v-text-field>
     <v-alert v-if="errorMessage" type="error" class="mb-4">{{errorMessage}}</v-alert>
+    <!-- TODO Add spinner on submit -->
     <v-btn
         id="register-submit"
         type="submit"
