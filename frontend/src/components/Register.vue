@@ -13,6 +13,7 @@ const password = defineModel("password");
 const confirmPassword = defineModel("confirmPassword");
 const errorMessage = defineModel("errorMessage")
 
+const loading = ref(false)
 const emailAvailableError = ref(<string[]>[])
 
 const emit = defineEmits(["registered"]);
@@ -38,26 +39,31 @@ async function register() {
     return
   }
 
+  loading.value = true;
   await registerUser()
 }
 
 async function registerUser() {
+
   // TODO: ADD API STRING
   await axios.postForm("TO_ADD_API", {
-    email: email.value,
-    confirmEmail: confirmEmail.value,
-    password: password.value,
-    confirmPassword: confirmPassword.value
-  }).then((response) => {
-    if (response.data.registered !== true) {
-      errorMessage.value = response.data.registered
-      return
-    }
-    emit("registered");
-  }).catch((error) => {
-    console.error("Error registering:", error)
-    errorMessage.value = "Cannot connect to server, please try again later."
-  })
+      email: email.value,
+      confirmEmail: confirmEmail.value,
+      password: password.value,
+      confirmPassword: confirmPassword.value
+    }).then((response) => {
+      if (response.data.registered !== true) {
+        errorMessage.value = response.data.registered
+        loading.value = false
+        return
+      }
+      loading.value = false
+      emit("registered");
+    }).catch((error) => {
+      console.error("Error registering:", error)
+      errorMessage.value = "Cannot connect to server, please try again later."
+      loading.value = false
+    })
 }
 
 async function checkIfEmailAvailable() {
@@ -116,6 +122,7 @@ async function checkIfEmailAvailable() {
     <v-btn
         id="register-submit"
         type="submit"
+        :loading="loading"
         block>
       Register
     </v-btn>

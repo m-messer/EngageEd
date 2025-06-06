@@ -1,4 +1,4 @@
-import { mount } from "@vue/test-utils";
+import {flushPromises, mount} from "@vue/test-utils";
 import {beforeEach, describe, expect, test} from "vitest";
 import { createVuetify } from "vuetify";
 import * as components from "vuetify/components";
@@ -10,6 +10,12 @@ const vuetify = createVuetify({
     components,
     directives,
 });
+
+function deferred<T>() {
+    let resolve!: (value: any) => void;
+    const promise = new Promise<any>((res) => { resolve = res });
+    return { promise, resolve };
+}
 
 global.ResizeObserver = require("resize-observer-polyfill");
 
@@ -400,12 +406,18 @@ describe("Submit Tests", () => {
         await wrapper.get("#password").setValue("SomePassword1!");
         await wrapper.get("#confirm-password").setValue("SomePassword1!");
 
-        // TODO: Mock axios call to API
+        const deferredPromise = deferred()
         // @ts-ignore
-        axios.postForm.mockResolvedValueOnce({data: { registered: true}})
+        axios.postForm.mockResolvedValueOnce(deferredPromise.promise)
 
+        expect(wrapper.html()).not.toContain('v-btn--loading')
         await wrapper.find("form").trigger("submit.prevent");
-        // TODO: Add expect for loading wheel on submit
+
+        expect(wrapper.html()).toContain('v-btn--loading')
+        deferredPromise.resolve({data: {registered: true}})
+        await flushPromises()
+
+        expect(wrapper.html()).not.toContain('v-btn--loading')
 
         expect(wrapper.html()).not.toContain("v-messages__message");
         expect(wrapper.findComponent('.v-alert').exists()).toBeFalsy();
@@ -425,12 +437,18 @@ describe("Submit Tests", () => {
         await wrapper.get("#password").setValue("SomePassword1!");
         await wrapper.get("#confirm-password").setValue("SomePassword1!");
 
+        const deferredPromise = deferred()
         // @ts-ignore
-        axios.postForm.mockResolvedValueOnce({data: { registered: true}})
+        axios.postForm.mockResolvedValueOnce(deferredPromise.promise)
 
+        expect(wrapper.html()).not.toContain('v-btn--loading')
         await wrapper.find("form").trigger("submit.prevent");
-        // TODO: Add expect for loading wheel on submit
 
+        expect(wrapper.html()).toContain('v-btn--loading')
+        deferredPromise.resolve({data: {registered: true}})
+        await flushPromises()
+
+        expect(wrapper.html()).not.toContain('v-btn--loading')
         expect(wrapper.html()).not.toContain("v-messages__message");
         expect(wrapper.findComponent('.v-alert').exists()).toBeFalsy();
         expect(wrapper.emitted('registered')).toBeTruthy()
