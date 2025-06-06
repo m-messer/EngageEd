@@ -1,5 +1,5 @@
 import { mount } from "@vue/test-utils";
-import {beforeEach, describe, expect, test, vi} from "vitest";
+import {beforeEach, describe, expect, test} from "vitest";
 import { createVuetify } from "vuetify";
 import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
@@ -425,7 +425,6 @@ describe("Submit Tests", () => {
         await wrapper.get("#password").setValue("SomePassword1!");
         await wrapper.get("#confirm-password").setValue("SomePassword1!");
 
-        // TODO: Mock axios call to API
         // @ts-ignore
         axios.postForm.mockResolvedValueOnce({data: { registered: true}})
 

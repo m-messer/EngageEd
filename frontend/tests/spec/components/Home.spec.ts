@@ -7,6 +7,7 @@ import Home from "../../../src/components/Home.vue";
 import Login from "../../../src/components/Login.vue";
 import Register from "../../../src/components/Register.vue";
 import {nextTick} from "vue";
+import axios from "axios";
 
 const vuetify = createVuetify({
 	components,
@@ -105,6 +106,9 @@ describe('Login and Register Form Interaction Tests', () => {
 			},
 		});
 
+		// @ts-ignore
+		axios.postForm.mockResolvedValueOnce({data: { registered: true}})
+
 		expect(wrapper.find("#login").exists()).toBe(true)
 
 		await wrapper.findComponent('#register-btn').trigger('click')
@@ -133,6 +137,9 @@ describe('Login and Register Form Interaction Tests', () => {
 				plugins: [vuetify],
 			},
 		});
+
+		// @ts-ignore
+		axios.postForm.mockResolvedValueOnce({data: { registered: true}})
 
 		expect(wrapper.find("#login").exists()).toBe(true)
 
