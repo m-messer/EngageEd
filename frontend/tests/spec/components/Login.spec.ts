@@ -4,6 +4,9 @@ import { createVuetify } from "vuetify";
 import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
 import Login from "../../../src/components/Login.vue";
+import "axios"
+import axios from "axios";
+import router from "../../../src/router";
 
 const vuetify = createVuetify({
 	components,
@@ -163,6 +166,9 @@ describe("Submit button validation", () => {
 
 		await wrapper.find("button").trigger("click");
 		expect(wrapper.html()).toContain("You must enter your email.");
+
+
+		expect(router.currentRoute.value.fullPath).toBe('/');
 	});
 
 	test("valid email, and valid password - submit", async () => {
@@ -173,10 +179,18 @@ describe("Submit button validation", () => {
 			},
 		});
 
+		// @ts-ignore
+		axios.postForm.mockResolvedValueOnce(true)
+
 		await wrapper.get("#email").setValue("test@test.com");
 		await wrapper.get("#password").setValue("some_password");
 
-		await wrapper.find("button").trigger("click");
+		await wrapper.find("form").trigger("submit.prevent");
+		await router.isReady()
+
 		expect(wrapper.html()).not.toContain("v-messages__message");
+		expect(wrapper.html()).not.toContain("#login");
+		expect(router.currentRoute.value.fullPath).toBe('/EducatorHome');
+
 	});
 })

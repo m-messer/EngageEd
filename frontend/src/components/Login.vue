@@ -9,13 +9,12 @@ const emailRules = [(value: string) => validateFieldPresent(value), (value: stri
 const passwordRules = [(value: string) => validateFieldPresent(value, "You must enter your password.")];
 
 // TODO: Add login logic
-const login = () => {
-	if (!validateEmail(email.value) || validateFieldPresent(password.value)) {
+async function login() {
+	if (!validateEmail(email.value) || !validateFieldPresent(password.value)) {
 		return;
 	}
 
-	console.log("Login");
-	router.push("/EducatorHome");
+	await router.push("/EducatorHome");
 };
 </script>
 
