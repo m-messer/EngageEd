@@ -5,17 +5,12 @@ import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
 import Register from "../../../src/components/Register.vue";
 import axios from "axios";
+import {deferred} from "../../utils";
 
 const vuetify = createVuetify({
     components,
     directives,
 });
-
-function deferred<T>() {
-    let resolve!: (value: any) => void;
-    const promise = new Promise<any>((res) => { resolve = res });
-    return { promise, resolve };
-}
 
 global.ResizeObserver = require("resize-observer-polyfill");
 
@@ -388,8 +383,6 @@ describe("Submit Tests", () => {
 
         expect(wrapper.html()).toContain('An error has occurred when registering.')
         expect(wrapper.emitted('registered')).not.toBeTruthy()
-
-
     });
 
     test("valid email, and valid password - submit", async () => {

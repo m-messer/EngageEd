@@ -117,7 +117,6 @@ async function checkIfEmailAvailable() {
         required
     ></v-text-field>
     <v-alert v-if="errorMessage" type="error" class="mb-4">{{errorMessage}}</v-alert>
-    <!-- TODO Add spinner on submit -->
     <v-btn
         id="register-submit"
         type="submit"
