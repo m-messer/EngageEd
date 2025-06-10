@@ -385,7 +385,6 @@ describe("Submit Tests", () => {
 
         await wrapper.find("form").trigger("submit.prevent");
         await new Promise(resolve => setTimeout(resolve, 0))
-        // TODO: Add expect for loading wheel on submit
 
         expect(wrapper.html()).toContain('An error has occurred when registering.')
         expect(wrapper.emitted('registered')).not.toBeTruthy()

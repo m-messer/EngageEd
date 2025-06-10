@@ -35,7 +35,6 @@ async function register() {
   const allErrors = [...emailErrors, ...confirmEmailErrors, ...passwordErrors, ...confirmPasswordErrors]
 
   if (allErrors.length > 0) {
-    console.log("Error")
     return
   }
 

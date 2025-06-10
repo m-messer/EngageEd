@@ -7,7 +7,6 @@ const register = defineModel({ default: LOGIN_BUTTON_POSITION });
 const registeredToast = ref(false)
 
 const registered = () => {
-  console.log("Registered")
   registeredToast.value = true
 	register.value = LOGIN_BUTTON_POSITION;
 };
