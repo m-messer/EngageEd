@@ -74,6 +74,8 @@ export default defineConfig({
 		setupFiles: ['./vitest.setup.ts'],
 		globals: true,
 		environment: "jsdom",
+		// vite-plugin-vuetify resolves its virtual sass files in memory, so cached transforms fail to load them.
+		fsModuleCache: false,
 		server: {
 			deps: {
 				inline: ["vuetify"],

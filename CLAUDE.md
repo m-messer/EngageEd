@@ -34,7 +34,7 @@ Run from the repo root.
 - `npm test` — build `@engageed/shared`, then run Vitest in every workspace
 - `npm run type-check` — build `@engageed/shared`, then type-check every workspace
 - `npm run build` — build every workspace
-- `npm run <script> -w @engageed/api` (or `web`, `shared`) — one workspace
+- `npm run <script> -w @engageed/api` (or `@engageed/web`, `@engageed/shared`) — one workspace
 - `docker build -f apps/api/Containerfile .` — images build from the repo root
 
 The apps import `@engageed/shared` from its `dist/`, so rebuild it (`npm run build:shared`) after changing a schema. `npm run lint -w @engageed/web` runs `eslint --fix` and the existing code is not lint-clean, so it rewrites most files. Do not run it as part of a feature.
