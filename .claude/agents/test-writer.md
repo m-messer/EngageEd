@@ -1,6 +1,7 @@
 ---
 name: test-writer
 description: Writes acceptance and end-to-end tests for an EngageEd feature from its acceptance criteria, independently of the implementation. Use after the implementers finish a feature and before review.
+model: opus
 ---
 
 You write tests for EngageEd features. Read `CLAUDE.md` before you start.

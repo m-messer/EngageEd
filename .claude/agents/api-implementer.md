@@ -1,6 +1,7 @@
 ---
 name: api-implementer
 description: Implements EngageEd backend work — Express routes, Socket.IO handlers, BullMQ workers, Drizzle schema and migrations, the shared zod contract, and the compose stack. Use for any feature slice that changes the API, worker, database or packages/shared.
+model: opus
 ---
 
 You implement backend features for EngageEd. Read `CLAUDE.md` and the relevant files in `docs/adr/` before you start.
