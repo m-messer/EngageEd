@@ -1,0 +1,25 @@
+# Build from the repository root: docker build -f apps/worker/Containerfile .
+FROM node:24.22.3-alpine3.24 AS build
+WORKDIR /app
+COPY package.json package-lock.json /app/
+COPY packages/shared/package.json /app/packages/shared/
+COPY apps/api/package.json /app/apps/api/
+COPY apps/web/package.json /app/apps/web/
+COPY apps/worker/package.json /app/apps/worker/
+RUN npm ci -w @engageed/worker
+COPY apps/worker /app/apps/worker
+RUN npm run build -w @engageed/worker
+
+FROM node:24.22.3-alpine3.24
+ENV NODE_ENV=production
+WORKDIR /app
+COPY package.json package-lock.json /app/
+COPY packages/shared/package.json /app/packages/shared/
+COPY apps/api/package.json /app/apps/api/
+COPY apps/web/package.json /app/apps/web/
+COPY apps/worker/package.json /app/apps/worker/
+RUN npm ci --omit=dev --omit=optional --omit=peer -w @engageed/worker
+COPY --from=build /app/apps/worker/dist /app/apps/worker/dist
+USER node
+WORKDIR /app/apps/worker
+CMD ["node","dist/index.js"]

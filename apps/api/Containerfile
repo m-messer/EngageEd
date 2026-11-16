@@ -5,6 +5,7 @@ COPY package.json package-lock.json /app/
 COPY packages/shared/package.json /app/packages/shared/
 COPY apps/api/package.json /app/apps/api/
 COPY apps/web/package.json /app/apps/web/
+COPY apps/worker/package.json /app/apps/worker/
 RUN npm ci -w @engageed/shared -w @engageed/api
 COPY packages/shared /app/packages/shared
 COPY apps/api /app/apps/api
@@ -17,9 +18,12 @@ COPY package.json package-lock.json /app/
 COPY packages/shared/package.json /app/packages/shared/
 COPY apps/api/package.json /app/apps/api/
 COPY apps/web/package.json /app/apps/web/
+COPY apps/worker/package.json /app/apps/worker/
 RUN npm ci --omit=dev --omit=optional --omit=peer -w @engageed/shared -w @engageed/api
 COPY --from=build /app/packages/shared/dist /app/packages/shared/dist
 COPY --from=build /app/apps/api/dist /app/apps/api/dist
+# The SQL migrations that dist/migrate.js applies.
+COPY apps/api/drizzle /app/apps/api/drizzle
 USER node
 WORKDIR /app/apps/api
 EXPOSE 3000
