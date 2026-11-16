@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { healthResponseSchema } from '@engageed/shared';
+import { healthOkResponseSchema } from '@engageed/shared';
 
 describe('@engageed/shared', () => {
   it('resolves from the web app', () => {
-    expect(healthResponseSchema.parse({ status: 'ok' })).toEqual({ status: 'ok' });
+    const body = { status: 'ok', checks: { postgres: 'ok', redis: 'ok' } };
+
+    expect(healthOkResponseSchema.parse(body)).toEqual(body);
   });
 });

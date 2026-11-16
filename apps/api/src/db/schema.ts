@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+	type AnyPgColumn,
 	check,
 	foreignKey,
 	index,
@@ -24,6 +25,10 @@ const updatedAt = () =>
 		.defaultNow()
 		.$onUpdate(() => new Date());
 
+/** A check that the column holds between `min` and `max` characters. */
+const lengthBetween = (name: string, column: AnyPgColumn, min: number, max: number) =>
+	check(name, sql`char_length(${column}) between ${sql.raw(String(min))} and ${sql.raw(String(max))}`);
+
 /** Instructors. Students never get a row here. */
 export const users = pgTable(
 	"users",
@@ -38,6 +43,9 @@ export const users = pgTable(
 	(table) => [
 		// Case-insensitive uniqueness: look users up with lower(email) = lower($1).
 		uniqueIndex("users_email_lower_unique").on(sql`lower(${table.email})`),
+		// 320 is the longest address RFC 5321 allows (64 + "@" + 255).
+		lengthBetween("users_email_length", table.email, 1, 320),
+		lengthBetween("users_display_name_length", table.displayName, 1, 80),
 	],
 );
 
@@ -56,6 +64,7 @@ export const collections = pgTable(
 		index("collections_owner_id_idx").on(table.ownerId),
 		// Target of the composite foreign key that keeps sessions.owner_id honest.
 		unique("collections_id_owner_id_unique").on(table.id, table.ownerId),
+		lengthBetween("collections_title_length", table.title, 1, 200),
 	],
 );
 
@@ -83,12 +92,21 @@ export const questions = pgTable(
 		// Not unique, so questions can be reordered without a deferred constraint.
 		index("questions_collection_id_position_idx").on(table.collectionId, table.position),
 		check("questions_position_non_negative", sql`${table.position} >= 0`),
+		// Target of the composite foreign keys from sessions and responses, which
+		// only accept a question of the session's own collection.
+		unique("questions_id_collection_id_unique").on(table.id, table.collectionId),
 	],
 );
 
 export const sessionStatus = pgEnum("session_status", ["draft", "live", "ended"]);
 
-/** A live run of a collection by its owner. */
+/**
+ * A live run of a collection by its owner.
+ *
+ * Join codes are case-insensitive: they are stored upper-case, so normalise
+ * what a student types with toUpperCase() before looking one up. A code is
+ * unique only among sessions that have not ended, so codes can be reused.
+ */
 export const sessions = pgTable(
 	"sessions",
 	{
@@ -100,9 +118,8 @@ export const sessions = pgTable(
 		joinCode: text("join_code").notNull(),
 		status: sessionStatus().notNull().default("draft"),
 		// The question students can answer right now; null between questions.
-		currentQuestionId: uuid("current_question_id").references(() => questions.id, {
-			onDelete: "set null",
-		}),
+		// It must belong to the session's collection: see the foreign key below.
+		currentQuestionId: uuid("current_question_id"),
 		startedAt: instant("started_at"),
 		endedAt: instant("ended_at"),
 		createdAt: createdAt(),
@@ -118,7 +135,27 @@ export const sessions = pgTable(
 			columns: [table.collectionId, table.ownerId],
 			foreignColumns: [collections.id, collections.ownerId],
 		}),
-		unique("sessions_join_code_unique").on(table.joinCode),
+		// (current_question_id, collection_id) must be a question of the session's
+		// own collection. Matching is SIMPLE, so a null current_question_id
+		// passes. NO ACTION, because SET NULL on a composite key would also null
+		// collection_id and drizzle-kit cannot generate the column-list form
+		// (SET NULL (current_question_id)). So deleting the question that is open
+		// in a session is refused; deleting the owner still works, as above.
+		// F6 must clear current_question_id when a question is closed and when
+		// a session ends, so that question can be edited or deleted afterwards.
+		foreignKey({
+			name: "sessions_current_question_id_collection_id_questions_fk",
+			columns: [table.currentQuestionId, table.collectionId],
+			foreignColumns: [questions.id, questions.collectionId],
+		}),
+		// Target of the composite foreign key that ties responses to the
+		// session's collection.
+		unique("sessions_id_collection_id_unique").on(table.id, table.collectionId),
+		uniqueIndex("sessions_join_code_not_ended_unique")
+			.on(table.joinCode)
+			.where(sql`${table.status} <> 'ended'`),
+		check("sessions_join_code_upper_case", sql`${table.joinCode} = upper(${table.joinCode})`),
+		lengthBetween("sessions_join_code_length", table.joinCode, 4, 12),
 		index("sessions_owner_id_idx").on(table.ownerId),
 		index("sessions_collection_id_idx").on(table.collectionId),
 		index("sessions_current_question_id_idx").on(table.currentQuestionId),
@@ -140,27 +177,41 @@ export const participants = pgTable(
 		index("participants_session_id_idx").on(table.sessionId),
 		// Target of the composite foreign key that keeps responses.session_id honest.
 		unique("participants_id_session_id_unique").on(table.id, table.sessionId),
+		lengthBetween("participants_display_name_length", table.displayName, 1, 80),
 	],
 );
 
-/** One answer per participant per question per session; resubmitting overwrites it. */
+/**
+ * One answer per participant per question per session; resubmitting overwrites it.
+ * `collection_id` is the session's collection, copied in so that the foreign
+ * keys can require the question to belong to it.
+ */
 export const responses = pgTable(
 	"responses",
 	{
 		id: id(),
-		sessionId: uuid("session_id")
-			.notNull()
-			.references(() => sessions.id, { onDelete: "cascade" }),
+		sessionId: uuid("session_id").notNull(),
+		collectionId: uuid("collection_id").notNull(),
 		participantId: uuid("participant_id").notNull(),
-		// NO ACTION: a question that has been answered cannot be deleted on its own.
-		questionId: uuid("question_id")
-			.notNull()
-			.references(() => questions.id),
+		questionId: uuid("question_id").notNull(),
 		answer: jsonb().notNull(),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
 	},
 	(table) => [
+		// (session_id, collection_id) must be the session and its collection.
+		foreignKey({
+			name: "responses_session_id_collection_id_sessions_fk",
+			columns: [table.sessionId, table.collectionId],
+			foreignColumns: [sessions.id, sessions.collectionId],
+		}).onDelete("cascade"),
+		// (question_id, collection_id) must be a question of that collection.
+		// NO ACTION: a question that has been answered cannot be deleted on its own.
+		foreignKey({
+			name: "responses_question_id_collection_id_questions_fk",
+			columns: [table.questionId, table.collectionId],
+			foreignColumns: [questions.id, questions.collectionId],
+		}),
 		// (participant_id, session_id) must be a participant of that session.
 		foreignKey({
 			name: "responses_participant_id_session_id_participants_fk",

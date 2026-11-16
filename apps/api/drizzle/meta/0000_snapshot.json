@@ -1,5 +1,5 @@
 {
-  "id": "ba233c56-a168-48f8-904f-102c483c5556",
+  "id": "b9ca525d-18e5-4c96-b82d-220ffb783a03",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -86,7 +86,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "collections_title_length": {
+          "name": "collections_title_length",
+          "value": "char_length(\"collections\".\"title\") between 1 and 200"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.participants": {
@@ -164,7 +169,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "participants_display_name_length": {
+          "name": "participants_display_name_length",
+          "value": "char_length(\"participants\".\"display_name\") between 1 and 80"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.questions": {
@@ -262,7 +272,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "questions_id_collection_id_unique": {
+          "name": "questions_id_collection_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "collection_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "questions_position_non_negative": {
@@ -285,6 +304,12 @@
         },
         "session_id": {
           "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "collection_id": {
+          "name": "collection_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
@@ -355,28 +380,32 @@
         }
       },
       "foreignKeys": {
-        "responses_session_id_sessions_id_fk": {
-          "name": "responses_session_id_sessions_id_fk",
+        "responses_session_id_collection_id_sessions_fk": {
+          "name": "responses_session_id_collection_id_sessions_fk",
           "tableFrom": "responses",
           "tableTo": "sessions",
           "columnsFrom": [
-            "session_id"
+            "session_id",
+            "collection_id"
           ],
           "columnsTo": [
-            "id"
+            "id",
+            "collection_id"
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "responses_question_id_questions_id_fk": {
-          "name": "responses_question_id_questions_id_fk",
+        "responses_question_id_collection_id_questions_fk": {
+          "name": "responses_question_id_collection_id_questions_fk",
           "tableFrom": "responses",
           "tableTo": "questions",
           "columnsFrom": [
-            "question_id"
+            "question_id",
+            "collection_id"
           ],
           "columnsTo": [
-            "id"
+            "id",
+            "collection_id"
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
@@ -484,6 +513,22 @@
         }
       },
       "indexes": {
+        "sessions_join_code_not_ended_unique": {
+          "name": "sessions_join_code_not_ended_unique",
+          "columns": [
+            {
+              "expression": "join_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"sessions\".\"status\" <> 'ended'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "sessions_owner_id_idx": {
           "name": "sessions_owner_id_idx",
           "columns": [
@@ -544,19 +589,6 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "sessions_current_question_id_questions_id_fk": {
-          "name": "sessions_current_question_id_questions_id_fk",
-          "tableFrom": "sessions",
-          "tableTo": "questions",
-          "columnsFrom": [
-            "current_question_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
         "sessions_collection_id_owner_id_collections_fk": {
           "name": "sessions_collection_id_owner_id_collections_fk",
           "tableFrom": "sessions",
@@ -571,20 +603,45 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "sessions_current_question_id_collection_id_questions_fk": {
+          "name": "sessions_current_question_id_collection_id_questions_fk",
+          "tableFrom": "sessions",
+          "tableTo": "questions",
+          "columnsFrom": [
+            "current_question_id",
+            "collection_id"
+          ],
+          "columnsTo": [
+            "id",
+            "collection_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "sessions_join_code_unique": {
-          "name": "sessions_join_code_unique",
+        "sessions_id_collection_id_unique": {
+          "name": "sessions_id_collection_id_unique",
           "nullsNotDistinct": false,
           "columns": [
-            "join_code"
+            "id",
+            "collection_id"
           ]
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "sessions_join_code_upper_case": {
+          "name": "sessions_join_code_upper_case",
+          "value": "\"sessions\".\"join_code\" = upper(\"sessions\".\"join_code\")"
+        },
+        "sessions_join_code_length": {
+          "name": "sessions_join_code_length",
+          "value": "char_length(\"sessions\".\"join_code\") between 4 and 12"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.users": {
@@ -652,7 +709,16 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "users_email_length": {
+          "name": "users_email_length",
+          "value": "char_length(\"users\".\"email\") between 1 and 320"
+        },
+        "users_display_name_length": {
+          "name": "users_display_name_length",
+          "value": "char_length(\"users\".\"display_name\") between 1 and 80"
+        }
+      },
       "isRLSEnabled": false
     }
   },
