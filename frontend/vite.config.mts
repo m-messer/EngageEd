@@ -7,7 +7,7 @@ import Components from "unplugin-vue-components/vite";
 import VueRouter from "unplugin-vue-router/vite";
 
 // Utilities
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 import Vuetify, { transformAssetUrls } from "vite-plugin-vuetify";
 
 // https://vitejs.dev/config/
