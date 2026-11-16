@@ -2,16 +2,19 @@
 #
 #   docker compose -f deploy/compose/docker-compose.yml up --build
 #
+# THE DEFAULTS ARE FOR DEVELOPMENT. They use well-known database credentials
+# and publish the API (3000) and the web app (8080) on all interfaces, over
+# plain HTTP. A real single-box install must at least:
+#   - set POSTGRES_PASSWORD (and ideally POSTGRES_USER) to something secret;
+#   - sit behind a TLS-terminating reverse proxy, with WEB_PORT and API_PORT
+#     bound to the loopback interface (for example API_PORT=127.0.0.1:3000)
+#     or not published at all.
+# Postgres and Valkey are only ever published on 127.0.0.1.
+#
 # Every setting has a default that works as it is. To change one, export the
-# variable or copy .env.example to .env in this directory. The default
-# credentials are for development only: set POSTGRES_PASSWORD before putting
-# real data in.
+# variable or copy .env.example to .env in this directory.
 
 name: engageed
-
-x-api-build: &api-build
-  context: ../..
-  dockerfile: apps/api/Containerfile
 
 x-backend-environment: &backend-environment
   DATABASE_URL: postgres://${POSTGRES_USER:-engageed}:${POSTGRES_PASSWORD:-engageed}@postgres:5432/${POSTGRES_DB:-engageed}
@@ -19,6 +22,7 @@ x-backend-environment: &backend-environment
 
 services:
   web:
+    image: engageed-web:${ENGAGEED_TAG:-dev}
     build:
       context: ../..
       dockerfile: apps/web/Containerfile
@@ -33,7 +37,11 @@ services:
     restart: unless-stopped
 
   api:
-    build: *api-build
+    # migrate runs the same image, so the Containerfile is built once.
+    image: engageed-api:${ENGAGEED_TAG:-dev}
+    build:
+      context: ../..
+      dockerfile: apps/api/Containerfile
     environment:
       <<: *backend-environment
       PORT: "3000"
@@ -61,7 +69,9 @@ services:
   # One-shot: applies the database migrations, then exits. The API waits for
   # it, so replicas that start together never migrate at the same time.
   migrate:
-    build: *api-build
+    # Built by the api service.
+    image: engageed-api:${ENGAGEED_TAG:-dev}
+    pull_policy: never
     command: ["node", "dist/migrate.js"]
     environment:
       <<: *backend-environment
@@ -71,14 +81,15 @@ services:
     restart: "no"
 
   worker:
+    image: engageed-worker:${ENGAGEED_TAG:-dev}
     build:
       context: ../..
       dockerfile: apps/worker/Containerfile
+    # Valkey only for now; add DATABASE_URL and a postgres dependency with
+    # the first job that needs the database.
     environment:
-      <<: *backend-environment
+      REDIS_URL: redis://valkey:6379
     depends_on:
-      postgres:
-        condition: service_healthy
       valkey:
         condition: service_healthy
     restart: unless-stopped

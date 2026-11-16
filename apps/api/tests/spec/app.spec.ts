@@ -1,17 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
 import request from "supertest";
-import { healthOkResponseSchema, healthUnavailableResponseSchema } from "@engageed/shared";
+import {
+	errorResponseSchema,
+	healthOkResponseSchema,
+	healthUnavailableResponseSchema,
+} from "@engageed/shared";
 import { createApp } from "../../src/app";
-import type { HealthProbes } from "../../src/services/health";
+import { createHealthCheck, type HealthChange, type HealthProbes } from "../../src/services/health";
 
 const up = async () => undefined;
 
-function appWith(probes: Partial<HealthProbes>, onFailure = vi.fn()) {
+function appWith(probes: Partial<HealthProbes>, onChange = vi.fn<(change: HealthChange) => void>()) {
 	return createApp({
-		health: {
-			probes: { postgres: up, redis: up, ...probes },
-			options: { timeoutMs: 50, onFailure },
-		},
+		health: createHealthCheck(
+			{ postgres: up, redis: up, ...probes },
+			{ timeoutMs: 50, onChange },
+		),
 	});
 }
 
@@ -35,8 +39,8 @@ describe("GET /health", () => {
 
 	it("returns 503 naming postgres when the database is down", async () => {
 		const secret = "connect ECONNREFUSED postgres://engageed:hunter2@db.internal:5432/engageed";
-		const onFailure = vi.fn();
-		const app = appWith({ postgres: () => Promise.reject(new Error(secret)) }, onFailure);
+		const onChange = vi.fn();
+		const app = appWith({ postgres: () => Promise.reject(new Error(secret)) }, onChange);
 
 		const res = await request(app).get("/health");
 
@@ -51,13 +55,17 @@ describe("GET /health", () => {
 		expect(res.text).not.toContain("hunter2");
 		expect(res.text).not.toContain("ECONNREFUSED");
 		expect(res.text).not.toContain("db.internal");
-		expect(onFailure).toHaveBeenCalledWith("postgres", expect.any(Error));
+		expect(onChange).toHaveBeenCalledWith({
+			dependency: "postgres",
+			state: "down",
+			error: expect.any(Error),
+		});
 	});
 
 	it("returns 503 naming redis when Redis is down", async () => {
 		const secret = "connect ECONNREFUSED redis://:hunter2@cache.internal:6379";
-		const onFailure = vi.fn();
-		const app = appWith({ redis: () => Promise.reject(new Error(secret)) }, onFailure);
+		const onChange = vi.fn();
+		const app = appWith({ redis: () => Promise.reject(new Error(secret)) }, onChange);
 
 		const res = await request(app).get("/health");
 
@@ -72,7 +80,11 @@ describe("GET /health", () => {
 		expect(res.text).not.toContain("hunter2");
 		expect(res.text).not.toContain("ECONNREFUSED");
 		expect(res.text).not.toContain("cache.internal");
-		expect(onFailure).toHaveBeenCalledWith("redis", expect.any(Error));
+		expect(onChange).toHaveBeenCalledWith({
+			dependency: "redis",
+			state: "down",
+			error: expect.any(Error),
+		});
 	});
 
 	it("returns 503 naming both when both are down", async () => {
@@ -97,5 +109,53 @@ describe("GET /health", () => {
 		expect(res.status).toBe(503);
 		expect(res.body.checks).toEqual({ postgres: "ok", redis: "unavailable" });
 		expect(Date.now() - started).toBeLessThan(1000);
+	});
+});
+
+describe("error handling", () => {
+	it("answers an unknown route with JSON 404", async () => {
+		const res = await request(appWith({})).get("/nope");
+
+		expect(res.status).toBe(404);
+		expect(res.type).toBe("application/json");
+		expect(res.body).toEqual({ error: "Not found" });
+		expect(errorResponseSchema.safeParse(res.body).success).toBe(true);
+	});
+
+	it("answers an unknown method on a known path with JSON 404", async () => {
+		const res = await request(appWith({})).delete("/health");
+
+		expect(res.status).toBe(404);
+		expect(res.body).toEqual({ error: "Not found" });
+	});
+
+	it("answers a malformed JSON body with JSON 400", async () => {
+		const res = await request(appWith({}))
+			.post("/nope")
+			.set("Content-Type", "application/json")
+			.send('{"title": ');
+
+		expect(res.status).toBe(400);
+		expect(res.type).toBe("application/json");
+		expect(res.body).toEqual({ error: "Malformed JSON body" });
+	});
+
+	it("answers a thrown error with a generic JSON 500 and logs the detail only", async () => {
+		const log = vi.fn();
+		const app = createApp({
+			health: async () => {
+				throw new Error("pool exploded at 10.0.0.5 with password hunter2");
+			},
+			errors: { log },
+		});
+
+		const res = await request(app).get("/health");
+
+		expect(res.status).toBe(500);
+		expect(res.type).toBe("application/json");
+		expect(res.body).toEqual({ error: "Internal server error" });
+		expect(res.text).not.toContain("hunter2");
+		expect(res.text).not.toContain("10.0.0.5");
+		expect(log).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("hunter2") }));
 	});
 });

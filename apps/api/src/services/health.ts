@@ -11,22 +11,38 @@ export type HealthProbe = () => Promise<unknown>;
 
 export type HealthProbes = Record<HealthDependency, HealthProbe>;
 
+/** A dependency went down (with the real failure) or came back. */
+export type HealthChange =
+	| { dependency: HealthDependency; state: "down"; error: unknown }
+	| { dependency: HealthDependency; state: "up" };
+
 export type HealthOptions = {
 	/** How long a dependency gets to answer before it counts as unavailable. */
 	timeoutMs?: number;
-	/** Receives the real failure for the server log. It never reaches the client. */
-	onFailure?: (dependency: HealthDependency, error: unknown) => void;
+	/**
+	 * Called when a dependency changes state, for the server log. It never
+	 * reaches the client. `/health` is unauthenticated, so this fires on
+	 * transitions only, never once per request.
+	 */
+	onChange?: (change: HealthChange) => void;
 };
 
 export type HealthReport =
 	| { healthy: true; body: HealthOkResponse }
 	| { healthy: false; body: HealthUnavailableResponse };
 
+/** Probes every dependency and builds the `/health` response body. */
+export type HealthCheck = () => Promise<HealthReport>;
+
 export const DEFAULT_HEALTH_TIMEOUT_MS = 2000;
 
-function logFailure(dependency: HealthDependency, error: unknown): void {
-	const reason = error instanceof Error ? error.message : String(error);
-	console.error(`health: ${dependency} check failed: ${reason}`);
+function logChange(change: HealthChange): void {
+	if (change.state === "up") {
+		console.log(`health: ${change.dependency} is available again`);
+		return;
+	}
+	const reason = change.error instanceof Error ? change.error.message : String(change.error);
+	console.error(`health: ${change.dependency} check failed: ${reason}`);
 }
 
 async function probeWithin(probe: HealthProbe, timeoutMs: number): Promise<void> {
@@ -42,38 +58,52 @@ async function probeWithin(probe: HealthProbe, timeoutMs: number): Promise<void>
 	}
 }
 
-/** Probes every dependency in parallel and builds the `/health` response body. */
-export async function checkHealth(
+/**
+ * Returns a health check that probes every dependency in parallel. It
+ * remembers each dependency's last state (starting from "up") and reports
+ * only the transitions to `onChange`.
+ */
+export function createHealthCheck(
 	probes: HealthProbes,
-	{ timeoutMs = DEFAULT_HEALTH_TIMEOUT_MS, onFailure = logFailure }: HealthOptions = {},
-): Promise<HealthReport> {
+	{ timeoutMs = DEFAULT_HEALTH_TIMEOUT_MS, onChange = logChange }: HealthOptions = {},
+): HealthCheck {
 	const dependencies = healthDependencySchema.options;
-	const results = await Promise.all(
-		dependencies.map(async (dependency) => {
-			try {
-				await probeWithin(probes[dependency], timeoutMs);
-				return true;
-			} catch (error) {
-				onFailure(dependency, error);
-				return false;
-			}
-		}),
-	);
+	const down = new Set<HealthDependency>();
 
-	const failed = dependencies.filter((_dependency, index) => !results[index]);
-	if (failed.length === 0) {
-		return { healthy: true, body: { status: "ok", checks: { postgres: "ok", redis: "ok" } } };
-	}
+	return async () => {
+		const results = await Promise.all(
+			dependencies.map(async (dependency) => {
+				try {
+					await probeWithin(probes[dependency], timeoutMs);
+					if (down.delete(dependency)) {
+						onChange({ dependency, state: "up" });
+					}
+					return true;
+				} catch (error) {
+					if (!down.has(dependency)) {
+						down.add(dependency);
+						onChange({ dependency, state: "down", error });
+					}
+					return false;
+				}
+			}),
+		);
 
-	const checks = Object.fromEntries(
-		dependencies.map((dependency, index) => [dependency, results[index] ? "ok" : "unavailable"]),
-	) as HealthChecks;
-	return {
-		healthy: false,
-		body: {
-			error: `Dependency unavailable: ${failed.join(", ")}`,
-			status: "unavailable",
-			checks,
-		},
+		const failed = dependencies.filter((_dependency, index) => !results[index]);
+		if (failed.length === 0) {
+			return { healthy: true, body: { status: "ok", checks: { postgres: "ok", redis: "ok" } } };
+		}
+
+		const checks = Object.fromEntries(
+			dependencies.map((dependency, index) => [dependency, results[index] ? "ok" : "unavailable"]),
+		) as HealthChecks;
+		return {
+			healthy: false,
+			body: {
+				error: `Dependency unavailable: ${failed.join(", ")}`,
+				status: "unavailable",
+				checks,
+			},
+		};
 	};
 }

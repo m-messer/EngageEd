@@ -1,39 +1,29 @@
 import { createApp } from "./app";
 import { loadConfig } from "./config";
+import { createHealthCheck } from "./services/health";
 import { createPostgres } from "./services/postgres";
-import { createRedis } from "./services/redis";
+import { createRedisProbe } from "./services/redis";
+import { createShutdown } from "./shutdown";
 
 const config = loadConfig();
 const postgres = createPostgres(config.databaseUrl);
-const redis = createRedis(config.redisUrl);
+const redisProbe = createRedisProbe(config.redisUrl);
 
 const app = createApp({
-	health: {
-		probes: {
-			postgres: () => postgres.ping(),
-			redis: () => redis.ping(),
-		},
-	},
+	health: createHealthCheck({
+		postgres: () => postgres.ping(),
+		redis: () => redisProbe.ping(),
+	}),
 });
 
 const server = app.listen(config.port, () => {
 	console.log(`Server running at http://localhost:${config.port}`);
 });
 
-let shuttingDown = false;
-
-function shutdown(signal: NodeJS.Signals): void {
-	if (shuttingDown) {
-		return;
-	}
-	shuttingDown = true;
-	console.log(`${signal} received, shutting down`);
-	server.close(() => {
-		Promise.allSettled([postgres.close(), redis.close()]).then(() => process.exit(0));
-	});
-	// Idle keep-alive connections would otherwise hold the server open.
-	server.closeIdleConnections();
-}
+const shutdown = createShutdown({
+	server,
+	closeServices: () => Promise.allSettled([postgres.close(), redisProbe.close()]),
+});
 
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);

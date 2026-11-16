@@ -1,33 +1,22 @@
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Client, Pool } from "pg";
-import { loadConfig } from "../../../src/config";
 import { runMigrations } from "../../../src/db/migrate";
+import {
+	postgresAnswers,
+	resolveTestDatabaseUrl,
+	servicesRequired,
+} from "../../support/services";
 
 // Integration test: needs a Postgres it may create databases on. It uses
-// TEST_DATABASE_URL, else DATABASE_URL, else the compose stack's default, and
-// never touches the database in that URL: every run works in throwaway
-// databases that it creates and drops. With no server reachable the suite is
-// skipped, unless REQUIRE_TEST_DATABASE=1 (`npm run test:integration`).
-const serverUrl = process.env.TEST_DATABASE_URL ?? loadConfig().databaseUrl;
-const required = process.env.REQUIRE_TEST_DATABASE === "1";
-
-async function isReachable(url: string): Promise<boolean> {
-	const client = new Client({ connectionString: url, connectionTimeoutMillis: 1500 });
-	// A failed connection can also emit; without a listener that would throw.
-	client.on("error", () => undefined);
-	try {
-		await client.connect();
-		await client.query("select 1");
-		return true;
-	} catch {
-		return false;
-	} finally {
-		await client.end().catch(() => undefined);
-	}
-}
-
-const reachable = await isReachable(serverUrl);
+// TEST_DATABASE_URL if set; otherwise DATABASE_URL or the compose default,
+// but only when that points at localhost, because every run creates and
+// drops throwaway databases on that server (it never touches the database
+// named in the URL). Without a usable server the suite is skipped, unless
+// REQUIRE_TEST_SERVICES=1 (`npm run test:integration`), which fails instead.
+const resolved = resolveTestDatabaseUrl();
+const serverUrl = resolved.url ?? "";
+const reachable = resolved.url !== undefined && (await postgresAnswers(resolved.url));
 
 async function onServer<T>(run: (client: Client) => Promise<T>): Promise<T> {
 	const client = new Client({ connectionString: serverUrl });
@@ -55,9 +44,44 @@ const UNIQUE_VIOLATION = "23505";
 const FOREIGN_KEY_VIOLATION = "23503";
 const CHECK_VIOLATION = "23514";
 
-describe.runIf(required && !reachable)("migrations (database required)", () => {
+describe("resolveTestDatabaseUrl", () => {
+	it("uses TEST_DATABASE_URL as given, wherever it points", () => {
+		const url = "postgres://ci:ci@db.ci.internal:5432/ci";
+
+		expect(resolveTestDatabaseUrl({ TEST_DATABASE_URL: url })).toEqual({ url });
+	});
+
+	it("falls back to a DATABASE_URL on this machine", () => {
+		for (const host of ["localhost", "127.0.0.1", "[::1]"]) {
+			const url = `postgres://u:p@${host}:5432/app`;
+			expect(resolveTestDatabaseUrl({ DATABASE_URL: url })).toEqual({ url });
+		}
+	});
+
+	it("falls back to the compose default when nothing is set", () => {
+		expect(resolveTestDatabaseUrl({})).toEqual({
+			url: "postgres://engageed:engageed@localhost:5432/engageed",
+		});
+	});
+
+	it("refuses a DATABASE_URL on another host", () => {
+		const resolved = resolveTestDatabaseUrl({
+			DATABASE_URL: "postgres://app:hunter2@db.prod.internal:5432/app",
+		});
+
+		expect(resolved.url).toBeUndefined();
+		expect(resolved).toMatchObject({ reason: expect.stringContaining("db.prod.internal") });
+		expect(JSON.stringify(resolved)).not.toContain("hunter2");
+	});
+});
+
+describe.runIf(servicesRequired && !reachable)("migrations (database required)", () => {
 	it("can reach the test database", () => {
-		expect.fail("REQUIRE_TEST_DATABASE=1 but no Postgres answered at the configured URL");
+		expect.fail(
+			resolved.url === undefined
+				? `REQUIRE_TEST_SERVICES=1 but ${resolved.reason}`
+				: "REQUIRE_TEST_SERVICES=1 but no Postgres answered at the configured URL",
+		);
 	});
 });
 
@@ -80,8 +104,8 @@ describe.skipIf(!reachable)("migrations", () => {
 			"insert into users (email, password_hash, display_name) values ($1, 'hash', 'Name') returning id",
 			[email],
 		);
-	const addCollection = (ownerId: string) =>
-		one("insert into collections (owner_id, title) values ($1, 'Week 1') returning id", [ownerId]);
+	const addCollection = (ownerId: string, title = "Week 1") =>
+		one("insert into collections (owner_id, title) values ($1, $2) returning id", [ownerId, title]);
 	const addQuestion = (collectionId: string, position = 0) =>
 		one(
 			`insert into questions (collection_id, type, position, prompt, content)
@@ -93,23 +117,39 @@ describe.skipIf(!reachable)("migrations", () => {
 			"insert into sessions (owner_id, collection_id, join_code) values ($1, $2, $3) returning id",
 			[ownerId, collectionId, joinCode],
 		);
-	const addParticipant = (sessionId: string) =>
-		one("insert into participants (session_id, display_name) values ($1, 'Sam') returning id", [
+	const addParticipant = (sessionId: string, displayName = "Sam") =>
+		one("insert into participants (session_id, display_name) values ($1, $2) returning id", [
+			sessionId,
+			displayName,
+		]);
+	/** Takes collection_id from the session unless one is given. */
+	const addResponse = (
+		sessionId: string,
+		participantId: string,
+		questionId: string,
+		collectionId?: string,
+	) =>
+		one(
+			`insert into responses (session_id, collection_id, participant_id, question_id, answer)
+			 values ($1, coalesce($4, (select collection_id from sessions where id = $1)), $2, $3,
+			         '{"selected":[0]}')
+			 returning id`,
+			[sessionId, participantId, questionId, collectionId ?? null],
+		);
+	const endSession = (sessionId: string) =>
+		pool.query("update sessions set status = 'ended', ended_at = now() where id = $1", [sessionId]);
+	const openQuestion = (sessionId: string, questionId: string | null) =>
+		pool.query("update sessions set current_question_id = $1 where id = $2", [
+			questionId,
 			sessionId,
 		]);
-	const addResponse = (sessionId: string, participantId: string, questionId: string) =>
-		one(
-			`insert into responses (session_id, participant_id, question_id, answer)
-			 values ($1, $2, $3, '{"selected":[0]}') returning id`,
-			[sessionId, participantId, questionId],
-		);
 
 	/** An instructor with a one-question collection, a session, a participant and a response. */
 	async function addClassroom(tag: string) {
 		const userId = await addUser(`${tag}@example.org`);
 		const collectionId = await addCollection(userId);
 		const questionId = await addQuestion(collectionId);
-		const sessionId = await addSession(userId, collectionId, `CODE-${tag}`);
+		const sessionId = await addSession(userId, collectionId, `CODE${tag.toUpperCase()}`);
 		const participantId = await addParticipant(sessionId);
 		const responseId = await addResponse(sessionId, participantId, questionId);
 		return { userId, collectionId, questionId, sessionId, participantId, responseId };
@@ -186,13 +226,95 @@ describe.skipIf(!reachable)("migrations", () => {
 		});
 	});
 
-	it("rejects a second session with the same join code", async () => {
+	it("rejects a second session with the same join code while the first has not ended", async () => {
+		const { userId, collectionId, sessionId } = await addClassroom("a");
+		await expect(addSession(userId, collectionId, "CODEA")).rejects.toMatchObject({
+			code: UNIQUE_VIOLATION,
+			constraint: "sessions_join_code_not_ended_unique",
+		});
+
+		await pool.query("update sessions set status = 'live' where id = $1", [sessionId]);
+		await expect(addSession(userId, collectionId, "CODEA")).rejects.toMatchObject({
+			code: UNIQUE_VIOLATION,
+			constraint: "sessions_join_code_not_ended_unique",
+		});
+	});
+
+	it("lets a join code be reused once the session that had it has ended", async () => {
+		const { userId, collectionId, sessionId } = await addClassroom("a");
+		await endSession(sessionId);
+
+		const reused = await addSession(userId, collectionId, "CODEA");
+
+		// And the ended session cannot be brought back while the code is taken.
+		await expect(
+			pool.query("update sessions set status = 'live' where id = $1", [sessionId]),
+		).rejects.toMatchObject({ code: UNIQUE_VIOLATION });
+		await endSession(reused);
+		expect(await count("sessions")).toBe(2);
+	});
+
+	it("refuses a join code that is not upper-case", async () => {
 		const { userId, collectionId } = await addClassroom("a");
 
-		await expect(addSession(userId, collectionId, "CODE-a")).rejects.toMatchObject({
-			code: UNIQUE_VIOLATION,
-			constraint: "sessions_join_code_unique",
+		await expect(addSession(userId, collectionId, "abcd")).rejects.toMatchObject({
+			code: CHECK_VIOLATION,
+			constraint: "sessions_join_code_upper_case",
 		});
+		await expect(addSession(userId, collectionId, "AbCD")).rejects.toMatchObject({
+			code: CHECK_VIOLATION,
+			constraint: "sessions_join_code_upper_case",
+		});
+	});
+
+	it("refuses a join code shorter than 4 or longer than 12 characters", async () => {
+		const { userId, collectionId } = await addClassroom("a");
+
+		for (const code of ["ABC", "ABCDEFGHIJKLM"]) {
+			await expect(addSession(userId, collectionId, code), code).rejects.toMatchObject({
+				code: CHECK_VIOLATION,
+				constraint: "sessions_join_code_length",
+			});
+		}
+		await addSession(userId, collectionId, "ABCD");
+		await addSession(userId, collectionId, "ABCDEFGHIJKL");
+	});
+
+	it("bounds the length of emails, names and titles", async () => {
+		const userId = await addUser("ada@example.org");
+		const cases: [Promise<unknown>, string][] = [
+			[addUser(""), "users_email_length"],
+			[addUser(`${"a".repeat(309)}@example.org`), "users_email_length"],
+			[
+				pool.query("update users set display_name = '' where id = $1", [userId]),
+				"users_display_name_length",
+			],
+			[
+				pool.query("update users set display_name = $2 where id = $1", [userId, "n".repeat(81)]),
+				"users_display_name_length",
+			],
+			[addCollection(userId, ""), "collections_title_length"],
+			[addCollection(userId, "t".repeat(201)), "collections_title_length"],
+		];
+
+		for (const [attempt, constraint] of cases) {
+			await expect(attempt, constraint).rejects.toMatchObject({ code: CHECK_VIOLATION, constraint });
+		}
+		// The limits themselves are allowed, counted in characters, not bytes.
+		await addUser(`${"a".repeat(308)}@example.org`);
+		await addCollection(userId, "é".repeat(200));
+	});
+
+	it("bounds the length of a participant's display name", async () => {
+		const { sessionId } = await addClassroom("a");
+
+		for (const name of ["", "n".repeat(81)]) {
+			await expect(addParticipant(sessionId, name)).rejects.toMatchObject({
+				code: CHECK_VIOLATION,
+				constraint: "participants_display_name_length",
+			});
+		}
+		await addParticipant(sessionId, "n".repeat(80));
 	});
 
 	it("rejects a second response by one participant to one question", async () => {
@@ -208,8 +330,8 @@ describe.skipIf(!reachable)("migrations", () => {
 		const { sessionId, participantId, questionId } = await addClassroom("a");
 
 		await pool.query(
-			`insert into responses (session_id, participant_id, question_id, answer)
-			 values ($1, $2, $3, '{"selected":[1]}')
+			`insert into responses (session_id, collection_id, participant_id, question_id, answer)
+			 values ($1, (select collection_id from sessions where id = $1), $2, $3, '{"selected":[1]}')
 			 on conflict (session_id, question_id, participant_id)
 			 do update set answer = excluded.answer, updated_at = now()`,
 			[sessionId, participantId, questionId],
@@ -230,8 +352,12 @@ describe.skipIf(!reachable)("migrations", () => {
 	});
 
 	it("deletes everything an instructor owns with the instructor, and nothing else", async () => {
-		const { userId } = await addClassroom("a");
-		await addClassroom("b");
+		const { userId, sessionId, questionId } = await addClassroom("a");
+		// A question open in a live session, as during a class.
+		await pool.query("update sessions set status = 'live' where id = $1", [sessionId]);
+		await openQuestion(sessionId, questionId);
+		const b = await addClassroom("b");
+		await openQuestion(b.sessionId, b.questionId);
 
 		await pool.query("delete from users where id = $1", [userId]);
 
@@ -273,29 +399,75 @@ describe.skipIf(!reachable)("migrations", () => {
 			pool.query("delete from questions where id = $1", [questionId]),
 		).rejects.toMatchObject({
 			code: FOREIGN_KEY_VIOLATION,
-			constraint: "responses_question_id_questions_id_fk",
+			constraint: "responses_question_id_collection_id_questions_fk",
 		});
 	});
 
-	it("clears the open question of a session when that question is deleted", async () => {
+	it("refuses to delete the question that is open in a session until it is cleared", async () => {
 		const { collectionId, sessionId } = await addClassroom("a");
 		const unanswered = await addQuestion(collectionId, 1);
-		await pool.query("update sessions set current_question_id = $1 where id = $2", [
-			unanswered,
-			sessionId,
-		]);
+		await openQuestion(sessionId, unanswered);
 
+		await expect(
+			pool.query("delete from questions where id = $1", [unanswered]),
+		).rejects.toMatchObject({
+			code: FOREIGN_KEY_VIOLATION,
+			constraint: "sessions_current_question_id_collection_id_questions_fk",
+		});
+
+		await openQuestion(sessionId, null);
 		await pool.query("delete from questions where id = $1", [unanswered]);
+		expect(await count("questions")).toBe(1);
+	});
+
+	it("lets a session open a question of its own collection", async () => {
+		const { collectionId, sessionId } = await addClassroom("a");
+		const second = await addQuestion(collectionId, 1);
+
+		await openQuestion(sessionId, second);
 
 		const result = await pool.query("select current_question_id from sessions");
-		expect(result.rows).toEqual([{ current_question_id: null }]);
+		expect(result.rows).toEqual([{ current_question_id: second }]);
+	});
+
+	it("refuses a session's open question from another collection", async () => {
+		const a = await addClassroom("a");
+		const b = await addClassroom("b");
+		const otherOfMine = await addQuestion(await addCollection(a.userId, "Week 2"));
+
+		for (const questionId of [b.questionId, otherOfMine]) {
+			await expect(openQuestion(a.sessionId, questionId)).rejects.toMatchObject({
+				code: FOREIGN_KEY_VIOLATION,
+				constraint: "sessions_current_question_id_collection_id_questions_fk",
+			});
+		}
+	});
+
+	it("refuses a response to a question from another collection", async () => {
+		const a = await addClassroom("a");
+		const b = await addClassroom("b");
+
+		// With the session's own collection_id, the question does not match it.
+		await expect(
+			addResponse(a.sessionId, a.participantId, b.questionId),
+		).rejects.toMatchObject({
+			code: FOREIGN_KEY_VIOLATION,
+			constraint: "responses_question_id_collection_id_questions_fk",
+		});
+		// With the question's collection_id, the session does not match it.
+		await expect(
+			addResponse(a.sessionId, a.participantId, b.questionId, b.collectionId),
+		).rejects.toMatchObject({
+			code: FOREIGN_KEY_VIOLATION,
+			constraint: "responses_session_id_collection_id_sessions_fk",
+		});
 	});
 
 	it("refuses a session on another instructor's collection", async () => {
 		const a = await addClassroom("a");
 		const b = await addClassroom("b");
 
-		await expect(addSession(a.userId, b.collectionId, "CODE-x")).rejects.toMatchObject({
+		await expect(addSession(a.userId, b.collectionId, "CODEX")).rejects.toMatchObject({
 			code: FOREIGN_KEY_VIOLATION,
 			constraint: "sessions_collection_id_owner_id_collections_fk",
 		});

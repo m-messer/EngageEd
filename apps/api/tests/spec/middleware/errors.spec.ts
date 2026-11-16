@@ -1,0 +1,112 @@
+import { describe, expect, it, vi } from "vitest";
+import express from "express";
+import request from "supertest";
+import { errorHandler, notFound } from "../../../src/middleware/errors";
+
+/** An app whose only route fails with `error`, behind the two handlers. */
+function failingWith(error: unknown, log = vi.fn()) {
+	const app = express();
+	app.use(express.json({ limit: "10b" }));
+	app.post("/fail", () => {
+		throw error;
+	});
+	app.get("/fail", () => {
+		throw error;
+	});
+	app.get("/async", async () => {
+		await Promise.resolve();
+		throw error;
+	});
+	app.get("/late", (_req, res, next) => {
+		res.status(200).write("partial");
+		next(error);
+	});
+	app.use(notFound);
+	app.use(errorHandler({ log }));
+	return { app, log };
+}
+
+describe("notFound", () => {
+	it("answers with JSON 404", async () => {
+		const res = await request(failingWith(new Error("x")).app).get("/missing");
+
+		expect(res.status).toBe(404);
+		expect(res.body).toEqual({ error: "Not found" });
+	});
+});
+
+describe("errorHandler", () => {
+	it("turns a thrown error into a generic 500 and logs it", async () => {
+		const error = new Error("secret detail");
+		const { app, log } = failingWith(error);
+
+		const res = await request(app).get("/fail");
+
+		expect(res.status).toBe(500);
+		expect(res.body).toEqual({ error: "Internal server error" });
+		expect(res.text).not.toContain("secret detail");
+		expect(log).toHaveBeenCalledWith(error);
+	});
+
+	it("catches a rejected async handler", async () => {
+		const res = await request(failingWith(new Error("async")).app).get("/async");
+
+		expect(res.status).toBe(500);
+		expect(res.body).toEqual({ error: "Internal server error" });
+	});
+
+	it("treats a thrown non-Error value as a 500", async () => {
+		const res = await request(failingWith("just a string").app).get("/fail");
+
+		expect(res.status).toBe(500);
+		expect(res.body).toEqual({ error: "Internal server error" });
+	});
+
+	it("does not trust a status on an error that is not marked as exposed", async () => {
+		const error = Object.assign(new Error("db said no"), { status: 400 });
+
+		const res = await request(failingWith(error).app).get("/fail");
+
+		expect(res.status).toBe(500);
+	});
+
+	it("keeps the status of an exposed client error with a fixed message", async () => {
+		const error = Object.assign(new Error("internal wording"), { status: 403, expose: true });
+		const { app, log } = failingWith(error);
+
+		const res = await request(app).get("/fail");
+
+		expect(res.status).toBe(403);
+		expect(res.body).toEqual({ error: "Forbidden" });
+		expect(log).not.toHaveBeenCalled();
+	});
+
+	it("answers malformed JSON with 400 without logging", async () => {
+		const { app, log } = failingWith(new Error("unused"));
+
+		const res = await request(app).post("/fail").set("Content-Type", "application/json").send("{");
+
+		expect(res.status).toBe(400);
+		expect(res.body).toEqual({ error: "Malformed JSON body" });
+		expect(log).not.toHaveBeenCalled();
+	});
+
+	it("answers an oversized body with 413", async () => {
+		const res = await request(failingWith(new Error("unused")).app)
+			.post("/fail")
+			.send({ title: "far more than ten bytes" });
+
+		expect(res.status).toBe(413);
+		expect(res.body).toEqual({ error: "Request body too large" });
+	});
+
+	it("leaves a response that has already started to Express", async () => {
+		const { app, log } = failingWith(new Error("late"));
+
+		await request(app)
+			.get("/late")
+			.catch(() => undefined);
+
+		expect(log).not.toHaveBeenCalled();
+	});
+});

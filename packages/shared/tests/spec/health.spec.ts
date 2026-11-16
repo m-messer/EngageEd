@@ -1,19 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { errorResponseSchema } from "../../src/errors.js";
 import {
+	healthEndpointResponseSchema,
 	healthOkResponseSchema,
-	healthResponseSchema,
 	healthUnavailableResponseSchema,
 } from "../../src/health.js";
-
-describe("healthResponseSchema", () => {
-	it("accepts a healthy response", () => {
-		expect(healthResponseSchema.parse({ status: "ok" })).toEqual({ status: "ok" });
-	});
-
-	it("rejects any other status", () => {
-		expect(healthResponseSchema.safeParse({ status: "down" }).success).toBe(false);
-	});
-});
 
 describe("healthOkResponseSchema", () => {
 	it("accepts a response in which every dependency is ok", () => {
@@ -74,5 +65,37 @@ describe("healthUnavailableResponseSchema", () => {
 		};
 
 		expect(healthUnavailableResponseSchema.safeParse(body).success).toBe(false);
+	});
+});
+
+describe("healthEndpointResponseSchema", () => {
+	it("keeps the checks of a healthy response", () => {
+		const body = { status: "ok", checks: { postgres: "ok", redis: "ok" } };
+
+		expect(healthEndpointResponseSchema.parse(body)).toEqual(body);
+	});
+
+	it("accepts an unavailable response", () => {
+		const body = {
+			error: "Dependency unavailable: postgres",
+			status: "unavailable",
+			checks: { postgres: "unavailable", redis: "ok" },
+		};
+
+		expect(healthEndpointResponseSchema.parse(body)).toEqual(body);
+	});
+
+	it("rejects a bare ok status", () => {
+		expect(healthEndpointResponseSchema.safeParse({ status: "ok" }).success).toBe(false);
+	});
+
+	it("makes an unavailable response a valid error body", () => {
+		const body = {
+			error: "Dependency unavailable: redis",
+			status: "unavailable",
+			checks: { postgres: "ok", redis: "unavailable" },
+		};
+
+		expect(errorResponseSchema.safeParse(body).success).toBe(true);
 	});
 });

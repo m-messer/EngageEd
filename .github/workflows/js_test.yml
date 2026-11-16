@@ -34,7 +34,8 @@ jobs:
       run: node -e "require('@engageed/shared')"
 
   integration:
-    # Applies the migrations to a real Postgres and checks the tables and constraints.
+    # Applies the migrations to a real Postgres and checks the tables and
+    # constraints, and runs the health probes against real Postgres and Valkey.
 
     runs-on: ubuntu-latest
 
@@ -52,6 +53,15 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      valkey:
+        image: valkey/valkey:8.1.11-alpine3.24
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
 
     steps:
     - uses: actions/checkout@v4
@@ -65,3 +75,17 @@ jobs:
     - run: npm run test:integration
       env:
         TEST_DATABASE_URL: postgres://engageed:engageed@localhost:5432/engageed
+        TEST_REDIS_URL: redis://localhost:6379
+
+  compose:
+    # Validates the compose file and builds the three images, so neither the
+    # file nor a Containerfile can break unnoticed.
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Validate the compose file
+      run: docker compose -f deploy/compose/docker-compose.yml config -q
+    - name: Build the web, api and worker images
+      run: docker compose -f deploy/compose/docker-compose.yml build
