@@ -1,5 +1,5 @@
 {
-	"name": "engage-ed",
+	"name": "@engageed/web",
 	"private": true,
 	"type": "module",
 	"version": "0.0.0",
@@ -10,9 +10,10 @@
 		"build-only": "vite build",
 		"type-check": "vue-tsc --build --force",
 		"lint": "eslint . --fix",
-		"test": "vitest"
+		"test": "vitest run"
 	},
 	"dependencies": {
+		"@engageed/shared": "*",
 		"@fontsource/roboto": "5.2.5",
 		"@mdi/font": "7.4.47",
 		"axios": "^1.9.0",

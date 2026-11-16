@@ -1,0 +1,16 @@
+# Build from the repository root: docker build -f apps/web/Containerfile .
+FROM node:24.22.3-alpine3.24
+RUN npm install -g http-server@14.1.1
+WORKDIR /app
+COPY package.json package-lock.json /app/
+COPY packages/shared/package.json /app/packages/shared/
+COPY apps/api/package.json /app/apps/api/
+COPY apps/web/package.json /app/apps/web/
+RUN npm ci -w @engageed/shared -w @engageed/web
+COPY packages/shared /app/packages/shared
+COPY apps/web /app/apps/web
+RUN npm run build -w @engageed/shared -w @engageed/web
+USER node
+WORKDIR /app/apps/web
+EXPOSE 8080
+CMD [ "http-server", "dist" ]

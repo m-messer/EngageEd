@@ -14,28 +14,30 @@ TypeScript end to end. The reasons are in `docs/adr/`.
 
 ## Layout
 
-Today the apps live in `frontend/` and `backend/`. The target layout, reached by feature F1, is:
+npm workspaces. Paths marked *planned* do not exist yet.
 
 ```
-apps/web/          Vue app (was frontend/)
-apps/api/          Express + Socket.IO (was backend/)
-apps/worker/       BullMQ consumers
-packages/shared/   zod schemas, types, question-type registry
-deploy/compose/    docker-compose.yml: dev stack and single-box install
+apps/web/          Vue app
+apps/api/          Express + Socket.IO
+apps/worker/       BullMQ consumers (planned)
+packages/shared/   zod schemas, types, question-type registry (@engageed/shared)
+deploy/compose/    docker-compose.yml: dev stack and single-box install (planned)
 docs/adr/          decision records
-e2e/               Playwright tests
+e2e/               Playwright tests (planned)
 ```
-
-Use whichever paths exist on the branch you are on.
 
 ## Commands
 
-Run inside `frontend/` or `backend/` (after F1: from the repo root with npm workspaces).
+Run from the repo root.
 
-- `npm ci` — install
-- `npm test` — Vitest (`vitest run` in the backend; pass `-- --run` in the frontend to avoid watch mode)
-- `npm run lint`, `npm run type-check` — frontend
-- `npm run build`
+- `npm ci` — install every workspace
+- `npm test` — build `@engageed/shared`, then run Vitest in every workspace
+- `npm run type-check` — build `@engageed/shared`, then type-check every workspace
+- `npm run build` — build every workspace
+- `npm run <script> -w @engageed/api` (or `web`, `shared`) — one workspace
+- `docker build -f apps/api/Containerfile .` — images build from the repo root
+
+The apps import `@engageed/shared` from its `dist/`, so rebuild it (`npm run build:shared`) after changing a schema. `npm run lint -w @engageed/web` runs `eslint --fix` and the existing code is not lint-clean, so it rewrites most files. Do not run it as part of a feature.
 
 ## Conventions
 
@@ -48,6 +50,7 @@ Run inside `frontend/` or `backend/` (after F1: from the repo root with npm work
 - Errors go to the client as JSON `{ error: string }` with a proper status code. Never return 200 with an error body.
 - No secrets in the repo. Configuration comes from environment variables, with defaults that work under the compose stack.
 - Match the formatting of the file you are editing. Tests live in `tests/spec/` mirroring `src/`.
+- Add dependencies with `npm install <pkg> -w <workspace>` so the single root `package-lock.json` stays in step.
 - One feature per branch (`feat/<slug>`), merged by pull request. Do not commit to `main`.
 
 ## Sub-agents
