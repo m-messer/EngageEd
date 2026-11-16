@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import request from "supertest";
+import { healthResponseSchema } from "@engageed/shared";
 import app from "../../src/app";
 
 describe("app", () => {
@@ -15,5 +16,6 @@ describe("app", () => {
 
 		expect(res.status).toBe(200);
 		expect(res.body).toEqual({ status: "ok" });
+		expect(healthResponseSchema.safeParse(res.body).success).toBe(true);
 	});
 });

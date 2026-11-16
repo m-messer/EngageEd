@@ -1,5 +1,4 @@
-# This workflow will do a clean installation of node dependencies, cache/restore them, build the source code and run tests across different versions of node
-# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-nodejs
+# Installs the npm workspaces, then type-checks, tests and builds every package across the supported versions of node.
 
 name: CI Test Framework
 
@@ -10,12 +9,9 @@ on:
     branches: [ "main" ]
 
 jobs:
-  backend_test:
+  test:
 
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ./backend
 
     strategy:
       matrix:
@@ -29,31 +25,7 @@ jobs:
       with:
         node-version: ${{ matrix.node-version }}
         cache: 'npm'
-        cache-dependency-path: '**/package-lock.json' # THIS PATTERN did the trick for me.
     - run: npm ci
-  # - run: npm run build --if-present
+    - run: npm run type-check
     - run: npm run test
-
-  frontend_test:
-
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ./frontend
-
-    strategy:
-      matrix:
-        node-version: [22.x, 24.x]
-        # See supported Node.js release schedule at https://nodejs.org/en/about/releases/
-
-    steps:
-    - uses: actions/checkout@v4
-    - name: Use Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@v4
-      with:
-        node-version: ${{ matrix.node-version }}
-        cache: 'npm'
-        cache-dependency-path: '**/package-lock.json' # THIS PATTERN did the trick for me.
-    - run: npm ci
-    # - run: npm run build --if-present
-    - run: npm run test
+    - run: npm run build
