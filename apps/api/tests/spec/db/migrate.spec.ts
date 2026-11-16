@@ -282,23 +282,25 @@ describe.skipIf(!reachable)("migrations", () => {
 
 	it("bounds the length of emails, names and titles", async () => {
 		const userId = await addUser("ada@example.org");
-		const cases: [Promise<unknown>, string][] = [
-			[addUser(""), "users_email_length"],
-			[addUser(`${"a".repeat(309)}@example.org`), "users_email_length"],
+		// Thunks, so each insert starts only when it is awaited: a rejection
+		// created up front would be unhandled until its turn came.
+		const cases: [() => Promise<unknown>, string][] = [
+			[() => addUser(""), "users_email_length"],
+			[() => addUser(`${"a".repeat(309)}@example.org`), "users_email_length"],
 			[
-				pool.query("update users set display_name = '' where id = $1", [userId]),
+				() => pool.query("update users set display_name = '' where id = $1", [userId]),
 				"users_display_name_length",
 			],
 			[
-				pool.query("update users set display_name = $2 where id = $1", [userId, "n".repeat(81)]),
+				() => pool.query("update users set display_name = $2 where id = $1", [userId, "n".repeat(81)]),
 				"users_display_name_length",
 			],
-			[addCollection(userId, ""), "collections_title_length"],
-			[addCollection(userId, "t".repeat(201)), "collections_title_length"],
+			[() => addCollection(userId, ""), "collections_title_length"],
+			[() => addCollection(userId, "t".repeat(201)), "collections_title_length"],
 		];
 
 		for (const [attempt, constraint] of cases) {
-			await expect(attempt, constraint).rejects.toMatchObject({ code: CHECK_VIOLATION, constraint });
+			await expect(attempt(), constraint).rejects.toMatchObject({ code: CHECK_VIOLATION, constraint });
 		}
 		// The limits themselves are allowed, counted in characters, not bytes.
 		await addUser(`${"a".repeat(308)}@example.org`);

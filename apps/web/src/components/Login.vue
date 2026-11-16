@@ -1,43 +1,44 @@
 <script setup lang="ts">
 import router from "@/router";
-import {validateFieldPresent, validateEmail} from "@/validators/LoginRegisterValidator.ts";
-import axios from "axios";
+import {INSTRUCTOR_HOME_PATH, safeRedirect} from "@/router/guard";
+import {errorMessage as toErrorMessage, login as loginRequest} from "@/api/auth";
+import {setUser} from "@/stores/auth";
+import {emailRule, loginPasswordRule} from "@/validators/LoginRegisterValidator.ts";
+import {loginRequestSchema} from "@engageed/shared";
 import {ref} from "vue";
 
-const email = defineModel("email");
-const password = defineModel("password");
-const errorMessage = defineModel("errorMessage")
+const email = defineModel<string>("email");
+const password = defineModel<string>("password");
 
+const errorMessage = ref("")
 const loading = ref(false)
 
-const emailRules = [(value: string) => validateFieldPresent(value), (value: string) => validateEmail(value)];
-const passwordRules = [(value: string) => validateFieldPresent(value, "You must enter your password.")];
+const emailRules = [emailRule];
+const passwordRules = [loginPasswordRule];
 
 async function login() {
-	if (!validateEmail(email.value) || !validateFieldPresent(password.value)) {
-		return;
-	}
+  if (loading.value) {
+    return;
+  }
+  errorMessage.value = "";
+
+  if (emailRule(email.value) !== true || loginPasswordRule(password.value) !== true) {
+    return;
+  }
 
   loading.value = true;
-
-  // TODO: ADD API STRING
-  await axios.postForm("TO_ADD_API", {
-    email: email.value,
-    password: password.value,
-  }).then(async (response) => {
-    if (response.data.login !== true) {
-      errorMessage.value = response.data.login
-      loading.value = false
-      return
-    }
-    loading.value = false
-    await router.push("/EducatorHome");
-  }).catch((error) => {
-    console.error("Error while attempting to login:", error)
-    errorMessage.value = "Cannot connect to server, please try again later."
-    loading.value = false
-  })
-
+  try {
+    const user = await loginRequest(loginRequestSchema.parse({
+      email: email.value,
+      password: password.value,
+    }));
+    setUser(user);
+    await router.push(safeRedirect(router.currentRoute.value.query.redirect) ?? INSTRUCTOR_HOME_PATH);
+  } catch (error) {
+    errorMessage.value = toErrorMessage(error);
+  } finally {
+    loading.value = false;
+  }
 };
 </script>
 
@@ -47,6 +48,8 @@ async function login() {
       id="email"
       v-model="email"
       label="Email"
+      type="email"
+      autocomplete="email"
       :rules="emailRules"
       class="ma-4"
       required
@@ -57,15 +60,17 @@ async function login() {
       label="Password"
       :rules="passwordRules"
       type="password"
+      autocomplete="current-password"
       class="ma-4"
       required
       ></v-text-field>
-    <v-alert v-if="errorMessage" type="error" class="mb-4">{{errorMessage}}</v-alert>
+    <v-alert v-if="errorMessage" id="login-error" type="error" class="mb-4">{{errorMessage}}</v-alert>
     <v-btn
         type="submit"
-         id="register-submit"
-         :loading="loading"
-         block>
+        id="login-submit"
+        :loading="loading"
+        size="large"
+        block>
       Login
     </v-btn>
   </v-form>

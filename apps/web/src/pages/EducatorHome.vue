@@ -1,12 +1,56 @@
 <script setup lang="ts">
+import router from "@/router";
+import {SIGN_IN_PATH} from "@/router/guard";
+import {errorMessage as toErrorMessage} from "@/api/auth";
+import {signOut, useAuth} from "@/stores/auth";
+import {ref} from "vue";
 
+definePage({ meta: { requiresAuth: true } });
+
+const { user } = useAuth();
+
+const loggingOut = ref(false)
+const logoutError = ref("")
+
+async function logOut() {
+  if (loggingOut.value) {
+    return
+  }
+  loggingOut.value = true
+  logoutError.value = ""
+  try {
+    await signOut()
+    await router.replace(SIGN_IN_PATH)
+  } catch (error) {
+    logoutError.value = toErrorMessage(error)
+  } finally {
+    loggingOut.value = false
+  }
+}
 </script>
 
 <template>
-<!-- TODO: Create Educator Home Page -->
-  <h1>Educator Home</h1>
+  <v-toolbar tag="header" color="primary" density="comfortable">
+    <v-toolbar-title tag="span" class="flex-0-0">EngageEd</v-toolbar-title>
+    <v-spacer></v-spacer>
+    <span id="educator-name" class="educator-name text-body-1 text-truncate me-3">{{ user?.displayName }}</span>
+    <v-btn
+      id="logout-btn"
+      class="me-2"
+      variant="outlined"
+      :loading="loggingOut"
+      @click="logOut"
+    >Log out</v-btn>
+  </v-toolbar>
+  <v-container max-width="900">
+    <v-alert v-if="logoutError" id="logout-error" type="error" class="mb-4">{{ logoutError }}</v-alert>
+    <!-- TODO (F4): collections and sessions -->
+    <h1 class="text-h4">Educator Home</h1>
+  </v-container>
 </template>
 
 <style scoped>
-
+.educator-name {
+  min-width: 0;
+}
 </style>

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import express from "express";
 import request from "supertest";
-import { errorHandler, notFound } from "../../../src/middleware/errors";
+import { ApiError, errorHandler, notFound } from "../../../src/middleware/errors";
+import { DependencyUnavailableError } from "../../../src/services/errors";
 
 /** An app whose only route fails with `error`, behind the two handlers. */
 function failingWith(error: unknown, log = vi.fn()) {
@@ -108,5 +109,30 @@ describe("errorHandler", () => {
 			.catch(() => undefined);
 
 		expect(log).not.toHaveBeenCalled();
+	});
+});
+
+describe("errorHandler with expected failures", () => {
+	it("sends an ApiError's status, message and headers as they are", async () => {
+		const { app, log } = failingWith(new ApiError(429, "Too many attempts.", { "Retry-After": "30" }));
+
+		const res = await request(app).get("/async");
+
+		expect(res.status).toBe(429);
+		expect(res.body).toEqual({ error: "Too many attempts." });
+		expect(res.headers["retry-after"]).toBe("30");
+		expect(log).not.toHaveBeenCalled();
+	});
+
+	it("turns an unavailable dependency into a generic 503 and logs the cause", async () => {
+		const cause = new Error("connect ECONNREFUSED 10.0.0.7:6379");
+		const { app, log } = failingWith(new DependencyUnavailableError("valkey", cause));
+
+		const res = await request(app).get("/fail");
+
+		expect(res.status).toBe(503);
+		expect(res.body).toEqual({ error: "Service temporarily unavailable. Try again shortly." });
+		expect(res.text).not.toContain("10.0.0.7");
+		expect(log).toHaveBeenCalledWith(expect.objectContaining({ cause }));
 	});
 });

@@ -7,11 +7,14 @@
 // Composables
 import { createRouter, createWebHistory } from "vue-router/auto";
 import { routes } from "vue-router/auto-routes";
+import { installAuthGuard } from "./guard";
 
 const router = createRouter({
 	history: createWebHistory(import.meta.env.BASE_URL),
 	routes,
 });
+
+installAuthGuard(router);
 
 // Workaround for https://github.com/vitejs/vite/issues/11804
 router.onError((err, to) => {

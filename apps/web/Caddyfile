@@ -1,0 +1,51 @@
+# Serves the built SPA and proxies the API, so the browser sees one origin and
+# the session cookie stays first-party. API_UPSTREAM is the API's base URL
+# (compose sets http://api:3000). Caddy resolves it per request, so the web
+# container starts even while the API is down, and answers 502 for /api then.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:8080 {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+		-Server
+	}
+
+	# API and Socket.IO (WebSocket upgrades are proxied automatically). Caddy
+	# keeps the client's Host and sets X-Forwarded-For/-Proto/-Host. If the
+	# upstream is unreachable this answers 502 itself; it never falls through
+	# to index.html.
+	@api path /api /api/* /socket.io /socket.io/*
+	handle @api {
+		reverse_proxy {$API_UPSTREAM:http://api:3000}
+	}
+
+	# Vite's content-hashed build output: cache for a year. A missing file is a
+	# 404, not index.html, so a stale chunk name never caches the SPA shell.
+	# (Caddy runs `respond` before `file_server` whatever the order here, hence
+	# the explicit @missing matcher.)
+	handle /assets/* {
+		root * /srv
+		@exists file
+		@missing not file
+		header @exists Cache-Control "public, max-age=31536000, immutable"
+		respond @missing 404
+		file_server
+	}
+
+	# Everything else: real files, else the SPA shell so deep links and refreshes
+	# work. Always revalidated, so a deploy is picked up on the next load.
+	handle {
+		root * /srv
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

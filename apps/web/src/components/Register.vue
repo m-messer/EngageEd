@@ -1,40 +1,64 @@
 <script setup lang="ts">
 import {
-  validateEmail, validateEmailIsAvailable, validateFieldMatch,
+  displayNameRule,
+  emailRule,
+  newPasswordRule,
+  PASSWORD_HINT,
+  validateFieldMatch,
   validateFieldPresent,
-  validatePasswordRequirement
 } from "@/validators/LoginRegisterValidator.ts";
-import {ref} from "vue";
-import axios from "axios";
+import {errorMessage as toErrorMessage, errorStatus, register as registerRequest} from "@/api/auth";
+import {registerRequestSchema} from "@engageed/shared";
+import {ref, watch} from "vue";
 
-const email = defineModel("email");
-const confirmEmail = defineModel("confirmEmail");
-const password = defineModel("password");
-const confirmPassword = defineModel("confirmPassword");
-const errorMessage = defineModel("errorMessage")
+const displayName = defineModel<string>("displayName");
+const email = defineModel<string>("email");
+const confirmEmail = defineModel<string>("confirmEmail");
+const password = defineModel<string>("password");
+const confirmPassword = defineModel<string>("confirmPassword");
 
+const errorMessage = ref("")
 const loading = ref(false)
-const emailAvailableError = ref(<string[]>[])
+// Set from a 409 on submit; cleared as soon as the email changes.
+const emailServerError = ref(<string[]>[])
+const emailField = ref<{ focus: () => void } | null>(null)
 
 const emit = defineEmits(["registered"]);
 
-const emailRules = [(value: string) => validateFieldPresent(value), (value: string) => validateEmail(value)]
-const passwordRules = [(value: string) => validateFieldPresent(value, "You must enter a password."),
-  (value: string) => validatePasswordRequirement(value)]
+watch(email, () => {
+  emailServerError.value = []
+})
 
-const confirmEmailRules = [(value: string) => validateFieldPresent(value, "You must confirm your email."),
-  (confirmEmailValue: string) => validateFieldMatch((email.value as String).toLowerCase(), confirmEmailValue.toLowerCase(), "Your email does not match.")]
-const confirmPasswordRules = [(value: string) => validateFieldPresent(value, "You must confirm your password."),
-  (confirmPasswordValue: string) => validateFieldMatch(password.value, confirmPasswordValue, "Your password does not match.")]
+const normaliseEmail = (value: unknown) => String(value ?? "").trim().toLowerCase()
+
+const displayNameRules = [displayNameRule]
+const emailRules = [emailRule]
+const passwordRules = [newPasswordRule]
+
+const confirmEmailRules = [(value: unknown) => validateFieldPresent(value, "You must confirm your email."),
+  (confirmEmailValue: unknown) => validateFieldMatch(normaliseEmail(email.value), normaliseEmail(confirmEmailValue), "Your email does not match.")]
+const confirmPasswordRules = [(value: unknown) => validateFieldPresent(value, "You must confirm your password."),
+  (confirmPasswordValue: unknown) => validateFieldMatch(password.value, confirmPasswordValue, "Your password does not match.")]
+
+function passes(rules: Array<(value: unknown) => true | string>, value: unknown) {
+  return rules.every(rule => rule(value) === true)
+}
 
 async function register() {
-  const emailErrors = emailRules.map(rule => rule(email.value as string)).filter(result => result !== true)
-  const confirmEmailErrors = confirmEmailRules.map(rule => rule(confirmEmail.value as string)).filter(result => result !== true)
-  const passwordErrors = passwordRules.map(rule => rule(password.value as string)).filter(result => result !== true)
-  const confirmPasswordErrors = confirmPasswordRules.map(rule => rule(confirmPassword.value as string)).filter(result => result !== true)
-  const allErrors = [...emailErrors, ...confirmEmailErrors, ...passwordErrors, ...confirmPasswordErrors]
+  if (loading.value) {
+    return
+  }
+  errorMessage.value = ""
 
-  if (allErrors.length > 0) {
+  const valid = [
+    passes(displayNameRules, displayName.value),
+    passes(emailRules, email.value),
+    passes(confirmEmailRules, confirmEmail.value),
+    passes(passwordRules, password.value),
+    passes(confirmPasswordRules, confirmPassword.value),
+  ].every(Boolean)
+
+  if (!valid) {
     return
   }
 
@@ -43,33 +67,23 @@ async function register() {
 }
 
 async function registerUser() {
-
-  // TODO: ADD API STRING
-  await axios.postForm("TO_ADD_API", {
+  try {
+    // Only these three fields go to the API; the confirm fields are a client-side check.
+    await registerRequest(registerRequestSchema.parse({
       email: email.value,
-      confirmEmail: confirmEmail.value,
+      displayName: displayName.value,
       password: password.value,
-      confirmPassword: confirmPassword.value
-    }).then((response) => {
-      if (response.data.registered !== true) {
-        errorMessage.value = response.data.registered
-        loading.value = false
-        return
-      }
-      loading.value = false
-      emit("registered");
-    }).catch((error) => {
-      console.error("Error registering:", error)
-      errorMessage.value = "Cannot connect to server, please try again later."
-      loading.value = false
-    })
-}
-
-async function checkIfEmailAvailable() {
-  const response = await validateEmailIsAvailable(email.value as string)
-
-  if (response !== true){
-    emailAvailableError.value.push(response as string)
+    }))
+    emit("registered");
+  } catch (error) {
+    if (errorStatus(error) === 409) {
+      emailServerError.value = [toErrorMessage(error)]
+      emailField.value?.focus()
+    } else {
+      errorMessage.value = toErrorMessage(error)
+    }
+  } finally {
+    loading.value = false
   }
 }
 
@@ -81,12 +95,23 @@ async function checkIfEmailAvailable() {
       @submit.stop.prevent="register"
   >
     <v-text-field
+        id="display-name"
+        v-model="displayName"
+        label="Your name"
+        autocomplete="name"
+        :rules="displayNameRules"
+        class="ma-4"
+        required
+    ></v-text-field>
+    <v-text-field
         id="email"
+        ref="emailField"
         v-model="email"
         label="Email"
+        type="email"
+        autocomplete="email"
         :rules="emailRules"
-        :error-messages="emailAvailableError"
-        @blur="checkIfEmailAvailable"
+        :error-messages="emailServerError"
         class="ma-4"
         required
     ></v-text-field>
@@ -94,17 +119,21 @@ async function checkIfEmailAvailable() {
         id="confirm-email"
         v-model="confirmEmail"
         label="Confirm Email"
+        type="email"
+        autocomplete="email"
         :rules="confirmEmailRules"
         class="ma-4"
         required
     ></v-text-field>
+    <p id="password-requirements" class="text-body-2 mx-4 mb-2">{{ PASSWORD_HINT }}</p>
     <v-text-field
         id="password"
         v-model="password"
         label="New Password"
         type="password"
+        autocomplete="new-password"
         :rules="passwordRules"
-        class="ma-4"
+        class="ma-4 mt-0"
         required
     ></v-text-field>
     <v-text-field
@@ -112,15 +141,17 @@ async function checkIfEmailAvailable() {
         v-model="confirmPassword"
         label="Confirm Password"
         type="password"
+        autocomplete="new-password"
         :rules="confirmPasswordRules"
         class="ma-4"
         required
     ></v-text-field>
-    <v-alert v-if="errorMessage" type="error" class="mb-4">{{errorMessage}}</v-alert>
+    <v-alert v-if="errorMessage" id="register-error" type="error" class="mb-4">{{errorMessage}}</v-alert>
     <v-btn
         id="register-submit"
         type="submit"
         :loading="loading"
+        size="large"
         block>
       Register
     </v-btn>
