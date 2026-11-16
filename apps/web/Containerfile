@@ -6,6 +6,7 @@ COPY package.json package-lock.json /app/
 COPY packages/shared/package.json /app/packages/shared/
 COPY apps/api/package.json /app/apps/api/
 COPY apps/web/package.json /app/apps/web/
+COPY apps/worker/package.json /app/apps/worker/
 RUN npm ci -w @engageed/shared -w @engageed/web
 COPY packages/shared /app/packages/shared
 COPY apps/web /app/apps/web

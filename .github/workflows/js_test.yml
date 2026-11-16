@@ -32,3 +32,36 @@ jobs:
     - name: Load the shared package from the built API
       working-directory: ./apps/api
       run: node -e "require('@engageed/shared')"
+
+  integration:
+    # Applies the migrations to a real Postgres and checks the tables and constraints.
+
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16.16-alpine3.24
+        env:
+          POSTGRES_USER: engageed
+          POSTGRES_PASSWORD: engageed
+          POSTGRES_DB: engageed
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U engageed -d engageed"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Use Node.js 24.x
+      uses: actions/setup-node@v4
+      with:
+        node-version: 24.x
+        cache: 'npm'
+    - run: npm ci
+    - run: npm run build:shared
+    - run: npm run test:integration
+      env:
+        TEST_DATABASE_URL: postgres://engageed:engageed@localhost:5432/engageed

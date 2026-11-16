@@ -1,0 +1,123 @@
+# EngageEd dev stack and single-box install. Run from the repository root:
+#
+#   docker compose -f deploy/compose/docker-compose.yml up --build
+#
+# Every setting has a default that works as it is. To change one, export the
+# variable or copy .env.example to .env in this directory. The default
+# credentials are for development only: set POSTGRES_PASSWORD before putting
+# real data in.
+
+name: engageed
+
+x-api-build: &api-build
+  context: ../..
+  dockerfile: apps/api/Containerfile
+
+x-backend-environment: &backend-environment
+  DATABASE_URL: postgres://${POSTGRES_USER:-engageed}:${POSTGRES_PASSWORD:-engageed}@postgres:5432/${POSTGRES_DB:-engageed}
+  REDIS_URL: redis://valkey:6379
+
+services:
+  web:
+    build:
+      context: ../..
+      dockerfile: apps/web/Containerfile
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  api:
+    build: *api-build
+    environment:
+      <<: *backend-environment
+      PORT: "3000"
+    # For more than one replica give a range with a port for each, for example
+    # API_PORT=3000-3001 with --scale api=2.
+    ports:
+      - "${API_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    # Process liveness only: /health itself answers 503 while Postgres or
+    # Valkey is away, and the API recovers from that without a restart.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  # One-shot: applies the database migrations, then exits. The API waits for
+  # it, so replicas that start together never migrate at the same time.
+  migrate:
+    build: *api-build
+    command: ["node", "dist/migrate.js"]
+    environment:
+      <<: *backend-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: apps/worker/Containerfile
+    environment:
+      <<: *backend-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16.16-alpine3.24
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-engageed}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-engageed}
+      POSTGRES_DB: ${POSTGRES_DB:-engageed}
+    # Published on the loopback interface only, for tools and tests on the host.
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    # Over TCP on purpose: the image's first-run setup server listens on the
+    # socket only, so this stays unhealthy until the real server is up.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  valkey:
+    image: valkey/valkey:8.1.11-alpine3.24
+    ports:
+      - "127.0.0.1:${VALKEY_PORT:-6379}:6379"
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  valkey-data:

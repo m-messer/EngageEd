@@ -1,15 +1,33 @@
 import express, { type Request, type Response } from "express";
-import type { HealthResponse } from "@engageed/shared";
+import type { HealthOkResponse, HealthUnavailableResponse } from "@engageed/shared";
+import { checkHealth, type HealthOptions, type HealthProbes } from "./services/health";
 
-// Tutorial for express: https://dev.to/wizdomtek/typescript-express-building-robust-apis-with-nodejs-1fln
-const app = express();
+export type AppDependencies = {
+	health: {
+		probes: HealthProbes;
+		options?: HealthOptions;
+	};
+};
 
-app.get("/", (req: Request, res: Response) => {
-	res.send("Hello, TypeScript Express!");
-});
+/**
+ * Builds the Express app around the services it is given. Importing this
+ * module opens no connections, so tests can pass in fakes.
+ */
+export function createApp({ health }: AppDependencies) {
+	// Tutorial for express: https://dev.to/wizdomtek/typescript-express-building-robust-apis-with-nodejs-1fln
+	const app = express();
 
-app.get("/health", (req: Request, res: Response<HealthResponse>) => {
-	res.json({ status: "ok" });
-});
+	app.get("/", (req: Request, res: Response) => {
+		res.send("Hello, TypeScript Express!");
+	});
 
-export default app;
+	app.get(
+		"/health",
+		async (req: Request, res: Response<HealthOkResponse | HealthUnavailableResponse>) => {
+			const report = await checkHealth(health.probes, health.options);
+			res.status(report.healthy ? 200 : 503).json(report.body);
+		},
+	);
+
+	return app;
+}
