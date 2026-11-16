@@ -7,7 +7,74 @@ describe("loadConfig", () => {
 			port: 3000,
 			databaseUrl: "postgres://engageed:engageed@localhost:5432/engageed",
 			redisUrl: "redis://localhost:6379",
+			trustProxy: false,
+			cookieSecure: false,
+			sessionTtlSeconds: 604_800,
+			rateLimits: {
+				loginMaxFailures: 5,
+				loginMaxFailuresPerIp: 50,
+				loginWindowSeconds: 900,
+				registerMaxPerIp: 20,
+				registerWindowSeconds: 3600,
+			},
 		});
+	});
+
+	it("reads the auth settings from the environment", () => {
+		const config = loadConfig({
+			TRUST_PROXY: "1",
+			COOKIE_SECURE: "true",
+			SESSION_TTL_SECONDS: "3600",
+			LOGIN_MAX_FAILURES: "3",
+			LOGIN_MAX_FAILURES_PER_IP: "30",
+			LOGIN_WINDOW_SECONDS: "600",
+			REGISTER_MAX_PER_IP: "4",
+			REGISTER_WINDOW_SECONDS: "120",
+		});
+
+		expect(config).toMatchObject({
+			trustProxy: 1,
+			cookieSecure: true,
+			sessionTtlSeconds: 3600,
+			rateLimits: {
+				loginMaxFailures: 3,
+				loginMaxFailuresPerIp: 30,
+				loginWindowSeconds: 600,
+				registerMaxPerIp: 4,
+				registerWindowSeconds: 120,
+			},
+		});
+	});
+
+	it("treats an empty variable as unset", () => {
+		expect(loadConfig({ COOKIE_SECURE: "", LOGIN_MAX_FAILURES: "" })).toMatchObject({
+			cookieSecure: false,
+			rateLimits: { loginMaxFailures: 5 },
+		});
+	});
+
+	it("reads COOKIE_SECURE strictly, so 'false' is false", () => {
+		expect(loadConfig({ COOKIE_SECURE: "false" }).cookieSecure).toBe(false);
+		expect(loadConfig({ COOKIE_SECURE: "0" }).cookieSecure).toBe(false);
+		expect(loadConfig({ COOKIE_SECURE: "1" }).cookieSecure).toBe(true);
+		expect(() => loadConfig({ COOKIE_SECURE: "yes" })).toThrow("Invalid environment variables: COOKIE_SECURE");
+	});
+
+	it("reads TRUST_PROXY as off, a hop count or a list of addresses", () => {
+		expect(loadConfig({ TRUST_PROXY: "false" }).trustProxy).toBe(false);
+		expect(loadConfig({ TRUST_PROXY: "0" }).trustProxy).toBe(false);
+		expect(loadConfig({ TRUST_PROXY: "2" }).trustProxy).toBe(2);
+		expect(loadConfig({ TRUST_PROXY: "loopback, 10.0.0.0/8" }).trustProxy).toBe("loopback, 10.0.0.0/8");
+	});
+
+	it("refuses TRUST_PROXY=true, which would let any client choose its address", () => {
+		expect(() => loadConfig({ TRUST_PROXY: "true" })).toThrow("Invalid environment variables: TRUST_PROXY");
+	});
+
+	it("refuses a rate limit of zero", () => {
+		expect(() => loadConfig({ LOGIN_MAX_FAILURES: "0" })).toThrow(
+			"Invalid environment variables: LOGIN_MAX_FAILURES",
+		);
 	});
 
 	it("reads the values from the environment", () => {
@@ -17,7 +84,7 @@ describe("loadConfig", () => {
 			REDIS_URL: "redis://valkey:6379",
 		});
 
-		expect(config).toEqual({
+		expect(config).toMatchObject({
 			port: 4000,
 			databaseUrl: "postgres://app:pw@postgres:5432/app",
 			redisUrl: "redis://valkey:6379",

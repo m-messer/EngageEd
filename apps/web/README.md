@@ -41,7 +41,7 @@ This section covers how to start the development server and build your project f
 
 ### Starting the Development Server
 
-To start the development server with hot-reload, run the following command. The server will be accessible at [http://localhost:3000](http://localhost:3000):
+To start the development server with hot-reload, run the following command. The server will be accessible at [http://localhost:5173](http://localhost:5173). It proxies `/api` and `/socket.io` to the API at `http://localhost:3000`; set `API_PROXY_TARGET` to point it elsewhere:
 
 ```bash
 yarn dev

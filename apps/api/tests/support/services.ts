@@ -1,7 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { createServer, type Server, type Socket } from "node:net";
 import { Client } from "pg";
 import { Redis } from "ioredis";
 import { loadConfig } from "../../src/config";
+import { runMigrations } from "../../src/db/migrate";
 
 /**
  * Integration tests run against real services when they answer and are
@@ -113,5 +115,32 @@ export async function silentServer(): Promise<{ port: number; close: () => Promi
 				}
 				server.close(() => resolve());
 			}),
+	};
+}
+
+/**
+ * Creates a throwaway database on the test Postgres server (`serverUrl`, from
+ * `resolveTestDatabaseUrl`) with every migration applied. Drop it with `drop`.
+ */
+export async function createMigratedTestDatabase(
+	serverUrl: string,
+): Promise<{ url: string; drop: () => Promise<void> }> {
+	const onServer = async (sql: string) => {
+		const client = new Client({ connectionString: serverUrl });
+		await client.connect();
+		try {
+			await client.query(sql);
+		} finally {
+			await client.end();
+		}
+	};
+	const name = `engageed_test_${randomBytes(6).toString("hex")}`;
+	await onServer(`create database ${name}`);
+	const url = new URL(serverUrl);
+	url.pathname = `/${name}`;
+	await runMigrations(url.toString());
+	return {
+		url: url.toString(),
+		drop: () => onServer(`drop database if exists ${name} with (force)`),
 	};
 }

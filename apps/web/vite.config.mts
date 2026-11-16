@@ -10,6 +10,22 @@ import VueRouter from "unplugin-vue-router/vite";
 import { defineConfig } from "vitest/config";
 import Vuetify, { transformAssetUrls } from "vite-plugin-vuetify";
 
+// The API the dev server proxies to, so the session cookie is same-origin in
+// development. Override with API_PROXY_TARGET, e.g. when the API runs elsewhere.
+const apiProxyTarget = process.env.API_PROXY_TARGET ?? "http://localhost:3000";
+
+const apiProxy = {
+	"/api": {
+		target: apiProxyTarget,
+		xfwd: true,
+	},
+	"/socket.io": {
+		target: apiProxyTarget,
+		ws: true,
+		xfwd: true,
+	},
+};
+
 // https://vitejs.dev/config/
 export default defineConfig({
 	plugins: [
@@ -58,7 +74,13 @@ export default defineConfig({
 		extensions: [".js", ".json", ".jsx", ".mjs", ".ts", ".tsx", ".vue"],
 	},
 	server: {
-		port: 3000,
+		// 3000 is the API's port.
+		port: 5173,
+		strictPort: true,
+		proxy: apiProxy,
+	},
+	preview: {
+		proxy: apiProxy,
 	},
 	css: {
 		preprocessorOptions: {
@@ -73,6 +95,8 @@ export default defineConfig({
 	test: {
 		setupFiles: ['./vitest.setup.ts'],
 		globals: true,
+		// Fresh axios mocks for every test, so a leftover mockResolvedValueOnce cannot leak into the next.
+		mockReset: true,
 		environment: "jsdom",
 		// vite-plugin-vuetify resolves its virtual sass files in memory, so cached transforms fail to load them.
 		fsModuleCache: false,

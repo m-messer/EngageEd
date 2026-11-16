@@ -41,6 +41,25 @@ export function createRedisConnection(
 	return client;
 }
 
+/**
+ * Options for a connection that serves HTTP requests, such as sessions and
+ * rate limits. Commands still queue while (re)connecting, so requests right
+ * after start-up or during a blip succeed, but each one fails after
+ * `commandTimeout` at the latest, and after the first failed reconnect when
+ * Valkey refuses connections, so a request answers 503 quickly instead of
+ * hanging.
+ */
+export const REQUEST_REDIS_OPTIONS = {
+	connectTimeout: 2000,
+	commandTimeout: 1000,
+	maxRetriesPerRequest: 1,
+} satisfies RedisOptions;
+
+/** A `createRedisConnection` with `REQUEST_REDIS_OPTIONS`. */
+export function createRequestRedisConnection(redisUrl: string, name: string): Redis {
+	return createRedisConnection(redisUrl, { name, ...REQUEST_REDIS_OPTIONS });
+}
+
 export type RedisProbe = ReturnType<typeof createRedisProbe>;
 
 export type RedisProbeOptions = {

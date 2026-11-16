@@ -1,6 +1,22 @@
 import { STATUS_CODES } from "node:http";
 import type { ErrorRequestHandler, RequestHandler } from "express";
 import type { ErrorResponse } from "@engageed/shared";
+import { DependencyUnavailableError } from "../services/errors";
+
+/**
+ * An error whose status, message and headers go to the client as they are.
+ * Throw it (or pass it to `next`) from a handler for an expected failure.
+ */
+export class ApiError extends Error {
+	constructor(
+		readonly status: number,
+		message: string,
+		readonly headers: Record<string, string> = {},
+	) {
+		super(message);
+		this.name = "ApiError";
+	}
+}
 
 /** Answers any request no route matched. Mount after every route. */
 export const notFound: RequestHandler = (_req, res) => {
@@ -45,9 +61,11 @@ function logError(error: unknown): void {
 }
 
 /**
- * Turns anything thrown or passed to `next` into `{ error }` JSON. Client
- * errors raised by middleware keep their status with a fixed message; every
- * other error is a 500 with a generic message, and its detail is logged only.
+ * Turns anything thrown or passed to `next` into `{ error }` JSON. An
+ * `ApiError` goes out as it is; an unavailable dependency is a 503 with a
+ * generic message; client errors raised by middleware keep their status with
+ * a fixed message; every other error is a 500 with a generic message. The
+ * detail of 503s and 500s is logged only.
  * Mount last.
  */
 export function errorHandler({ log = logError }: ErrorHandlerOptions = {}): ErrorRequestHandler {
@@ -55,6 +73,15 @@ export function errorHandler({ log = logError }: ErrorHandlerOptions = {}): Erro
 		if (res.headersSent) {
 			// Too late for a JSON body; Express's default handler closes the connection.
 			next(error);
+			return;
+		}
+		if (error instanceof ApiError) {
+			res.set(error.headers).status(error.status).json({ error: error.message } satisfies ErrorResponse);
+			return;
+		}
+		if (error instanceof DependencyUnavailableError) {
+			log(error);
+			res.status(503).json({ error: "Service temporarily unavailable. Try again shortly." } satisfies ErrorResponse);
 			return;
 		}
 		const status = clientErrorStatus(error);

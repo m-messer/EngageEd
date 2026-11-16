@@ -1,11 +1,15 @@
 import {flushPromises, mount} from "@vue/test-utils";
-import {beforeEach, describe, expect, test} from "vitest";
+import {describe, expect, test} from "vitest";
 import { createVuetify } from "vuetify";
 import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
 import Register from "../../../src/components/Register.vue";
 import axios from "axios";
-import {deferred} from "../../utils";
+import {deferred, httpError, instructor, networkError} from "../../utils";
+import {PASSWORD_HINT} from "../../../src/validators/LoginRegisterValidator";
+
+const PASSWORD_REQUIREMENT = "Your password must be between 8 and 128 characters long " +
+    "and contain an uppercase letter, a lowercase letter, a number and a symbol.";
 
 const vuetify = createVuetify({
     components,
@@ -14,11 +18,73 @@ const vuetify = createVuetify({
 
 global.ResizeObserver = require("resize-observer-polyfill");
 
+describe("Display name validation", () => {
+    test("empty name - blur", async () => {
+        const wrapper = mount(Register, {
+            props: {},
+            global: {
+                plugins: [vuetify],
+            },
+        });
+
+        const name = wrapper.get("#display-name");
+
+        await name.setValue("");
+        await name.trigger("blur");
+
+        expect(wrapper.html()).toContain("You must enter your name.");
+    });
+
+    test("whitespace-only name - blur", async () => {
+        const wrapper = mount(Register, {
+            props: {},
+            global: {
+                plugins: [vuetify],
+            },
+        });
+
+        const name = wrapper.get("#display-name");
+
+        await name.setValue("   ");
+        await name.trigger("blur");
+
+        expect(wrapper.html()).toContain("You must enter your name.");
+    });
+
+    test("name too long - blur", async () => {
+        const wrapper = mount(Register, {
+            props: {},
+            global: {
+                plugins: [vuetify],
+            },
+        });
+
+        const name = wrapper.get("#display-name");
+
+        await name.setValue("a".repeat(81));
+        await name.trigger("blur");
+
+        expect(wrapper.html()).toContain("Your name must be at most 80 characters long.");
+    });
+
+    test("valid name - blur", async () => {
+        const wrapper = mount(Register, {
+            props: {},
+            global: {
+                plugins: [vuetify],
+            },
+        });
+
+        const name = wrapper.get("#display-name");
+
+        await name.setValue("Ada Lovelace");
+        await name.trigger("blur");
+
+        expect(wrapper.html()).not.toContain("v-messages__message");
+    });
+})
+
 describe("Email validation", () => {
-    beforeEach(() => {
-        // @ts-ignore
-        axios.post.mockResolvedValueOnce({data: { success: false}})
-    })
     test("empty email - blur", async () => {
         const wrapper = mount(Register, {
             props: {},
@@ -51,27 +117,26 @@ describe("Email validation", () => {
         expect(wrapper.html()).toContain("You must enter a valid email.");
     });
 
-    test("email taken - blur", async () => {
+    test("valid email - blur does not ask the server whether it is taken", async () => {
         const wrapper = mount(Register, {
             props: {},
             global: {
                 plugins: [vuetify],
             },
         });
-
-        // @ts-ignore
-        axios.post.mockResolvedValueOnce({data: { success: false}})
 
         const email = wrapper.get("#email");
 
         await email.setValue("test@test.com");
         await email.trigger("blur");
-        await new Promise(resolve => setTimeout(resolve, 0))
+        await flushPromises();
 
-        expect(wrapper.html()).toContain("This email is already in use.");
+        expect(wrapper.html()).not.toContain("v-messages__message");
+        expect(axios.post).not.toHaveBeenCalled();
+        expect(axios.get).not.toHaveBeenCalled();
     });
 
-    test("valid email - blur", async () => {
+    test("email with digits and plus - blur", async () => {
         const wrapper = mount(Register, {
             props: {},
             global: {
@@ -79,12 +144,9 @@ describe("Email validation", () => {
             },
         });
 
-        // @ts-ignore
-        axios.post.mockResolvedValueOnce({data: { success: true}})
-
         const email = wrapper.get("#email");
 
-        await email.setValue("test@test.com");
+        await email.setValue("k1234567+engage@kcl.ac.uk");
         await email.trigger("blur");
 
         expect(wrapper.html()).not.toContain("v-messages__message");
@@ -173,8 +235,7 @@ describe("Password Validation", () => {
         await password.setValue("some_password");
         await password.trigger("blur");
 
-        expect(wrapper.html()).toContain("Your password must contain an uppercase letter, " +
-            "a number and a symbol (@.#!%*?&amp;), be between 8 and 15 characters long.");
+        expect(wrapper.html()).toContain(PASSWORD_REQUIREMENT);
     });
 
     test("valid password - blur", async () => {
@@ -256,6 +317,7 @@ describe("Submit Tests", () => {
             },
         });
 
+        await wrapper.get("#display-name").setValue("");
         await wrapper.get("#email").setValue("");
         await wrapper.get("#confirm-email").setValue("");
         await wrapper.get("#password").setValue("");
@@ -263,6 +325,7 @@ describe("Submit Tests", () => {
 
         await wrapper.find("form").trigger("submit.prevent");
 
+        expect(wrapper.html()).toContain("You must enter your name.");
         expect(wrapper.html()).toContain("You must enter your email.");
         expect(wrapper.html()).toContain("You must confirm your email.");
         expect(wrapper.html()).toContain("You must enter a password.");
@@ -302,6 +365,7 @@ describe("Submit Tests", () => {
             },
         });
 
+        await wrapper.get("#display-name").setValue("Ada Lovelace");
         await wrapper.get("#email").setValue("test@test.com");
         await wrapper.get("#confirm-email").setValue("test@test.com");
         await wrapper.get("#password").setValue("");
@@ -326,6 +390,7 @@ describe("Submit Tests", () => {
             },
         });
 
+        await wrapper.get("#display-name").setValue("Ada Lovelace");
         await wrapper.get("#email").setValue("test@test.com");
         await wrapper.get("#confirm-email").setValue("test@test.com");
         await wrapper.get("#password").setValue("some_password");
@@ -336,8 +401,7 @@ describe("Submit Tests", () => {
         expect(wrapper.get("#email-messages").html()).not.toContain(
             "v-messages__message",
         );
-        expect(wrapper.html()).toContain("Your password must contain an uppercase letter, " +
-            "a number and a symbol (@.#!%*?&amp;), be between 8 and 15 characters long.");
+        expect(wrapper.html()).toContain(PASSWORD_REQUIREMENT);
 
         expect(wrapper.emitted('registered')).not.toBeTruthy()
     });
@@ -350,6 +414,7 @@ describe("Submit Tests", () => {
             },
         });
 
+        await wrapper.get("#display-name").setValue("Ada Lovelace");
         await wrapper.get("#email").setValue("test@test.com");
         await wrapper.get("#confirm-email").setValue("other@test.com");
         await wrapper.get("#password").setValue("SomePassword1!");
@@ -370,18 +435,21 @@ describe("Submit Tests", () => {
             },
         });
 
+        await wrapper.get("#display-name").setValue("Ada Lovelace");
         await wrapper.get("#email").setValue("test@test.com");
         await wrapper.get("#confirm-email").setValue("test@test.com");
         await wrapper.get("#password").setValue("SomePassword1!");
         await wrapper.get("#confirm-password").setValue("SomePassword1!");
 
         // @ts-ignore
-        axios.postForm.mockResolvedValueOnce({data: { registered: 'An error has occurred when registering.'}})
+        axios.post.mockRejectedValueOnce(httpError(400, {error: 'An error has occurred when registering.'}, "/api/auth/register"))
 
         await wrapper.find("form").trigger("submit.prevent");
-        await new Promise(resolve => setTimeout(resolve, 0))
+        await flushPromises()
 
-        expect(wrapper.html()).toContain('An error has occurred when registering.')
+        const alert = wrapper.get("#register-error")
+        expect(alert.text()).toContain('An error has occurred when registering.')
+        expect(alert.attributes("role")).toBe("alert")
         expect(wrapper.emitted('registered')).not.toBeTruthy()
     });
 
@@ -393,6 +461,7 @@ describe("Submit Tests", () => {
             },
         });
 
+        await wrapper.get("#display-name").setValue("Ada Lovelace");
         await wrapper.get("#email").setValue("test@test.com");
         await wrapper.get("#confirm-email").setValue("test@test.com");
         await wrapper.get("#password").setValue("SomePassword1!");
@@ -400,13 +469,13 @@ describe("Submit Tests", () => {
 
         const deferredPromise = deferred()
         // @ts-ignore
-        axios.postForm.mockResolvedValueOnce(deferredPromise.promise)
+        axios.post.mockReturnValueOnce(deferredPromise.promise)
 
         expect(wrapper.html()).not.toContain('v-btn--loading')
         await wrapper.find("form").trigger("submit.prevent");
 
         expect(wrapper.html()).toContain('v-btn--loading')
-        deferredPromise.resolve({data: {registered: true}})
+        deferredPromise.resolve({status: 201, data: {user: instructor}})
         await flushPromises()
 
         expect(wrapper.html()).not.toContain('v-btn--loading')
@@ -424,6 +493,7 @@ describe("Submit Tests", () => {
             },
         });
 
+        await wrapper.get("#display-name").setValue("Ada Lovelace");
         await wrapper.get("#email").setValue("test@test.com");
         await wrapper.get("#confirm-email").setValue("TEST@test.com");
         await wrapper.get("#password").setValue("SomePassword1!");
@@ -431,18 +501,145 @@ describe("Submit Tests", () => {
 
         const deferredPromise = deferred()
         // @ts-ignore
-        axios.postForm.mockResolvedValueOnce(deferredPromise.promise)
+        axios.post.mockReturnValueOnce(deferredPromise.promise)
 
         expect(wrapper.html()).not.toContain('v-btn--loading')
         await wrapper.find("form").trigger("submit.prevent");
 
         expect(wrapper.html()).toContain('v-btn--loading')
-        deferredPromise.resolve({data: {registered: true}})
+        deferredPromise.resolve({status: 201, data: {user: instructor}})
         await flushPromises()
 
         expect(wrapper.html()).not.toContain('v-btn--loading')
         expect(wrapper.html()).not.toContain("v-messages__message");
         expect(wrapper.findComponent('.v-alert').exists()).toBeFalsy();
         expect(wrapper.emitted('registered')).toBeTruthy()
+    });
+})
+
+describe("Register API Tests", () => {
+    function mountRegister() {
+        return mount(Register, {
+            props: {},
+            global: {
+                plugins: [vuetify],
+            },
+        });
+    }
+
+    async function fillAndSubmit(wrapper: ReturnType<typeof mountRegister>) {
+        await wrapper.get("#display-name").setValue("  Ada Lovelace ");
+        await wrapper.get("#email").setValue("K1234567@kcl.ac.uk");
+        await wrapper.get("#confirm-email").setValue("k1234567@kcl.ac.uk");
+        await wrapper.get("#password").setValue("SomePassword1!");
+        await wrapper.get("#confirm-password").setValue("SomePassword1!");
+        await wrapper.find("form").trigger("submit.prevent");
+        await flushPromises();
+    }
+
+    test("posts exactly email, displayName and password as JSON, then emits registered on 201", async () => {
+        const wrapper = mountRegister();
+        // @ts-ignore
+        axios.post.mockResolvedValueOnce({status: 201, data: {user: instructor}});
+
+        await fillAndSubmit(wrapper);
+
+        expect(axios.post).toHaveBeenCalledTimes(1);
+        // @ts-ignore
+        const [url, body, config] = axios.post.mock.calls[0];
+        expect(url).toBe("/api/auth/register");
+        expect(body).toStrictEqual({email: "k1234567@kcl.ac.uk", displayName: "Ada Lovelace", password: "SomePassword1!"});
+        expect(config.headers["Content-Type"]).toBe("application/json");
+        expect(axios.postForm).not.toHaveBeenCalled();
+        expect(wrapper.emitted('registered')).toHaveLength(1);
+    });
+
+    test("409 - shows the server's message against the email field", async () => {
+        const wrapper = mountRegister();
+        // @ts-ignore
+        axios.post.mockRejectedValueOnce(httpError(409, {error: "This email is already in use."}, "/api/auth/register"));
+
+        await fillAndSubmit(wrapper);
+
+        expect(wrapper.get("#email-messages").text()).toContain("This email is already in use.");
+        expect(wrapper.find("#register-error").exists()).toBe(false);
+        expect(wrapper.emitted('registered')).not.toBeTruthy();
+        expect(wrapper.html()).not.toContain('v-btn--loading');
+
+        // Editing the email clears the server's message.
+        await wrapper.get("#email").setValue("other@kcl.ac.uk");
+        expect(wrapper.get("#email-messages").text()).not.toContain("This email is already in use.");
+    });
+
+    test("429 - shows the server's message in the alert", async () => {
+        const wrapper = mountRegister();
+        // @ts-ignore
+        axios.post.mockRejectedValueOnce(httpError(429, {error: "Too many attempts. Try again later."}, "/api/auth/register"));
+
+        await fillAndSubmit(wrapper);
+
+        expect(wrapper.get("#register-error").text()).toContain("Too many attempts. Try again later.");
+        expect(wrapper.emitted('registered')).not.toBeTruthy();
+    });
+
+    test("network failure - shows the connection message", async () => {
+        const wrapper = mountRegister();
+        // @ts-ignore
+        axios.post.mockRejectedValueOnce(networkError("/api/auth/register"));
+
+        await fillAndSubmit(wrapper);
+
+        expect(wrapper.get("#register-error").text()).toContain("Cannot connect to server, please try again later.");
+        expect(wrapper.emitted('registered')).not.toBeTruthy();
+    });
+
+    test("invalid form - nothing is sent", async () => {
+        const wrapper = mountRegister();
+
+        await wrapper.get("#display-name").setValue("");
+        await wrapper.get("#email").setValue("k1234567@kcl.ac.uk");
+        await wrapper.get("#confirm-email").setValue("k1234567@kcl.ac.uk");
+        await wrapper.get("#password").setValue("SomePassword1!");
+        await wrapper.get("#confirm-password").setValue("SomePassword1!");
+        await wrapper.find("form").trigger("submit.prevent");
+        await flushPromises();
+
+        expect(axios.post).not.toHaveBeenCalled();
+        expect(wrapper.html()).toContain("You must enter your name.");
+    });
+})
+
+describe("Accessibility", () => {
+    test("every field has a visible label and an autocomplete hint", () => {
+        const wrapper = mount(Register, {
+            props: {},
+            global: {
+                plugins: [vuetify],
+            },
+        });
+
+        const expected: Record<string, [string, string]> = {
+            "display-name": ["Your name", "name"],
+            "email": ["Email", "email"],
+            "confirm-email": ["Confirm Email", "email"],
+            "password": ["New Password", "new-password"],
+            "confirm-password": ["Confirm Password", "new-password"],
+        };
+        for (const [id, [label, autocomplete]] of Object.entries(expected)) {
+            expect(wrapper.find(`label[for="${id}"]`).text()).toContain(label);
+            expect(wrapper.get(`#${id}`).attributes("autocomplete")).toBe(autocomplete);
+        }
+    });
+
+    test("the password requirements are shown before the instructor types", () => {
+        const wrapper = mount(Register, {
+            props: {},
+            global: {
+                plugins: [vuetify],
+            },
+        });
+
+        expect(wrapper.get("#password-requirements").text()).toBe(PASSWORD_HINT);
+        expect(PASSWORD_HINT).toContain("8 to 128 characters");
     });
 })

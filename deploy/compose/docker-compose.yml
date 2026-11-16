@@ -8,7 +8,14 @@
 #   - set POSTGRES_PASSWORD (and ideally POSTGRES_USER) to something secret;
 #   - sit behind a TLS-terminating reverse proxy, with WEB_PORT and API_PORT
 #     bound to the loopback interface (for example API_PORT=127.0.0.1:3000)
-#     or not published at all.
+#     or not published at all;
+#   - set COOKIE_SECURE=true once it is served over HTTPS, or the session
+#     cookie travels over plain HTTP too;
+#   - set TRUST_PROXY to the number of proxies in front of the API: 1 for the
+#     web container alone, 2 with a TLS proxy in front of that. The API trusts
+#     X-Forwarded-For for that many hops, so with API_PORT published a client
+#     that calls the API directly can choose the address the login rate limit
+#     counts against. Do not publish API_PORT on a real install.
 # Postgres and Valkey are only ever published on 127.0.0.1.
 #
 # Every setting has a default that works as it is. To change one, export the
@@ -26,8 +33,14 @@ services:
     build:
       context: ../..
       dockerfile: apps/web/Containerfile
+    environment:
+      # The web server serves the SPA and reverse-proxies /api/* here.
+      API_UPSTREAM: http://api:3000
     ports:
       - "${WEB_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
       interval: 10s
@@ -45,6 +58,17 @@ services:
     environment:
       <<: *backend-environment
       PORT: "3000"
+      # One proxy hop: the web container, which forwards /api/*.
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      # Plain HTTP by default; true for any install served over HTTPS.
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # Empty means the API's default; see .env.example.
+      SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-}
+      LOGIN_MAX_FAILURES: ${LOGIN_MAX_FAILURES:-}
+      LOGIN_MAX_FAILURES_PER_IP: ${LOGIN_MAX_FAILURES_PER_IP:-}
+      LOGIN_WINDOW_SECONDS: ${LOGIN_WINDOW_SECONDS:-}
+      REGISTER_MAX_PER_IP: ${REGISTER_MAX_PER_IP:-}
+      REGISTER_WINDOW_SECONDS: ${REGISTER_WINDOW_SECONDS:-}
     # For more than one replica give a range with a port for each, for example
     # API_PORT=3000-3001 with --scale api=2.
     ports:

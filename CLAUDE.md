@@ -53,6 +53,10 @@ The apps import `@engageed/shared` from its `dist/`, so rebuild it (`npm run bui
 - Route handlers validate, authorise and delegate. Business logic and database access live in service modules that tests can call directly.
 - Every route that touches instructor data checks ownership. A test must prove instructor A cannot read or change instructor B's data.
 - Students never sign in. They hold a signed anonymous participant token scoped to one session.
+- Instructor routes go through `requireInstructor` (built in `createApp`, from `apps/api/src/middleware/auth.ts`); wrap the handler in `instructorHandler` to get a typed `req.instructor` (`id`, `email`, `displayName`), and scope every query by `req.instructor.id`. Sessions are opaque ids in Valkey (only their SHA-256 is stored); there is no JWT and no server secret.
+- State-changing API routes take `application/json` only (`requireJsonContentType`, 415 otherwise); that and `SameSite=Lax` are the CSRF defence, so never enable CORS. The web app must send a JSON body, even `{}`, on a POST.
+- Expected failures in a handler: `throw new ApiError(status, message, headers?)`. A Valkey outage in a service: throw `DependencyUnavailableError` (503). Never let a Drizzle error that carries query parameters reach a log (see `services/users.ts`).
+- Valkey connections that serve requests use `createRequestRedisConnection` (bounded command timeout), not the queue-forever default.
 - Question types are a discriminated union on `type`. Adding a type must not require edits outside its own schema, editor component and response handler.
 - Student-facing views are phone-first (360px wide) and must meet WCAG 2.2 AA: labelled controls, keyboard operable, visible focus, no information by colour alone.
 - Errors go to the client as JSON `{ error: string }` with a proper status code. Never return 200 with an error body.

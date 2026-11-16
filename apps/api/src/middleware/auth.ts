@@ -1,0 +1,145 @@
+import type { CookieOptions, NextFunction, Request, RequestHandler, Response } from "express";
+import type { AuthUser } from "@engageed/shared";
+import type { AuthService } from "../services/auth";
+import { ApiError } from "./errors";
+
+declare global {
+	// eslint-disable-next-line @typescript-eslint/no-namespace
+	namespace Express {
+		interface Request {
+			/** The signed-in instructor; set by `requireInstructor` and nothing else. */
+			instructor?: AuthUser;
+		}
+	}
+}
+
+/** A request that has been through `requireInstructor`: `instructor` is set. */
+export type InstructorRequest<
+	P = Record<string, string>,
+	ResBody = unknown,
+	ReqBody = unknown,
+> = Request<P, ResBody, ReqBody> & { instructor: AuthUser };
+
+/**
+ * The signed-in instructor of a request that has been through
+ * `requireInstructor`. Throws (a 500) if it has not, so a route that forgot
+ * the middleware fails loudly instead of running without an owner.
+ */
+export function signedInInstructor(req: Request): AuthUser {
+	if (!req.instructor) {
+		throw new Error("signedInInstructor: requireInstructor did not run for this route");
+	}
+	return req.instructor;
+}
+
+/**
+ * Wraps a handler that runs after `requireInstructor`, so its `req.instructor`
+ * is typed as set. If the middleware is missing it throws (a 500) rather than
+ * run without an owner.
+ *
+ *   router.get("/collections", requireInstructor, instructorHandler(async (req, res) => {
+ *     res.json(await collections.listFor(req.instructor.id));
+ *   }));
+ */
+export function instructorHandler<P = Record<string, string>, ResBody = unknown, ReqBody = unknown>(
+	handler: (
+		req: InstructorRequest<P, ResBody, ReqBody>,
+		res: Response<ResBody>,
+		next: NextFunction,
+	) => unknown,
+): RequestHandler<P, ResBody, ReqBody> {
+	return (req, res, next) => {
+		signedInInstructor(req as unknown as Request);
+		return handler(req as InstructorRequest<P, ResBody, ReqBody>, res, next);
+	};
+}
+
+export type SessionCookieOptions = {
+	/** Sets Secure, and the __Host- name prefix that needs it. */
+	secure: boolean;
+	/** The cookie's lifetime, matching the session's idle lifetime. */
+	maxAgeSeconds: number;
+};
+
+export const SESSION_COOKIE_NAME = "engageed_session";
+/** With Secure, the __Host- prefix also pins the cookie to this host and Path=/. */
+export const SECURE_SESSION_COOKIE_NAME = "__Host-engageed_session";
+
+export function sessionCookieName({ secure }: SessionCookieOptions): string {
+	return secure ? SECURE_SESSION_COOKIE_NAME : SESSION_COOKIE_NAME;
+}
+
+function baseCookieOptions({ secure }: SessionCookieOptions): CookieOptions {
+	return { httpOnly: true, sameSite: "lax", path: "/", secure };
+}
+
+/** The value of the cookie `name` in the request, if any. */
+export function readCookie(req: Request, name: string): string | undefined {
+	const header = req.headers.cookie;
+	if (!header) {
+		return undefined;
+	}
+	for (const pair of header.split(";")) {
+		const separator = pair.indexOf("=");
+		if (separator !== -1 && pair.slice(0, separator).trim() === name) {
+			return pair.slice(separator + 1).trim();
+		}
+	}
+	return undefined;
+}
+
+export function readSessionId(req: Request, options: SessionCookieOptions): string | undefined {
+	return readCookie(req, sessionCookieName(options)) || undefined;
+}
+
+export function setSessionCookie(res: Response, sessionId: string, options: SessionCookieOptions): void {
+	res.cookie(sessionCookieName(options), sessionId, {
+		...baseCookieOptions(options),
+		maxAge: options.maxAgeSeconds * 1000,
+	});
+}
+
+export function clearSessionCookie(res: Response, options: SessionCookieOptions): void {
+	res.clearCookie(sessionCookieName(options), baseCookieOptions(options));
+}
+
+export const NOT_SIGNED_IN = "Not signed in.";
+
+/**
+ * Builds the middleware that every route on instructor data goes through. It
+ * loads the session from the cookie, sets `req.instructor` (id, email and
+ * display name) and renews the cookie, or answers 401 `{ error }` and clears
+ * a stale cookie. A Valkey outage is a 503.
+ */
+export function createRequireInstructor(auth: AuthService, cookie: SessionCookieOptions): RequestHandler {
+	return async (req, res, next) => {
+		const sessionId = readSessionId(req, cookie);
+		if (sessionId === undefined) {
+			throw new ApiError(401, NOT_SIGNED_IN);
+		}
+		const instructor = await auth.authenticate(sessionId);
+		if (!instructor) {
+			clearSessionCookie(res, cookie);
+			throw new ApiError(401, NOT_SIGNED_IN);
+		}
+		req.instructor = instructor;
+		// The session's TTL just restarted; restart the cookie's to match.
+		setSessionCookie(res, sessionId, cookie);
+		next();
+	};
+}
+
+const UNSUPPORTED_MEDIA_TYPE = "Requests must be sent as application/json.";
+
+/**
+ * Refuses (415) a request whose Content-Type is not application/json, body
+ * or no body. An HTML form cannot send that type, and a cross-origin script
+ * cannot send it without a CORS preflight, which this API never grants.
+ */
+export const requireJsonContentType: RequestHandler = (req, _res, next) => {
+	const type = (req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+	if (type !== "application/json") {
+		throw new ApiError(415, UNSUPPORTED_MEDIA_TYPE);
+	}
+	next();
+};

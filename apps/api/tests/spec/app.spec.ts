@@ -7,6 +7,7 @@ import {
 } from "@engageed/shared";
 import { createApp } from "../../src/app";
 import { createHealthCheck, type HealthChange, type HealthProbes } from "../../src/services/health";
+import { TEST_COOKIE, unusedAuth } from "../support/auth";
 
 const up = async () => undefined;
 
@@ -16,6 +17,8 @@ function appWith(probes: Partial<HealthProbes>, onChange = vi.fn<(change: Health
 			{ postgres: up, redis: up, ...probes },
 			{ timeoutMs: 50, onChange },
 		),
+		auth: unusedAuth,
+		cookie: TEST_COOKIE,
 	});
 }
 
@@ -146,6 +149,8 @@ describe("error handling", () => {
 			health: async () => {
 				throw new Error("pool exploded at 10.0.0.5 with password hunter2");
 			},
+			auth: unusedAuth,
+			cookie: TEST_COOKIE,
 			errors: { log },
 		});
 

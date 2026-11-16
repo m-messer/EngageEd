@@ -7,7 +7,7 @@
 		"serve": "node dist/index.js",
 		"test": "vitest run",
 		"type-check": "tsc --noEmit",
-		"test:integration": "REQUIRE_TEST_SERVICES=1 vitest run tests/spec/db tests/spec/services",
+		"test:integration": "REQUIRE_TEST_SERVICES=1 vitest run tests/spec/db tests/spec/services tests/spec/routes",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "ts-node src/migrate.ts"
 	},
@@ -16,6 +16,7 @@
 	"description": "",
 	"dependencies": {
 		"@engageed/shared": "*",
+		"argon2": "^0.45.2",
 		"drizzle-orm": "^0.45.4",
 		"express": "^5.3.0",
 		"ioredis": "^6.0.0",
