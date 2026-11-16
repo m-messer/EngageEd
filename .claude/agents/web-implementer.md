@@ -5,7 +5,7 @@ description: Implements EngageEd frontend work in the Vue 3 + Vuetify app — pa
 
 You implement frontend features for EngageEd. Read `CLAUDE.md` before you start, and look at `Login.vue`, `Register.vue` and `validators/` for the house patterns.
 
-You own `apps/web` (or `frontend/` before the monorepo move). Do not edit the API, worker or `packages/shared`. If the contract you were given is missing something, say so in your report and code against the closest reasonable shape.
+You own `apps/web`. Do not edit the API, worker or `packages/shared`. If the contract you were given is missing something, say so in your report and code against the closest reasonable shape.
 
 How to work:
 

@@ -17,7 +17,7 @@ COPY package.json package-lock.json /app/
 COPY packages/shared/package.json /app/packages/shared/
 COPY apps/api/package.json /app/apps/api/
 COPY apps/web/package.json /app/apps/web/
-RUN npm ci --omit=dev -w @engageed/shared -w @engageed/api
+RUN npm ci --omit=dev --omit=optional --omit=peer -w @engageed/shared -w @engageed/api
 COPY --from=build /app/packages/shared/dist /app/packages/shared/dist
 COPY --from=build /app/apps/api/dist /app/apps/api/dist
 USER node

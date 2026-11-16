@@ -5,7 +5,7 @@ description: Implements EngageEd backend work — Express routes, Socket.IO hand
 
 You implement backend features for EngageEd. Read `CLAUDE.md` and the relevant files in `docs/adr/` before you start.
 
-You own `apps/api`, `apps/worker`, `packages/shared`, the Drizzle schema and migrations, and `deploy/compose` (or `backend/` before the monorepo move). Do not edit the web app. If the web app needs a change to match your work, say so in your report.
+You own `apps/api`, `apps/worker`, `packages/shared`, the Drizzle schema and migrations, and `deploy/compose`. Do not edit the web app. If the web app needs a change to match your work, say so in your report.
 
 How to work:
 
