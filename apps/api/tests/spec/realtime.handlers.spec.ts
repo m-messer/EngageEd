@@ -1,0 +1,83 @@
+import { randomUUID } from "node:crypto";
+import express from "express";
+import { afterEach, describe, expect, it } from "vitest";
+import type { SessionState } from "@engageed/shared";
+import { createRealtime, type RealtimeOptions } from "../../src/realtime";
+import type { AuthService } from "../../src/services/auth";
+import type { LiveSessionStore } from "../../src/services/live-sessions";
+import { TEST_COOKIE, unusedAuth } from "../support/auth";
+import { listen, type Replica, watcher, type Watcher } from "../support/live-sessions";
+
+// Unit tests of the Socket.IO handlers in src/realtime.ts on one process (the
+// in-memory adapter), with stand-ins for sign-in and the session store. The
+// behaviour against live Postgres and Valkey is in realtime.live.spec.ts.
+
+const COOKIE = `engageed_session=${"A".repeat(43)}`;
+const INSTRUCTOR = { id: randomUUID(), email: "ada@example.org", displayName: "Ada" };
+
+const servers: Replica[] = [];
+const watchers: Watcher[] = [];
+
+afterEach(async () => {
+	for (const w of watchers.splice(0)) {
+		w.close();
+	}
+	await Promise.all(servers.splice(0).map((server) => server.close()));
+});
+
+/** Signs in every connection that carries COOKIE. */
+const signedIn: AuthService = {
+	...unusedAuth,
+	authenticate: async () => ({ user: INSTRUCTOR, expiresInSeconds: 600 }),
+};
+
+function liveState(sessionId: string, updatedAt = "2026-11-17T20:00:00.000Z"): SessionState {
+	return { sessionId, status: "live", currentQuestionId: null, updatedAt };
+}
+
+/** A store whose `state` answers the given state for every session. */
+function storeAnswering(state: (sessionId: string) => Promise<SessionState | undefined>): LiveSessionStore {
+	return { state: (_ownerId: string, sessionId: string) => state(sessionId) } as unknown as LiveSessionStore;
+}
+
+async function serve(options: Partial<RealtimeOptions> = {}) {
+	const realtime = createRealtime({
+		auth: signedIn,
+		cookie: TEST_COOKIE,
+		sessions: storeAnswering(async (sessionId) => liveState(sessionId)),
+		log: () => undefined,
+		...options,
+	});
+	const server = await listen(express(), realtime);
+	servers.push(server);
+	return server;
+}
+
+async function watching(server: Replica, cookie = COOKIE) {
+	const w = await watcher(server.url, { cookie });
+	watchers.push(w);
+	return w;
+}
+
+describe("sessionChanged", () => {
+	it("sends watchers the state's four contract fields, updatedAt included, and nothing else", async () => {
+		const server = await serve();
+		const sessionId = randomUUID();
+		const w = await watching(server);
+		expect((await w.watch(sessionId)).ok).toBe(true);
+
+		const next = w.nextState();
+		server.realtime.sessionChanged({
+			...liveState(sessionId, "2026-11-17T20:00:01.234Z"),
+			currentQuestionId: sessionId,
+			instructorId: INSTRUCTOR.id,
+		} as SessionState);
+
+		expect(await next).toEqual({
+			sessionId,
+			status: "live",
+			currentQuestionId: sessionId,
+			updatedAt: "2026-11-17T20:00:01.234Z",
+		});
+	});
+});

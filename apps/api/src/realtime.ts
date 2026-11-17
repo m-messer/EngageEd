@@ -183,9 +183,9 @@ export function createRealtime({ auth, cookie, sessions, redisUrl, log = console
 		},
 
 		sessionChanged(state: SessionState) {
-			// Exactly the contract's three fields, whatever the caller passed.
-			const { sessionId, status, currentQuestionId } = state;
-			io.to(room(sessionId)).emit("session:state", { sessionId, status, currentQuestionId });
+			// Exactly the contract's fields, whatever the caller passed.
+			const { sessionId, status, currentQuestionId, updatedAt } = state;
+			io.to(room(sessionId)).emit("session:state", { sessionId, status, currentQuestionId, updatedAt });
 		},
 
 		close() {

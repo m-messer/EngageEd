@@ -105,6 +105,7 @@ type Row = {
 	current_question_id: string | null;
 	started_at: Date | string;
 	ended_at: Date | string | null;
+	updated_at: Date | string;
 };
 
 const iso = (value: Date | string) => new Date(value).toISOString();
@@ -123,11 +124,18 @@ function toSession(row: Row): Session {
 		currentQuestionId: row.current_question_id,
 		startedAt: iso(row.started_at),
 		endedAt: row.ended_at === null ? null : iso(row.ended_at),
+		// Milliseconds, as touchUpdatedAt moves it: every change shows in the string.
+		updatedAt: iso(row.updated_at),
 	};
 }
 
 export function toSessionState(session: Session): SessionState {
-	return { sessionId: session.id, status: session.status, currentQuestionId: session.currentQuestionId };
+	return {
+		sessionId: session.id,
+		status: session.status,
+		currentQuestionId: session.currentQuestionId,
+		updatedAt: session.updatedAt,
+	};
 }
 
 function requireOwner(ownerId: string): void {
@@ -144,7 +152,7 @@ function withTitle(statement: SQL): SQL {
 	return sql`with changed as (${statement})
 		select changed.id, changed.collection_id, ${collections.title} as collection_title, changed.join_code,
 			changed.status, changed.current_question_id, coalesce(changed.started_at, changed.created_at) as started_at,
-			changed.ended_at
+			changed.ended_at, changed.updated_at
 		from changed join ${collections} on ${collections.id} = changed.collection_id`;
 }
 

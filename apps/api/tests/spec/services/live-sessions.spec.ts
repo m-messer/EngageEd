@@ -224,14 +224,39 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 		});
 	});
 
+	describe("updatedAt", () => {
+		it("is the row's updated_at as a millisecond ISO string on every session the store returns", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id, questions: [q1] } = await collection(ada);
+			const stored = async (sessionId: string) =>
+				((await query("select updated_at from sessions where id = $1", [sessionId]))[0].updated_at as Date).toISOString();
+
+			const { session } = await store.start(ada, id);
+			expect(session.updatedAt).toBe(await stored(session.id));
+			const opened = await store.setCurrentQuestion(ada, session.id, q1);
+			expect(opened.updatedAt).toBe(await stored(session.id));
+			expect(opened.updatedAt > session.updatedAt).toBe(true);
+			expect((await store.get(ada, session.id))?.updatedAt).toBe(opened.updatedAt);
+			const ended = await store.end(ada, session.id);
+			expect(ended.updatedAt).toBe(await stored(session.id));
+			expect(ended.updatedAt > opened.updatedAt).toBe(true);
+			expect((await store.end(ada, session.id)).updatedAt).toBe(ended.updatedAt);
+		});
+	});
+
 	describe("state", () => {
 		it("is the session's id, status and open question, for its owner only", async () => {
 			const store = createLiveSessionStore(postgres.db);
 			const { id, questions: [q1] } = await collection(ada);
 			const { session } = await store.start(ada, id);
-			await store.setCurrentQuestion(ada, session.id, q1);
+			const opened = await store.setCurrentQuestion(ada, session.id, q1);
 
-			expect(await store.state(ada, session.id)).toEqual({ sessionId: session.id, status: "live", currentQuestionId: q1 });
+			expect(await store.state(ada, session.id)).toEqual({
+				sessionId: session.id,
+				status: "live",
+				currentQuestionId: q1,
+				updatedAt: opened.updatedAt,
+			});
 			expect(await store.state(bob, session.id)).toBeUndefined();
 			expect(await store.state(ada, "abc")).toBeUndefined();
 		});
