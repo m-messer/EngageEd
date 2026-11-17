@@ -1,4 +1,6 @@
+import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { httpError, instructor, networkError } from "../../utils";
 
 // A minimal stand-in for socket.io-client's Socket: tests drive its events by hand.
 const fake = vi.hoisted(() => {
@@ -383,5 +385,67 @@ describe("watchSession: retrying while the service is unavailable", () => {
 		vi.advanceTimersByTime(60_000);
 
 		expect(socket.connectCalls).toBe(1);
+	});
+});
+
+describe("watchSession: signed out elsewhere", () => {
+	const mockedAxios = axios as unknown as { get: ReturnType<typeof vi.fn> };
+
+	test("after the server disconnects it (as on logout), a reconnect refused as signed out stops", () => {
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+		socket.accept();
+
+		socket.connected = false;
+		socket.fire("disconnect", "io server disconnect");
+		expect(socket.connectCalls).toBe(2);
+		socket.active = false;
+		socket.fire("connect_error", new Error("Not signed in."));
+
+		expect(h.onStopped).toHaveBeenCalledWith({ reason: "signed-out" });
+	});
+
+	test("a failed transport asks whether the instructor is still signed in, and stops when not", async () => {
+		mockedAxios.get.mockRejectedValueOnce(httpError(401, { error: "Not signed in." }));
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+
+		// A handshake without a session cookie may be refused before Socket.IO sees it.
+		socket.fire("connect_error", new Error("xhr poll error"));
+
+		await vi.waitFor(() => expect(h.onStopped).toHaveBeenCalledWith({ reason: "signed-out" }));
+		expect(mockedAxios.get).toHaveBeenCalledWith("/api/auth/me", expect.anything());
+		expect(socket.disconnected).toBe(true);
+	});
+
+	test("a failed transport while still signed in, or when that cannot be told, keeps retrying", async () => {
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { user: instructor } });
+		mockedAxios.get.mockRejectedValueOnce(networkError());
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+
+		socket.fire("connect_error", new Error("xhr poll error"));
+		await vi.waitFor(() => expect(mockedAxios.get).toHaveBeenCalledTimes(1));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		socket.fire("connect_error", new Error("xhr poll error"));
+		await vi.waitFor(() => expect(mockedAxios.get).toHaveBeenCalledTimes(2));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(h.onStopped).not.toHaveBeenCalled();
+		expect(socket.disconnected).toBe(false);
+	});
+
+	test("asks at most once at a time", async () => {
+		mockedAxios.get.mockReturnValueOnce(new Promise(() => undefined));
+		watchSession(SESSION_ID, handlers());
+		const [socket] = fake.sockets;
+
+		socket.fire("connect_error", new Error("xhr poll error"));
+		socket.fire("connect_error", new Error("xhr poll error"));
+
+		expect(mockedAxios.get).toHaveBeenCalledTimes(1);
 	});
 });

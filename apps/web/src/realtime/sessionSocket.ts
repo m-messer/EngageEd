@@ -22,6 +22,7 @@ import {
 	sessionStateSchema,
 	watchSessionAckSchema,
 } from "@engageed/shared";
+import { fetchCurrentUser } from "@/api/auth";
 import { isNewer } from "@/api/sessions";
 import { io, type Socket } from "socket.io-client";
 
@@ -99,6 +100,28 @@ export function watchSession(sessionId: string, handlers: SessionWatchHandlers):
 		}, delay);
 	}
 
+	let checkingSignIn = false;
+
+	/**
+	 * A handshake without a session cookie (after logging out in this browser)
+	 * can be refused before Socket.IO reads it, which looks like any failed
+	 * transport. `/api/auth/me` tells them apart: signed out stops; signed in,
+	 * or no answer, leaves socket.io-client retrying.
+	 */
+	function checkSignedIn() {
+		if (checkingSignIn) return;
+		checkingSignIn = true;
+		fetchCurrentUser().then(
+			(user) => {
+				checkingSignIn = false;
+				if (!user && !stopped) stopFor({ reason: "signed-out" });
+			},
+			() => {
+				checkingSignIn = false;
+			},
+		);
+	}
+
 	function watch() {
 		socket.timeout(WATCH_ACK_TIMEOUT_MS).emit("session:watch", { sessionId }, (error: Error | null, reply: unknown) => {
 			if (stopped) return;
@@ -137,8 +160,11 @@ export function watchSession(sessionId: string, handlers: SessionWatchHandlers):
 
 	socket.on("connect_error", (error) => {
 		handlers.onConnectionChange(false);
-		// socket.active: socket.io-client retries by itself (the transport failed).
-		if (socket.active) return;
+		// socket.active: the transport failed and socket.io-client retries by itself.
+		if (socket.active) {
+			checkSignedIn();
+			return;
+		}
 		// The server refused the handshake, which socket.io-client never retries.
 		if (error.message === SERVICE_UNAVAILABLE) retryLater(() => socket.connect());
 		else if (error.message === NOT_SIGNED_IN) stopFor({ reason: "signed-out" });
