@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Server as HttpServer } from "node:http";
 import { createAdapter } from "@socket.io/redis-adapter";
 import type { Redis, RedisOptions } from "ioredis";
@@ -33,6 +34,11 @@ export type RealtimeOptions = {
 /** Socket.IO for live sessions: `sessionChanged` tells everyone watching, on any replica. */
 export type Realtime = SessionEvents & {
 	attach(server: HttpServer): void;
+	/**
+	 * Disconnects every socket signed in with this sign-in session, on every
+	 * replica: give it as the auth service's `onSessionEnded`. Never throws.
+	 */
+	sessionEnded(authSessionId: string): void;
 	/** Disconnects this replica's clients and closes its Valkey connections. Leaves the http server to its owner. */
 	close(): Promise<void>;
 };
@@ -43,9 +49,16 @@ export const SERVICE_UNAVAILABLE = "The service is unavailable. Try again shortl
 export const SOMETHING_WENT_WRONG = "Something went wrong.";
 const VALKEY_CLOSE_TIMEOUT_MS = 1000;
 
-type SocketData = { instructorId: string };
+type SocketData = { instructorId: string; authRoom: string };
 
 const room = (sessionId: string) => `session:${sessionId.toLowerCase()}`;
+
+/**
+ * The room of every socket signed in with one sign-in session. Named by the
+ * id's SHA-256, as the session store keys it: room names travel through
+ * Valkey, and the id itself is a bearer secret.
+ */
+const authRoom = (authSessionId: string) => `auth:${createHash("sha256").update(authSessionId).digest("hex")}`;
 
 /**
  * Whether a handshake's Origin header is the request's own origin: the
@@ -173,6 +186,7 @@ export function createRealtime({
 					return;
 				}
 				socket.data.instructorId = session.user.id;
+				socket.data.authRoom = authRoom(sessionId);
 				next();
 			},
 			(error: unknown) => next(new Error(failure("handshake", error))),
@@ -180,14 +194,29 @@ export function createRealtime({
 	});
 
 	io.on("connection", (socket) => {
+		// So signing out (on any replica) disconnects it: see sessionEnded.
+		void socket.join(socket.data.authRoom);
+
 		// The payload is not typed on the wire: anything may arrive, with or without an ack.
 		socket.on("session:watch", ((...args: unknown[]) => {
 			const last = args[args.length - 1];
 			const ack = typeof last === "function" ? (last as (result: WatchSessionAck) => void) : () => undefined;
 			const payload = args.length > 0 && args[0] !== last ? args[0] : undefined;
-			watch(socket.data.instructorId, payload, (sessionId) => socket.join(room(sessionId))).then(ack, (error: unknown) =>
-				ack({ ok: false, error: failure("session:watch", error) }),
-			);
+			// Signed in again on every watch, from the handshake's cookie: a
+			// sign-in session that expired or ended since the handshake (and
+			// whose disconnect this socket missed) cannot watch anything new.
+			const authSessionId = sessionIdFromCookieHeader(socket.request.headers.cookie, cookie) ?? "";
+			auth
+				.authenticate(authSessionId)
+				.then(async (signedIn) => {
+					if (!signedIn) {
+						ack({ ok: false, error: NOT_SIGNED_IN });
+						socket.disconnect(true);
+						return;
+					}
+					ack(await watch(socket.data.instructorId, payload, (sessionId) => socket.join(room(sessionId))));
+				})
+				.catch((error: unknown) => ack({ ok: false, error: failure("session:watch", error) }));
 		}) as SessionClientToServerEvents["session:watch"]);
 	});
 
@@ -224,6 +253,15 @@ export function createRealtime({
 			// Exactly the contract's fields, whatever the caller passed.
 			const { sessionId, status, currentQuestionId, updatedAt } = state;
 			io.to(room(sessionId)).emit("session:state", { sessionId, status, currentQuestionId, updatedAt });
+		},
+
+		sessionEnded(authSessionId) {
+			// Through the adapter, so every replica disconnects its own sockets in the room.
+			try {
+				io.in(authRoom(authSessionId)).disconnectSockets(true);
+			} catch (error) {
+				log(`socket.io sign-out: ${describeErrorForLog(error)}`);
+			}
 		},
 
 		close() {

@@ -1,14 +1,26 @@
 import { randomUUID } from "node:crypto";
-import express from "express";
+import express, { type Express } from "express";
 import request from "supertest";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SessionState } from "@engageed/shared";
-import { createRealtime, type RealtimeOptions } from "../../src/realtime";
-import type { AuthService } from "../../src/services/auth";
+import { createRealtime, type Realtime, type RealtimeOptions } from "../../src/realtime";
+import { NOT_SIGNED_IN } from "../../src/middleware/auth";
+import { createAuthService, type AuthService } from "../../src/services/auth";
 import { describeErrorForLog } from "../../src/middleware/errors";
 import { DependencyUnavailableError } from "../../src/services/errors";
 import type { LiveSessionStore } from "../../src/services/live-sessions";
-import { TEST_COOKIE, unusedAuth } from "../support/auth";
+import {
+	createFakeOidc,
+	createMemoryRateLimiter,
+	createMemorySessionStore,
+	createMemorySignInFlowStore,
+	createMemoryUserStore,
+	createTestApp,
+	DEFAULT_LIMITS,
+	TEST_COOKIE,
+	unusedAuth,
+} from "../support/auth";
+import { signIn } from "../support/collections";
 import { client, connectResult, listen, type Replica, watcher, type Watcher } from "../support/live-sessions";
 
 // Unit tests of the Socket.IO handlers in src/realtime.ts on one process (the
@@ -45,7 +57,7 @@ function storeAnswering(state: (sessionId: string) => Promise<SessionState | und
 	return { state: (_ownerId: string, sessionId: string) => state(sessionId) } as unknown as LiveSessionStore;
 }
 
-async function serve(options: Partial<RealtimeOptions> = {}) {
+async function serve(options: Partial<RealtimeOptions> = {}, app: Express = express()) {
 	const realtime = createRealtime({
 		auth: signedIn,
 		cookie: TEST_COOKIE,
@@ -53,9 +65,20 @@ async function serve(options: Partial<RealtimeOptions> = {}) {
 		log: () => undefined,
 		...options,
 	});
-	const server = await listen(express(), realtime);
+	const server = await listen(app, realtime);
 	servers.push(server);
-	return server;
+	return Object.assign(server, { realtime });
+}
+
+/** Resolves with the reason the client was disconnected, or "still connected" after `ms`. */
+function disconnection(w: Watcher, ms = 2000): Promise<string> {
+	return new Promise((resolve) => {
+		const timer = setTimeout(() => resolve("still connected"), ms);
+		w.socket.once("disconnect", (reason) => {
+			clearTimeout(timer);
+			resolve(reason);
+		});
+	});
 }
 
 async function watching(server: Replica, cookie = COOKIE) {
@@ -165,5 +188,60 @@ describe("allowRequest", () => {
 			const res = cookie === undefined ? await handshake(server) : await handshake(server).set("Cookie", cookie);
 			expect(res.status, String(cookie)).toBe(403);
 		}
+	});
+});
+
+describe("when a sign-in session ends", () => {
+	const OTHER_COOKIE = `engageed_session=${"B".repeat(43)}`;
+
+	it("sessionEnded disconnects that session's sockets and no one else's", async () => {
+		const server = await serve();
+		const [mine, alsoMine, theirs] = [await watching(server), await watching(server), await watching(server, OTHER_COOKIE)];
+		const reasons = Promise.all([disconnection(mine), disconnection(alsoMine), disconnection(theirs, 500)]);
+
+		server.realtime.sessionEnded("A".repeat(43));
+
+		expect(await reasons).toEqual(["io server disconnect", "io server disconnect", "still connected"]);
+	});
+
+	it("disconnects the socket when its instructor signs out through the API", async () => {
+		const oidc = createFakeOidc();
+		let realtime: Realtime | undefined;
+		const auth = createAuthService({
+			users: createMemoryUserStore(),
+			sessions: createMemorySessionStore(),
+			flows: createMemorySignInFlowStore(),
+			oidc,
+			limiter: createMemoryRateLimiter(),
+			limits: DEFAULT_LIMITS,
+			onSessionEnded: (sessionId) => realtime?.sessionEnded(sessionId),
+		});
+		const { app } = createTestApp({ auth });
+		const server = await serve({ auth }, app);
+		realtime = server.realtime;
+		const ada = await signIn(app, oidc, "Ada");
+		const w = await watching(server, ada.cookie);
+		const reason = disconnection(w);
+
+		await request(app).post("/api/auth/logout").set("Cookie", ada.cookie).send({}).expect(204);
+
+		expect(await reason).toBe("io server disconnect");
+	});
+
+	it("re-checks the sign-in on every session:watch, and disconnects once it has ended", async () => {
+		let signedInNow = true;
+		const server = await serve({
+			auth: {
+				...unusedAuth,
+				authenticate: async () => (signedInNow ? { user: INSTRUCTOR, expiresInSeconds: 600 } : undefined),
+			},
+		});
+		const w = await watching(server);
+		expect((await w.watch(randomUUID())).ok).toBe(true);
+
+		signedInNow = false;
+		const reason = disconnection(w);
+		expect(await w.watch(randomUUID())).toEqual({ ok: false, error: NOT_SIGNED_IN });
+		expect(await reason).toBe("io server disconnect");
 	});
 });

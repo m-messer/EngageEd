@@ -1,15 +1,52 @@
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import express from "express";
 import type { Redis } from "ioredis";
 import { describe, expect, it } from "vitest";
 import { createRealtime } from "../../src/realtime";
 import { createRedisConnection } from "../../src/services/redis";
 import { TEST_COOKIE, unusedAuth } from "../support/auth";
+import { listen, quietPeriod, watcher } from "../support/live-sessions";
 import { closedPort, redisAnswers, resolveTestRedisUrl, servicesRequired } from "../support/services";
 
-// Rule 22: close() ends both of the Redis adapter's Valkey connections. The
-// connections are opened through `openValkey`, so the test can see them.
+// Socket.IO's use of Valkey through the Redis adapter. Rule 22: close() ends
+// both of the adapter's connections, which are opened through `openValkey`
+// so the test can see them. And signing out on one replica disconnects that
+// sign-in session's sockets on another.
 const redisUrl = resolveTestRedisUrl();
 const reachable = await redisAnswers(redisUrl);
+
+describe.skipIf(!reachable && !servicesRequired)("signing out across replicas sharing a live Valkey", () => {
+	it("disconnects the sign-in session's sockets on the other replica, and no one else's", async () => {
+		const auth = {
+			...unusedAuth,
+			authenticate: async () => ({ user: { id: randomUUID(), email: "ada@example.org", displayName: "Ada" }, expiresInSeconds: 600 }),
+		};
+		const replica = () =>
+			listen(express(), createRealtime({ auth, cookie: TEST_COOKIE, sessions: {} as never, redisUrl, log: () => undefined }));
+		const [left, right] = [await replica(), await replica()];
+		const authSessionId = randomUUID().replaceAll("-", "");
+		const [mine, theirs] = [
+			await watcher(left.url, { cookie: `engageed_session=${authSessionId}` }),
+			await watcher(left.url, { cookie: `engageed_session=${randomUUID().replaceAll("-", "")}` }),
+		];
+		const reasons: Record<string, string> = {};
+		mine.socket.on("disconnect", (reason) => (reasons.mine = reason));
+		theirs.socket.on("disconnect", (reason) => (reasons.theirs = reason));
+		try {
+			// Let both adapters finish subscribing.
+			await quietPeriod(300);
+			(right.realtime as ReturnType<typeof createRealtime>).sessionEnded(authSessionId);
+			await quietPeriod(500);
+
+			expect(reasons).toEqual({ mine: "io server disconnect" });
+		} finally {
+			mine.close();
+			theirs.close();
+			await Promise.all([left.close(), right.close()]);
+		}
+	});
+});
 
 async function openedAndClosed(url: string) {
 	const opened: Redis[] = [];

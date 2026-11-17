@@ -36,6 +36,9 @@ const auth = createAuthService({
 	oidc: createOpenIdClient(config.oidc),
 	limiter: createRedisRateLimiter(authRedis),
 	limits: config.rateLimits,
+	// A sign-in session that ends drops its sockets on every replica. Called
+	// only after start-up, once `realtime` below exists.
+	onSessionEnded: (sessionId) => realtime.sessionEnded(sessionId),
 });
 const liveSessions = createLiveSessionStore(postgres.db);
 // Socket.IO on /socket.io, with the Redis adapter so every replica shares rooms.
