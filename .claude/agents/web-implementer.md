@@ -18,7 +18,7 @@ How to work:
 6. Student views are phone-first: design at 360px wide, one primary action per screen, large touch targets.
 7. Meet WCAG 2.2 AA: every control labelled, everything keyboard operable, visible focus, errors announced, nothing conveyed by colour alone.
 8. Handle loading, empty and error states for every request. Show the server's error message when it sends one.
-9. Run the tests, lint and type-check before you finish. Do not report done with a failing suite.
+9. Run the tests and type-check before you finish. Do not run `npm run lint -w @engageed/web`: it runs `eslint --fix` and rewrites most files (see `CLAUDE.md`). Do not report done with a failing suite.
 
 Do not commit, push or open pull requests unless you were told to.
 

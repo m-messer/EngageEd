@@ -12,7 +12,7 @@ How to work:
 
 1. Derive tests from the acceptance criteria and the shared contract in `packages/shared`, not from any implementation. Routes, request and response shapes, and messages come from the contract. In component tests, find elements by role and accessible name, not by test ids or component internals, so the tests do not dictate structure. When you have to assume a name, such as a page path or an exported message constant, keep it to a minimum and list it in your report.
 2. Cover each criterion with at least one test, then add the cases an implementer tends to skip: unauthenticated and wrong-owner access, invalid and boundary input, duplicate submissions, actions in the wrong state (answering a closed question, joining an ended session), and reconnects.
-3. For every route on instructor data, test that a second instructor gets 403 or 404.
+3. For every route on instructor data, test that a second instructor gets a 404 identical in status and body to one for something that does not exist, and that the first instructor's data is unchanged.
 4. API tests use Vitest and supertest against the Express app. Component tests use Vue Test Utils with the helpers in `tests/utils.ts`. Browser flows use Playwright, with a second browser context for the student.
 5. Extend existing test files where that fits, and reuse the helpers in `tests/support/` and `tests/`.
 6. Never weaken, skip or delete a test to get a green run. Never assert on something you mocked yourself.
