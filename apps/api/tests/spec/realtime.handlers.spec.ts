@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import express from "express";
+import request from "supertest";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SessionState } from "@engageed/shared";
 import { createRealtime, type RealtimeOptions } from "../../src/realtime";
@@ -144,5 +145,25 @@ describe("when something unexpected fails", () => {
 		expect(await w.watch(randomUUID())).toEqual({ ok: false, error: SOMETHING_WENT_WRONG });
 		expect(logged).toEqual([`socket.io session:watch: ${describeErrorForLog(error)}`]);
 		expect(logged.join("\n")).not.toMatch(/secret|ada@example/);
+	});
+});
+
+describe("allowRequest", () => {
+	const handshake = (server: Replica) => request(server.url).get("/socket.io/").query({ EIO: "4", transport: "polling" });
+
+	it("opens an engine connection for a handshake that carries a session cookie", async () => {
+		const server = await serve();
+
+		expect((await handshake(server).set("Cookie", COOKIE)).status).toBe(200);
+	});
+
+	it("refuses a handshake without a session cookie before an engine connection is opened", async () => {
+		const server = await serve();
+
+		// A cookie that is there but not a live session is the middleware's to refuse.
+		for (const cookie of [undefined, "other=1", "engageed_session="]) {
+			const res = cookie === undefined ? await handshake(server) : await handshake(server).set("Cookie", cookie);
+			expect(res.status, String(cookie)).toBe(403);
+		}
 	});
 });

@@ -119,10 +119,20 @@ export function createRealtime({
 	const io = new Server<SessionClientToServerEvents, SessionServerToClientEvents, Record<string, never>, SocketData>({
 		path: "/socket.io",
 		serveClient: false,
-		// Every handshake request (each long-poll and the WebSocket upgrade),
-		// before anything else: the Origin must be this host. Never CORS.
+		// Engine.io asks this only for a request without a sid: the first
+		// long-poll that opens an engine connection, or a WebSocket that opens
+		// one directly (an upgrade of an open connection is not asked). Before
+		// anything else: the Origin must be this host (never CORS), and a
+		// session cookie must be there, so a client that cannot be signed in
+		// never holds an engine connection. Whether it signs in is decided by
+		// the middleware below, which can answer with a reason.
 		allowRequest: (req, callback) => {
-			callback(null, closing === undefined && isSameOrigin(req.headers.origin, req.headers.host, cookie.secure));
+			callback(
+				null,
+				closing === undefined &&
+					isSameOrigin(req.headers.origin, req.headers.host, cookie.secure) &&
+					sessionIdFromCookieHeader(req.headers.cookie, cookie) !== undefined,
+			);
 		},
 	});
 
