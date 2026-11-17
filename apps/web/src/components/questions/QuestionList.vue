@@ -31,6 +31,11 @@ const props = defineProps<{
   collectionId: string
 }>();
 
+const emit = defineEmits<{
+  /** How many questions the collection has, or null while that is unknown (loading or failed). */
+  count: [count: number | null]
+}>();
+
 const questions = ref<Question[]>([]);
 const loading = ref(true);
 const loadError = ref("");
@@ -327,6 +332,9 @@ async function confirmDelete() {
 const isEmpty = computed(() => !loading.value && !loadError.value && questions.value.length === 0);
 const isPopulated = computed(() => !loading.value && !loadError.value && questions.value.length > 0);
 const atCapacity = computed(() => questions.value.length >= MAX_QUESTIONS_PER_COLLECTION);
+
+const knownCount = computed(() => (loading.value || loadError.value ? null : questions.value.length));
+watch(knownCount, (count) => emit("count", count), { immediate: true });
 </script>
 
 <template>

@@ -368,6 +368,54 @@ describe("question list: delete", () => {
 		expect(byId("questions-empty")).toBeTruthy();
 		expect(activeId()).toBe("add-question-btn");
 	});
+
+	test("deleting the only question disables Start session and explains why", async () => {
+		const q1 = mcqQuestion(1);
+		lists[week3.id] = [q1];
+		mockedAxios.delete.mockResolvedValueOnce({ status: 204, data: "" });
+		await openPage();
+		expect(button("start-session").disabled).toBe(false);
+		expect(button("start-session").getAttribute("aria-describedby")).toBeNull();
+
+		await openDelete(q1);
+		await click("delete-question-confirm");
+
+		expect(button("start-session").disabled).toBe(true);
+		expect(description(button("start-session"))).toContain("Add a question before starting a session.");
+	});
+});
+
+describe("collection page: start session", () => {
+	test("is disabled while the questions load, and enabled once there are some", async () => {
+		const pending = deferred();
+		lists[week3.id] = () => pending.promise;
+		await openPage();
+		expect(button("start-session").disabled).toBe(true);
+
+		pending.resolve({ status: 200, data: { questions: [mcqQuestion(1)] } });
+		await settle();
+		expect(button("start-session").disabled).toBe(false);
+	});
+
+	test("is disabled when the questions could not be loaded", async () => {
+		lists[week3.id] = () => Promise.reject(networkError());
+		await openPage();
+
+		expect(button("start-session").disabled).toBe(true);
+	});
+
+	test("shows it is starting and cannot be pressed twice", async () => {
+		lists[week3.id] = [mcqQuestion(1)];
+		const pending = deferred();
+		mockedAxios.post.mockImplementationOnce(() => pending.promise);
+		await openPage();
+
+		await click("start-session");
+		await click("start-session");
+
+		expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+		expect(button("start-session").disabled).toBe(true);
+	});
 });
 
 describe("question list: reorder", () => {
