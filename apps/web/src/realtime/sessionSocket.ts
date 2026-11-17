@@ -133,6 +133,9 @@ export function watchSession(sessionId: string, handlers: SessionWatchHandlers):
 			} else if (ack.data.ok) {
 				attempt = 0;
 				passOn(ack.data.state);
+			} else if (ack.data.error === NOT_SIGNED_IN) {
+				// The sign-in ended after the handshake; the server disconnects next.
+				stopFor({ reason: "signed-out" });
 			} else {
 				stopFor({ reason: "error", message: ack.data.error });
 			}

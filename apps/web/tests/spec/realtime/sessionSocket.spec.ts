@@ -142,6 +142,17 @@ describe("watchSession", () => {
 		expect(h.onStopped).toHaveBeenCalledWith({ reason: "error", message: "Something went wrong." });
 	});
 
+	test("a watch refused because the sign-in ended stops as signed out", () => {
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+		socket.accept();
+
+		socket.ack(null, { ok: false, error: "Not signed in." });
+
+		expect(h.onStopped).toHaveBeenCalledWith({ reason: "signed-out" });
+	});
+
 	test("an ack that is not the contract's shape reports that live updates failed", () => {
 		const h = handlers();
 		watchSession(SESSION_ID, h);
