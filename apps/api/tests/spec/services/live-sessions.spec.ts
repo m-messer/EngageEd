@@ -1,0 +1,239 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, sessionSchema } from "@engageed/shared";
+import { CollectionNotFoundError } from "../../../src/services/collections";
+import { DependencyUnavailableError } from "../../../src/services/errors";
+import {
+	CollectionHasNoQuestionsError,
+	createLiveSessionStore,
+	JOIN_CODE_ATTEMPTS,
+	newJoinCode,
+	QuestionNotFoundError,
+	SessionEndedError,
+	SessionNotFoundError,
+} from "../../../src/services/live-sessions";
+import { createPostgres, type Postgres } from "../../../src/services/postgres";
+import {
+	closedPort,
+	createMigratedTestDatabase,
+	postgresAnswers,
+	resolveTestDatabaseUrl,
+	servicesRequired,
+} from "../../support/services";
+
+// Integration test: creates and drops a throwaway database. The REST
+// behaviour is in tests/spec/acceptance/live-sessions*.spec.ts; these check
+// what the routes cannot show.
+const resolved = resolveTestDatabaseUrl();
+const reachable = resolved.url !== undefined && (await postgresAnswers(resolved.url));
+
+describe("newJoinCode", () => {
+	it("draws JOIN_CODE_LENGTH characters of JOIN_CODE_ALPHABET, every one of them over many draws", () => {
+		const seen = new Set<string>();
+		for (let i = 0; i < 2000; i++) {
+			const code = newJoinCode();
+			expect(code).toHaveLength(JOIN_CODE_LENGTH);
+			for (const character of code) {
+				expect(JOIN_CODE_ALPHABET).toContain(character);
+				seen.add(character);
+			}
+		}
+		expect(seen.size).toBe(JOIN_CODE_ALPHABET.length);
+	});
+});
+
+describe("createLiveSessionStore when Postgres is unreachable", () => {
+	it("throws DependencyUnavailableError from every method", async () => {
+		const postgres = createPostgres(`postgres://u:p@127.0.0.1:${await closedPort()}/db`);
+		const store = createLiveSessionStore(postgres.db);
+		const owner = randomUUID();
+		const id = randomUUID();
+		try {
+			for (const attempt of [
+				() => store.start(owner, id),
+				() => store.get(owner, id),
+				() => store.setCurrentQuestion(owner, id, randomUUID()),
+				() => store.setCurrentQuestion(owner, id, null),
+				() => store.end(owner, id),
+			]) {
+				const error = await attempt().catch((failure: unknown) => failure);
+				expect(error).toBeInstanceOf(DependencyUnavailableError);
+			}
+		} finally {
+			await postgres.close();
+		}
+	});
+});
+
+describe("createLiveSessionStore without an owner", () => {
+	it("refuses an empty owner id before touching the database", async () => {
+		const store = createLiveSessionStore({} as never);
+
+		await expect(store.start("", randomUUID())).rejects.toThrow(/owner id is required/);
+		await expect(store.get("", randomUUID())).rejects.toThrow(/owner id is required/);
+		await expect(store.setCurrentQuestion("", randomUUID(), null)).rejects.toThrow(/owner id is required/);
+		await expect(store.end("", randomUUID())).rejects.toThrow(/owner id is required/);
+	});
+});
+
+describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against a live Postgres", () => {
+	let database: { url: string; drop: () => Promise<void> };
+	let postgres: Postgres;
+	let ada: string;
+	let bob: string;
+
+	const query = async (text: string, params: unknown[] = []) => (await postgres.db.$client.query(text, params)).rows;
+	const user = async (name: string) =>
+		(
+			await query(
+				"insert into users (oidc_issuer, oidc_subject, email, display_name) values ('https://idp.example.test', $1, $2, $1) returning id",
+				[name, `${name}@example.org`],
+			)
+		)[0].id as string;
+	const collection = async (ownerId: string, questionCount = 1) => {
+		const [{ id }] = await query("insert into collections (owner_id, title) values ($1, 'Week 6') returning id", [ownerId]);
+		const questions: string[] = [];
+		for (let i = 0; i < questionCount; i++) {
+			const [row] = await query(
+				"insert into questions (collection_id, type, position, prompt, content) values ($1, 'mcq', $2, 'Q', '{}') returning id",
+				[id, i],
+			);
+			questions.push(row.id);
+		}
+		return { id: id as string, questions };
+	};
+
+	beforeAll(async () => {
+		database = await createMigratedTestDatabase(resolved.url ?? "");
+		postgres = createPostgres(database.url);
+	});
+
+	afterAll(async () => {
+		await postgres?.close();
+		await database?.drop();
+	});
+
+	beforeEach(async () => {
+		await query("truncate users cascade");
+		ada = await user("ada");
+		bob = await user("bob");
+	});
+
+	describe("start", () => {
+		it("creates a live session that reads back as the contract's session", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id } = await collection(ada);
+
+			const { session, created } = await store.start(ada, id);
+
+			expect(created).toBe(true);
+			expect(sessionSchema.strict().parse(session)).toMatchObject({ collectionId: id, status: "live", collectionTitle: "Week 6" });
+			expect(await store.get(ada, session.id)).toEqual(session);
+		});
+
+		it("returns the live session, not a new one, when there is one", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id } = await collection(ada);
+			const first = await store.start(ada, id);
+
+			expect(await store.start(ada, id)).toEqual({ session: first.session, created: false });
+		});
+
+		it(`gives up with an error after ${JOIN_CODE_ATTEMPTS} codes that are all taken`, async () => {
+			const held = await collection(ada);
+			await query("insert into sessions (owner_id, collection_id, join_code, status, started_at) values ($1, $2, 'TAKEN2', 'live', now())", [
+				ada,
+				held.id,
+			]);
+			let draws = 0;
+			const store = createLiveSessionStore(postgres.db, {
+				newJoinCode: () => {
+					draws++;
+					return "TAKEN2";
+				},
+			});
+			const { id } = await collection(ada);
+
+			await expect(store.start(ada, id)).rejects.toThrow(/join code/);
+			expect(draws).toBe(JOIN_CODE_ATTEMPTS);
+			expect(await query("select 1 from sessions where collection_id = $1", [id])).toEqual([]);
+		});
+
+		it("throws CollectionNotFoundError for another owner's, a missing and a malformed collection", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id } = await collection(bob);
+
+			for (const collectionId of [id, randomUUID(), "abc"]) {
+				await expect(store.start(ada, collectionId)).rejects.toBeInstanceOf(CollectionNotFoundError);
+			}
+			expect(await query("select 1 from sessions")).toEqual([]);
+		});
+
+		it("throws CollectionHasNoQuestionsError for a collection without questions", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id } = await collection(ada, 0);
+
+			await expect(store.start(ada, id)).rejects.toBeInstanceOf(CollectionHasNoQuestionsError);
+		});
+
+		it("throws CollectionNotFoundError when the collection is deleted while the start waits on it", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id } = await collection(ada);
+			const deleting = await postgres.db.$client.connect();
+			try {
+				await deleting.query("begin");
+				await deleting.query("delete from collections where id = $1", [id]);
+				const starting = store.start(ada, id);
+				// Let the start reach the collection row the delete holds.
+				await new Promise((resolve) => setTimeout(resolve, 200));
+				await deleting.query("commit");
+
+				await expect(starting).rejects.toBeInstanceOf(CollectionNotFoundError);
+			} finally {
+				deleting.release();
+			}
+		});
+	});
+
+	describe("setCurrentQuestion", () => {
+		it("throws QuestionNotFoundError for another collection's question, SessionEndedError once ended, SessionNotFoundError for another owner", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id, questions: [q1] } = await collection(ada);
+			const other = await collection(ada);
+			const { session } = await store.start(ada, id);
+
+			await expect(store.setCurrentQuestion(ada, session.id, other.questions[0])).rejects.toBeInstanceOf(QuestionNotFoundError);
+			await expect(store.setCurrentQuestion(bob, session.id, q1)).rejects.toBeInstanceOf(SessionNotFoundError);
+			await expect(store.setCurrentQuestion(ada, "abc", q1)).rejects.toBeInstanceOf(SessionNotFoundError);
+			expect((await store.setCurrentQuestion(ada, session.id, q1)).currentQuestionId).toBe(q1);
+			await store.end(ada, session.id);
+			await expect(store.setCurrentQuestion(ada, session.id, null)).rejects.toBeInstanceOf(SessionEndedError);
+		});
+	});
+
+	describe("end", () => {
+		it("ends once and then returns the ended session unchanged; another owner gets SessionNotFoundError", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id } = await collection(ada);
+			const { session } = await store.start(ada, id);
+
+			await expect(store.end(bob, session.id)).rejects.toBeInstanceOf(SessionNotFoundError);
+			const ended = await store.end(ada, session.id);
+			expect(ended).toMatchObject({ status: "ended", currentQuestionId: null });
+			expect(await store.end(ada, session.id)).toEqual(ended);
+		});
+	});
+
+	describe("state", () => {
+		it("is the session's id, status and open question, for its owner only", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id, questions: [q1] } = await collection(ada);
+			const { session } = await store.start(ada, id);
+			await store.setCurrentQuestion(ada, session.id, q1);
+
+			expect(await store.state(ada, session.id)).toEqual({ sessionId: session.id, status: "live", currentQuestionId: q1 });
+			expect(await store.state(bob, session.id)).toBeUndefined();
+			expect(await store.state(ada, "abc")).toBeUndefined();
+		});
+	});
+});
