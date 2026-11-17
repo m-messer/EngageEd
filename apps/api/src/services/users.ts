@@ -3,8 +3,12 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AuthUser } from "@engageed/shared";
 import * as schema from "../db/schema";
 import { users } from "../db/schema";
-import { DependencyUnavailableError } from "./errors";
-import { isPostgresUnavailable } from "./postgres";
+import {
+	driverError,
+	INVALID_TEXT_REPRESENTATION,
+	queryFailure as pgQueryFailure,
+	UNIQUE_VIOLATION,
+} from "./pg-errors";
 
 /** Who the identity provider says signed in, already validated by the auth service. */
 export type Identity = {
@@ -36,48 +40,10 @@ export type UserStore = {
 	findById(id: string): Promise<AuthUser | undefined>;
 };
 
-const UNIQUE_VIOLATION = "23505";
-const INVALID_TEXT_REPRESENTATION = "22P02";
 const EMAIL_UNIQUE_INDEX = "users_email_lower_unique";
 
-type PgErrorFields = { code?: unknown; constraint?: unknown; message?: unknown };
-
-/** The driver's error, whether or not Drizzle wrapped it in a DrizzleQueryError. */
-function driverError(error: unknown): PgErrorFields {
-	if (typeof error !== "object" || error === null) {
-		return {};
-	}
-	const cause = (error as { cause?: unknown }).cause;
-	if ("params" in error && typeof cause === "object" && cause !== null) {
-		return cause as PgErrorFields;
-	}
-	return error as PgErrorFields;
-}
-
-/**
- * What a failed query throws: `DependencyUnavailableError` (a 503) when
- * Postgres is unreachable, otherwise an error that is safe to log. Neither
- * carries the query's parameters.
- */
 function queryFailure(operation: string, error: unknown): Error {
-	const safe = safeError(operation, error);
-	return isPostgresUnavailable(error) ? new DependencyUnavailableError("postgres", safe) : safe;
-}
-
-/**
- * A replacement for a failed query's error that is safe to log. Drizzle's
- * wrapper lists the query parameters, which include the email and the
- * identity provider's subject, and Postgres's `detail` can repeat the whole row. This keeps the
- * operation, the SQLSTATE or socket error code, the constraint name and the
- * driver's own message, which names neither parameters nor row values.
- */
-function safeError(operation: string, error: unknown): Error {
-	if (typeof error === "object" && error !== null && "params" in error && !("cause" in error)) {
-		return new Error(`users: ${operation} failed`);
-	}
-	const { code, constraint, message } = driverError(error);
-	const parts = [code, constraint, message].filter((part) => typeof part === "string" && part !== "");
-	return new Error(`users: ${operation} failed: ${parts.join(" ")}`);
+	return pgQueryFailure("users", operation, error);
 }
 
 const publicColumns = {
