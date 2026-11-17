@@ -40,6 +40,18 @@ export const LIVE_UPDATES_UNAVAILABLE_MESSAGE = "Live updates are unavailable. R
  */
 export const SERVICE_UNAVAILABLE = "The service is unavailable. Try again shortly.";
 
+/**
+ * The sentence the API refuses a handshake with when the session cookie does
+ * not sign anyone in. Mirrors `NOT_SIGNED_IN` in apps/api/src/middleware/auth.ts.
+ */
+export const NOT_SIGNED_IN = "Not signed in.";
+
+/** Why live updates stopped for good: they are not retried after this. */
+export type LiveUpdatesStop =
+	| { reason: "signed-out" }
+	/** `message` is a sentence safe to show. */
+	| { reason: "error", message: string };
+
 /** How long to wait before each retry while the service is unavailable; the last repeats. */
 export const RETRY_DELAYS_MS = [1000, 2000, 5000, 10_000] as const;
 
@@ -55,8 +67,8 @@ export interface SessionWatchHandlers {
 	onConnectionChange: (connected: boolean) => void
 	/** Connected again after a drop: anything that changed meanwhile was missed. */
 	onReconnect: () => void
-	/** A sentence safe to show: the watch was refused or live updates stopped for good. */
-	onError: (message: string) => void
+	/** Live updates stopped for good (the connection is closed): signed out, or refused. Called at most once. */
+	onStopped: (stop: LiveUpdatesStop) => void
 }
 
 /** Watches the session until the returned function is called. */
@@ -100,12 +112,12 @@ export function watchSession(sessionId: string, handlers: SessionWatchHandlers):
 			}
 			const ack = watchSessionAckSchema.safeParse(reply);
 			if (!ack.success) {
-				handlers.onError(WATCH_FAILED_MESSAGE);
+				stopFor({ reason: "error", message: WATCH_FAILED_MESSAGE });
 			} else if (ack.data.ok) {
 				attempt = 0;
 				passOn(ack.data.state);
 			} else {
-				handlers.onError(ack.data.error);
+				stopFor({ reason: "error", message: ack.data.error });
 			}
 		});
 	}
@@ -129,7 +141,8 @@ export function watchSession(sessionId: string, handlers: SessionWatchHandlers):
 		if (socket.active) return;
 		// The server refused the handshake, which socket.io-client never retries.
 		if (error.message === SERVICE_UNAVAILABLE) retryLater(() => socket.connect());
-		else handlers.onError(LIVE_UPDATES_UNAVAILABLE_MESSAGE);
+		else if (error.message === NOT_SIGNED_IN) stopFor({ reason: "signed-out" });
+		else stopFor({ reason: "error", message: LIVE_UPDATES_UNAVAILABLE_MESSAGE });
 	});
 
 	socket.on("session:state", (pushed) => {
@@ -137,12 +150,20 @@ export function watchSession(sessionId: string, handlers: SessionWatchHandlers):
 		if (parsed.success && parsed.data.sessionId === sessionId) passOn(parsed.data);
 	});
 
-	socket.connect();
-
-	return () => {
+	function stop() {
 		stopped = true;
 		clearTimeout(retryTimer);
 		socket.off();
 		socket.disconnect();
-	};
+	}
+
+	/** Gives up: nothing more is retried or passed on. */
+	function stopFor(reason: LiveUpdatesStop) {
+		stop();
+		handlers.onStopped(reason);
+	}
+
+	socket.connect();
+
+	return stop;
 }

@@ -68,7 +68,7 @@ const QUESTION_ID = "00000000-0000-4000-8000-000000000001";
 const state = { sessionId: SESSION_ID, status: "live", currentQuestionId: QUESTION_ID, updatedAt: "2026-11-17T10:01:00.000Z" };
 
 function handlers() {
-	return { onState: vi.fn(), onConnectionChange: vi.fn(), onReconnect: vi.fn(), onError: vi.fn() };
+	return { onState: vi.fn(), onConnectionChange: vi.fn(), onReconnect: vi.fn(), onStopped: vi.fn() };
 }
 
 function watches(socket: InstanceType<typeof fake.FakeSocket>) {
@@ -110,19 +110,34 @@ describe("watchSession", () => {
 		socket.ack(null, { ok: true, state });
 
 		expect(h.onState).toHaveBeenCalledWith(state);
-		expect(h.onError).not.toHaveBeenCalled();
+		expect(h.onStopped).not.toHaveBeenCalled();
 	});
 
-	test("a refused watch reports the server's sentence", () => {
+	test("a refused watch stops live updates with the server's sentence, and is not retried", () => {
+		vi.useFakeTimers();
 		const h = handlers();
 		watchSession(SESSION_ID, h);
 		const [socket] = fake.sockets;
 		socket.accept();
 
 		socket.ack(null, { ok: false, error: "Session not found." });
+		vi.advanceTimersByTime(60_000);
 
-		expect(h.onError).toHaveBeenCalledWith("Session not found.");
+		expect(h.onStopped).toHaveBeenCalledWith({ reason: "error", message: "Session not found." });
 		expect(h.onState).not.toHaveBeenCalled();
+		expect(socket.disconnected).toBe(true);
+		expect(watches(socket)).toHaveLength(1);
+	});
+
+	test("a watch refused with an unexpected error stops with the server's sentence", () => {
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+		socket.accept();
+
+		socket.ack(null, { ok: false, error: "Something went wrong." });
+
+		expect(h.onStopped).toHaveBeenCalledWith({ reason: "error", message: "Something went wrong." });
 	});
 
 	test("an ack that is not the contract's shape reports that live updates failed", () => {
@@ -132,7 +147,7 @@ describe("watchSession", () => {
 		socket.accept();
 
 		socket.ack(null, { ok: "yes" });
-		expect(h.onError).toHaveBeenCalledWith(WATCH_FAILED_MESSAGE);
+		expect(h.onStopped).toHaveBeenCalledWith({ reason: "error", message: WATCH_FAILED_MESSAGE });
 		expect(h.onState).not.toHaveBeenCalled();
 	});
 
@@ -220,18 +235,42 @@ describe("watchSession", () => {
 		expect(socket.connectCalls).toBe(2);
 	});
 
-	test("a failed connection is reported as lost; one that will not be retried says live updates are unavailable", () => {
+	test("a failed transport is reported as lost and left to socket.io-client to retry", () => {
 		const h = handlers();
 		watchSession(SESSION_ID, h);
 		const [socket] = fake.sockets;
 
 		socket.fire("connect_error", new Error("xhr poll error"));
+
 		expect(h.onConnectionChange).toHaveBeenLastCalledWith(false);
-		expect(h.onError).not.toHaveBeenCalled();
+		expect(h.onStopped).not.toHaveBeenCalled();
+		expect(socket.disconnected).toBe(false);
+	});
+
+	test("a handshake refused because the instructor is signed out stops live updates for good", () => {
+		vi.useFakeTimers();
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
 
 		socket.active = false;
 		socket.fire("connect_error", new Error("Not signed in."));
-		expect(h.onError).toHaveBeenCalledWith(LIVE_UPDATES_UNAVAILABLE_MESSAGE);
+		vi.advanceTimersByTime(60_000);
+
+		expect(h.onStopped).toHaveBeenCalledWith({ reason: "signed-out" });
+		expect(socket.connectCalls).toBe(1);
+		expect(socket.disconnected).toBe(true);
+	});
+
+	test("a handshake refused for another reason stops, saying live updates are unavailable", () => {
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+
+		socket.active = false;
+		socket.fire("connect_error", new Error("Something went wrong."));
+
+		expect(h.onStopped).toHaveBeenCalledWith({ reason: "error", message: LIVE_UPDATES_UNAVAILABLE_MESSAGE });
 	});
 
 	test("stopping disconnects and nothing more is passed on", () => {
@@ -274,7 +313,7 @@ describe("watchSession: retrying while the service is unavailable", () => {
 			expect(socket.connectCalls).toBe(before + 1);
 		}
 		expect(h.onConnectionChange).toHaveBeenLastCalledWith(false);
-		expect(h.onError).not.toHaveBeenCalled();
+		expect(h.onStopped).not.toHaveBeenCalled();
 	});
 
 	test("a watch refused because the service is unavailable is retried, and a success starts the backoff again", () => {
@@ -300,7 +339,7 @@ describe("watchSession: retrying while the service is unavailable", () => {
 		socket.ack(null, { ok: false, error: SERVICE_UNAVAILABLE });
 		vi.advanceTimersByTime(1000);
 		expect(watches(socket)).toHaveLength(5);
-		expect(h.onError).not.toHaveBeenCalled();
+		expect(h.onStopped).not.toHaveBeenCalled();
 	});
 
 	test("a watch whose ack times out is retried too", () => {
@@ -314,7 +353,7 @@ describe("watchSession: retrying while the service is unavailable", () => {
 		vi.advanceTimersByTime(1000);
 
 		expect(watches(socket)).toHaveLength(2);
-		expect(h.onError).not.toHaveBeenCalled();
+		expect(h.onStopped).not.toHaveBeenCalled();
 	});
 
 	test("a retried watch waits for the connection: the connect handler watches again", () => {

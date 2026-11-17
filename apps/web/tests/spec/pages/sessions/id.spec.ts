@@ -343,15 +343,48 @@ describe("session page: live updates", () => {
 		expect(byId("close-question").closest("li")?.textContent).toContain(q1.prompt);
 	});
 
-	test("a refused watch or lost live updates are shown in an alert", async () => {
+	test("live updates that stop are shown in an alert, and the status says stopped, not reconnecting", async () => {
 		await openPage();
+		const { handlers } = lastWatch();
+		handlers.onConnectionChange(true);
+		handlers.onConnectionChange(false);
+		await settle();
+		expect(byId("session-announcements").textContent).toContain("Reconnecting");
 
-		lastWatch().handlers.onError("Live updates are unavailable. Reload the page to try again.");
+		handlers.onStopped({ reason: "error", message: "Session not found." });
 		await settle();
 
-		const alert = byId("session-action-error");
-		expect(alert.textContent).toContain("Live updates are unavailable.");
+		const alert = byId("live-updates-stopped");
+		expect(alert.textContent).toContain("Session not found.");
+		expect(alert.textContent).toContain("Live updates have stopped.");
 		expect(alert.getAttribute("role")).toBe("alert");
+		const status = byId("session-announcements").textContent ?? "";
+		expect(status).not.toMatch(/reconnecting|connection lost/i);
+		expect(status).toContain("Live updates have stopped.");
+	});
+
+	test("signed out elsewhere: the alert says so and links to signing in again, back to this page", async () => {
+		await openPage();
+
+		lastWatch().handlers.onStopped({ reason: "signed-out" });
+		await settle();
+
+		const alert = byId("live-updates-stopped");
+		expect(alert.textContent).toMatch(/signed out/i);
+		const link = [...alert.querySelectorAll("a")].find((a) => /sign in again/i.test(a.textContent ?? ""));
+		expect(link?.getAttribute("href")).toBe(`/api/auth/login?returnTo=${encodeURIComponent(PAGE)}`);
+		expect(byId("session-announcements").textContent).not.toMatch(/reconnecting/i);
+	});
+
+	test("the stopped alert stays when a later action clears its own error", async () => {
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, updatedAt: "2026-11-17T10:01:00.000Z" }) } });
+		await openPage();
+		lastWatch().handlers.onStopped({ reason: "signed-out" });
+		await settle();
+
+		await click(`open-question-${q1.id}`);
+
+		expect(byId("live-updates-stopped")).toBeTruthy();
 	});
 
 	test("a 409 on opening refetches, so an end made elsewhere removes the controls", async () => {

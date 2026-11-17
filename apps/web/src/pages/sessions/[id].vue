@@ -13,11 +13,12 @@
  * and responses can arrive out of order, so the page keeps whichever session
  * state has the latest `updatedAt` and drops older ones (equal is a no-op).
  */
+import {signInUrl} from "@/api/auth";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import {listQuestions} from "@/api/questions";
 import {endSession, getSession, isNewer, setCurrentQuestion} from "@/api/sessions";
 import InstructorLayout from "@/components/InstructorLayout.vue";
-import {watchSession} from "@/realtime/sessionSocket";
+import {type LiveUpdatesStop, watchSession} from "@/realtime/sessionSocket";
 import {setPageTitle} from "@/router/navigation";
 import {collectionPath} from "@/router/questionPaths";
 import {DEFAULT_RETURN_TO as INSTRUCTOR_HOME_PATH, type Question, type Session, type SessionState} from "@engageed/shared";
@@ -36,12 +37,18 @@ const loading = ref(true);
 const notFound = ref(false);
 const loadError = ref("");
 const questionsError = ref("");
-/** An action that failed, or live updates that stopped; announced assertively. */
+/** An action that failed; announced assertively. */
 const actionError = ref("");
 /** An open, close or end request in flight. */
 const busy = ref(false);
-/** "connecting" until the first connect; "lost" whenever the connection is down after that. */
-const connection = ref<"connecting" | "connected" | "lost">("connecting");
+/**
+ * "connecting" until the first connect; "lost" whenever the connection is
+ * down after that (it is being retried); "stopped" once live updates gave up
+ * for good, with the reason in `liveStop`.
+ */
+const connection = ref<"connecting" | "connected" | "lost" | "stopped">("connecting");
+/** Why live updates stopped; shown in its own alert, so an action's error never replaces it. */
+const liveStop = ref<LiveUpdatesStop | null>(null);
 
 const pageHeading = ref<HTMLElement | null>(null);
 const questionsHeading = ref<HTMLElement | null>(null);
@@ -146,15 +153,18 @@ async function refresh(thisLoad: number) {
 
 function startLiveUpdates(sessionId: string, thisLoad: number) {
   connection.value = "connecting";
+  liveStop.value = null;
   stopWatching = watchSession(sessionId, {
     onState: applyState,
     onConnectionChange: (connected) => {
+      if (connection.value === "stopped") return;
       if (connected) connection.value = "connected";
       else if (connection.value === "connected") connection.value = "lost";
     },
     onReconnect: () => void refresh(thisLoad),
-    onError: (message) => {
-      actionError.value = message;
+    onStopped: (stop) => {
+      connection.value = "stopped";
+      liveStop.value = stop;
     },
   });
 }
@@ -341,7 +351,19 @@ async function confirmEnd() {
         <p v-else-if="connection === 'lost'" id="connection-lost" class="connection-lost text-body-1 mb-4">
           <v-icon icon="mdi-wifi-off" size="small" class="me-1" aria-hidden="true"></v-icon>Connection lost. Changes made elsewhere will show once it is back. Reconnecting…
         </p>
+        <!-- Says what the alert below says first, so the two never disagree. -->
+        <p v-else-if="connection === 'stopped'" id="live-updates-stopped-status" class="text-body-1 mb-4">
+          <v-icon icon="mdi-wifi-off" size="small" class="me-1" aria-hidden="true"></v-icon>Live updates have stopped.
+        </p>
       </div>
+
+      <v-alert v-if="isLive && liveStop" id="live-updates-stopped" type="error" class="mb-4">
+        <template v-if="liveStop.reason === 'signed-out'">
+          Live updates have stopped because you are signed out.
+          <a :href="signInUrl(route.fullPath)" class="alert-link">Sign in again</a> to see changes made elsewhere.
+        </template>
+        <template v-else>Live updates have stopped. {{ liveStop.message }}</template>
+      </v-alert>
 
       <v-alert v-if="actionError" id="session-action-error" type="error" class="mb-4">{{ actionError }}</v-alert>
 
@@ -469,9 +491,17 @@ async function confirmEnd() {
 
 .session-title:focus-visible,
 #session-questions-heading:focus-visible,
-.back-link:focus-visible {
+.back-link:focus-visible,
+.alert-link:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
+}
+
+/* The alert's own text colour keeps its contrast; the underline marks it as a link. */
+.alert-link {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
 }
 
 .back-link {
