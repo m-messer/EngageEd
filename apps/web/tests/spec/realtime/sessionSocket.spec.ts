@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 // A minimal stand-in for socket.io-client's Socket: tests drive its events by hand.
 const fake = vi.hoisted(() => {
@@ -60,7 +60,7 @@ vi.mock("socket.io-client", () => ({
 	},
 }));
 
-const { watchSession, WATCH_FAILED_MESSAGE, LIVE_UPDATES_UNAVAILABLE_MESSAGE } = await import("../../../src/realtime/sessionSocket");
+const { watchSession, WATCH_FAILED_MESSAGE, LIVE_UPDATES_UNAVAILABLE_MESSAGE, SERVICE_UNAVAILABLE } = await import("../../../src/realtime/sessionSocket");
 
 const SESSION_ID = "5d9c1b2e-7a3f-4e61-9b0c-2f4a6d8e1c35";
 const OTHER_ID = "6e0d2c3f-8b4a-4f72-8c1d-3a5b7e9f2d46";
@@ -77,6 +77,10 @@ function watches(socket: InstanceType<typeof fake.FakeSocket>) {
 
 beforeEach(() => {
 	fake.sockets.length = 0;
+});
+
+afterEach(() => {
+	vi.useRealTimers();
 });
 
 describe("watchSession", () => {
@@ -121,18 +125,14 @@ describe("watchSession", () => {
 		expect(h.onState).not.toHaveBeenCalled();
 	});
 
-	test("an ack that times out or is not the contract's shape reports that live updates failed", () => {
+	test("an ack that is not the contract's shape reports that live updates failed", () => {
 		const h = handlers();
 		watchSession(SESSION_ID, h);
 		const [socket] = fake.sockets;
 		socket.accept();
 
-		socket.ack(new Error("operation has timed out"));
-		expect(h.onError).toHaveBeenLastCalledWith(WATCH_FAILED_MESSAGE);
-
-		socket.fire("connect");
 		socket.ack(null, { ok: "yes" });
-		expect(h.onError).toHaveBeenCalledTimes(2);
+		expect(h.onError).toHaveBeenCalledWith(WATCH_FAILED_MESSAGE);
 		expect(h.onState).not.toHaveBeenCalled();
 	});
 
@@ -245,5 +245,104 @@ describe("watchSession", () => {
 
 		expect(socket.disconnected).toBe(true);
 		expect(h.onState).not.toHaveBeenCalled();
+	});
+});
+
+describe("watchSession: retrying while the service is unavailable", () => {
+	/** The server's middleware refuses the handshake: socket.io-client does not retry that by itself. */
+	function refuse(socket: InstanceType<typeof fake.FakeSocket>, message: string) {
+		socket.active = false;
+		socket.fire("connect_error", new Error(message));
+	}
+
+	test("mirrors the API's sentence", () => {
+		expect(SERVICE_UNAVAILABLE).toBe("The service is unavailable. Try again shortly.");
+	});
+
+	test("a handshake refused because the service is unavailable is retried after 1s, 2s, 5s, then every 10s", () => {
+		vi.useFakeTimers();
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+
+		for (const delay of [1000, 2000, 5000, 10_000, 10_000]) {
+			const before = socket.connectCalls;
+			refuse(socket, SERVICE_UNAVAILABLE);
+			vi.advanceTimersByTime(delay - 1);
+			expect(socket.connectCalls).toBe(before);
+			vi.advanceTimersByTime(1);
+			expect(socket.connectCalls).toBe(before + 1);
+		}
+		expect(h.onConnectionChange).toHaveBeenLastCalledWith(false);
+		expect(h.onError).not.toHaveBeenCalled();
+	});
+
+	test("a watch refused because the service is unavailable is retried, and a success starts the backoff again", () => {
+		vi.useFakeTimers();
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+		socket.accept();
+
+		socket.ack(null, { ok: false, error: SERVICE_UNAVAILABLE });
+		vi.advanceTimersByTime(999);
+		expect(watches(socket)).toHaveLength(1);
+		vi.advanceTimersByTime(1);
+		expect(watches(socket)).toHaveLength(2);
+
+		socket.ack(null, { ok: false, error: SERVICE_UNAVAILABLE });
+		vi.advanceTimersByTime(2000);
+		expect(watches(socket)).toHaveLength(3);
+
+		socket.ack(null, { ok: true, state });
+		expect(h.onState).toHaveBeenCalledWith(state);
+		socket.fire("connect");
+		socket.ack(null, { ok: false, error: SERVICE_UNAVAILABLE });
+		vi.advanceTimersByTime(1000);
+		expect(watches(socket)).toHaveLength(5);
+		expect(h.onError).not.toHaveBeenCalled();
+	});
+
+	test("a watch whose ack times out is retried too", () => {
+		vi.useFakeTimers();
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+		socket.accept();
+
+		socket.ack(new Error("operation has timed out"));
+		vi.advanceTimersByTime(1000);
+
+		expect(watches(socket)).toHaveLength(2);
+		expect(h.onError).not.toHaveBeenCalled();
+	});
+
+	test("a retried watch waits for the connection: the connect handler watches again", () => {
+		vi.useFakeTimers();
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+		socket.accept();
+
+		socket.ack(null, { ok: false, error: SERVICE_UNAVAILABLE });
+		socket.connected = false;
+		socket.fire("disconnect", "transport close");
+		vi.advanceTimersByTime(1000);
+		expect(watches(socket)).toHaveLength(1);
+
+		socket.accept();
+		expect(watches(socket)).toHaveLength(2);
+	});
+
+	test("stopping cancels a pending retry", () => {
+		vi.useFakeTimers();
+		const stop = watchSession(SESSION_ID, handlers());
+		const [socket] = fake.sockets;
+		refuse(socket, SERVICE_UNAVAILABLE);
+
+		stop();
+		vi.advanceTimersByTime(60_000);
+
+		expect(socket.connectCalls).toBe(1);
 	});
 });

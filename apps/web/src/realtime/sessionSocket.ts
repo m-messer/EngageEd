@@ -11,6 +11,8 @@
  * acks with and every `session:state` push (only ever a newer state than
  * the last one passed on), and says when the connection
  * drops and when it comes back, so the caller can refetch what it missed.
+ * While the API says the service is unavailable (or a watch goes unanswered)
+ * it tries again with backoff (`RETRY_DELAYS_MS`).
  */
 
 import {
@@ -30,6 +32,16 @@ export const WATCH_ACK_TIMEOUT_MS = 10_000;
 
 export const WATCH_FAILED_MESSAGE = "Live updates could not start. Reload the page to try again.";
 export const LIVE_UPDATES_UNAVAILABLE_MESSAGE = "Live updates are unavailable. Reload the page to try again.";
+
+/**
+ * The sentence the API refuses a handshake or a watch with during a Postgres
+ * or Valkey outage. Not part of the shared contract: it mirrors
+ * `SERVICE_UNAVAILABLE` in apps/api/src/realtime.ts, so keep the two in step.
+ */
+export const SERVICE_UNAVAILABLE = "The service is unavailable. Try again shortly.";
+
+/** How long to wait before each retry while the service is unavailable; the last repeats. */
+export const RETRY_DELAYS_MS = [1000, 2000, 5000, 10_000] as const;
 
 /** A Socket.IO connection to the API, not yet connected: call `connect()` once its handlers are on. */
 export function createSessionSocket(): SessionSocket {
@@ -61,13 +73,36 @@ export function watchSession(sessionId: string, handlers: SessionWatchHandlers):
 		handlers.onState(state);
 	}
 
+	/** Retries since the last watch the server acked with a state. */
+	let attempt = 0;
+	let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+	/** Runs `retry` after the next delay in the backoff. */
+	function retryLater(retry: () => void) {
+		clearTimeout(retryTimer);
+		const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
+		attempt++;
+		retryTimer = setTimeout(() => {
+			if (!stopped) retry();
+		}, delay);
+	}
+
 	function watch() {
 		socket.timeout(WATCH_ACK_TIMEOUT_MS).emit("session:watch", { sessionId }, (error: Error | null, reply: unknown) => {
 			if (stopped) return;
-			const ack = error ? undefined : watchSessionAckSchema.safeParse(reply);
-			if (!ack?.success) {
+			// No answer in time, or the service is down: the session may well be fine, so ask again.
+			// Disconnected meanwhile: the connect handler watches again instead.
+			if (error || (reply as { error?: unknown } | null)?.error === SERVICE_UNAVAILABLE) {
+				retryLater(() => {
+					if (socket.connected) watch();
+				});
+				return;
+			}
+			const ack = watchSessionAckSchema.safeParse(reply);
+			if (!ack.success) {
 				handlers.onError(WATCH_FAILED_MESSAGE);
 			} else if (ack.data.ok) {
+				attempt = 0;
 				passOn(ack.data.state);
 			} else {
 				handlers.onError(ack.data.error);
@@ -88,10 +123,13 @@ export function watchSession(sessionId: string, handlers: SessionWatchHandlers):
 		if (reason === "io server disconnect") socket.connect();
 	});
 
-	socket.on("connect_error", () => {
+	socket.on("connect_error", (error) => {
 		handlers.onConnectionChange(false);
-		// Not retried: the server refused the handshake (signed out, wrong origin).
-		if (!socket.active) handlers.onError(LIVE_UPDATES_UNAVAILABLE_MESSAGE);
+		// socket.active: socket.io-client retries by itself (the transport failed).
+		if (socket.active) return;
+		// The server refused the handshake, which socket.io-client never retries.
+		if (error.message === SERVICE_UNAVAILABLE) retryLater(() => socket.connect());
+		else handlers.onError(LIVE_UPDATES_UNAVAILABLE_MESSAGE);
 	});
 
 	socket.on("session:state", (pushed) => {
@@ -103,6 +141,7 @@ export function watchSession(sessionId: string, handlers: SessionWatchHandlers):
 
 	return () => {
 		stopped = true;
+		clearTimeout(retryTimer);
 		socket.off();
 		socket.disconnect();
 	};
