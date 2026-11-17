@@ -1,16 +1,31 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Collection } from "@engageed/shared";
 import * as schema from "../db/schema";
-import { collections } from "../db/schema";
+import { collections, SESSIONS_COLLECTION_FK } from "../db/schema";
+import { touchUpdatedAt } from "../db/timestamps";
 import { driverError, FOREIGN_KEY_VIOLATION, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
 
 /**
  * There is no pagination yet, so the list is capped defensively: an
- * instructor with more collections than this sees the most recently updated
- * ones only. Add pagination before anyone gets near it.
+ * instructor with more collections than this gets the most recently updated
+ * ones and `hasMore: true`. Add pagination before anyone gets near it.
  */
 export const COLLECTION_LIST_LIMIT = 500;
+
+/**
+ * The foreign keys that can refuse deleting a collection, all of which mean
+ * it has a session: the session's own key on the collection, and the keys on
+ * the questions the delete cascades to, which only a session's open question
+ * or its responses hold. Postgres reports whichever it checks first. Any
+ * other foreign key violation is a bug, not "has sessions", and stays a 500.
+ */
+export const COLLECTION_IN_USE_FKS: ReadonlySet<string> = new Set([
+	SESSIONS_COLLECTION_FK,
+	"sessions_current_question_id_collection_id_questions_fk",
+	"responses_question_id_collection_id_questions_fk",
+]);
 
 /** A session (live, ended or draft) still references the collection, so it cannot be deleted. */
 export class CollectionInUseError extends Error {
@@ -20,6 +35,16 @@ export class CollectionInUseError extends Error {
 	}
 }
 
+/** The collection does not exist or is another owner's; the route answers 404 either way. */
+export class CollectionNotFoundError extends Error {
+	constructor() {
+		super("collection not found");
+		this.name = "CollectionNotFoundError";
+	}
+}
+
+export type CollectionList = { collections: Collection[]; hasMore: boolean };
+
 /**
  * Every method takes the owner's id first and only ever sees that owner's
  * collections: one that belongs to someone else behaves exactly as one that
@@ -27,30 +52,75 @@ export class CollectionInUseError extends Error {
  * `title` is already validated and trimmed by `collectionTitleSchema`.
  */
 export type CollectionStore = {
-	/** The owner's collections, most recently updated first, at most `COLLECTION_LIST_LIMIT`. */
-	list(ownerId: string): Promise<Collection[]>;
+	/**
+	 * The owner's collections, most recently updated first, at most
+	 * `COLLECTION_LIST_LIMIT`; `hasMore` is true when there were more.
+	 */
+	list(ownerId: string): Promise<CollectionList>;
 	create(ownerId: string, input: { title: string }): Promise<Collection>;
 	/** Undefined if there is no such collection of this owner (or `id` is not a UUID). */
 	get(ownerId: string, id: string): Promise<Collection | undefined>;
 	/**
-	 * Sets the title and moves `updatedAt` strictly forward, by at least a
-	 * millisecond so that the change shows in the ISO string. Undefined if
-	 * there is no such collection of this owner.
+	 * Sets the title and moves `updatedAt` strictly forward (`touchUpdatedAt`).
+	 * Undefined if there is no such collection of this owner.
 	 */
 	rename(ownerId: string, id: string, input: { title: string }): Promise<Collection | undefined>;
 	/**
 	 * Deletes the collection and, by cascade, its questions. False if there is
 	 * no such collection of this owner. Throws `CollectionInUseError` when a
-	 * session references it, as decided by the foreign key.
+	 * session references it, as decided by the foreign keys.
 	 */
 	delete(ownerId: string, id: string): Promise<boolean>;
 	/**
-	 * Whether `collectionId` is a collection of `ownerId`. For the routes of
-	 * later features (questions, sessions) that act inside a collection; they
-	 * answer the same 404 as here when it is false.
+	 * Throws `CollectionNotFoundError` unless `collectionId` is a collection of
+	 * `ownerId`. Its only use is to turn a read that would otherwise come back
+	 * empty into the 404 (listing the questions of a collection: "none" and
+	 * "not yours" must differ). It is never the guard on a write: checking
+	 * here and then writing by a child's id lets a caller pair their own
+	 * collection with someone else's child row. Writes put
+	 * `ownedCollection(...)` in their own statement instead.
 	 */
-	ownsCollection(ownerId: string, collectionId: string): Promise<boolean>;
+	assertCollectionFound(ownerId: string, collectionId: string): Promise<void>;
 };
+
+function requireOwner(ownerId: string): void {
+	// The type makes the argument required; this stops an empty value too.
+	if (typeof ownerId !== "string" || ownerId === "") {
+		throw new Error("collections: an owner id is required");
+	}
+}
+
+/**
+ * A condition, true only when `collectionId` is a collection of `ownerId`,
+ * for other stores to put in their own statements so that the ownership
+ * check and the write are one statement with nothing in between.
+ * `collectionId` is a value (the id from the URL) or a column of the table
+ * being written.
+ *
+ * For a child table, tie the row to the URL's collection AND check that
+ * collection's owner, through the row's own column:
+ *
+ *   // Update: a question of collection :cid, which must be the caller's.
+ *   db.update(questions).set({ prompt, updatedAt: touchUpdatedAt(questions) }).where(and(
+ *     eq(questions.id, questionId),
+ *     eq(questions.collectionId, collectionId),
+ *     ownedCollection(ownerId, questions.collectionId),
+ *   ))
+ *
+ *   // Insert: only into a collection of the caller's (0 rows = 404).
+ *   db.execute(sql`insert into questions (collection_id, type, position, prompt, content)
+ *     select ${collectionId}::uuid, ${type}, ${position}, ${prompt}, ${content}
+ *     where ${ownedCollection(ownerId, collectionId)} returning id`)
+ *
+ * Checking `ownedCollection(ownerId, :cid)` without `questions.collection_id
+ * = :cid` (or the column form) would let instructor A change B's question by
+ * pairing A's collection id with B's question id. A malformed id string makes
+ * Postgres raise 22P02; treat that as not found.
+ */
+export function ownedCollection(ownerId: string, collectionId: string | AnyPgColumn): SQL {
+	requireOwner(ownerId);
+	return sql`exists (select 1 from ${collections} where ${collections.id} = ${collectionId} and ${collections.ownerId} = ${ownerId})`;
+}
 
 const STORE = "collections";
 
@@ -72,13 +142,6 @@ function toCollection(row: Row): Collection {
 	};
 }
 
-function requireOwner(ownerId: string): void {
-	// The type makes the argument required; this stops an empty value too.
-	if (typeof ownerId !== "string" || ownerId === "") {
-		throw new Error("collections: an owner id is required");
-	}
-}
-
 /** Postgres rejects a malformed UUID with 22P02: that is "no such collection", never a 500. */
 function isMalformedId(error: unknown): boolean {
 	return driverError(error).code === INVALID_TEXT_REPRESENTATION;
@@ -97,11 +160,15 @@ export function createCollectionStore(db: NodePgDatabase<typeof schema>): Collec
 					.where(eq(collections.ownerId, ownerId))
 					// Ties on updated_at fall back to newest first, then the id, so the order never wobbles.
 					.orderBy(desc(collections.updatedAt), desc(collections.createdAt), desc(collections.id))
-					.limit(COLLECTION_LIST_LIMIT);
-				return rows.map(toCollection);
+					// One more than is returned, to tell whether any were left out.
+					.limit(COLLECTION_LIST_LIMIT + 1);
+				return {
+					collections: rows.slice(0, COLLECTION_LIST_LIMIT).map(toCollection),
+					hasMore: rows.length > COLLECTION_LIST_LIMIT,
+				};
 			} catch (error) {
 				if (isMalformedId(error)) {
-					return [];
+					return { collections: [], hasMore: false };
 				}
 				throw queryFailure(STORE, "list", error);
 			}
@@ -135,13 +202,7 @@ export function createCollectionStore(db: NodePgDatabase<typeof schema>): Collec
 			try {
 				const [updated] = await db
 					.update(collections)
-					.set({
-						title,
-						// Set by the database, not Drizzle's $onUpdate (the app clock): a
-						// rename within the same millisecond as the last write still moves
-						// it forward visibly.
-						updatedAt: sql`greatest(now(), ${collections.updatedAt} + interval '1 millisecond')`,
-					})
+					.set({ title, updatedAt: touchUpdatedAt(collections) })
 					.where(ownedBy(ownerId, id))
 					.returning(columns);
 				return updated && toCollection(updated);
@@ -165,28 +226,31 @@ export function createCollectionStore(db: NodePgDatabase<typeof schema>): Collec
 				if (isMalformedId(error)) {
 					return false;
 				}
-				// sessions reference collections with NO ACTION; the constraint decides, not a prior check.
-				if (driverError(error).code === FOREIGN_KEY_VIOLATION) {
+				// Decided by the constraint, not a prior check; see COLLECTION_IN_USE_FKS.
+				const { code, constraint } = driverError(error);
+				if (code === FOREIGN_KEY_VIOLATION && typeof constraint === "string" && COLLECTION_IN_USE_FKS.has(constraint)) {
 					throw new CollectionInUseError();
 				}
 				throw queryFailure(STORE, "delete", error);
 			}
 		},
 
-		async ownsCollection(ownerId, collectionId) {
+		async assertCollectionFound(ownerId, collectionId) {
 			requireOwner(ownerId);
+			let found: { id: string } | undefined;
 			try {
-				const [found] = await db
+				[found] = await db
 					.select({ id: collections.id })
 					.from(collections)
 					.where(ownedBy(ownerId, collectionId))
 					.limit(1);
-				return found !== undefined;
 			} catch (error) {
-				if (isMalformedId(error)) {
-					return false;
+				if (!isMalformedId(error)) {
+					throw queryFailure(STORE, "lookup", error);
 				}
-				throw queryFailure(STORE, "ownership check", error);
+			}
+			if (!found) {
+				throw new CollectionNotFoundError();
 			}
 		},
 	};

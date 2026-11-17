@@ -9,6 +9,7 @@
 
 import {
 	type Collection,
+	type CollectionListResponse,
 	collectionListResponseSchema,
 	collectionResponseSchema,
 	type CreateCollectionRequest,
@@ -24,10 +25,13 @@ export function collectionUrl(id: string): string {
 	return `${COLLECTIONS_ENDPOINT}/${encodeURIComponent(id)}`;
 }
 
-/** `GET /api/collections`: the instructor's own, most recently updated first. */
-export async function listCollections(): Promise<Collection[]> {
+/**
+ * `GET /api/collections`: the instructor's own, most recently updated first.
+ * The API caps the list; `hasMore` is true when older collections were left out.
+ */
+export async function listCollections(): Promise<CollectionListResponse> {
 	const response = await axios.get(COLLECTIONS_ENDPOINT, JSON_READ);
-	return collectionListResponseSchema.parse(response.data).collections;
+	return collectionListResponseSchema.parse(response.data);
 }
 
 /** `POST /api/collections`. */

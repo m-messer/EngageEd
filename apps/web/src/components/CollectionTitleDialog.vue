@@ -35,6 +35,25 @@ const headingId = computed(() => `${props.idPrefix}-heading`);
 const fieldId = computed(() => `${props.idPrefix}-title`);
 const errorId = computed(() => `${props.idPrefix}-error`);
 
+/**
+ * While the server's error is shown, the field is described by it as well as
+ * by its own messages. Vuetify sets `aria-describedby` to the messages id and
+ * an attribute passed in replaces it rather than adding to it, so both ids are
+ * passed; with no error nothing is passed and Vuetify's value stands.
+ */
+const describedBy = computed((): Record<string, string> => {
+  const attrs: Record<string, string> = {};
+  if (error.value) {
+    attrs["aria-describedby"] = `${fieldId.value}-messages ${errorId.value}`;
+  }
+  return attrs;
+});
+
+/** Count what the rule checks: the title without surrounding whitespace. */
+function trimmedLength(value: unknown): number {
+  return String(value ?? "").trim().length;
+}
+
 watch(open, async (isOpen) => {
   if (!isOpen) {
     return;
@@ -94,6 +113,8 @@ function cancel() {
             label="Title"
             :rules="rules"
             :counter="COLLECTION_TITLE_MAX_LENGTH"
+            :counter-value="trimmedLength"
+            v-bind="describedBy"
             autocomplete="off"
             required
           ></v-text-field>

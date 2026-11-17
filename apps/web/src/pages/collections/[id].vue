@@ -3,11 +3,12 @@ import {getCollection} from "@/api/collections";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import InstructorLayout from "@/components/InstructorLayout.vue";
 import {DEFAULT_RETURN_TO as INSTRUCTOR_HOME_PATH} from "@engageed/shared";
+import {setPageTitle} from "@/router/navigation";
 import type {Collection} from "@engageed/shared";
-import {ref, watch} from "vue";
+import {computed, onBeforeUnmount, ref, watch} from "vue";
 import {useRoute} from "vue-router";
 
-definePage({ meta: { requiresAuth: true } });
+definePage({ meta: { requiresAuth: true, title: "Collection" } });
 
 const NOT_FOUND_MESSAGE = "Collection not found.";
 
@@ -18,29 +19,56 @@ const loading = ref(true);
 const notFound = ref(false);
 const loadError = ref("");
 
-function currentId(): string {
-  return route.params.id;
-}
+/**
+ * Bumped by every load and on unmount. The page is reused when only the id
+ * changes, so a slow response for the previous id must never land under the
+ * new one's URL: a response is applied only if no newer load has started.
+ */
+let latestLoad = 0;
 
 async function load() {
+  const thisLoad = ++latestLoad;
+  const id = route.params.id;
   loading.value = true;
   notFound.value = false;
   loadError.value = "";
   collection.value = null;
   try {
-    collection.value = await getCollection(currentId());
+    const loaded = await getCollection(id);
+    if (thisLoad !== latestLoad) return;
+    collection.value = loaded;
+    setPageTitle(loaded.title);
   } catch (error) {
+    if (thisLoad !== latestLoad) return;
     if (errorStatus(error) === 404) {
       notFound.value = true;
+      setPageTitle("Collection not found");
     } else {
       loadError.value = toErrorMessage(error);
     }
   } finally {
-    loading.value = false;
+    if (thisLoad === latestLoad) {
+      loading.value = false;
+    }
   }
 }
 
-watch(() => currentId(), load, { immediate: true });
+watch(() => route.params.id, load, { immediate: true });
+
+onBeforeUnmount(() => {
+  latestLoad++;
+});
+
+/**
+ * One h1 element in every state, so the router's focus-on-navigation lands on
+ * it straight away and stays on it when the content arrives.
+ */
+const heading = computed(() => {
+  if (collection.value) return collection.value.title;
+  if (notFound.value) return NOT_FOUND_MESSAGE;
+  if (loading.value) return "Loading the collection…";
+  return "Collection";
+});
 </script>
 
 <template>
@@ -49,13 +77,14 @@ watch(() => currentId(), load, { immediate: true });
       <v-icon icon="mdi-arrow-left" size="small" class="me-1" aria-hidden="true"></v-icon>Back to your collections
     </router-link>
 
+    <h1 id="collection-title" tabindex="-1" class="collection-title text-h4 mb-4">{{ heading }}</h1>
+
     <div v-if="loading" id="collection-loading" role="status">
-      <p class="text-body-1">Loading the collection…</p>
+      <p class="d-sr-only">Loading the collection…</p>
       <v-progress-linear indeterminate aria-hidden="true"></v-progress-linear>
     </div>
 
     <div v-else-if="notFound" id="collection-not-found">
-      <h1 class="text-h4 mb-4">{{ NOT_FOUND_MESSAGE }}</h1>
       <p class="text-body-1">
         It may have been deleted, or the link may be wrong.
         <router-link :to="INSTRUCTOR_HOME_PATH">Go to your collections</router-link>.
@@ -63,25 +92,26 @@ watch(() => currentId(), load, { immediate: true });
     </div>
 
     <div v-else-if="loadError" id="collection-load-error">
-      <h1 class="text-h4 mb-4">Collection</h1>
       <v-alert type="error" class="mb-4">{{ loadError }}</v-alert>
       <v-btn id="collection-retry" variant="outlined" @click="load">Try again</v-btn>
     </div>
 
-    <template v-else-if="collection">
-      <h1 id="collection-title" class="collection-title text-h4 mb-4">{{ collection.title }}</h1>
-      <!-- F5 replaces this region with the question list and editor. -->
-      <section id="collection-questions" aria-labelledby="questions-heading">
-        <h2 id="questions-heading" class="text-h5 mb-2">Questions</h2>
-        <p class="text-body-1 text-medium-emphasis">Questions in this collection will appear here.</p>
-      </section>
-    </template>
+    <!-- F5 replaces this region with the question list and editor. -->
+    <section v-else-if="collection" id="collection-questions" aria-labelledby="questions-heading">
+      <h2 id="questions-heading" class="text-h5 mb-2">Questions</h2>
+      <p class="text-body-1 text-medium-emphasis">Questions in this collection will appear here.</p>
+    </section>
   </InstructorLayout>
 </template>
 
 <style scoped>
 .collection-title {
   overflow-wrap: anywhere;
+}
+
+.collection-title:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 .back-link {

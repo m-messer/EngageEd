@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hasBidiControls, hasControlCharacters, hasVisibleCharacter } from "./text.js";
 
 /** Matches the length check on `users.email`. */
 export const EMAIL_MAX_LENGTH = 320;
@@ -17,20 +18,20 @@ export const emailSchema = z
 	.max(EMAIL_MAX_LENGTH, "You must enter a valid email.")
 	.pipe(z.email("You must enter a valid email."));
 
-/**
- * Control characters (C0, DEL and C1, which include NUL and line breaks) and
- * the Unicode line and paragraph separators. Postgres refuses NUL in text,
- * and the rest would break the name across lines wherever it is shown.
- * Format characters such as the zero-width joiner in emoji are allowed.
+/*
+ * A display name must show something, stay on one line (Postgres also refuses
+ * NUL) and display in the order it is stored; see text.ts. Format characters
+ * such as the zero-width joiner in emoji are allowed next to visible ones.
  */
-const CONTROL_CHARACTERS = /[\p{Cc}\u2028\u2029]/u;
 
 export const displayNameSchema = z
 	.string({ error: "You must enter your name." })
 	.trim()
 	.min(1, "You must enter your name.")
 	.max(DISPLAY_NAME_MAX_LENGTH, `Your name must be at most ${DISPLAY_NAME_MAX_LENGTH} characters long.`)
-	.refine((name) => !CONTROL_CHARACTERS.test(name), "Your name cannot contain line breaks or control characters.");
+	.refine((name) => !hasControlCharacters(name), "Your name cannot contain line breaks or control characters.")
+	.refine((name) => !hasBidiControls(name), "Your name cannot contain text-direction control characters.")
+	.refine(hasVisibleCharacter, "Your name must contain at least one visible character.");
 
 /** The signed-in instructor as the web app sees them. Never carries the IdP subject. */
 export const authUserSchema = z.object({

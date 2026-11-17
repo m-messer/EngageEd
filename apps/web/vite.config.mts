@@ -97,6 +97,10 @@ export default defineConfig({
 		globals: true,
 		// Fresh axios mocks for every test, so a leftover mockResolvedValueOnce cannot leak into the next.
 		mockReset: true,
+		// Full-app specs lazy-load pages, and the first load in a worker transforms
+		// Vuetify from scratch (no fs cache, see below). Under parallel load that
+		// alone can exceed the 5 s default and make those tests flaky.
+		testTimeout: 15_000,
 		environment: "jsdom",
 		// vite-plugin-vuetify resolves its virtual sass files in memory, so cached transforms fail to load them.
 		fsModuleCache: false,

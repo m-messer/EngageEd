@@ -1,17 +1,18 @@
 import { z } from "zod";
+import { hasBidiControls, hasControlCharacters, hasVisibleCharacter } from "./text.js";
 
 /** Matches the length check on `collections.title`. */
 export const COLLECTION_TITLE_MAX_LENGTH = 200;
-
-/** Control characters and the Unicode line and paragraph separators; see `displayNameSchema`. */
-const CONTROL_CHARACTERS = /[\p{Cc}\u2028\u2029]/u;
 
 export const collectionTitleSchema = z
 	.string({ error: "You must enter a title." })
 	.trim()
 	.min(1, "You must enter a title.")
 	.max(COLLECTION_TITLE_MAX_LENGTH, `The title must be at most ${COLLECTION_TITLE_MAX_LENGTH} characters long.`)
-	.refine((title) => !CONTROL_CHARACTERS.test(title), "The title cannot contain line breaks or control characters.");
+	.refine((title) => !hasControlCharacters(title), "The title cannot contain line breaks or control characters.")
+	.refine((title) => !hasBidiControls(title), "The title cannot contain text-direction control characters.")
+	// Without this, a title of only zero-width characters would show as an empty link.
+	.refine(hasVisibleCharacter, "The title must contain at least one visible character.");
 
 /** A collection of questions as its owner sees it. Timestamps are ISO 8601 strings. */
 export const collectionSchema = z.object({
@@ -47,9 +48,14 @@ export const collectionResponseSchema = z.object({
 
 export type CollectionResponse = z.infer<typeof collectionResponseSchema>;
 
-/** The 200 body of `GET /api/collections`: the instructor's own, most recently updated first. */
+/**
+ * The 200 body of `GET /api/collections`: the instructor's own, most recently
+ * updated first. The list is capped; `hasMore` is true when older collections
+ * were left out.
+ */
 export const collectionListResponseSchema = z.object({
 	collections: z.array(collectionSchema),
+	hasMore: z.boolean(),
 });
 
 export type CollectionListResponse = z.infer<typeof collectionListResponseSchema>;

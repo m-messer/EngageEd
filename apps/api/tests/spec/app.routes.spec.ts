@@ -78,11 +78,13 @@ function routes(): { route: string; index: number }[] {
 describe("the /api route audit", () => {
 	const guardIndex = stack.findIndex((layer) => layer.name === "apiGuard");
 	const jsonIndex = stack.findIndex((layer) => layer.name === "requireJsonContentType");
+	const parserIndex = stack.findIndex((layer) => layer.name === "jsonParser");
 
-	it("has the guard and the JSON check mounted on all of /api, the check first", () => {
+	it("has the guard, then the JSON check, on all of /api, and the body parser after both", () => {
 		expect(guardIndex).toBeGreaterThan(-1);
-		expect(jsonIndex).toBeGreaterThan(-1);
-		expect(jsonIndex).toBeLessThan(guardIndex);
+		expect(jsonIndex).toBeGreaterThan(guardIndex);
+		// The parser is not limited to /api, so it is the only one checked by position.
+		expect(parserIndex).toBeGreaterThan(jsonIndex);
 		for (const index of [jsonIndex, guardIndex]) {
 			expect(stack[index].match("/api/anything/at/all")).toBe(true);
 			expect(stack[index].match("/api")).toBe(true);
@@ -194,9 +196,49 @@ describe("a router added later under /api", () => {
 	});
 
 	it("checks the Content-Type even on a path no route matches", async () => {
+		const { app: withThings, cookie } = await signedInApp();
+
+		await request(withThings).post("/api/x").set("Cookie", cookie).type("form").send({ a: "1" }).expect(415);
+	});
+
+	it("answers a signed-out caller 401 before looking at the Content-Type or the body", async () => {
 		const { app: withThings } = await signedInApp();
 
-		await request(withThings).post("/api/x").type("form").send({ a: "1" }).expect(415);
+		for (const send of [
+			(req: request.Test) => req.type("form").send({ a: "1" }),
+			(req: request.Test) => req.set("Content-Type", "text/plain").send("{}"),
+			(req: request.Test) => req.set("Content-Type", "application/json").send('{"title":'),
+			(req: request.Test) => req,
+		]) {
+			for (const path of ["/api/things/1/archive", "/api/x"]) {
+				const res = await send(request(withThings).post(path));
+				expect(res.status, path).toBe(401);
+				expect(res.body).toEqual({ error: "Not signed in." });
+			}
+		}
+	});
+
+	it("still answers the public routes 415 and 400 without a session", async () => {
+		const { app: withThings } = await signedInApp();
+
+		await request(withThings).post("/api/auth/logout").type("form").send({ a: "b" }).expect(415);
+		const malformed = await request(withThings)
+			.post("/api/auth/logout")
+			.set("Content-Type", "application/json")
+			.send('{"a":')
+			.expect(400);
+		expect(malformed.body).toEqual({ error: "Malformed JSON body" });
+	});
+
+	it("answers a signed-in caller 400 for malformed JSON on a private route", async () => {
+		const { app: withThings, cookie } = await signedInApp();
+
+		await request(withThings)
+			.post("/api/things/1/archive")
+			.set("Cookie", cookie)
+			.set("Content-Type", "application/json")
+			.send('{"a":')
+			.expect(400);
 	});
 
 	it("inherits the sign-in, with req.instructor set", async () => {

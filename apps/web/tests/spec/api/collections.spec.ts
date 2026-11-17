@@ -31,18 +31,25 @@ const jsonHeaders = expect.objectContaining({
 });
 
 describe("collections API client", () => {
-	test("listCollections GETs /api/collections and returns the parsed list", async () => {
-		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { collections: [week3] } });
+	test("listCollections GETs /api/collections and returns the parsed list and hasMore", async () => {
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { collections: [week3], hasMore: false } });
 
-		await expect(listCollections()).resolves.toEqual([week3]);
+		await expect(listCollections()).resolves.toEqual({ collections: [week3], hasMore: false });
 		expect(mockedAxios.get).toHaveBeenCalledWith("/api/collections", expect.anything());
+
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { collections: [week3], hasMore: true } });
+		await expect(listCollections()).resolves.toEqual({ collections: [week3], hasMore: true });
 	});
 
 	test("listCollections rejects a body that is not the contract's shape", async () => {
 		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: "<!doctype html>" });
 		await expect(listCollections()).rejects.toBeTruthy();
 
-		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { collections: [{ ...week3, id: "not-a-uuid" }] } });
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { collections: [{ ...week3, id: "not-a-uuid" }], hasMore: false } });
+		await expect(listCollections()).rejects.toBeTruthy();
+
+		// hasMore is part of the contract; a body without it is not accepted.
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { collections: [week3] } });
 		await expect(listCollections()).rejects.toBeTruthy();
 	});
 

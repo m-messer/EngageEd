@@ -47,10 +47,13 @@ function mount(app: express.Express, path: string, router: Router): void {
  * Builds the Express app around the services it is given. Importing this
  * module opens no connections, so tests can pass in fakes.
  *
- * Everything under `/api` goes through, in order: the JSON Content-Type check
- * for state-changing methods (415), then the guard that signs the request in
- * (401) unless it is one of `PUBLIC_API_ROUTES`. Routers come after both, so
- * a route cannot be added under `/api` without them.
+ * Everything under `/api` goes through, in order: the guard that signs the
+ * request in (401) unless it is one of `PUBLIC_API_ROUTES`, then the JSON
+ * Content-Type check for state-changing methods (415), then the body parser
+ * (400 for malformed JSON). So a signed-out request to a private route is
+ * refused before its body is looked at, while the public routes still get
+ * their 415 and 400. Routers come after all three, so a route cannot be added
+ * under `/api` without them.
  */
 export function createApp({ health, auth, cookie, routers = [], trustProxy = false, errors }: AppDependencies) {
 	// Tutorial for express: https://dev.to/wizdomtek/typescript-express-building-robust-apis-with-nodejs-1fln
@@ -60,7 +63,11 @@ export function createApp({ health, auth, cookie, routers = [], trustProxy = fal
 	const outageLog = errors?.outageLog ?? createOutageLog(errors);
 	app.disable("x-powered-by");
 
-	// Rejects a malformed body with 400 before any route sees it.
+	// The guard first, so an unauthenticated body is never parsed; see above.
+	app.use("/api", createApiGuard(createRequireInstructor(auth, cookie)));
+	app.use("/api", requireJsonContentType);
+	// Rejects a malformed body with 400 before any route sees it. Outside
+	// /api it runs first, as it always has.
 	app.use(express.json());
 
 	app.get("/", (req: Request, res: Response) => {
@@ -72,10 +79,7 @@ export function createApp({ health, auth, cookie, routers = [], trustProxy = fal
 		res.status(report.healthy ? 200 : 503).json(report.body);
 	});
 
-	app.use("/api", requireJsonContentType);
-	app.use("/api", createApiGuard(createRequireInstructor(auth, cookie)));
-
-	// Add API routers here or through `routers`, never above the two lines before.
+	// Add API routers here or through `routers`, never above the lines before.
 	mount(app, "/api/auth", createAuthRouter({ auth, cookie, log: errors?.log, outageLog }));
 	for (const { path, router } of routers) {
 		if (!path.startsWith("/api/")) {

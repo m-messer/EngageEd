@@ -36,7 +36,7 @@ async function retrySessionCheck() {
 <!--      />-->
 
       <div class="mb-8 text-center">
-        <h1 class="text-h2 font-weight-bold ma-6">Engage Ed</h1>
+        <h1 class="text-h2 font-weight-bold ma-6" tabindex="-1">Engage Ed</h1>
         <h2 class="text-h5">Educator sign-in</h2>
       </div>
       <v-row v-if="loadError">

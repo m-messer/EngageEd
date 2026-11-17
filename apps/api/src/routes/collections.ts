@@ -8,7 +8,7 @@ import {
 import { instructorHandler } from "../middleware/auth";
 import { ApiError } from "../middleware/errors";
 import { parseBody } from "../middleware/validation";
-import { CollectionInUseError, type CollectionStore } from "../services/collections";
+import { CollectionInUseError, CollectionNotFoundError, type CollectionStore } from "../services/collections";
 
 export const COLLECTION_NOT_FOUND = "Collection not found.";
 export const COLLECTION_IN_USE = "This collection has sessions and cannot be deleted.";
@@ -24,12 +24,33 @@ function notFound(): ApiError {
 	return new ApiError(404, COLLECTION_NOT_FOUND);
 }
 
-/** The `:id` parameter, or the 404 if it cannot be a collection id. */
-function collectionId(params: { id: string }): string {
-	if (!UUID_PATTERN.test(params.id)) {
+/**
+ * The collection id from a route parameter, or the 404 if it cannot be one.
+ * For the routes of later features nested in a collection too.
+ */
+export function collectionIdParam(value: string): string {
+	if (!UUID_PATTERN.test(value)) {
 		throw notFound();
 	}
-	return params.id;
+	return value;
+}
+
+function collectionId(params: { id: string }): string {
+	return collectionIdParam(params.id);
+}
+
+/**
+ * Maps the collection store's expected failures to responses: not found (or
+ * not yours) is the 404, in use is the 409. For later features' routes too.
+ */
+export function toCollectionApiError(error: unknown): unknown {
+	if (error instanceof CollectionNotFoundError) {
+		return notFound();
+	}
+	if (error instanceof CollectionInUseError) {
+		return new ApiError(409, COLLECTION_IN_USE);
+	}
+	return error;
 }
 
 export type CollectionsRouterOptions = {
@@ -54,8 +75,8 @@ export function createCollectionsRouter({ collections }: CollectionsRouterOption
 	router.get(
 		"/",
 		instructorHandler(async (req, res) => {
-			const list = await collections.list(req.instructor.id);
-			res.status(200).json({ collections: list } satisfies CollectionListResponse);
+			const { collections: list, hasMore } = await collections.list(req.instructor.id);
+			res.status(200).json({ collections: list, hasMore } satisfies CollectionListResponse);
 		}),
 	);
 
@@ -101,10 +122,7 @@ export function createCollectionsRouter({ collections }: CollectionsRouterOption
 			try {
 				deleted = await collections.delete(req.instructor.id, id);
 			} catch (error) {
-				if (error instanceof CollectionInUseError) {
-					throw new ApiError(409, COLLECTION_IN_USE);
-				}
-				throw error;
+				throw toCollectionApiError(error);
 			}
 			if (!deleted) {
 				throw notFound();

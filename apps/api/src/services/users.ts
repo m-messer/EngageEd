@@ -3,6 +3,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AuthUser } from "@engageed/shared";
 import * as schema from "../db/schema";
 import { users } from "../db/schema";
+import { touchUpdatedAt } from "../db/timestamps";
 import {
 	driverError,
 	INVALID_TEXT_REPRESENTATION,
@@ -64,9 +65,8 @@ export function createUserStore(db: NodePgDatabase<typeof schema>): UserStore {
 						set: {
 							email: sql`excluded.email`,
 							displayName: sql`excluded.display_name`,
-							// $onUpdate does not run for ON CONFLICT DO UPDATE. Once
-							// db/timestamps.ts exists this becomes touchUpdatedAt(users).
-							updatedAt: sql`greatest(now(), ${users.updatedAt} + interval '1 millisecond')`,
+							// $onUpdate does not run for ON CONFLICT DO UPDATE.
+							updatedAt: touchUpdatedAt(users),
 						},
 					})
 					.returning(publicColumns);

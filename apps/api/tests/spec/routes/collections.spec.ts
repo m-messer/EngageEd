@@ -8,8 +8,19 @@ import {
 	collectionResponseSchema,
 	errorResponseSchema,
 } from "@engageed/shared";
-import { COLLECTION_IN_USE, COLLECTION_NOT_FOUND } from "../../../src/routes/collections";
-import type { CollectionStore } from "../../../src/services/collections";
+import { ApiError } from "../../../src/middleware/errors";
+import {
+	COLLECTION_IN_USE,
+	COLLECTION_NOT_FOUND,
+	collectionIdParam,
+	toCollectionApiError,
+} from "../../../src/routes/collections";
+import {
+	COLLECTION_LIST_LIMIT,
+	CollectionInUseError,
+	CollectionNotFoundError,
+	type CollectionStore,
+} from "../../../src/services/collections";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { createCollectionsTestApp, signIn, unusedCollections, type SignedInInstructor } from "../../support/collections";
 
@@ -82,6 +93,10 @@ describe("POST /api/collections", () => {
 		[{ title: "   " }, "You must enter a title."],
 		[{ title: "x".repeat(COLLECTION_TITLE_MAX_LENGTH + 1) }, "The title must be at most 200 characters long."],
 		[{ title: "Line\nbreak" }, "The title cannot contain line breaks or control characters."],
+		[{ title: "\u200B" }, "The title must contain at least one visible character."],
+		[{ title: " \u200B\u200D\uFEFF " }, "The title must contain at least one visible character."],
+		[{ title: "Week \u202E1" }, "The title cannot contain text-direction control characters."],
+		[{ title: "\u2066Week\u2069" }, "The title cannot contain text-direction control characters."],
 	])("answers 400 with the first validation message for %j", async (body, message) => {
 		const { app, ada, collections } = await setup();
 
@@ -155,7 +170,33 @@ describe("GET /api/collections", () => {
 
 		const res = await request(app).get("/api/collections").set("Cookie", ada.cookie).expect(200);
 
-		expect(collectionListResponseSchema.parse(res.body)).toEqual({ collections: [] });
+		expect(collectionListResponseSchema.parse(res.body)).toEqual({ collections: [], hasMore: false });
+	});
+
+	it(`returns at most ${COLLECTION_LIST_LIMIT} with hasMore, newest first`, async () => {
+		const clock = manualClock();
+		const { app, ada, collections } = await setup({ now: clock.now });
+		const created = [];
+		for (let i = 0; i < COLLECTION_LIST_LIMIT; i++) {
+			clock.advance(1);
+			created.push(await collections.create(ada.id, { title: `c${i}` }));
+		}
+
+		const full = collectionListResponseSchema.parse(
+			(await request(app).get("/api/collections").set("Cookie", ada.cookie).expect(200)).body,
+		);
+		expect(full.collections).toHaveLength(COLLECTION_LIST_LIMIT);
+		expect(full.hasMore).toBe(false);
+
+		clock.advance(1);
+		const newest = await collections.create(ada.id, { title: "newest" });
+		const over = collectionListResponseSchema.parse(
+			(await request(app).get("/api/collections").set("Cookie", ada.cookie).expect(200)).body,
+		);
+		expect(over.hasMore).toBe(true);
+		expect(over.collections).toHaveLength(COLLECTION_LIST_LIMIT);
+		expect(over.collections[0].id).toBe(newest.id);
+		expect(over.collections.map(({ id }) => id)).not.toContain(created[0].id);
 	});
 });
 
@@ -293,7 +334,7 @@ describe("collections across instructors", () => {
 
 		const res = await request(app).get("/api/collections").set("Cookie", ada.cookie).expect(200);
 
-		expect(res.body).toEqual({ collections: [] });
+		expect(res.body).toEqual({ collections: [], hasMore: false });
 		expect(res.text).not.toContain("Bob's secret");
 	});
 
@@ -390,7 +431,7 @@ describe("collections when Postgres is down", () => {
 			get: down,
 			rename: down,
 			delete: down,
-			ownsCollection: down,
+			assertCollectionFound: down,
 		};
 		const { app, ada } = await setup({ collections: failing });
 		const id = randomUUID();
@@ -406,5 +447,20 @@ describe("collections when Postgres is down", () => {
 			expect(res.status).toBe(503);
 			expect(res.body).toEqual({ error: "Service temporarily unavailable. Try again shortly." });
 		}
+	});
+});
+
+describe("helpers for routes nested in a collection", () => {
+	it("maps the store's errors to the collection 404 and 409, and passes others through", () => {
+		expect(toCollectionApiError(new CollectionNotFoundError())).toEqual(new ApiError(404, COLLECTION_NOT_FOUND));
+		expect(toCollectionApiError(new CollectionInUseError())).toEqual(new ApiError(409, COLLECTION_IN_USE));
+		const other = new Error("boom");
+		expect(toCollectionApiError(other)).toBe(other);
+	});
+
+	it("accepts a UUID parameter and turns anything else into the 404", () => {
+		const id = randomUUID();
+		expect(collectionIdParam(id)).toBe(id);
+		expect(() => collectionIdParam("abc")).toThrow(new ApiError(404, COLLECTION_NOT_FOUND));
 	});
 });

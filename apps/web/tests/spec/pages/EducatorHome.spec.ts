@@ -58,8 +58,8 @@ const CONFLICT = "This collection has sessions and cannot be deleted.";
 
 let wrapper: VueWrapper | undefined;
 
-function listResponse(collections: unknown[]) {
-	return { status: 200, data: { collections } };
+function listResponse(collections: unknown[], hasMore = false) {
+	return { status: 200, data: { collections, hasMore } };
 }
 
 async function settle() {
@@ -547,5 +547,82 @@ describe("EducatorHome collections: delete", () => {
 		pending.resolve({ status: 204, data: "" });
 		await settle();
 		expect(rowTitles()).toEqual(["Week 2 quiz"]);
+	});
+});
+
+describe("EducatorHome collections: review fixes", () => {
+	test("the list keeps list semantics with role=list", async () => {
+		mockedAxios.get.mockResolvedValueOnce(listResponse([week3, week2]));
+		await mountPage();
+
+		expect(byId("collections-list").getAttribute("role")).toBe("list");
+	});
+
+	test("hasMore: a plain-text note says only the 500 most recent are shown", async () => {
+		mockedAxios.get.mockResolvedValueOnce(listResponse([week3, week2], true));
+		await mountPage();
+
+		const note = byId("collections-capped");
+		expect(note.textContent?.trim()).toBe("Showing your 500 most recently updated collections.");
+		expect(note.closest("[role=alert]")).toBeNull();
+	});
+
+	test("no note when the list is complete", async () => {
+		mockedAxios.get.mockResolvedValueOnce(listResponse([week3, week2], false));
+		await mountPage();
+
+		expect(document.getElementById("collections-capped")).toBeNull();
+	});
+
+	test("the delete confirmation starts with focus on Cancel", async () => {
+		mockedAxios.get.mockResolvedValueOnce(listResponse([week3, week2]));
+		await mountPage();
+		await click(`delete-${week3.id}`);
+
+		expect(document.activeElement?.id).toBe("delete-collection-cancel");
+	});
+
+	test("the server's error describes the field while shown, alongside the field's own messages", async () => {
+		mockedAxios.get.mockResolvedValueOnce(listResponse([week3, week2]));
+		mockedAxios.post.mockRejectedValueOnce(httpError(400, { error: "That title is not allowed." }, "/api/collections"));
+		await mountPage();
+		await click("create-collection-btn");
+		const field = byId<HTMLInputElement>("create-collection-title");
+		expect(field.getAttribute("aria-describedby")).toBe("create-collection-title-messages");
+		expect(document.getElementById("create-collection-title-messages")).not.toBeNull();
+
+		await type("create-collection-title", "Week 4 quiz");
+		await click("create-collection-submit");
+
+		const ids = field.getAttribute("aria-describedby")?.split(/\s+/) ?? [];
+		expect(ids).toEqual(["create-collection-title-messages", "create-collection-error"]);
+		expect(byId("create-collection-error").textContent).toContain("That title is not allowed.");
+
+		// Reopening clears the error and the extra description.
+		await click("create-collection-cancel");
+		await click("create-collection-btn");
+		expect(document.getElementById("create-collection-error")).toBeNull();
+		expect(byId("create-collection-title").getAttribute("aria-describedby")).toBe("create-collection-title-messages");
+	});
+
+	test("the counter counts the trimmed title, as the rule does", async () => {
+		mockedAxios.get.mockResolvedValueOnce(listResponse([week3, week2]));
+		mockedAxios.post.mockResolvedValueOnce({ status: 201, data: { collection: { ...created, title: "a".repeat(200) } } });
+		await mountPage();
+		await click("create-collection-btn");
+
+		await type("create-collection-title", `${"a".repeat(200)} `);
+		const dialog = openDialog("create-collection-heading");
+		expect(dialog?.querySelector(".v-counter")?.textContent?.replace(/\s/g, "")).toBe("200/200");
+
+		await click("create-collection-submit");
+		expect(mockedAxios.post).toHaveBeenCalledWith("/api/collections", { title: "a".repeat(200) }, expect.anything());
+	});
+
+	test("the page's h1 is programmatically focusable", async () => {
+		mockedAxios.get.mockResolvedValueOnce(listResponse([]));
+		await mountPage();
+
+		expect(document.querySelector("h1")?.getAttribute("tabindex")).toBe("-1");
 	});
 });
