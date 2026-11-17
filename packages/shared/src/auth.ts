@@ -34,11 +34,20 @@ export const newPasswordSchema = z
 	.regex(/\d/, PASSWORD_REQUIREMENT)
 	.regex(/[^A-Za-z0-9]/, PASSWORD_REQUIREMENT);
 
+/**
+ * Control characters (C0, DEL and C1, which include NUL and line breaks) and
+ * the Unicode line and paragraph separators. Postgres refuses NUL in text,
+ * and the rest would break the name across lines wherever it is shown.
+ * Format characters such as the zero-width joiner in emoji are allowed.
+ */
+const CONTROL_CHARACTERS = /[\p{Cc}\u2028\u2029]/u;
+
 export const displayNameSchema = z
 	.string({ error: "You must enter your name." })
 	.trim()
 	.min(1, "You must enter your name.")
-	.max(DISPLAY_NAME_MAX_LENGTH, `Your name must be at most ${DISPLAY_NAME_MAX_LENGTH} characters long.`);
+	.max(DISPLAY_NAME_MAX_LENGTH, `Your name must be at most ${DISPLAY_NAME_MAX_LENGTH} characters long.`)
+	.refine((name) => !CONTROL_CHARACTERS.test(name), "Your name cannot contain line breaks or control characters.");
 
 /** `POST /api/auth/register` request body. Creates the account; it does not sign in. */
 export const registerRequestSchema = z.object({

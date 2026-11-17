@@ -57,7 +57,11 @@ export function instructorHandler<P = Record<string, string>, ResBody = unknown,
 export type SessionCookieOptions = {
 	/** Sets Secure, and the __Host- name prefix that needs it. */
 	secure: boolean;
-	/** The cookie's lifetime, matching the session's idle lifetime. */
+	/**
+	 * The longest Max-Age the cookie gets: the session's idle lifetime. A
+	 * session near its absolute cap gets a shorter one, so the cookie never
+	 * outlives the session.
+	 */
 	maxAgeSeconds: number;
 };
 
@@ -92,10 +96,16 @@ export function readSessionId(req: Request, options: SessionCookieOptions): stri
 	return readCookie(req, sessionCookieName(options)) || undefined;
 }
 
-export function setSessionCookie(res: Response, sessionId: string, options: SessionCookieOptions): void {
+/** Sets the session cookie to live as long as the session has left, at most `options.maxAgeSeconds`. */
+export function setSessionCookie(
+	res: Response,
+	sessionId: string,
+	options: SessionCookieOptions,
+	sessionExpiresInSeconds: number,
+): void {
 	res.cookie(sessionCookieName(options), sessionId, {
 		...baseCookieOptions(options),
-		maxAge: options.maxAgeSeconds * 1000,
+		maxAge: Math.min(options.maxAgeSeconds, sessionExpiresInSeconds) * 1000,
 	});
 }
 
@@ -106,10 +116,11 @@ export function clearSessionCookie(res: Response, options: SessionCookieOptions)
 export const NOT_SIGNED_IN = "Not signed in.";
 
 /**
- * Builds the middleware that every route on instructor data goes through. It
- * loads the session from the cookie, sets `req.instructor` (id, email and
- * display name) and renews the cookie, or answers 401 `{ error }` and clears
- * a stale cookie. A Valkey outage is a 503.
+ * Builds the middleware that signs a request in. It loads the session from
+ * the cookie, sets `req.instructor` (id, email and display name) and renews
+ * the cookie, or answers 401 `{ error }` and clears a stale cookie. A Valkey
+ * or Postgres outage is a 503. `createApp` puts it in front of every `/api`
+ * route except `PUBLIC_API_ROUTES`; routes do not add it themselves.
  */
 export function createRequireInstructor(auth: AuthService, cookie: SessionCookieOptions): RequestHandler {
 	return async (req, res, next) => {
@@ -117,26 +128,64 @@ export function createRequireInstructor(auth: AuthService, cookie: SessionCookie
 		if (sessionId === undefined) {
 			throw new ApiError(401, NOT_SIGNED_IN);
 		}
-		const instructor = await auth.authenticate(sessionId);
-		if (!instructor) {
+		const session = await auth.authenticate(sessionId);
+		if (!session) {
 			clearSessionCookie(res, cookie);
 			throw new ApiError(401, NOT_SIGNED_IN);
 		}
-		req.instructor = instructor;
+		req.instructor = session.user;
 		// The session's TTL just restarted; restart the cookie's to match.
-		setSessionCookie(res, sessionId, cookie);
+		setSessionCookie(res, sessionId, cookie, session.expiresInSeconds);
 		next();
 	};
 }
 
-const UNSUPPORTED_MEDIA_TYPE = "Requests must be sent as application/json.";
+/**
+ * The only `/api` routes a request may reach without signing in, as
+ * "METHOD /full/path". Everything else under `/api` is behind
+ * `requireInstructor`. Adding to this list is a security decision: the test
+ * in tests/spec/app.routes.spec.ts holds the same list and must change too.
+ */
+export const PUBLIC_API_ROUTES: readonly string[] = [
+	"POST /api/auth/register",
+	"POST /api/auth/login",
+	"POST /api/auth/logout",
+];
 
 /**
- * Refuses (415) a request whose Content-Type is not application/json, body
- * or no body. An HTML form cannot send that type, and a cross-origin script
- * cannot send it without a CORS preflight, which this API never grants.
+ * Mounted on `/api` by `createApp` ahead of every API router: lets the
+ * `PUBLIC_API_ROUTES` through and runs `requireInstructor` for everything
+ * else, so a new route is private unless someone deliberately makes it
+ * public. Matching is exact and case-sensitive, so a variant spelling of a
+ * public path (a trailing slash, other letter case) needs a session: it fails
+ * closed.
+ */
+export function createApiGuard(requireInstructor: RequestHandler): RequestHandler {
+	const open = new Set(PUBLIC_API_ROUTES);
+	return function apiGuard(req, res, next) {
+		if (open.has(`${req.method} ${req.baseUrl}${req.path}`)) {
+			next();
+			return;
+		}
+		return requireInstructor(req, res, next);
+	};
+}
+
+const UNSUPPORTED_MEDIA_TYPE = "Requests must be sent as application/json.";
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * Refuses (415) a request whose method can change state (anything but GET,
+ * HEAD and OPTIONS) unless its Content-Type is application/json, body or no
+ * body. An HTML form cannot send that type, and a cross-origin script cannot
+ * send it without a CORS preflight, which this API never grants. `createApp`
+ * mounts it on all of `/api`.
  */
 export const requireJsonContentType: RequestHandler = (req, _res, next) => {
+	if (SAFE_METHODS.has(req.method)) {
+		next();
+		return;
+	}
 	const type = (req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
 	if (type !== "application/json") {
 		throw new ApiError(415, UNSUPPORTED_MEDIA_TYPE);

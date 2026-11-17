@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_SESSION_MAX_AGE_SECONDS } from "./services/sessions";
 
 /** "true"/"false" (or "1"/"0"); z.coerce.boolean would read "false" as true. */
 const booleanFlag = z
@@ -34,10 +35,18 @@ const envSchema = z.object({
 	TRUST_PROXY: trustProxy.default(false),
 	COOKIE_SECURE: booleanFlag.default(false),
 	SESSION_TTL_SECONDS: positiveInt.default(7 * 24 * 60 * 60),
+	SESSION_MAX_AGE_SECONDS: positiveInt.default(DEFAULT_SESSION_MAX_AGE_SECONDS),
+	// Rate limits. The per-(email, IP) limit is what stops password guessing
+	// against one account, so it is tight. The per-IP limits only cap one
+	// address's total, and a whole lecture hall or staff room can share one
+	// campus NAT address: hundreds of instructors signing in or registering at
+	// once must not lock each other out. So they are loose, at the cost of
+	// letting one address try up to 300 passwords per window spread across
+	// different accounts (still at most 5 per account).
 	LOGIN_MAX_FAILURES: positiveInt.default(5),
-	LOGIN_MAX_FAILURES_PER_IP: positiveInt.default(50),
+	LOGIN_MAX_FAILURES_PER_IP: positiveInt.default(300),
 	LOGIN_WINDOW_SECONDS: positiveInt.default(15 * 60),
-	REGISTER_MAX_PER_IP: positiveInt.default(20),
+	REGISTER_MAX_PER_IP: positiveInt.default(100),
 	REGISTER_WINDOW_SECONDS: positiveInt.default(60 * 60),
 });
 
@@ -62,6 +71,8 @@ export type Config = {
 	cookieSecure: boolean;
 	/** Idle lifetime of a session; every authenticated request restarts it. */
 	sessionTtlSeconds: number;
+	/** Absolute lifetime of a session from sign-in, however active it is. */
+	sessionMaxAgeSeconds: number;
 	rateLimits: RateLimitConfig;
 };
 
@@ -83,6 +94,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		trustProxy: data.TRUST_PROXY,
 		cookieSecure: data.COOKIE_SECURE,
 		sessionTtlSeconds: data.SESSION_TTL_SECONDS,
+		sessionMaxAgeSeconds: data.SESSION_MAX_AGE_SECONDS,
 		rateLimits: {
 			loginMaxFailures: data.LOGIN_MAX_FAILURES,
 			loginMaxFailuresPerIp: data.LOGIN_MAX_FAILURES_PER_IP,

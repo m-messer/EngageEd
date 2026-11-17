@@ -1,15 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { AuthUser } from "@engageed/shared";
 import { createApp, type AppDependencies } from "../../src/app";
-import type { RateLimitConfig } from "../../src/config";
+import { loadConfig, type RateLimitConfig } from "../../src/config";
 import type { SessionCookieOptions } from "../../src/middleware/auth";
 import { createAuthService, type AuthService } from "../../src/services/auth";
 import { createPasswordHasher, type PasswordHasher } from "../../src/services/passwords";
 import type { RateLimiter } from "../../src/services/rate-limit";
 import {
+	DEFAULT_SESSION_MAX_AGE_SECONDS,
 	isWellFormedSessionId,
 	newSessionId,
+	remainingLifetimeMs,
 	type SessionData,
+	type SessionLifetime,
 	type SessionStore,
 } from "../../src/services/sessions";
 import { EmailTakenError, type UserCredentials, type UserStore } from "../../src/services/users";
@@ -18,13 +21,8 @@ import { EmailTakenError, type UserCredentials, type UserStore } from "../../src
 export const fastPasswords = (): PasswordHasher =>
 	createPasswordHasher({ memoryCost: 1024, timeCost: 1, parallelism: 1 });
 
-export const DEFAULT_LIMITS: RateLimitConfig = {
-	loginMaxFailures: 5,
-	loginMaxFailuresPerIp: 50,
-	loginWindowSeconds: 900,
-	registerMaxPerIp: 20,
-	registerWindowSeconds: 3600,
-};
+/** The production defaults. */
+export const DEFAULT_LIMITS: RateLimitConfig = loadConfig({}).rateLimits;
 
 export const TEST_COOKIE: SessionCookieOptions = { secure: false, maxAgeSeconds: 604_800 };
 
@@ -49,28 +47,62 @@ export function createMemoryUserStore() {
 			const found = byId.get(id);
 			return found && { id: found.id, email: found.email, displayName: found.displayName };
 		},
-		delete: (id) => void byId.delete(id),
+		async updatePasswordHash(id, passwordHash) {
+			const found = byId.get(id);
+			if (found) {
+				found.passwordHash = passwordHash;
+			}
+		},
+		delete: (id) => {
+			byId.delete(id);
+		},
 		all: () => [...byId.values()],
 	};
 	return store;
 }
 
-/** Sessions in a Map. TTLs are not modelled; the Valkey store's tests cover them. */
-export function createMemorySessionStore() {
-	const sessions = new Map<string, SessionData>();
+/**
+ * Sessions in a Map with the Valkey store's lifetimes (idle TTL under an
+ * absolute cap, both from `remainingLifetimeMs`) on a clock the test controls.
+ */
+export function createMemorySessionStore(
+	now: () => number = Date.now,
+	lifetime: SessionLifetime = { ttlSeconds: 604_800, maxAgeSeconds: DEFAULT_SESSION_MAX_AGE_SECONDS },
+) {
+	const sessions = new Map<string, SessionData & { createdAt: number; expiresAt: number }>();
+	const live = (id: string) => {
+		const session = sessions.get(id);
+		if (session && session.expiresAt <= now()) {
+			sessions.delete(id);
+			return undefined;
+		}
+		return session;
+	};
 	const store: SessionStore & { ids(): string[] } = {
 		async create(data) {
 			const id = newSessionId();
-			sessions.set(id, { ...data });
-			return id;
+			const createdAt = now();
+			const ttlMs = remainingLifetimeMs(createdAt, createdAt, lifetime);
+			sessions.set(id, { userId: data.userId, createdAt, expiresAt: createdAt + ttlMs });
+			return { id, expiresInSeconds: Math.floor(ttlMs / 1000) };
 		},
 		async touch(id) {
-			return isWellFormedSessionId(id) ? sessions.get(id) : undefined;
+			const session = isWellFormedSessionId(id) ? live(id) : undefined;
+			if (!session) {
+				return undefined;
+			}
+			const remaining = remainingLifetimeMs(session.createdAt, now(), lifetime);
+			if (remaining < 1000) {
+				sessions.delete(id);
+				return undefined;
+			}
+			session.expiresAt = now() + remaining;
+			return { userId: session.userId, expiresInSeconds: Math.floor(remaining / 1000) };
 		},
 		async destroy(id) {
 			sessions.delete(id);
 		},
-		ids: () => [...sessions.keys()],
+		ids: () => [...sessions.keys()].filter((id) => live(id)),
 	};
 	return store;
 }
@@ -154,6 +186,7 @@ export function createTestApp(options: TestAppOptions = {}) {
 			(async () => ({ healthy: true, body: { status: "ok", checks: { postgres: "ok", redis: "ok" } } })),
 		auth,
 		cookie: options.cookie ?? TEST_COOKIE,
+		routers: options.routers,
 		trustProxy: options.trustProxy,
 		errors: options.errors ?? { log: () => undefined },
 	});
@@ -162,8 +195,9 @@ export function createTestApp(options: TestAppOptions = {}) {
 
 /** An auth service for tests that never touch /api/auth. */
 export const unusedAuth: AuthService = {
+	// Every /api route except the public ones signs in first; nobody is signed in here.
+	authenticate: () => Promise.resolve(undefined),
 	register: () => Promise.reject(new Error("unused")),
 	login: () => Promise.reject(new Error("unused")),
 	logout: () => Promise.reject(new Error("unused")),
-	authenticate: () => Promise.reject(new Error("unused")),
 };

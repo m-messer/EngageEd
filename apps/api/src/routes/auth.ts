@@ -1,4 +1,4 @@
-import { Router, type Request, type RequestHandler } from "express";
+import { Router, type Request } from "express";
 import type { z } from "zod";
 import {
 	loginRequestSchema,
@@ -9,7 +9,6 @@ import {
 	clearSessionCookie,
 	instructorHandler,
 	readSessionId,
-	requireJsonContentType,
 	setSessionCookie,
 	type SessionCookieOptions,
 } from "../middleware/auth";
@@ -23,7 +22,12 @@ import {
 
 export const EMAIL_TAKEN = "This email is already in use.";
 export const INVALID_CREDENTIALS = "Incorrect email or password.";
-export const RATE_LIMITED = "Too many attempts. Try again later.";
+
+/** The 429 text, which the web app shows as it is: the wait in whole minutes, rounded up. */
+export function rateLimitedMessage(retryAfterSeconds: number): string {
+	const minutes = Math.max(1, Math.ceil(retryAfterSeconds / 60));
+	return `Too many attempts. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
+}
 
 /** Parses the body with a shared schema, or throws a 400 with the first message. */
 function parseBody<T extends z.ZodType>(schema: T, req: Request): z.infer<T> {
@@ -46,7 +50,9 @@ function toApiError(error: unknown): unknown {
 		return new ApiError(401, INVALID_CREDENTIALS);
 	}
 	if (error instanceof RateLimitedError) {
-		return new ApiError(429, RATE_LIMITED, { "Retry-After": String(error.retryAfterSeconds) });
+		return new ApiError(429, rateLimitedMessage(error.retryAfterSeconds), {
+			"Retry-After": String(error.retryAfterSeconds),
+		});
 	}
 	return error;
 }
@@ -54,12 +60,15 @@ function toApiError(error: unknown): unknown {
 export type AuthRouterOptions = {
 	auth: AuthService;
 	cookie: SessionCookieOptions;
-	/** From `createRequireInstructor`. */
-	requireInstructor: RequestHandler;
 };
 
-/** `/api/auth`: register, login, logout and me. See @engageed/shared's auth.ts. */
-export function createAuthRouter({ auth, cookie, requireInstructor }: AuthRouterOptions): Router {
+/**
+ * `/api/auth`: register, login, logout and me. See @engageed/shared's auth.ts.
+ * `createApp` mounts it behind the `/api` JSON Content-Type check and the
+ * `/api` guard, which leaves register, login and logout public and signs
+ * every other route in, including /me.
+ */
+export function createAuthRouter({ auth, cookie }: AuthRouterOptions): Router {
 	const router = Router();
 
 	// Answers carry who is signed in; no cache may keep them.
@@ -68,8 +77,7 @@ export function createAuthRouter({ auth, cookie, requireInstructor }: AuthRouter
 		next();
 	});
 
-	// The Content-Type check comes before validation and before any attempt is counted.
-	router.post("/register", requireJsonContentType, async (req, res) => {
+	router.post("/register", async (req, res) => {
 		const input = parseBody(registerRequestSchema, req);
 		try {
 			const user = await auth.register(input, req.ip);
@@ -79,22 +87,26 @@ export function createAuthRouter({ auth, cookie, requireInstructor }: AuthRouter
 		}
 	});
 
-	router.post("/login", requireJsonContentType, async (req, res) => {
+	router.post("/login", async (req, res) => {
 		const input = parseBody(loginRequestSchema, req);
 		try {
-			const { user, sessionId } = await auth.login(input, req.ip, readSessionId(req, cookie));
-			setSessionCookie(res, sessionId, cookie);
+			const { user, sessionId, expiresInSeconds } = await auth.login(input, req.ip, readSessionId(req, cookie));
+			setSessionCookie(res, sessionId, cookie, expiresInSeconds);
 			res.status(200).json({ user } satisfies AuthUserResponse);
 		} catch (error) {
 			throw toApiError(error);
 		}
 	});
 
-	router.post("/logout", requireJsonContentType, async (req, res) => {
+	router.post("/logout", async (req, res) => {
 		const sessionId = readSessionId(req, cookie);
 		if (sessionId !== undefined) {
-			// If Valkey is down this throws (503) and keeps the cookie, so the
-			// client can retry: the session must really end before we say so.
+			// If Valkey does not answer this throws (503) and leaves the cookie,
+			// so the client can retry: we only say 204 once the delete has run.
+			// The timed-out DEL is not cancelled, though: if it was already sent,
+			// Valkey runs it when it answers again, and if it was queued while
+			// disconnected, ioredis sends it on reconnect. So the session still
+			// ends once Valkey is back, even if the client never retries.
 			await auth.logout(sessionId);
 		}
 		clearSessionCookie(res, cookie);
@@ -103,7 +115,6 @@ export function createAuthRouter({ auth, cookie, requireInstructor }: AuthRouter
 
 	router.get(
 		"/me",
-		requireInstructor,
 		instructorHandler((req, res) => {
 			res.status(200).json({ user: req.instructor } satisfies AuthUserResponse);
 		}),

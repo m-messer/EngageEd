@@ -10,11 +10,12 @@ describe("loadConfig", () => {
 			trustProxy: false,
 			cookieSecure: false,
 			sessionTtlSeconds: 604_800,
+			sessionMaxAgeSeconds: 2_592_000,
 			rateLimits: {
 				loginMaxFailures: 5,
-				loginMaxFailuresPerIp: 50,
+				loginMaxFailuresPerIp: 300,
 				loginWindowSeconds: 900,
-				registerMaxPerIp: 20,
+				registerMaxPerIp: 100,
 				registerWindowSeconds: 3600,
 			},
 		});
@@ -25,6 +26,7 @@ describe("loadConfig", () => {
 			TRUST_PROXY: "1",
 			COOKIE_SECURE: "true",
 			SESSION_TTL_SECONDS: "3600",
+			SESSION_MAX_AGE_SECONDS: "86400",
 			LOGIN_MAX_FAILURES: "3",
 			LOGIN_MAX_FAILURES_PER_IP: "30",
 			LOGIN_WINDOW_SECONDS: "600",
@@ -36,6 +38,7 @@ describe("loadConfig", () => {
 			trustProxy: 1,
 			cookieSecure: true,
 			sessionTtlSeconds: 3600,
+			sessionMaxAgeSeconds: 86_400,
 			rateLimits: {
 				loginMaxFailures: 3,
 				loginMaxFailuresPerIp: 30,

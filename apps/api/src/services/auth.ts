@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isIPv4, isIPv6 } from "node:net";
+import { isIP, isIPv4 } from "node:net";
 import type { AuthUser, LoginRequest, RegisterRequest } from "@engageed/shared";
 import type { RateLimitConfig } from "../config";
 import type { PasswordHasher } from "./passwords";
@@ -36,14 +36,15 @@ export type AuthService = {
 		input: LoginRequest,
 		clientIp: string | undefined,
 		previousSessionId?: string,
-	): Promise<{ user: AuthUser; sessionId: string }>;
+	): Promise<{ user: AuthUser; sessionId: string; expiresInSeconds: number }>;
 	logout(sessionId: string): Promise<void>;
 	/**
 	 * The instructor a session id belongs to, restarting the session's idle
-	 * lifetime. Undefined if the session is unknown or expired, or its user no
-	 * longer exists (in which case the session is ended).
+	 * lifetime (never past its absolute cap), and how long the session has
+	 * left. Undefined if the session is unknown, expired or past its cap, or
+	 * its user no longer exists (in which case the session is ended).
 	 */
-	authenticate(sessionId: string): Promise<AuthUser | undefined>;
+	authenticate(sessionId: string): Promise<{ user: AuthUser; expiresInSeconds: number } | undefined>;
 };
 
 export type AuthServiceDependencies = {
@@ -56,22 +57,33 @@ export type AuthServiceDependencies = {
 	keyPrefix?: string;
 };
 
+/** The one bucket for every client address that is not a valid IP. */
+export const INVALID_ADDRESS_BUCKET = "invalid";
+
 /**
  * The address a rate limit counts against. IPv4-mapped IPv6 addresses count
  * as their IPv4 address, and IPv6 addresses by their /64, since one client is
- * usually handed a whole /64 and could otherwise rotate through it.
+ * usually handed a whole /64 and could otherwise rotate through it. Anything
+ * that is not a valid IP (a missing address, or junk a misconfigured proxy
+ * passed through from X-Forwarded-For) shares one fixed bucket, so it can
+ * neither dodge the limit nor write arbitrary strings into Valkey keys.
  */
 export function rateLimitAddress(ip: string | undefined): string {
-	if (ip === undefined || ip === "") {
-		return "unknown";
+	if (ip === undefined) {
+		return INVALID_ADDRESS_BUCKET;
 	}
 	const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
 	if (mapped && isIPv4(mapped[1])) {
 		return mapped[1];
 	}
+	// A zone index (fe80::1%eth0) is local to this host: drop it.
 	const address = ip.split("%")[0];
-	if (!isIPv6(address)) {
-		return ip;
+	const version = isIP(address);
+	if (version === 4) {
+		return address;
+	}
+	if (version !== 6) {
+		return INVALID_ADDRESS_BUCKET;
 	}
 	// Expand "::" to the missing zero groups; a trailing dotted quad is two groups.
 	const groups = (part: string) =>
@@ -152,13 +164,21 @@ export function createAuthService({
 			}
 
 			await limiter.forgive([keys.account], [keys.ip]);
+			if (passwords.needsRehash(account.passwordHash)) {
+				// Best effort: the sign-in has succeeded whether or not this is stored.
+				await passwords
+					.hash(input.password)
+					.then((hash) => users.updatePasswordHash(account.id, hash))
+					.catch(() => undefined);
+			}
 			if (previousSessionId !== undefined) {
 				await sessions.destroy(previousSessionId);
 			}
-			const sessionId = await sessions.create({ userId: account.id });
+			const { id: sessionId, expiresInSeconds } = await sessions.create({ userId: account.id });
 			return {
 				user: { id: account.id, email: account.email, displayName: account.displayName },
 				sessionId,
+				expiresInSeconds,
 			};
 		},
 
@@ -176,7 +196,7 @@ export function createAuthService({
 				await sessions.destroy(sessionId);
 				return undefined;
 			}
-			return user;
+			return { user, expiresInSeconds: session.expiresInSeconds };
 		},
 	};
 }

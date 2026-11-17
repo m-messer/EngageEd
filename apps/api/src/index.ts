@@ -22,7 +22,10 @@ const app = createApp({
 	}),
 	auth: createAuthService({
 		users: createUserStore(postgres.db),
-		sessions: createRedisSessionStore(authRedis, { ttlSeconds: config.sessionTtlSeconds }),
+		sessions: createRedisSessionStore(authRedis, {
+			ttlSeconds: config.sessionTtlSeconds,
+			maxAgeSeconds: config.sessionMaxAgeSeconds,
+		}),
 		limiter: createRedisRateLimiter(authRedis),
 		passwords: createPasswordHasher(),
 		limits: config.rateLimits,

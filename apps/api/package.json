@@ -6,7 +6,7 @@
 		"build": "tsc",
 		"serve": "node dist/index.js",
 		"test": "vitest run",
-		"type-check": "tsc --noEmit",
+		"type-check": "tsc --noEmit && tsc -p tsconfig.test.json",
 		"test:integration": "REQUIRE_TEST_SERVICES=1 vitest run tests/spec/db tests/spec/services tests/spec/routes tests/spec/acceptance",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "ts-node src/migrate.ts"

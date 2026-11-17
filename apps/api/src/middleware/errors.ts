@@ -51,13 +51,75 @@ function clientErrorStatus(error: unknown): number | undefined {
 	return undefined;
 }
 
+/**
+ * The only fields logged besides name, message and stack: short identifiers.
+ * An allow-list, so `params`, `query`, `detail` (Postgres repeats row values
+ * there) and anything a library adds later stay out.
+ */
+const LOGGED_FIELDS = ["code", "constraint", "table", "column", "dependency"] as const;
+
+function safeMessage(error: Record<string, unknown>): string {
+	const message = typeof error.message === "string" ? error.message : "";
+	// Drizzle's DrizzleQueryError: "Failed query: <sql>\nparams: <values>".
+	if ("params" in error || message.startsWith("Failed query")) {
+		return "Failed query (query and parameters withheld)";
+	}
+	return message;
+}
+
+/**
+ * The text logged for a failed request: each error in the `cause` chain as
+ * "Name: message [code=..., constraint=...]" plus its stack frames. It never
+ * includes a query, its parameters, Postgres's `detail` (which repeats row
+ * values) or any other field, so a password hash or an email in a failed
+ * query cannot reach the log, however deeply it is nested.
+ */
+export function describeErrorForLog(error: unknown): string {
+	const lines: string[] = [];
+	const seen = new Set<unknown>();
+	let current = error;
+	for (let depth = 0; current !== undefined && current !== null && depth < 5 && !seen.has(current); depth++) {
+		seen.add(current);
+		const prefix = depth === 0 ? "" : "Caused by: ";
+		if (typeof current !== "object") {
+			lines.push(`${prefix}${typeof current === "string" ? current : String(current)}`);
+			break;
+		}
+		const fields = current as Record<string, unknown>;
+		const name = typeof fields.name === "string" ? fields.name : "Error";
+		const extras = LOGGED_FIELDS.filter((key) => typeof fields[key] === "string").map(
+			(key) => `${key}=${fields[key] as string}`,
+		);
+		lines.push(`${prefix}${name}: ${safeMessage(fields)}${extras.length > 0 ? ` [${extras.join(", ")}]` : ""}`);
+		if (typeof fields.stack === "string") {
+			lines.push(...fields.stack.split("\n").filter((line) => /^\s+at /.test(line)));
+		}
+		current = fields.cause;
+	}
+	return lines.join("\n");
+}
+
+/** The first line of `describeErrorForLog`: no stack. */
+function summary(error: unknown): string {
+	return describeErrorForLog(error).split("\n")[0];
+}
+
+/** How often an outage of one dependency is logged, at most. */
+export const OUTAGE_LOG_INTERVAL_MS = 60_000;
+
 export type ErrorHandlerOptions = {
-	/** Receives the real error of every 5xx for the server log. It never reaches the client. */
-	log?: (error: unknown) => void;
+	/**
+	 * Receives a line for the server log for every 500 (from
+	 * `describeErrorForLog`, so it is already scrubbed) and, at most once a
+	 * minute per dependency, for 503s. It never reaches the client.
+	 */
+	log?: (message: string) => void;
+	/** The clock for the outage log throttle. Tests pass their own. */
+	now?: () => number;
 };
 
-function logError(error: unknown): void {
-	console.error("Unhandled error:", error);
+function logError(message: string): void {
+	console.error(message);
 }
 
 /**
@@ -65,10 +127,23 @@ function logError(error: unknown): void {
  * `ApiError` goes out as it is; an unavailable dependency is a 503 with a
  * generic message; client errors raised by middleware keep their status with
  * a fixed message; every other error is a 500 with a generic message. The
- * detail of 503s and 500s is logged only.
+ * detail of 503s and 500s is logged only, scrubbed.
  * Mount last.
  */
-export function errorHandler({ log = logError }: ErrorHandlerOptions = {}): ErrorRequestHandler {
+export function errorHandler({ log = logError, now = Date.now }: ErrorHandlerOptions = {}): ErrorRequestHandler {
+	const lastOutageLog = new Map<string, number>();
+
+	function logOutage(error: DependencyUnavailableError): void {
+		const last = lastOutageLog.get(error.dependency);
+		if (last !== undefined && now() - last < OUTAGE_LOG_INTERVAL_MS) {
+			return;
+		}
+		lastOutageLog.set(error.dependency, now());
+		log(
+			`${error.dependency} unavailable, answering 503 (logged at most once a minute): ${summary(error.cause ?? error)}`,
+		);
+	}
+
 	return (error, _req, res, next) => {
 		if (res.headersSent) {
 			// Too late for a JSON body; Express's default handler closes the connection.
@@ -80,7 +155,7 @@ export function errorHandler({ log = logError }: ErrorHandlerOptions = {}): Erro
 			return;
 		}
 		if (error instanceof DependencyUnavailableError) {
-			log(error);
+			logOutage(error);
 			res.status(503).json({ error: "Service temporarily unavailable. Try again shortly." } satisfies ErrorResponse);
 			return;
 		}
@@ -94,7 +169,7 @@ export function errorHandler({ log = logError }: ErrorHandlerOptions = {}): Erro
 			res.status(status).json({ error: message } satisfies ErrorResponse);
 			return;
 		}
-		log(error);
+		log(`Request failed: ${describeErrorForLog(error)}`);
 		res.status(500).json({ error: "Internal server error" } satisfies ErrorResponse);
 	};
 }

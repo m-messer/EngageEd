@@ -9,7 +9,7 @@
 		"build": "tsc",
 		"serve": "node dist/index.js",
 		"test": "vitest run",
-		"type-check": "tsc --noEmit"
+		"type-check": "tsc --noEmit && tsc -p tsconfig.test.json"
 	},
 	"dependencies": {
 		"ioredis": "^6.0.0",

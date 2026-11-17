@@ -3,19 +3,24 @@
 #   docker compose -f deploy/compose/docker-compose.yml up --build
 #
 # THE DEFAULTS ARE FOR DEVELOPMENT. They use well-known database credentials
-# and publish the API (3000) and the web app (8080) on all interfaces, over
-# plain HTTP. A real single-box install must at least:
+# and publish the web app (8080) on all interfaces over plain HTTP. Browsers
+# reach the API only through the web container, which proxies /api/*. The
+# API's own port (3000) is published on 127.0.0.1 only, for tests and curl on
+# this machine. A real single-box install must at least:
 #   - set POSTGRES_PASSWORD (and ideally POSTGRES_USER) to something secret;
-#   - sit behind a TLS-terminating reverse proxy, with WEB_PORT and API_PORT
-#     bound to the loopback interface (for example API_PORT=127.0.0.1:3000)
-#     or not published at all;
+#   - sit behind a TLS-terminating reverse proxy, with WEB_PORT bound to the
+#     loopback interface (for example WEB_PORT=127.0.0.1:8080) or to an
+#     address only that proxy can reach;
 #   - set COOKIE_SECURE=true once it is served over HTTPS, or the session
 #     cookie travels over plain HTTP too;
-#   - set TRUST_PROXY to the number of proxies in front of the API: 1 for the
-#     web container alone, 2 with a TLS proxy in front of that. The API trusts
-#     X-Forwarded-For for that many hops, so with API_PORT published a client
-#     that calls the API directly can choose the address the login rate limit
-#     counts against. Do not publish API_PORT on a real install.
+#   - set TRUSTED_PROXIES to that TLS proxy's address (as the web container
+#     sees it) and TRUST_PROXY=2, so the API sees each browser's address
+#     rather than the proxy's. Without them every client shares one login
+#     rate-limit bucket. See .env.example.
+# The API trusts X-Forwarded-For from TRUST_PROXY hops, so anything that can
+# reach the API port directly can choose the address its login attempts are
+# counted against. That is why the port is on loopback: keep it there, or do
+# not publish it at all.
 # Postgres and Valkey are only ever published on 127.0.0.1.
 #
 # Every setting has a default that works as it is. To change one, export the
@@ -36,6 +41,12 @@ services:
     environment:
       # The web server serves the SPA and reverse-proxies /api/* here.
       API_UPSTREAM: http://api:3000
+      # Space-separated addresses or CIDRs of proxies in front of this
+      # container whose X-Forwarded-For it keeps. Empty trusts nobody, which
+      # is right when browsers connect directly: they arrive from the Docker
+      # gateway, a private address, so trusting private ranges by default
+      # would let any browser claim any address.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
     ports:
       - "${WEB_PORT:-8080}:8080"
     depends_on:
@@ -58,21 +69,24 @@ services:
     environment:
       <<: *backend-environment
       PORT: "3000"
-      # One proxy hop: the web container, which forwards /api/*.
+      # Proxy hops in front of the API: the web container (1), plus a TLS
+      # proxy in front of it if TRUSTED_PROXIES is set (2).
       TRUST_PROXY: ${TRUST_PROXY:-1}
       # Plain HTTP by default; true for any install served over HTTPS.
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       # Empty means the API's default; see .env.example.
       SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-}
+      SESSION_MAX_AGE_SECONDS: ${SESSION_MAX_AGE_SECONDS:-}
       LOGIN_MAX_FAILURES: ${LOGIN_MAX_FAILURES:-}
       LOGIN_MAX_FAILURES_PER_IP: ${LOGIN_MAX_FAILURES_PER_IP:-}
       LOGIN_WINDOW_SECONDS: ${LOGIN_WINDOW_SECONDS:-}
       REGISTER_MAX_PER_IP: ${REGISTER_MAX_PER_IP:-}
       REGISTER_WINDOW_SECONDS: ${REGISTER_WINDOW_SECONDS:-}
-    # For more than one replica give a range with a port for each, for example
-    # API_PORT=3000-3001 with --scale api=2.
+    # On 127.0.0.1 only: see the header. For more than one replica give a
+    # range with a port for each, for example API_PORT=3000-3001 with
+    # --scale api=2.
     ports:
-      - "${API_PORT:-3000}:3000"
+      - "127.0.0.1:${API_PORT:-3000}:3000"
     depends_on:
       postgres:
         condition: service_healthy

@@ -8,7 +8,10 @@ import { createAuthService } from "../../../src/services/auth";
 import { createRedisRateLimiter } from "../../../src/services/rate-limit";
 import { createRequestRedisConnection } from "../../../src/services/redis";
 import { createRedisSessionStore } from "../../../src/services/sessions";
+import { createPostgres } from "../../../src/services/postgres";
+import { createUserStore } from "../../../src/services/users";
 import {
+	createMemorySessionStore,
 	createMemoryUserStore,
 	createTestApp,
 	DEFAULT_LIMITS,
@@ -114,7 +117,7 @@ describe("POST /api/auth/register", () => {
 		const res = await register(app, { ...ADA, email: "c@example.org" });
 
 		expect(res.status).toBe(429);
-		expect(res.body).toEqual({ error: "Too many attempts. Try again later." });
+		expect(res.body).toEqual({ error: "Too many attempts. Try again in 1 minute." });
 		expect(Number(res.headers["retry-after"])).toBeGreaterThan(0);
 		expect(Number(res.headers["retry-after"])).toBeLessThanOrEqual(60);
 	});
@@ -232,7 +235,7 @@ describe("POST /api/auth/login", () => {
 			const blocked = await login(app);
 
 			expect(blocked.status).toBe(429);
-			expect(blocked.body).toEqual({ error: "Too many attempts. Try again later." });
+			expect(blocked.body).toEqual({ error: "Too many attempts. Try again in 15 minutes." });
 			const retryAfter = Number(blocked.headers["retry-after"]);
 			expect(retryAfter).toBeGreaterThan(890);
 			expect(retryAfter).toBeLessThanOrEqual(900);
@@ -313,6 +316,114 @@ describe("POST /api/auth/login", () => {
 			await attempt("203.0.113.2, 203.0.113.1").expect(429);
 			await attempt("203.0.113.2").expect(401);
 		});
+
+		it("behind two proxies (TRUST_PROXY=2) counts against the client the outer proxy saw", async () => {
+			const { app, limiter } = createTestApp({ limits: { loginMaxFailures: 2 }, trustProxy: 2 });
+			// What the API receives behind a TLS proxy and the web container:
+			// "<client>, <TLS proxy>", with the web container as the socket peer.
+			const attempt = (forwarded: string) =>
+				login(app, { email: ADA.email, password: "x" }).set("X-Forwarded-For", forwarded);
+
+			await attempt("203.0.113.1, 10.0.0.2").expect(401);
+			await attempt("203.0.113.1, 10.0.0.2").expect(401);
+			await attempt("203.0.113.1, 10.0.0.2").expect(429);
+			// Another client behind the same TLS proxy has its own count.
+			await attempt("203.0.113.2, 10.0.0.2").expect(401);
+			// A value the client prepended itself is not the one counted.
+			await attempt("198.51.100.66, 203.0.113.1, 10.0.0.2").expect(429);
+			expect(limiter.keys()).toContain("engageed:ratelimit:login:ip:203.0.113.1");
+			expect(limiter.keys()).not.toContain("engageed:ratelimit:login:ip:10.0.0.2");
+		});
+
+		it("with only one trusted hop, the same traffic all counts against the TLS proxy", async () => {
+			const { app, limiter } = createTestApp({ limits: { loginMaxFailures: 2 }, trustProxy: 1 });
+			const attempt = (forwarded: string) =>
+				login(app, { email: ADA.email, password: "x" }).set("X-Forwarded-For", forwarded);
+
+			await attempt("203.0.113.1, 10.0.0.2").expect(401);
+			await attempt("203.0.113.2, 10.0.0.2").expect(401);
+			// Every client looks like the proxy, and client-prepended values are ignored.
+			await attempt("198.51.100.66, 203.0.113.3, 10.0.0.2").expect(429);
+			expect(limiter.keys().filter((key) => key.includes(":login:ip:"))).toEqual([
+				"engageed:ratelimit:login:ip:10.0.0.2",
+			]);
+		});
+
+		it("puts forwarded values that are not IP addresses in one bucket, so rotating junk does not help", async () => {
+			const { app, limiter } = createTestApp({ limits: { loginMaxFailures: 3 }, trustProxy: 1 });
+			const junk = ["10.9.20737.3", "x".repeat(3000), "not-an-ip", "1.2.3"];
+
+			for (const forwarded of junk.slice(0, 3)) {
+				await login(app, { email: ADA.email, password: "x" }).set("X-Forwarded-For", forwarded).expect(401);
+			}
+			await login(app, { email: ADA.email, password: "x" }).set("X-Forwarded-For", junk[3]).expect(429);
+			for (const key of limiter.keys()) {
+				expect(key.length).toBeLessThan(120);
+			}
+			expect(limiter.keys()).toContain("engageed:ratelimit:login:ip:invalid");
+		});
+	});
+});
+
+describe("session lifetime", () => {
+	const DAY = 24 * 3600;
+
+	it("never sets a cookie Max-Age past the session's absolute cap, and signs out once it passes", async () => {
+		let now = Date.parse("2026-11-01T09:00:00Z");
+		const sessions = createMemorySessionStore(() => now, { ttlSeconds: 7 * DAY, maxAgeSeconds: 30 * DAY });
+		const { app } = createTestApp({ sessions, cookie: { secure: false, maxAgeSeconds: 7 * DAY } });
+		const cookie = await signedIn(app);
+		const started = now;
+
+		// In use every six days, so the idle lifetime never runs out.
+		let res;
+		for (const day of [6, 12, 18, 23]) {
+			now = started + day * DAY * 1000;
+			res = await me(app, cookie).expect(200);
+			expect(setCookies(res)[0]).toContain(`Max-Age=${7 * DAY}`);
+		}
+
+		now = started + 28 * DAY * 1000;
+		res = await me(app, cookie).expect(200);
+		expect(setCookies(res)[0]).toContain(`Max-Age=${2 * DAY}`);
+
+		now = started + 30 * DAY * 1000;
+		res = await me(app, cookie);
+		expect(res.status).toBe(401);
+		expect(setCookies(res)[0]).toMatch(/^engageed_session=;/);
+		expect(sessions.ids()).toEqual([]);
+	});
+
+	it("gives the login cookie the shorter of the idle lifetime and the cap", async () => {
+		const sessions = createMemorySessionStore(Date.now, { ttlSeconds: 7 * DAY, maxAgeSeconds: 3600 });
+		const { app } = createTestApp({ sessions, cookie: { secure: false, maxAgeSeconds: 7 * DAY } });
+		await register(app).expect(201);
+
+		const res = await login(app).expect(200);
+
+		expect(setCookies(res)[0]).toContain("Max-Age=3600");
+	});
+});
+
+describe("when Postgres is unreachable", () => {
+	it("answers 503, not 500, quickly", async () => {
+		const postgres = createPostgres(`postgres://u:p@127.0.0.1:${await closedPort()}/db`);
+		const log = vi.fn();
+		try {
+			const { app } = createTestApp({ users: createUserStore(postgres.db), errors: { log } });
+
+			for (const send of [() => register(app), () => login(app)]) {
+				const started = Date.now();
+				const res = await send();
+				expect(res.status).toBe(503);
+				expect(res.body).toEqual({ error: "Service temporarily unavailable. Try again shortly." });
+				expect(Date.now() - started).toBeLessThan(2500);
+			}
+			expect(log).toHaveBeenCalledTimes(1);
+			expect(log.mock.calls[0][0]).toMatch(/^postgres unavailable/);
+		} finally {
+			await postgres.close();
+		}
 	});
 });
 

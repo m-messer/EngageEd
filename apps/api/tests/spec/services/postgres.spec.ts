@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { createPostgres, POOL_CONFIG } from "../../../src/services/postgres";
+import { createPostgres, isPostgresUnavailable, POOL_CONFIG } from "../../../src/services/postgres";
 import { createHealthCheck } from "../../../src/services/health";
 import {
 	closedPort,
@@ -23,6 +23,46 @@ describe("application pool settings", () => {
 			query_timeout: 35_000,
 		});
 		expect(POOL_CONFIG.query_timeout).toBeGreaterThan(POOL_CONFIG.statement_timeout);
+	});
+});
+
+describe("isPostgresUnavailable", () => {
+	const coded = (code: string, message = "x") => Object.assign(new Error(message), { code });
+	/** As drizzle-orm wraps a driver error. */
+	const wrapped = (cause: unknown) =>
+		Object.assign(new Error("Failed query: select 1\nparams: "), { query: "select 1", params: [], cause });
+
+	it.each([
+		["a refused connection", coded("ECONNREFUSED")],
+		["an unknown host", coded("ENOTFOUND")],
+		["a DNS failure", coded("EAI_AGAIN")],
+		["a connect timeout", coded("ETIMEDOUT")],
+		["a reset connection", coded("ECONNRESET")],
+		["the pool's connection timeout", new Error("timeout exceeded when trying to connect")],
+		["a client connection timeout", new Error("Connection terminated due to connection timeout")],
+		["a lost connection", new Error("Connection terminated unexpectedly")],
+		["query_timeout", new Error("Query read timeout")],
+		["SQLSTATE 08006", coded("08006", "connection failure")],
+		["SQLSTATE 08001", coded("08001")],
+		["admin shutdown (57P01)", coded("57P01", "terminating connection due to administrator command")],
+		["crash shutdown (57P02)", coded("57P02")],
+		["cannot connect now (57P03)", coded("57P03", "the database system is starting up")],
+		["a happy-eyeballs AggregateError", Object.assign(new AggregateError([coded("ECONNREFUSED"), coded("ECONNREFUSED")]), { code: undefined })],
+	])("is true for %s, also inside Drizzle's wrapper", (_case, error) => {
+		expect(isPostgresUnavailable(error)).toBe(true);
+		expect(isPostgresUnavailable(wrapped(error))).toBe(true);
+	});
+
+	it.each([
+		["a unique violation", coded("23505")],
+		["a check violation", coded("23514")],
+		["a syntax error", coded("42601")],
+		["statement_timeout (57014, query cancelled)", coded("57014")],
+		["a plain error", new Error("boom")],
+		["a non-error", "ECONNREFUSED"],
+	])("is false for %s", (_case, error) => {
+		expect(isPostgresUnavailable(error)).toBe(false);
+		expect(isPostgresUnavailable(wrapped(error))).toBe(false);
 	});
 });
 
