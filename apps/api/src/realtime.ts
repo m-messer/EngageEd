@@ -1,6 +1,6 @@
 import type { Server as HttpServer } from "node:http";
 import { createAdapter } from "@socket.io/redis-adapter";
-import type { Redis } from "ioredis";
+import type { Redis, RedisOptions } from "ioredis";
 import { Server } from "socket.io";
 import {
 	watchSessionRequestSchema,
@@ -25,6 +25,8 @@ export type RealtimeOptions = {
 	sessions: LiveSessionStore;
 	/** With it, the Redis adapter on Valkey, so every replica shares rooms; without, one process. */
 	redisUrl?: string;
+	/** Opens the adapter's Valkey connections; defaults to `createRedisConnection`. Tests watch them through it. */
+	openValkey?: (redisUrl: string, options: RedisOptions & { name: string }) => Redis;
 	log?: (message: string) => void;
 };
 
@@ -96,7 +98,14 @@ function settledWithin(promise: Promise<unknown> | void, ms: number): Promise<vo
 	});
 }
 
-export function createRealtime({ auth, cookie, sessions, redisUrl, log = console.error }: RealtimeOptions): Realtime {
+export function createRealtime({
+	auth,
+	cookie,
+	sessions,
+	redisUrl,
+	openValkey = createRedisConnection,
+	log = console.error,
+}: RealtimeOptions): Realtime {
 	let closing: Promise<void> | undefined;
 
 	/** The sentence a client is told for `error`; an unexpected one is logged, scrubbed. */
@@ -121,9 +130,14 @@ export function createRealtime({ auth, cookie, sessions, redisUrl, log = console
 	if (redisUrl !== undefined) {
 		// Not request connections: the subscriber must wait out an outage and
 		// resubscribe, and a publish is fire-and-forget.
-		const pub = catchRejections(createRedisConnection(redisUrl, { name: "socket.io-pub" }), "pub", log);
+		// connectionName: shown by CLIENT LIST, so an operator can tell them apart.
+		const pub = catchRejections(
+			openValkey(redisUrl, { name: "socket.io-pub", connectionName: "engageed:socket.io-pub" }),
+			"pub",
+			log,
+		);
 		const sub = catchRejections(
-			createRedisConnection(redisUrl, { name: "socket.io-sub", maxRetriesPerRequest: null }),
+			openValkey(redisUrl, { name: "socket.io-sub", connectionName: "engageed:socket.io-sub", maxRetriesPerRequest: null }),
 			"sub",
 			log,
 		);
@@ -213,7 +227,14 @@ export function createRealtime({ auth, cookie, sessions, redisUrl, log = console
 				await Promise.all(
 					valkey.map(async (client) => {
 						await settledWithin(client.quit(), VALKEY_CLOSE_TIMEOUT_MS);
+						// quit() resolves on Valkey's OK, before the socket has closed.
+						const ended = client.status === "end" ? undefined : new Promise((resolve) => client.once("end", resolve));
 						client.disconnect();
+						// Between reconnect attempts there is no socket to close, so no
+						// "end" comes; disconnect() has cancelled the next attempt.
+						if (ended && client.status !== "reconnecting") {
+							await settledWithin(ended, VALKEY_CLOSE_TIMEOUT_MS);
+						}
 					}),
 				);
 			})();
