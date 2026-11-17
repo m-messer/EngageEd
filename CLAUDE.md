@@ -71,6 +71,22 @@ The apps import `@engageed/shared` from its `dist/`, so rebuild it (`npm run bui
 - Add dependencies with `npm install <pkg> -w <workspace>` so the single root `package-lock.json` stays in step.
 - One feature per branch (`feat/<slug>`), merged by pull request. Do not commit to `main`.
 
+## Test-driven development
+
+All work is test-first.
+
+- A feature's acceptance tests are written from its acceptance criteria and shared contract before any implementation. They must run red: each test fails because the behaviour is missing (a 404, an absent control), not because of a typo or a broken import. They are committed on their own, ahead of the implementation.
+- Implementation goes red, green, refactor. Write one failing unit or component test and watch it fail. Write the least code that makes it pass, then tidy up with the suite green. No production code without a failing test that needs it.
+- A bug fix, including a review finding, starts with a test that reproduces the bug and fails.
+- Never edit an acceptance test to make it pass. If one is wrong, say why, and change it in its own commit.
+
 ## Sub-agents
 
-`.claude/agents/` defines `api-implementer`, `web-implementer`, `test-writer` and `reviewer`. Each feature goes: acceptance criteria and shared contract → implementers (in parallel when both sides change) → test-writer → reviewer → fixes → pull request.
+`.claude/agents/` defines `api-implementer`, `web-implementer`, `test-writer` and `reviewer`. Each feature goes in this order:
+
+1. Acceptance criteria and the shared contract, committed.
+2. `test-writer` writes failing acceptance tests, committed.
+3. Implementers make them pass test-first, in parallel when both sides change.
+4. `reviewer`.
+5. Fixes, each starting from a failing test.
+6. Pull request.
