@@ -211,11 +211,12 @@ async function changeCurrent(questionId: string | null, focusAfter: string) {
   const thisLoad = latestLoad;
   busy.value = true;
   actionError.value = "";
+  let changed = false;
   try {
     const updated = await setCurrentQuestion(current.id, questionId);
     if (thisLoad !== latestLoad) return;
     applySession(updated);
-    await focusById(focusAfter);
+    changed = true;
   } catch (error) {
     if (thisLoad !== latestLoad) return;
     actionError.value = toErrorMessage(error);
@@ -224,6 +225,8 @@ async function changeCurrent(questionId: string | null, focusAfter: string) {
   } finally {
     busy.value = false;
   }
+  // Only now: the target is disabled while the request is in flight.
+  if (changed) await focusById(focusAfter);
 }
 
 function open(question: Question) {
