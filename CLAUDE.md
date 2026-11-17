@@ -40,7 +40,7 @@ Run from the repo root.
 - `npm run db:generate` — write a new migration to `apps/api/drizzle/` after changing `apps/api/src/db/schema.ts`
 - `npm run db:migrate` — apply pending migrations to `DATABASE_URL` (default: the compose Postgres on localhost)
 - `npm run test:integration` — the database and probe tests against live Postgres and Valkey, failing instead of skipping when either is unreachable
-- `npm run e2e` — build `@engageed/shared`, then run the Playwright suite in Chromium against the stack that is already up (the compose stack with `--profile dev-idp`; it never starts one). The first time, run `npx playwright install chromium -w @engageed/e2e`. `E2E_BASE_URL` (default `http://localhost:8080`; keep `localhost`, and match `WEB_PORT`) and `E2E_IDP_URL` point it elsewhere
+- `npm run e2e` — build `@engageed/shared`, then run the Playwright suite in Chromium against the stack that is already up (the compose stack with `--profile dev-idp`; it never starts one). The first time, run `npx -w @engageed/e2e playwright install chromium`. `E2E_BASE_URL` (default `http://localhost:8080`; keep `localhost`, and match `WEB_PORT`) and `E2E_IDP_URL` point it elsewhere
 
 Host ports, database credentials and the identity provider are overridable (`WEB_PORT`, `API_PORT`, `POSTGRES_PORT`, `VALKEY_PORT`, `IDP_PORT`, `POSTGRES_PASSWORD`, `OIDC_*`, ...): see `deploy/compose/.env.example`, which also shows how to point sign-in at Entra ID. For two API replicas give a port range: `API_PORT=3000-3001 docker compose -f deploy/compose/docker-compose.yml up -d --scale api=2`.
 

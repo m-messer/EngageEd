@@ -8,7 +8,7 @@ From the repository root:
 
 ```sh
 docker compose -f deploy/compose/docker-compose.yml --profile dev-idp up --build -d
-npx playwright install chromium -w @engageed/e2e   # once, or after upgrading Playwright
+npx -w @engageed/e2e playwright install chromium  # once, or after upgrading Playwright
 npm run e2e
 ```
 
