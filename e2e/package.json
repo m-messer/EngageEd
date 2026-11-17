@@ -1,0 +1,22 @@
+{
+	"name": "@engageed/e2e",
+	"version": "0.0.0",
+	"private": true,
+	"license": "AGPL-3.0-or-later",
+	"description": "Playwright end-to-end tests for EngageEd, run against the compose stack.",
+	"type": "module",
+	"scripts": {
+		"e2e": "playwright test",
+		"type-check": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@engageed/shared": "*"
+	},
+	"devDependencies": {
+		"@axe-core/playwright": "^4.14.0",
+		"@playwright/test": "^1.65.1",
+		"@tsconfig/node22": "^22.0.7",
+		"@types/node": "^22.20.5",
+		"typescript": "^5.9.3"
+	}
+}

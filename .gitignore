@@ -233,3 +233,8 @@ fabric.properties
 .pre-commit-config.yaml
 # Claude Code personal settings
 .claude/settings.local.json
+
+# Playwright: saved sign-ins, reports and traces
+e2e/.auth/
+e2e/playwright-report/
+e2e/test-results/

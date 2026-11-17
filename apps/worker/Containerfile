@@ -6,6 +6,7 @@ COPY packages/shared/package.json /app/packages/shared/
 COPY apps/api/package.json /app/apps/api/
 COPY apps/web/package.json /app/apps/web/
 COPY apps/worker/package.json /app/apps/worker/
+COPY e2e/package.json /app/e2e/
 RUN npm ci -w @engageed/worker
 COPY apps/worker /app/apps/worker
 RUN npm run build -w @engageed/worker
@@ -18,6 +19,7 @@ COPY packages/shared/package.json /app/packages/shared/
 COPY apps/api/package.json /app/apps/api/
 COPY apps/web/package.json /app/apps/web/
 COPY apps/worker/package.json /app/apps/worker/
+COPY e2e/package.json /app/e2e/
 RUN npm ci --omit=dev --omit=optional --omit=peer -w @engageed/worker
 COPY --from=build /app/apps/worker/dist /app/apps/worker/dist
 USER node
