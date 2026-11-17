@@ -165,10 +165,10 @@ export function createRealtime({
 			log,
 		);
 		valkey.push(pub, sub);
+		// The adapter itself emits no "error" (8.x): Valkey errors come from the
+		// clients, logged by createRedisConnection, and failed commands from
+		// catchRejections.
 		io.adapter(createAdapter(pub, sub));
-		io.of("/").adapter.on("error", (error: unknown) => {
-			log(`socket.io adapter: ${error instanceof Error ? error.message : "error"}`);
-		});
 	}
 
 	// Once per connection: the same session cookie and AuthService as the HTTP
@@ -214,7 +214,12 @@ export function createRealtime({
 						socket.disconnect(true);
 						return;
 					}
-					ack(await watch(socket.data.instructorId, payload, (sessionId) => socket.join(room(sessionId))));
+					ack(
+						await watch(socket.data.instructorId, payload, {
+							join: (sessionId) => socket.join(room(sessionId)),
+							leave: (sessionId) => socket.leave(room(sessionId)),
+						}),
+					);
 				})
 				.catch((error: unknown) => ack({ ok: false, error: failure("session:watch", error) }));
 		}) as SessionClientToServerEvents["session:watch"]);
@@ -223,25 +228,32 @@ export function createRealtime({
 	/**
 	 * Joins the session's room if it is the instructor's, and answers its
 	 * state as read after joining, so no change between the read and the join
-	 * is missed.
+	 * is missed. If that second read finds nothing (the session was deleted
+	 * with its collection) or fails, it leaves the room again.
 	 */
 	async function watch(
 		instructorId: string,
 		payload: unknown,
-		join: (sessionId: string) => void | Promise<void>,
+		membership: { join(sessionId: string): void | Promise<void>; leave(sessionId: string): void | Promise<void> },
 	): Promise<WatchSessionAck> {
 		const parsed = watchSessionRequestSchema.safeParse(payload);
 		if (!parsed.success) {
 			return { ok: false, error: SESSION_NOT_FOUND };
 		}
 		const sessionId = parsed.data.sessionId.toLowerCase();
-		const before = await sessions.state(instructorId, sessionId);
-		if (!before) {
+		if (!(await sessions.state(instructorId, sessionId))) {
 			return { ok: false, error: SESSION_NOT_FOUND };
 		}
-		await join(sessionId);
-		const state = (await sessions.state(instructorId, sessionId)) ?? before;
-		return { ok: true, state };
+		await membership.join(sessionId);
+		let state: SessionState | undefined;
+		try {
+			state = await sessions.state(instructorId, sessionId);
+		} finally {
+			if (!state) {
+				await membership.leave(sessionId);
+			}
+		}
+		return state ? { ok: true, state } : { ok: false, error: SESSION_NOT_FOUND };
 	}
 
 	return {

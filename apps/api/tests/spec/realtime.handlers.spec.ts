@@ -245,3 +245,29 @@ describe("when a sign-in session ends", () => {
 		expect(await reason).toBe("io server disconnect");
 	});
 });
+
+describe("session:watch reads the state again after joining", () => {
+	it("acks the state read after joining, so a change between the first read and the join is not missed", async () => {
+		const sessionId = randomUUID();
+		const reads = [liveState(sessionId, "2026-11-17T20:00:00.000Z"), { ...liveState(sessionId, "2026-11-17T20:00:00.001Z"), currentQuestionId: sessionId }];
+		const server = await serve({ sessions: storeAnswering(async () => reads.shift()) });
+		const w = await watching(server);
+
+		expect(await w.watch(sessionId)).toEqual({
+			ok: true,
+			state: { sessionId, status: "live", currentQuestionId: sessionId, updatedAt: "2026-11-17T20:00:00.001Z" },
+		});
+	});
+
+	it("answers not found, and is told nothing more, when the session is gone by the second read", async () => {
+		const sessionId = randomUUID();
+		const reads: (SessionState | undefined)[] = [liveState(sessionId), undefined];
+		const server = await serve({ sessions: storeAnswering(async () => reads.shift()) });
+		const w = await watching(server);
+
+		expect(await w.watch(sessionId)).toEqual({ ok: false, error: "Session not found." });
+		server.realtime.sessionChanged(liveState(sessionId, "2026-11-17T20:00:05.000Z"));
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(w.states).toEqual([]);
+	});
+});
