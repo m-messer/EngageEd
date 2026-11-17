@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
 	authUserResponseSchema,
+	DEFAULT_RETURN_TO,
 	displayNameSchema,
 	emailSchema,
-	loginRequestSchema,
-	newPasswordSchema,
-	registerRequestSchema,
+	SIGN_IN_ERROR_MESSAGES,
+	safeReturnTo,
+	signInErrorSchema,
 } from "../../src/auth.js";
 
 const firstMessage = (result: { success: boolean; error?: { issues: { message: string }[] } }) =>
@@ -44,31 +45,6 @@ describe("emailSchema", () => {
 	});
 });
 
-describe("newPasswordSchema", () => {
-	it("accepts a password with every kind of character", () => {
-		expect(newPasswordSchema.safeParse("Correct-h0rse").success).toBe(true);
-	});
-
-	it.each([
-		["too short", "Ab1!xyz"],
-		["no uppercase letter", "abcdef1!"],
-		["no lowercase letter", "ABCDEF1!"],
-		["no number", "Abcdefg!"],
-		["no symbol", "Abcdefg1"],
-		["too long", `Ab1!${"x".repeat(125)}`],
-	])("rejects a password with %s", (_case, password) => {
-		expect(firstMessage(newPasswordSchema.safeParse(password))).toMatch(/^Your password must be between 8 and 128/);
-	});
-
-	it("asks for a password when it is empty", () => {
-		expect(firstMessage(newPasswordSchema.safeParse(""))).toBe("You must enter a password.");
-	});
-
-	it("does not trim, so spaces count as characters", () => {
-		expect(newPasswordSchema.parse(" Ab1!xyz ")).toBe(" Ab1!xyz ");
-	});
-});
-
 describe("displayNameSchema", () => {
 	it("trims the name", () => {
 		expect(displayNameSchema.parse("  Ada Lovelace ")).toBe("Ada Lovelace");
@@ -104,47 +80,6 @@ describe("displayNameSchema", () => {
 	});
 });
 
-describe("registerRequestSchema", () => {
-	it("normalises a valid request", () => {
-		expect(
-			registerRequestSchema.parse({
-				email: " Ada@Example.org",
-				displayName: " Ada ",
-				password: "Correct-h0rse",
-			}),
-		).toEqual({ email: "ada@example.org", displayName: "Ada", password: "Correct-h0rse" });
-	});
-
-	it("drops unknown fields", () => {
-		const parsed = registerRequestSchema.parse({
-			email: "ada@example.org",
-			displayName: "Ada",
-			password: "Correct-h0rse",
-			isAdmin: true,
-		});
-
-		expect(parsed).not.toHaveProperty("isAdmin");
-	});
-});
-
-describe("loginRequestSchema", () => {
-	it("does not apply the new-password rules", () => {
-		expect(loginRequestSchema.safeParse({ email: "ada@example.org", password: "x" }).success).toBe(true);
-	});
-
-	it("asks for the password when it is empty", () => {
-		expect(firstMessage(loginRequestSchema.safeParse({ email: "ada@example.org", password: "" }))).toBe(
-			"You must enter your password.",
-		);
-	});
-
-	it("answers an over-long password like a wrong one", () => {
-		const result = loginRequestSchema.safeParse({ email: "ada@example.org", password: "x".repeat(129) });
-
-		expect(firstMessage(result)).toBe("Incorrect email or password.");
-	});
-});
-
 describe("authUserResponseSchema", () => {
 	const user = { id: "3f2b8a52-8c1e-4b8e-9a63-0f6f4f0c2d11", email: "ada@example.org", displayName: "Ada" };
 
@@ -152,13 +87,48 @@ describe("authUserResponseSchema", () => {
 		expect(authUserResponseSchema.parse({ user })).toEqual({ user });
 	});
 
-	it("strips a password hash if one were ever sent", () => {
-		const parsed = authUserResponseSchema.parse({ user: { ...user, passwordHash: "$argon2id$..." } });
+	it("strips an IdP subject if one were ever sent", () => {
+		const parsed = authUserResponseSchema.parse({ user: { ...user, oidcSubject: "abc" } });
 
-		expect(parsed.user).not.toHaveProperty("passwordHash");
+		expect(parsed.user).not.toHaveProperty("oidcSubject");
 	});
 
 	it("rejects a user without a uuid id", () => {
 		expect(authUserResponseSchema.safeParse({ user: { ...user, id: "1" } }).success).toBe(false);
+	});
+});
+
+describe("signInErrorSchema", () => {
+	it("has a message for every code", () => {
+		for (const code of signInErrorSchema.options) {
+			expect(SIGN_IN_ERROR_MESSAGES[code]).toEqual(expect.any(String));
+		}
+	});
+
+	it("rejects an unknown code", () => {
+		expect(signInErrorSchema.safeParse("nope").success).toBe(false);
+	});
+});
+
+describe("safeReturnTo", () => {
+	it.each(["/EducatorHome", "/collections/abc?tab=1#top", "/"])("keeps the same-origin path %j", (path) => {
+		expect(safeReturnTo(path)).toBe(path);
+	});
+
+	it.each([
+		"",
+		"EducatorHome",
+		"//evil.example",
+		"/\\evil.example",
+		"/a\\b",
+		"https://evil.example/",
+		"javascript:alert(1)",
+		"/a\nb",
+		`/${"a".repeat(2048)}`,
+		undefined,
+		42,
+		["/EducatorHome"],
+	])("falls back to the educator home for %j", (value) => {
+		expect(safeReturnTo(value)).toBe(DEFAULT_RETURN_TO);
 	});
 });
