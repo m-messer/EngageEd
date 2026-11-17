@@ -12,9 +12,11 @@ import InstructorLayout from "@/components/InstructorLayout.vue";
 import {type Collection, createCollectionRequestSchema, updateCollectionRequestSchema} from "@engageed/shared";
 import {computed, nextTick, onMounted, reactive, ref, watch} from "vue";
 
-definePage({ meta: { requiresAuth: true } });
+definePage({ meta: { requiresAuth: true, title: "Your collections" } });
 
 const collections = ref<Collection[]>([]);
+/** The API caps the list; true when older collections were left out. */
+const hasMore = ref(false);
 const loading = ref(true);
 const loadError = ref("");
 /** Announced politely: what just happened (created, renamed, deleted). */
@@ -36,7 +38,9 @@ async function load() {
   loading.value = true;
   loadError.value = "";
   try {
-    collections.value = await listCollections();
+    const result = await listCollections();
+    collections.value = result.collections;
+    hasMore.value = result.hasMore;
   } catch (error) {
     loadError.value = toErrorMessage(error);
   } finally {
@@ -155,8 +159,15 @@ function openDelete(collection: Collection) {
   deleteOpen.value = true;
 }
 
-watch(deleteOpen, (isOpen) => {
-  if (!isOpen) restoreFocus();
+watch(deleteOpen, async (isOpen) => {
+  if (!isOpen) {
+    restoreFocus();
+    return;
+  }
+  // Start on Cancel: the safe choice in a destructive confirmation.
+  await nextTick();
+  await nextTick();
+  document.getElementById("delete-collection-cancel")?.focus();
 });
 
 function cancelDelete() {
@@ -196,7 +207,7 @@ const isPopulated = computed(() => !loading.value && !loadError.value && collect
 
 <template>
   <InstructorLayout>
-    <h1 class="text-h4 mb-4">Educator Home</h1>
+    <h1 tabindex="-1" class="page-heading text-h4 mb-4">Educator Home</h1>
 
     <section aria-labelledby="collections-heading">
       <div class="d-flex flex-wrap align-center ga-3 mb-4">
@@ -236,7 +247,8 @@ const isPopulated = computed(() => !loading.value && !loadError.value && collect
         >Create a collection</v-btn>
       </div>
 
-      <ul v-else-if="isPopulated" id="collections-list" class="collection-list">
+      <!-- role="list": Safari drops list semantics from a list with list-style: none. -->
+      <ul v-else-if="isPopulated" id="collections-list" class="collection-list" role="list">
         <li
           v-for="collection in collections"
           :key="collection.id"
@@ -271,6 +283,9 @@ const isPopulated = computed(() => !loading.value && !loadError.value && collect
           </v-sheet>
         </li>
       </ul>
+      <p v-if="isPopulated && hasMore" id="collections-capped" class="text-body-2 mt-4">
+        Showing your 500 most recently updated collections.
+      </p>
     </section>
 
     <CollectionTitleDialog
@@ -339,7 +354,8 @@ const isPopulated = computed(() => !loading.value && !loadError.value && collect
   outline-offset: 2px;
 }
 
-#collections-heading:focus-visible {
+#collections-heading:focus-visible,
+.page-heading:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }

@@ -4,7 +4,7 @@ import request, { type Response } from "supertest";
 import type { Express } from "express";
 import { z } from "zod";
 import { collectionSchema, errorResponseSchema } from "@engageed/shared";
-import { createMemorySessionStore } from "../../support/auth";
+import { createMemorySessionStore, type FakeOidc } from "../../support/auth";
 import { createCollectionsTestApp, signIn, type SignedInInstructor } from "../../support/collections";
 
 // Acceptance tests for F4 "Collections + educator home" (API), written from
@@ -16,7 +16,7 @@ import { createCollectionsTestApp, signIn, type SignedInInstructor } from "../..
 /** The shared response schemas, strict at every level, so an extra field (ownerId) fails. */
 const strictCollection = collectionSchema.strict();
 const strictCollectionResponse = z.object({ collection: strictCollection }).strict();
-const strictListResponse = z.object({ collections: z.array(strictCollection) }).strict();
+const strictListResponse = z.object({ collections: z.array(strictCollection), hasMore: z.boolean() }).strict();
 
 const BASE = "/api/collections";
 const url = (id: string) => `${BASE}/${id}`;
@@ -57,9 +57,9 @@ function clock(start = Date.parse("2026-11-17T09:00:00Z")) {
 }
 
 async function twoInstructors(options: Parameters<typeof createCollectionsTestApp>[0] = {}) {
-	const test = createCollectionsTestApp({ limits: { registerMaxPerIp: 1000 }, ...options });
-	const ada = await signIn(test.app, "Ada");
-	const bob = await signIn(test.app, "Bob");
+	const test = createCollectionsTestApp(options);
+	const ada = await signIn(test.app, test.oidc, "Ada");
+	const bob = await signIn(test.app, test.oidc, "Bob");
 	return { ...test, ada, bob };
 }
 
@@ -164,7 +164,7 @@ describe("AC2: the list holds only the caller's collections, most recently updat
 	it("is an empty array for a new instructor", async () => {
 		const { app, ada, bob } = await twoInstructors();
 		await created(app, bob.cookie, "Bob's");
-		expect(strictListResponse.parse((await list(app, ada.cookie).expect(200)).body)).toEqual({ collections: [] });
+		expect(strictListResponse.parse((await list(app, ada.cookie).expect(200)).body)).toEqual({ collections: [], hasMore: false });
 	});
 });
 
@@ -453,9 +453,9 @@ describe("AC6: the body cannot set or change the owner, id or timestamps", () =>
 });
 
 describe("AC7: an id that is not a UUID is a 404 JSON response, never a 500", () => {
-	async function cases(app: Express) {
+	async function cases(app: Express, oidc: FakeOidc) {
 		// One real id, so "UUID with trailing junk" refers to an existing collection.
-		const { ada } = { ada: await signIn(app, "Ada") };
+		const { ada } = { ada: await signIn(app, oidc, "Ada") };
 		const real = await created(app, ada.cookie, "Real");
 		const ids = [
 			"abc",
@@ -483,8 +483,8 @@ describe("AC7: an id that is not a UUID is a 404 JSON response, never a 500", ()
 	}
 
 	it("for GET, PATCH and DELETE", async () => {
-		const { app, collections } = createCollectionsTestApp({ limits: { registerMaxPerIp: 1000 } });
-		const { ada, real, ids } = await cases(app);
+		const { app, collections, oidc } = createCollectionsTestApp();
+		const { ada, real, ids } = await cases(app, oidc);
 		for (const id of ids) {
 			for (const [method, res] of [
 				["GET", await read(app, encodeURI(id).replace(/'/g, "%27"), ada.cookie)],
@@ -499,8 +499,8 @@ describe("AC7: an id that is not a UUID is a 404 JSON response, never a 500", ()
 	});
 
 	it("for a literal ../x path", async () => {
-		const { app } = createCollectionsTestApp();
-		const ada = await signIn(app, "Ada");
+		const { app, oidc } = createCollectionsTestApp();
+		const ada = await signIn(app, oidc, "Ada");
 		const res = await request(app).get(`${BASE}/../x`).set("Cookie", ada.cookie);
 		expectJsonError(res, 404);
 	});

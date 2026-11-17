@@ -20,4 +20,10 @@ describe("collectionTitleRule", () => {
 	test("rejects line breaks", () => {
 		expect(collectionTitleRule("Week\n3")).toBe("The title cannot contain line breaks or control characters.");
 	});
+
+	test("rejects a title with no visible character or with text-direction controls", () => {
+		// Messages belong to the shared schema; the form only has to refuse these.
+		expect(collectionTitleRule("\u200B\u200B")).not.toBe(true);
+		expect(collectionTitleRule("Week \u202E3 quiz")).not.toBe(true);
+	});
 });

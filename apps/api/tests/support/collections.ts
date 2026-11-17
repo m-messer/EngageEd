@@ -5,6 +5,7 @@ import { createCollectionsRouter } from "../../src/routes/collections";
 import {
 	COLLECTION_LIST_LIMIT,
 	CollectionInUseError,
+	CollectionNotFoundError,
 	type CollectionStore,
 } from "../../src/services/collections";
 import { createTestApp, type FakeOidc, signIn as signInWithProvider, type TestAppOptions } from "./auth";
@@ -37,11 +38,10 @@ export function createMemoryCollectionStore(now: () => number = Date.now) {
 		addSession(collectionId: string): void;
 	} = {
 		async list(ownerId) {
-			return [...rows.values()]
+			const mine = [...rows.values()]
 				.filter((row) => row.ownerId === ownerId)
-				.sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1))
-				.slice(0, COLLECTION_LIST_LIMIT)
-				.map(out);
+				.sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1));
+			return { collections: mine.slice(0, COLLECTION_LIST_LIMIT).map(out), hasMore: mine.length > COLLECTION_LIST_LIMIT };
 		},
 		async create(ownerId, { title }) {
 			const at = now();
@@ -73,8 +73,10 @@ export function createMemoryCollectionStore(now: () => number = Date.now) {
 			rows.delete(row.id);
 			return true;
 		},
-		async ownsCollection(ownerId, collectionId) {
-			return owned(ownerId, collectionId) !== undefined;
+		async assertCollectionFound(ownerId, collectionId) {
+			if (!owned(ownerId, collectionId)) {
+				throw new CollectionNotFoundError();
+			}
 		},
 		all: () => [...rows.values()].map((row) => ({ ...out(row), ownerId: row.ownerId })),
 		addSession: (collectionId) => {
@@ -91,7 +93,7 @@ export const unusedCollections: CollectionStore = {
 	get: () => Promise.reject(new Error("unused")),
 	rename: () => Promise.reject(new Error("unused")),
 	delete: () => Promise.reject(new Error("unused")),
-	ownsCollection: () => Promise.reject(new Error("unused")),
+	assertCollectionFound: () => Promise.reject(new Error("unused")),
 };
 
 export type SignedInInstructor = { id: string; cookie: string };

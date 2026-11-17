@@ -74,7 +74,7 @@ function serve(axios: Axios, server: Server) {
 		}
 		if (url === COLLECTIONS) {
 			if (server.listReply) return server.listReply();
-			return { status: 200, data: { collections: server.items } };
+			return { status: 200, data: { collections: server.items, hasMore: false } };
 		}
 		const match = /^\/api\/collections\/(.+)$/.exec(url);
 		if (match) {
@@ -269,18 +269,20 @@ afterEach(() => {
 });
 
 describe("AC12: signed-out visitors are sent to sign in and then reach the page they asked for", () => {
-	async function signIn(axios: Axios, state: Server) {
-		axios.post.mockImplementation(async (url: string) => {
-			if (url === "/api/auth/login") {
-				state.signedIn = true;
-				return { status: 200, data: { user: instructor } };
-			}
-			throw httpError(404, { error: "Not found." }, url);
-		});
-		await type(document.getElementById("email") as HTMLInputElement, instructor.email);
-		await type(document.getElementById("password") as HTMLInputElement, "Correct-h0rse!");
-		(document.querySelector("form button[type=submit]") as HTMLButtonElement).click();
-		await settle();
+	/**
+	 * Follows the sign-in link the way a browser would: single sign-on is a full
+	 * page load, so the provider's round trip ends with the app booting afresh,
+	 * signed in, at the link's `returnTo`.
+	 */
+	async function signIn(state: Server, expectedReturnTo: string) {
+		const link = document.querySelector<HTMLAnchorElement>("a[href^='/api/auth/login']");
+		expect(link).not.toBeNull();
+		const url = new URL(link!.getAttribute("href")!, "http://localhost");
+		expect(url.searchParams.get("returnTo")).toBe(expectedReturnTo);
+
+		wrapper?.unmount();
+		document.body.innerHTML = "";
+		return boot(url.searchParams.get("returnTo")!, { ...state, signedIn: true });
 	}
 
 	test("/EducatorHome: to sign-in without loading collections, then back to the list", async () => {
@@ -290,9 +292,9 @@ describe("AC12: signed-out visitors are sent to sign in and then reach the page 
 		expect(collectionGets(axios)).toBe(0);
 		expect(document.body.textContent).not.toContain("Week 3 quiz");
 
-		await signIn(axios, state);
+		const after = await signIn(state, "/EducatorHome");
 
-		await vi.waitFor(() => expect(router.currentRoute.value.path).toBe("/EducatorHome"));
+		await vi.waitFor(() => expect(after.router.currentRoute.value.path).toBe("/EducatorHome"));
 		await settle();
 		expect(rowTitles()).toEqual(["Week 3 quiz", "Week 2 quiz"]);
 	});
@@ -304,9 +306,9 @@ describe("AC12: signed-out visitors are sent to sign in and then reach the page 
 		expect(collectionGets(axios, `${COLLECTIONS}/${week2.id}`)).toBe(0);
 		expect(document.body.textContent).not.toContain("Week 2 quiz");
 
-		await signIn(axios, state);
+		const after = await signIn(state, `/collections/${week2.id}`);
 
-		await vi.waitFor(() => expect(router.currentRoute.value.path).toBe(`/collections/${week2.id}`));
+		await vi.waitFor(() => expect(after.router.currentRoute.value.path).toBe(`/collections/${week2.id}`));
 		await settle();
 		expect(h1s().map((h) => h.textContent?.trim())).toEqual(["Week 2 quiz"]);
 	});
@@ -330,7 +332,7 @@ describe("AC13: the home page lists collections, has an empty state, and recover
 		const { axios } = await boot("/EducatorHome", {
 			listReply: async () => {
 				if (fail) throw httpError(500, { error: "Something went wrong on our side." }, COLLECTIONS);
-				return { status: 200, data: { collections: [week3, week2] } };
+				return { status: 200, data: { collections: [week3, week2], hasMore: false } };
 			},
 		});
 
@@ -653,9 +655,7 @@ describe("AC17: accessibility", () => {
 			expect(button.tagName).toBe("BUTTON");
 			expect(accessibleName(button)).not.toBe("");
 		}
-		if (label !== "delete") {
-			expect(dialog.contains(document.activeElement), "focus moves into the dialog").toBe(true);
-		}
+		expect(dialog.contains(document.activeElement), "focus moves into the dialog").toBe(true);
 	});
 
 	test("a refused title in the dialog says why", async () => {

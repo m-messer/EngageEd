@@ -13,8 +13,9 @@ import { createPostgres, type Postgres } from "../../../src/services/postgres";
 import { createRedisRateLimiter } from "../../../src/services/rate-limit";
 import { createRequestRedisConnection } from "../../../src/services/redis";
 import { createRedisSessionStore } from "../../../src/services/sessions";
+import { createRedisSignInFlowStore } from "../../../src/services/sign-in-flows";
 import { createUserStore } from "../../../src/services/users";
-import { DEFAULT_LIMITS, fastPasswords, TEST_COOKIE } from "../../support/auth";
+import { createFakeOidc, DEFAULT_LIMITS, TEST_COOKIE } from "../../support/auth";
 import { signIn, type SignedInInstructor } from "../../support/collections";
 import {
 	createMigratedTestDatabase,
@@ -43,7 +44,7 @@ describe.runIf(servicesRequired && !reachable)("collections acceptance (Postgres
 
 const strictCollection = collectionSchema.strict();
 const strictCollectionResponse = z.object({ collection: strictCollection }).strict();
-const strictListResponse = z.object({ collections: z.array(strictCollection) }).strict();
+const strictListResponse = z.object({ collections: z.array(strictCollection), hasMore: z.boolean() }).strict();
 
 const BASE = "/api/collections";
 const url = (id: string) => `${BASE}/${id}`;
@@ -74,6 +75,8 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 	let database: { url: string; drop: () => Promise<void> };
 	let postgres: Postgres;
 	const connections: Redis[] = [];
+	// One identity provider for every replica, as in production.
+	const oidc = createFakeOidc();
 
 	function replica(): Express {
 		const redis = createRequestRedisConnection(redisUrl, "acceptance");
@@ -83,9 +86,10 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 			auth: createAuthService({
 				users: createUserStore(postgres.db),
 				sessions: createRedisSessionStore(redis, { ttlSeconds: 600, keyPrefix }),
+				flows: createRedisSignInFlowStore(redis, { keyPrefix }),
+				oidc,
 				limiter: createRedisRateLimiter(redis),
-				passwords: fastPasswords(),
-				limits: { ...DEFAULT_LIMITS, registerMaxPerIp: 1000 },
+				limits: DEFAULT_LIMITS,
 				keyPrefix,
 			}),
 			cookie: TEST_COOKIE,
@@ -139,7 +143,7 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 	});
 
 	it("AC1/2/10: full lifecycle across two replicas, newest first, strict shapes, 204 then 404", async () => {
-		const ada = await signIn(one, "Ada");
+		const ada = await signIn(one, oidc, "Ada");
 
 		const first = strictCollectionResponse.parse((await create(one, { title: "  Week 1  " }, ada.cookie).expect(201)).body).collection;
 		expect(first.title).toBe("Week 1");
@@ -173,8 +177,8 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 	});
 
 	it("AC3: neither instructor can read, rename or delete the other's collection; 404 identical to an unknown id", async () => {
-		const ada = await signIn(one, "Ada");
-		const bob = await signIn(two, "Bob");
+		const ada = await signIn(one, oidc, "Ada");
+		const bob = await signIn(two, oidc, "Bob");
 		const adas = strictCollectionResponse.parse((await create(one, { title: "Ada's" }, ada.cookie).expect(201)).body).collection;
 		const bobs = strictCollectionResponse.parse((await create(two, { title: "Bob's" }, bob.cookie).expect(201)).body).collection;
 
@@ -210,8 +214,8 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 	});
 
 	it("AC3: a not-owned collection with a session is still a 404 to the other instructor, not 409", async () => {
-		const ada = await signIn(one, "Ada");
-		const bob = await signIn(one, "Bob");
+		const ada = await signIn(one, oidc, "Ada");
+		const bob = await signIn(one, oidc, "Bob");
 		const bobs = strictCollectionResponse.parse((await create(one, { title: "Bob's live" }, bob.cookie).expect(201)).body).collection;
 		await addSession(bob.id, bobs.id, "live");
 
@@ -222,7 +226,7 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 	});
 
 	it("AC4: after logout on one replica, every route is 401 on the other and has no effect", async () => {
-		const ada = await signIn(one, "Ada");
+		const ada = await signIn(one, oidc, "Ada");
 		const mine = strictCollectionResponse.parse((await create(one, { title: "Mine" }, ada.cookie).expect(201)).body).collection;
 		const before = await row(mine.id);
 		await request(one).post("/api/auth/logout").set("Cookie", ada.cookie).send({}).expect(204);
@@ -241,7 +245,7 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 	});
 
 	it("AC5: the 200/201 boundary and control characters hold against the database", async () => {
-		const ada = await signIn(one, "Ada");
+		const ada = await signIn(one, oidc, "Ada");
 		const ok = await create(one, { title: "a".repeat(200) }, ada.cookie).expect(201);
 		expect(strictCollectionResponse.parse(ok.body).collection.title).toHaveLength(200);
 		for (const title of ["b".repeat(201), "", "   ", "a\nb", "a\u0000b", "a b"]) {
@@ -253,8 +257,8 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 	});
 
 	it("AC6: body fields cannot choose the id, owner or timestamps", async () => {
-		const ada = await signIn(one, "Ada");
-		const bob = await signIn(one, "Bob");
+		const ada = await signIn(one, oidc, "Ada");
+		const bob = await signIn(one, oidc, "Bob");
 		const chosenId = randomUUID();
 		const longAgo = "2000-01-01T00:00:00.000Z";
 		const res = await create(
@@ -281,7 +285,7 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 	});
 
 	it("AC7: non-UUID ids are 404 JSON from Postgres-backed routes, never 500", async () => {
-		const ada = await signIn(one, "Ada");
+		const ada = await signIn(one, oidc, "Ada");
 		const real = strictCollectionResponse.parse((await create(one, { title: "Real" }, ada.cookie).expect(201)).body).collection;
 		for (const id of ["abc", "1", "..%2Fx", "a".repeat(2000), `${real.id}x`, `${real.id}%20`, `${real.id}%00`, "%27%3B--"]) {
 			expectJsonError(await read(one, id, ada.cookie), 404);
@@ -292,7 +296,7 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 	});
 
 	it("AC8: non-JSON state-changing requests change nothing in the database", async () => {
-		const ada = await signIn(one, "Ada");
+		const ada = await signIn(one, oidc, "Ada");
 		const mine = strictCollectionResponse.parse((await create(one, { title: "Mine" }, ada.cookie).expect(201)).body).collection;
 		const before = await row(mine.id);
 		for (const res of [
@@ -309,7 +313,7 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 	});
 
 	it("AC9: deleting removes the questions; a session (any status) makes it 409 and keeps collection and questions", async () => {
-		const ada = await signIn(one, "Ada");
+		const ada = await signIn(one, oidc, "Ada");
 		const plain = strictCollectionResponse.parse((await create(one, { title: "Plain" }, ada.cookie).expect(201)).body).collection;
 		await addQuestions(plain.id, 3);
 		expect(await questionCount(plain.id)).toBe(3);
@@ -333,8 +337,8 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 	});
 
 	it("AC11: interleaved creates and lists by two instructors on two replicas stay separate", async () => {
-		const ada = await signIn(one, "Ada");
-		const bob = await signIn(two, "Bob");
+		const ada = await signIn(one, oidc, "Ada");
+		const bob = await signIn(two, oidc, "Bob");
 		const apps = [one, two];
 		const ops = Array.from({ length: 24 }, (_, i) => {
 			const who = i % 2 === 0 ? ada : bob;

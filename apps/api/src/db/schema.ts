@@ -14,16 +14,26 @@ import {
 	uniqueIndex,
 	uuid,
 } from "drizzle-orm/pg-core";
+import { onUpdateUpdatedAt } from "./timestamps";
+
+/**
+ * The foreign key a collection's sessions hold on it. Deleting a collection
+ * that has sessions fails on it (or, as only a session can have responses or
+ * an open question, on one of `COLLECTION_IN_USE_FKS`).
+ */
+export const SESSIONS_COLLECTION_FK = "sessions_collection_id_owner_id_collections_fk";
 
 const id = () => uuid().primaryKey().defaultRandom();
 const instant = (name: string) => timestamp(name, { withTimezone: true });
 const createdAt = () => instant("created_at").notNull().defaultNow();
-// Set by the database on insert and by Drizzle on every update made through it.
+// Set by the database on insert, and on every update made through Drizzle to
+// the database's clock, never earlier than before; see db/timestamps.ts. Raw
+// SQL and explicit sets must use touchUpdatedAt.
 const updatedAt = () =>
 	instant("updated_at")
 		.notNull()
 		.defaultNow()
-		.$onUpdate(() => new Date());
+		.$onUpdate(onUpdateUpdatedAt);
 
 /** A check that the column holds between `min` and `max` characters. */
 const lengthBetween = (name: string, column: AnyPgColumn, min: number, max: number) =>
@@ -142,7 +152,7 @@ export const sessions = pgTable(
 		// with session history cannot be deleted on its own, but deleting the
 		// owner still works because the check runs after the cascades.
 		foreignKey({
-			name: "sessions_collection_id_owner_id_collections_fk",
+			name: SESSIONS_COLLECTION_FK,
 			columns: [table.collectionId, table.ownerId],
 			foreignColumns: [collections.id, collections.ownerId],
 		}),
