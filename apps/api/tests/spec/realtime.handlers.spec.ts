@@ -4,14 +4,16 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { SessionState } from "@engageed/shared";
 import { createRealtime, type RealtimeOptions } from "../../src/realtime";
 import type { AuthService } from "../../src/services/auth";
+import { DependencyUnavailableError } from "../../src/services/errors";
 import type { LiveSessionStore } from "../../src/services/live-sessions";
 import { TEST_COOKIE, unusedAuth } from "../support/auth";
-import { listen, type Replica, watcher, type Watcher } from "../support/live-sessions";
+import { client, connectResult, listen, type Replica, watcher, type Watcher } from "../support/live-sessions";
 
 // Unit tests of the Socket.IO handlers in src/realtime.ts on one process (the
 // in-memory adapter), with stand-ins for sign-in and the session store. The
 // behaviour against live Postgres and Valkey is in realtime.live.spec.ts.
 
+const SERVICE_UNAVAILABLE = "The service is unavailable. Try again shortly.";
 const COOKIE = `engageed_session=${"A".repeat(43)}`;
 const INSTRUCTOR = { id: randomUUID(), email: "ada@example.org", displayName: "Ada" };
 
@@ -79,5 +81,28 @@ describe("sessionChanged", () => {
 			currentQuestionId: sessionId,
 			updatedAt: "2026-11-17T20:00:01.234Z",
 		});
+	});
+});
+
+describe("when a dependency is unavailable", () => {
+	it("refuses the handshake with the service-unavailable sentence when signing in fails that way", async () => {
+		const server = await serve({
+			auth: { ...unusedAuth, authenticate: () => Promise.reject(new DependencyUnavailableError("redis")) },
+		});
+		const socket = client(server.url, { cookie: COOKIE });
+		try {
+			expect(await connectResult(socket)).toEqual({ connected: false, error: SERVICE_UNAVAILABLE });
+		} finally {
+			socket.close();
+		}
+	});
+
+	it("acks session:watch with the service-unavailable sentence when reading the state fails that way", async () => {
+		const server = await serve({
+			sessions: storeAnswering(() => Promise.reject(new DependencyUnavailableError("postgres"))),
+		});
+		const w = await watching(server);
+
+		expect(await w.watch(randomUUID())).toEqual({ ok: false, error: SERVICE_UNAVAILABLE });
 	});
 });
