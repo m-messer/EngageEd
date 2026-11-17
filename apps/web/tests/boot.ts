@@ -10,6 +10,7 @@ export type MockedAxios = {
 	get: Mocked
 	post: Mocked
 	patch: Mocked
+	put: Mocked
 	delete: Mocked
 	interceptors: { response: { use: Mocked } }
 };
@@ -17,6 +18,8 @@ export type MockedAxios = {
 export interface FakeServer {
 	signedIn: boolean
 	collections: unknown[]
+	/** Every collection's questions (the fake does not tell collections apart). */
+	questions?: unknown[]
 }
 
 /** jsdom has no visualViewport; Vuetify's overlays (the dialogs) need one. */
@@ -47,6 +50,12 @@ export function serveGets(axios: MockedAxios, server: FakeServer) {
 		}
 		if (url === "/api/collections") {
 			return { status: 200, data: { collections: server.collections, hasMore: false } };
+		}
+		const questions = /^\/api\/collections\/([^/]+)\/questions$/.exec(url);
+		if (questions) {
+			const owner = server.collections.find((c) => (c as { id: string }).id === decodeURIComponent(questions[1]));
+			if (!owner) throw httpError(404, { error: "Collection not found." }, url);
+			return { status: 200, data: { questions: server.questions ?? [] } };
 		}
 		const match = /^\/api\/collections\/(.+)$/.exec(url);
 		const found = match && server.collections.find((c) => (c as { id: string }).id === decodeURIComponent(match[1]));

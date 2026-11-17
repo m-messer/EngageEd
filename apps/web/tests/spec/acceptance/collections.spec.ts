@@ -76,6 +76,8 @@ function serve(axios: Axios, server: Server) {
 			if (server.listReply) return server.listReply();
 			return { status: 200, data: { collections: server.items, hasMore: false } };
 		}
+		// F5's question list on the collection page; these tests do not look at it.
+		if (/^\/api\/collections\/[^/]+\/questions$/.test(url)) return { status: 200, data: { questions: [] } };
 		const match = /^\/api\/collections\/(.+)$/.exec(url);
 		if (match) {
 			const found = server.items.find((c) => c.id === decodeURIComponent(match[1]));
@@ -308,7 +310,8 @@ describe("AC12: signed-out visitors are sent to sign in and then reach the page 
 
 		const after = await signIn(state, `/collections/${week2.id}`);
 
-		await vi.waitFor(() => expect(after.router.currentRoute.value.path).toBe(`/collections/${week2.id}`));
+		// The collection page is lazy-loaded; its first transform in a busy worker can take over the 1 s default.
+		await vi.waitFor(() => expect(after.router.currentRoute.value.path).toBe(`/collections/${week2.id}`), { timeout: 5000 });
 		await settle();
 		expect(h1s().map((h) => h.textContent?.trim())).toEqual(["Week 2 quiz"]);
 	});

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_QUESTIONS_PER_COLLECTION } from "./base.js";
+import { idInputSchema, MAX_QUESTIONS_PER_COLLECTION } from "./base.js";
 import { mcqQuestionInputSchema, mcqQuestionSchema } from "./mcq.js";
 
 export * from "./base.js";
@@ -48,7 +48,7 @@ export type UpdateQuestionRequest = z.infer<typeof updateQuestionRequestSchema>;
  */
 export const reorderQuestionsRequestSchema = z.object({
 	questionIds: z
-		.array(z.uuid(), { error: "You must give the questions in their new order." })
+		.array(idInputSchema, { error: "You must give the questions in their new order." })
 		.max(MAX_QUESTIONS_PER_COLLECTION)
 		.refine((ids) => new Set(ids).size === ids.length, "Each question can appear only once."),
 });

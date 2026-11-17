@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { multilineText, questionBaseShape, questionInputBaseShape } from "./base.js";
+import { idInputSchema, multilineText, questionBaseShape, questionInputBaseShape } from "./base.js";
 
 export const MCQ_MIN_OPTIONS = 2;
 export const MCQ_MAX_OPTIONS = 10;
@@ -37,7 +37,7 @@ export type McqContent = z.infer<typeof mcqContentSchema>;
  * kept from the stored question sends its `id` back so that it keeps it.
  */
 export const mcqOptionInputSchema = z.object({
-	id: z.uuid().optional(),
+	id: idInputSchema.optional(),
 	text: mcqOptionTextSchema,
 	correct: z.boolean({ error: "You must say whether each option is correct." }),
 });

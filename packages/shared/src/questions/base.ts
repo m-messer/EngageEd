@@ -26,6 +26,13 @@ export function multilineText(messages: { required: string; tooLong: string }, m
 		);
 }
 
+/**
+ * An id a client sends back (an option's, a question's in a new order). Any
+ * letter case is accepted and it comes out lower case, as the server writes
+ * ids, so that two spellings of one id count as the same id.
+ */
+export const idInputSchema = z.uuid().transform((id) => id.toLowerCase());
+
 export const questionPromptSchema = multilineText(
 	{
 		required: "You must enter the question.",

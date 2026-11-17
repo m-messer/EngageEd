@@ -3,7 +3,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Collection } from "@engageed/shared";
 import * as schema from "../db/schema";
-import { collections, SESSIONS_COLLECTION_FK } from "../db/schema";
+import { collections, RESPONSES_QUESTION_FK, SESSIONS_COLLECTION_FK, SESSIONS_CURRENT_QUESTION_FK } from "../db/schema";
 import { touchUpdatedAt } from "../db/timestamps";
 import { driverError, FOREIGN_KEY_VIOLATION, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
 
@@ -23,8 +23,8 @@ export const COLLECTION_LIST_LIMIT = 500;
  */
 export const COLLECTION_IN_USE_FKS: ReadonlySet<string> = new Set([
 	SESSIONS_COLLECTION_FK,
-	"sessions_current_question_id_collection_id_questions_fk",
-	"responses_question_id_collection_id_questions_fk",
+	SESSIONS_CURRENT_QUESTION_FK,
+	RESPONSES_QUESTION_FK,
 ]);
 
 /** A session (live, ended or draft) still references the collection, so it cannot be deleted. */

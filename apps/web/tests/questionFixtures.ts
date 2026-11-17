@@ -1,0 +1,59 @@
+import { vi } from "vitest";
+
+// Fixtures for the F5 question specs, free of the router and Vuetify so API specs stay light.
+
+export type Mocked = ReturnType<typeof vi.fn>;
+export type MockedAxios = { get: Mocked, post: Mocked, put: Mocked, patch: Mocked, delete: Mocked };
+
+export const week3 = {
+	id: "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+	title: "Week 3 quiz",
+	createdAt: "2026-11-01T09:00:00.000Z",
+	updatedAt: "2026-11-10T09:00:00.000Z",
+};
+
+export const week2 = {
+	id: "6fa459ea-ee8a-4ca4-894e-db77e160355e",
+	title: "Week 2 quiz",
+	createdAt: "2026-10-20T09:00:00.000Z",
+	updatedAt: "2026-10-25T09:00:00.000Z",
+};
+
+/** Valid v4 UUIDs, for question and option ids. */
+export function uuid(n: number): string {
+	const hex = n.toString(16).padStart(12, "0");
+	return `00000000-0000-4000-8000-${hex}`;
+}
+
+export interface McqFixture {
+	id: string
+	collectionId: string
+	type: "mcq"
+	position: number
+	prompt: string
+	hasResponses: boolean
+	createdAt: string
+	updatedAt: string
+	content: { options: { id: string, text: string, correct: boolean }[] }
+}
+
+/** A stored multiple-choice question: `n` is its number (position + 1) and seeds its ids. */
+export function mcqQuestion(n: number, overrides: Partial<McqFixture> = {}): McqFixture {
+	return {
+		id: uuid(1000 + n),
+		collectionId: week3.id,
+		type: "mcq",
+		position: n - 1,
+		prompt: `Question text ${n}`,
+		hasResponses: false,
+		createdAt: "2026-11-12T09:00:00.000Z",
+		updatedAt: "2026-11-12T09:00:00.000Z",
+		content: {
+			options: [
+				{ id: uuid(2000 + n * 10 + 1), text: `Right ${n}`, correct: true },
+				{ id: uuid(2000 + n * 10 + 2), text: `Wrong ${n}`, correct: false },
+			],
+		},
+		...overrides,
+	};
+}
