@@ -3,6 +3,7 @@ import {getCollection} from "@/api/collections";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import InstructorLayout from "@/components/InstructorLayout.vue";
 import {DEFAULT_RETURN_TO as INSTRUCTOR_HOME_PATH} from "@engageed/shared";
+import QuestionList from "@/components/questions/QuestionList.vue";
 import {setPageTitle} from "@/router/navigation";
 import type {Collection} from "@engageed/shared";
 import {computed, onBeforeUnmount, ref, watch} from "vue";
@@ -96,10 +97,9 @@ const heading = computed(() => {
       <v-btn id="collection-retry" variant="outlined" @click="load">Try again</v-btn>
     </div>
 
-    <!-- F5 replaces this region with the question list and editor. -->
+    <!-- Keyed by id: another collection's list starts afresh and drops anything still in flight. -->
     <section v-else-if="collection" id="collection-questions" aria-labelledby="questions-heading">
-      <h2 id="questions-heading" class="text-h5 mb-2">Questions</h2>
-      <p class="text-body-1 text-medium-emphasis">Questions in this collection will appear here.</p>
+      <QuestionList :key="collection.id" :collection-id="collection.id" />
     </section>
   </InstructorLayout>
 </template>

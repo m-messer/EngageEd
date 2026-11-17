@@ -10,11 +10,11 @@ TypeScript end to end. The reasons are in `docs/adr/`.
 - **api**: Express 5 + Socket.IO (Redis adapter), zod validation, Drizzle ORM on Postgres 16, openid-client for OpenID Connect sign-in.
 - **worker**: BullMQ consumers on Valkey (Redis-compatible).
 - **shared**: zod schemas and types for questions, responses and socket events.
-- Tests: Vitest everywhere, supertest for the API, Vue Test Utils for components, Playwright for end-to-end.
+- Tests: Vitest everywhere, supertest for the API, Vue Test Utils for components, Playwright with axe for end-to-end.
 
 ## Layout
 
-npm workspaces. Paths marked *planned* do not exist yet.
+npm workspaces.
 
 ```
 apps/web/          Vue app
@@ -23,7 +23,7 @@ apps/worker/       BullMQ consumers (@engageed/worker)
 packages/shared/   zod schemas, types, question-type registry (@engageed/shared)
 deploy/compose/    docker-compose.yml: dev stack and single-box install; keycloak/realm.json: the dev identity provider's realm
 docs/adr/          decision records
-e2e/               Playwright tests (planned)
+e2e/               Playwright end-to-end suite against the running stack (@engageed/e2e); see e2e/README.md
 ```
 
 ## Commands
@@ -40,6 +40,7 @@ Run from the repo root.
 - `npm run db:generate` — write a new migration to `apps/api/drizzle/` after changing `apps/api/src/db/schema.ts`
 - `npm run db:migrate` — apply pending migrations to `DATABASE_URL` (default: the compose Postgres on localhost)
 - `npm run test:integration` — the database and probe tests against live Postgres and Valkey, failing instead of skipping when either is unreachable
+- `npm run e2e` — build `@engageed/shared`, then run the Playwright suite in Chromium against the stack that is already up (the compose stack with `--profile dev-idp`; it never starts one). The first time, run `npx -w @engageed/e2e playwright install chromium`. `E2E_BASE_URL` (default `http://localhost:8080`; keep `localhost`, and match `WEB_PORT`) and `E2E_IDP_URL` point it elsewhere
 
 Host ports, database credentials and the identity provider are overridable (`WEB_PORT`, `API_PORT`, `POSTGRES_PORT`, `VALKEY_PORT`, `IDP_PORT`, `POSTGRES_PASSWORD`, `OIDC_*`, ...): see `deploy/compose/.env.example`, which also shows how to point sign-in at Entra ID. For two API replicas give a port range: `API_PORT=3000-3001 docker compose -f deploy/compose/docker-compose.yml up -d --scale api=2`.
 
@@ -61,7 +62,7 @@ The apps import `@engageed/shared` from its `dist/`, so rebuild it (`npm run bui
 - Expected failures in a handler: `throw new ApiError(status, message, headers?)`. A Valkey or Postgres outage in a service: throw `DependencyUnavailableError` (503; `isPostgresUnavailable` classifies driver errors). The error handler logs through `describeErrorForLog`, which never prints queries, parameters or Postgres `detail`; still do not log raw errors yourself.
 - The API's port is published on 127.0.0.1 only: with `TRUST_PROXY` set, a direct caller could pick the address the sign-in-start rate limit (`GET /api/auth/login`) counts against.
 - Valkey connections that serve requests use `createRequestRedisConnection` (bounded command timeout), not the queue-forever default.
-- Question types are a discriminated union on `type`. Adding a type must not require edits outside its own schema, editor component and response handler.
+- Question types are a discriminated union on `type`. A type's code stays in its own files: its schemas in `packages/shared/src/questions/<type>.ts`, its API module in `apps/api/src/question-types/<type>.ts`, its editor and summary components in `apps/web/src/question-types/<type>/`, and later its response handler. Beyond those, adding a type means one entry in each registry: the two unions in `packages/shared/src/questions/index.ts`, `apps/api/src/question-types/index.ts` and `apps/web/src/question-types/index.ts`. Routes, the store and the list and editor shells never name a type.
 - Student-facing views are phone-first (360px wide) and must meet WCAG 2.2 AA: labelled controls, keyboard operable, visible focus, no information by colour alone.
 - Errors go to the client as JSON `{ error: string }` with a proper status code. Never return 200 with an error body. The one exception is the sign-in navigation: `GET /api/auth/login` and `GET /api/auth/callback` are browser page loads, so they fail by redirecting to `/?signInError=<code>` (codes and messages in `signInErrorSchema` / `SIGN_IN_ERROR_MESSAGES`), never with a JSON body and never with the identity provider's error text. Too many sign-in starts redirect to `/?signInError=rate_limited` with `Retry-After`; failures after the callback has matched its sign-in also carry `&returnTo=<path>`.
 - No secrets in the repo. Configuration comes from environment variables, with defaults that work under the compose stack.
@@ -71,6 +72,23 @@ The apps import `@engageed/shared` from its `dist/`, so rebuild it (`npm run bui
 - Add dependencies with `npm install <pkg> -w <workspace>` so the single root `package-lock.json` stays in step.
 - One feature per branch (`feat/<slug>`), merged by pull request. Do not commit to `main`.
 
+## Test-driven development
+
+All work is test-first.
+
+- A feature's acceptance tests are written from its acceptance criteria and shared contract before any implementation. They must run red: each test fails because the behaviour is missing (a 404, an absent control), not because of a typo or a broken import. They are committed on their own, ahead of the implementation.
+- When a feature changes what someone does in the browser, its acceptance tests include a Playwright spec in `e2e/specs/` that walks the flow and calls `expectAccessible` on each page it reaches. A flow with an instructor and a student uses a second browser context.
+- Implementation goes red, green, refactor. Write one failing unit or component test and watch it fail. Write the least code that makes it pass, then tidy up with the suite green. No production code without a failing test that needs it.
+- A bug fix, including a review finding, starts with a test that reproduces the bug and fails.
+- Never edit an acceptance test to make it pass. If one is wrong, say why, and change it in its own commit.
+
 ## Sub-agents
 
-`.claude/agents/` defines `api-implementer`, `web-implementer`, `test-writer` and `reviewer`. Each feature goes: acceptance criteria and shared contract → implementers (in parallel when both sides change) → test-writer → reviewer → fixes → pull request.
+`.claude/agents/` defines `api-implementer`, `web-implementer`, `test-writer` and `reviewer`. Each feature goes in this order:
+
+1. Acceptance criteria and the shared contract, committed.
+2. `test-writer` writes failing acceptance tests, committed.
+3. Implementers make them pass test-first, in parallel when both sides change.
+4. `reviewer`.
+5. Fixes, each starting from a failing test.
+6. Pull request.

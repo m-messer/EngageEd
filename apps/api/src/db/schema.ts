@@ -23,6 +23,12 @@ import { onUpdateUpdatedAt } from "./timestamps";
  */
 export const SESSIONS_COLLECTION_FK = "sessions_collection_id_owner_id_collections_fk";
 
+/** The foreign key a session's open question holds on it: deleting that question fails on it. */
+export const SESSIONS_CURRENT_QUESTION_FK = "sessions_current_question_id_collection_id_questions_fk";
+
+/** The foreign key each response holds on its question: deleting an answered question fails on it. */
+export const RESPONSES_QUESTION_FK = "responses_question_id_collection_id_questions_fk";
+
 const id = () => uuid().primaryKey().defaultRandom();
 const instant = (name: string) => timestamp(name, { withTimezone: true });
 const createdAt = () => instant("created_at").notNull().defaultNow();
@@ -165,7 +171,7 @@ export const sessions = pgTable(
 		// F6 must clear current_question_id when a question is closed and when
 		// a session ends, so that question can be edited or deleted afterwards.
 		foreignKey({
-			name: "sessions_current_question_id_collection_id_questions_fk",
+			name: SESSIONS_CURRENT_QUESTION_FK,
 			columns: [table.currentQuestionId, table.collectionId],
 			foreignColumns: [questions.id, questions.collectionId],
 		}),
@@ -229,7 +235,7 @@ export const responses = pgTable(
 		// (question_id, collection_id) must be a question of that collection.
 		// NO ACTION: a question that has been answered cannot be deleted on its own.
 		foreignKey({
-			name: "responses_question_id_collection_id_questions_fk",
+			name: RESPONSES_QUESTION_FK,
 			columns: [table.questionId, table.collectionId],
 			foreignColumns: [questions.id, questions.collectionId],
 		}),

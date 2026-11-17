@@ -4,7 +4,8 @@
 	"license": "AGPL-3.0-or-later",
 	"workspaces": [
 		"packages/*",
-		"apps/*"
+		"apps/*",
+		"e2e"
 	],
 	"scripts": {
 		"build:shared": "npm run build -w @engageed/shared",
@@ -13,7 +14,8 @@
 		"type-check": "npm run build:shared && npm run type-check --workspaces --if-present",
 		"test:integration": "npm run test:integration -w @engageed/api",
 		"db:generate": "npm run db:generate -w @engageed/api",
-		"db:migrate": "npm run db:migrate -w @engageed/api"
+		"db:migrate": "npm run db:migrate -w @engageed/api",
+		"e2e": "npm run build:shared && npm run e2e -w @engageed/e2e"
 	},
 	"engines": {
 		"node": ">=22.12"

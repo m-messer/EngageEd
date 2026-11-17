@@ -1,4 +1,5 @@
 # Installs the npm workspaces, then type-checks, tests and builds every package across the supported versions of node.
+# The e2e job runs the Playwright suite against the compose stack.
 
 name: CI Test Framework
 
@@ -89,3 +90,37 @@ jobs:
       run: docker compose -f deploy/compose/docker-compose.yml config -q
     - name: Build the web, api and worker images
       run: docker compose -f deploy/compose/docker-compose.yml build
+
+  e2e:
+    # Starts the compose stack with the dev identity provider and runs the
+    # Playwright suite in e2e/ against it in Chromium.
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Use Node.js 24.x
+      uses: actions/setup-node@v4
+      with:
+        node-version: 24.x
+        cache: 'npm'
+    - run: npm ci
+    - name: Start the stack
+      run: docker compose -f deploy/compose/docker-compose.yml --profile dev-idp up --build -d
+    - name: Install Chromium
+      working-directory: ./e2e
+      run: npx playwright install --with-deps chromium
+    - run: npm run e2e
+    - name: Upload the Playwright report
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: playwright-report
+        path: e2e/playwright-report/
+        retention-days: 14
+    - name: Show the stack's logs
+      if: failure()
+      run: docker compose -f deploy/compose/docker-compose.yml --profile dev-idp logs --no-color
+    - name: Stop the stack
+      if: always()
+      run: docker compose -f deploy/compose/docker-compose.yml --profile dev-idp down -v

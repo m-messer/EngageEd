@@ -1,11 +1,13 @@
 import { createApp } from "./app";
 import { loadConfig } from "./config";
 import { createCollectionsRouter } from "./routes/collections";
+import { createQuestionsRouter } from "./routes/questions";
 import { createAuthService } from "./services/auth";
 import { createCollectionStore } from "./services/collections";
 import { createHealthCheck } from "./services/health";
 import { createOpenIdClient } from "./services/oidc";
 import { createPostgres } from "./services/postgres";
+import { createQuestionStore } from "./services/questions";
 import { createRedisRateLimiter } from "./services/rate-limit";
 import { createRedisProbe, createRequestRedisConnection } from "./services/redis";
 import { createRedisSessionStore } from "./services/sessions";
@@ -38,6 +40,10 @@ const app = createApp({
 	cookie: { secure: config.cookieSecure, maxAgeSeconds: config.sessionTtlSeconds },
 	routers: [
 		{ path: "/api/collections", router: createCollectionsRouter({ collections: createCollectionStore(postgres.db) }) },
+		{
+			path: "/api/collections/:collectionId/questions",
+			router: createQuestionsRouter({ questions: createQuestionStore(postgres.db) }),
+		},
 	],
 	trustProxy: config.trustProxy,
 });

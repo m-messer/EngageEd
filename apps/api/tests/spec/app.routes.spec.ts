@@ -4,8 +4,10 @@ import request from "supertest";
 import { MOUNT_PATH, createApp } from "../../src/app";
 import { instructorHandler, PUBLIC_API_ROUTES } from "../../src/middleware/auth";
 import { createCollectionsRouter } from "../../src/routes/collections";
+import { createQuestionsRouter } from "../../src/routes/questions";
 import { createTestApp, signIn, TEST_COOKIE, unusedAuth } from "../support/auth";
 import { unusedCollections } from "../support/collections";
+import { unusedQuestions } from "../support/questions";
 
 /**
  * The /api routes anyone may call without signing in. Changing this list is a
@@ -45,6 +47,7 @@ const app = createApp({
 	routers: [
 		{ path: "/api/things", router: thingsRouter() },
 		{ path: "/api/collections", router: createCollectionsRouter({ collections: unusedCollections }) },
+		{ path: "/api/collections/:collectionId/questions", router: createQuestionsRouter({ questions: unusedQuestions }) },
 	],
 	errors: { log: () => undefined },
 });
@@ -119,6 +122,12 @@ describe("the /api route audit", () => {
 				"GET /api/collections/:id",
 				"PATCH /api/collections/:id",
 				"DELETE /api/collections/:id",
+				"GET /api/collections/:collectionId/questions/",
+				"POST /api/collections/:collectionId/questions/",
+				"PUT /api/collections/:collectionId/questions/order",
+				"GET /api/collections/:collectionId/questions/:questionId",
+				"PUT /api/collections/:collectionId/questions/:questionId",
+				"DELETE /api/collections/:collectionId/questions/:questionId",
 			]),
 		);
 	});

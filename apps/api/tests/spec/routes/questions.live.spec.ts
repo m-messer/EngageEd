@@ -1,0 +1,536 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import request from "supertest";
+import type { Express } from "express";
+import {
+	collectionResponseSchema,
+	MAX_QUESTIONS_PER_COLLECTION,
+	questionListResponseSchema,
+	questionResponseSchema,
+	type Question,
+} from "@engageed/shared";
+import { COLLECTION_NOT_FOUND } from "../../../src/routes/collections";
+import {
+	QUESTION_ANSWERED_NO_DELETE,
+	QUESTION_ANSWERED_NO_EDIT,
+	QUESTION_LIMIT_REACHED,
+	QUESTION_NOT_FOUND,
+	QUESTION_OPEN_NO_DELETE,
+	QUESTION_OPEN_NO_EDIT,
+	QUESTIONS_CHANGED,
+} from "../../../src/routes/questions";
+import { createCollectionStore } from "../../../src/services/collections";
+import { createPostgres, type Postgres } from "../../../src/services/postgres";
+import { createQuestionStore } from "../../../src/services/questions";
+import { createUserStore } from "../../../src/services/users";
+import type { FakeOidc } from "../../support/auth";
+import { signIn, type SignedInInstructor } from "../../support/collections";
+import { createQuestion, createQuestionsTestApp, mcqInput } from "../../support/questions";
+import {
+	createMigratedTestDatabase,
+	postgresAnswers,
+	resolveTestDatabaseUrl,
+	servicesRequired,
+} from "../../support/services";
+
+// Integration test: the question routes over the real user, collection and
+// question stores in a throwaway Postgres database. Sessions stay in memory.
+// The in-memory fake checks ownership in JavaScript; these prove the SQL.
+const resolved = resolveTestDatabaseUrl();
+const reachable = resolved.url !== undefined && (await postgresAnswers(resolved.url));
+
+describe.runIf(servicesRequired && !reachable)("question routes (database required)", () => {
+	it("can reach the test database", () => {
+		expect.fail("REQUIRE_TEST_SERVICES=1 but no usable Postgres answered");
+	});
+});
+
+describe.skipIf(!reachable)("question routes against a live Postgres", () => {
+	let database: { url: string; drop: () => Promise<void> };
+	let postgres: Postgres;
+	let app: Express;
+	let oidc: FakeOidc;
+	let ada: SignedInInstructor;
+	let bob: SignedInInstructor;
+	const logged: string[] = [];
+
+	const query = (text: string, params: unknown[] = []) => postgres.db.$client.query(text, params);
+	const json = { "Content-Type": "application/json" };
+
+	async function newCollection(who: SignedInInstructor, title = "Collection") {
+		const res = await request(app).post("/api/collections").set("Cookie", who.cookie).send({ title }).expect(201);
+		return collectionResponseSchema.parse(res.body).collection;
+	}
+
+	async function collectionUpdatedAt(who: SignedInInstructor, id: string): Promise<number> {
+		const res = await request(app).get(`/api/collections/${id}`).set("Cookie", who.cookie).expect(200);
+		return Date.parse(collectionResponseSchema.parse(res.body).collection.updatedAt);
+	}
+
+	async function list(who: SignedInInstructor, collectionId: string): Promise<Question[]> {
+		const res = await request(app).get(`/api/collections/${collectionId}/questions`).set("Cookie", who.cookie).expect(200);
+		return questionListResponseSchema.parse(res.body).questions;
+	}
+
+	/** Both tables in full, for proving a refused request changed nothing. */
+	async function snapshot() {
+		const questions = await query("select *, content::text as content_text from questions order by id");
+		const collections = await query("select * from collections order by id");
+		return { questions: questions.rows, collections: collections.rows };
+	}
+
+	/** A session of the collection with one participant, for inserting responses and opening questions. */
+	async function sessionFor(owner: SignedInInstructor, collectionId: string) {
+		const code = `S${randomUUID().slice(0, 6).toUpperCase().replace(/-/g, "Z")}`;
+		const session = await query(
+			"insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, $3, 'live') returning id",
+			[owner.id, collectionId, code],
+		);
+		const sessionId = session.rows[0].id as string;
+		const participant = await query("insert into participants (session_id, display_name) values ($1, 'Sam') returning id", [
+			sessionId,
+		]);
+		return { sessionId, participantId: participant.rows[0].id as string };
+	}
+
+	beforeAll(async () => {
+		database = await createMigratedTestDatabase(resolved.url ?? "");
+		postgres = createPostgres(database.url);
+		({ app, oidc } = createQuestionsTestApp({
+			users: createUserStore(postgres.db),
+			collections: createCollectionStore(postgres.db),
+			questions: createQuestionStore(postgres.db),
+			errors: { log: (message) => logged.push(message) },
+		}));
+		ada = await signIn(app, oidc, "Ada");
+		bob = await signIn(app, oidc, "Bob");
+	});
+
+	afterAll(async () => {
+		await postgres?.close();
+		await database?.drop();
+	});
+
+	it("creates, lists in order, reads, replaces and deletes, closing up positions", async () => {
+		const collection = await newCollection(ada);
+		expect(await list(ada, collection.id)).toEqual([]);
+
+		const first = await createQuestion(app, ada, collection.id, mcqInput("First?", 2));
+		const second = await createQuestion(app, ada, collection.id, mcqInput("Second?", 3));
+		const third = await createQuestion(app, ada, collection.id, mcqInput("Third?", 4));
+		expect([first.position, second.position, third.position]).toEqual([0, 1, 2]);
+		expect(first).toMatchObject({ collectionId: collection.id, type: "mcq", prompt: "First?", hasResponses: false });
+		expect(first.createdAt).toBe(first.updatedAt);
+
+		expect((await list(ada, collection.id)).map(({ id }) => id)).toEqual([first.id, second.id, third.id]);
+
+		const got = await request(app).get(`/api/collections/${collection.id}/questions/${second.id}`).set("Cookie", ada.cookie).expect(200);
+		expect(questionResponseSchema.parse(got.body).question).toEqual(second);
+
+		await request(app).delete(`/api/collections/${collection.id}/questions/${first.id}`).set("Cookie", ada.cookie).set(json).expect(204);
+		const after = await list(ada, collection.id);
+		expect(after.map(({ id, position }) => [id, position])).toEqual([
+			[second.id, 0],
+			[third.id, 1],
+		]);
+		await request(app).get(`/api/collections/${collection.id}/questions/${first.id}`).set("Cookie", ada.cookie).expect(404);
+	});
+
+	it("gives each option a new server id on create, ignoring an id sent", async () => {
+		const collection = await newCollection(ada);
+		const sent = randomUUID();
+		const question = await createQuestion(app, ada, collection.id, {
+			type: "mcq",
+			prompt: "Q",
+			content: { options: [{ id: sent, text: "A", correct: true }, { text: "B", correct: false }] },
+		});
+		const ids = question.type === "mcq" ? question.content.options.map(({ id }) => id) : [];
+		expect(ids).toHaveLength(2);
+		expect(ids).not.toContain(sent);
+		expect(new Set(ids).size).toBe(2);
+	});
+
+	it("keeps a sent option id the question has, gives new options new ids, and refuses a duplicate", async () => {
+		const collection = await newCollection(ada);
+		const question = await createQuestion(app, ada, collection.id, mcqInput("Q", 3));
+		if (question.type !== "mcq") throw new Error("expected mcq");
+		const [keep, , dropped] = question.content.options;
+
+		const res = await request(app)
+			.put(`/api/collections/${collection.id}/questions/${question.id}`)
+			.set("Cookie", ada.cookie)
+			.send({
+				type: "mcq",
+				prompt: "  Edited  ",
+				content: {
+					options: [
+						{ text: "Brand new", correct: false },
+						{ id: keep.id.toUpperCase(), text: "Kept, edited", correct: false },
+						{ text: "Also new", correct: true },
+					],
+				},
+			})
+			.expect(200);
+		const updated = questionResponseSchema.parse(res.body).question;
+		if (updated.type !== "mcq") throw new Error("expected mcq");
+		const [fresh, kept, alsoFresh] = updated.content.options;
+		expect(updated.prompt).toBe("Edited");
+		expect(updated.position).toBe(question.position);
+		expect(kept).toEqual({ id: keep.id, text: "Kept, edited", correct: false });
+		expect(fresh.id).not.toBe(keep.id);
+		expect([keep.id, dropped.id, fresh.id]).not.toContain(alsoFresh.id);
+		expect(updated.content.options.map(({ id }) => id)).not.toContain(dropped.id);
+		expect(Date.parse(updated.updatedAt)).toBeGreaterThan(Date.parse(question.updatedAt));
+
+		const duplicate = await request(app)
+			.put(`/api/collections/${collection.id}/questions/${question.id}`)
+			.set("Cookie", ada.cookie)
+			.send({
+				type: "mcq",
+				prompt: "Q",
+				content: { options: [{ id: kept.id, text: "A", correct: true }, { id: kept.id.toUpperCase(), text: "B", correct: false }] },
+			})
+			.expect(400);
+		expect(duplicate.body).toEqual({ error: "Each option can appear only once." });
+	});
+
+	it("moves the collection's updatedAt forward on every kind of change", async () => {
+		const collection = await newCollection(ada);
+		let last = await collectionUpdatedAt(ada, collection.id);
+		const moved = async () => {
+			const now = await collectionUpdatedAt(ada, collection.id);
+			expect(now).toBeGreaterThan(last);
+			last = now;
+		};
+
+		const a = await createQuestion(app, ada, collection.id);
+		await moved();
+		const b = await createQuestion(app, ada, collection.id);
+		await moved();
+		await request(app).put(`/api/collections/${collection.id}/questions/${a.id}`).set("Cookie", ada.cookie).send(mcqInput("Edit")).expect(200);
+		await moved();
+		await request(app)
+			.put(`/api/collections/${collection.id}/questions/order`)
+			.set("Cookie", ada.cookie)
+			.send({ questionIds: [b.id, a.id] })
+			.expect(200);
+		await moved();
+		await request(app).delete(`/api/collections/${collection.id}/questions/${a.id}`).set("Cookie", ada.cookie).set(json).expect(204);
+		await moved();
+
+		// A refused change leaves it alone.
+		await request(app)
+			.put(`/api/collections/${collection.id}/questions/order`)
+			.set("Cookie", ada.cookie)
+			.send({ questionIds: [] })
+			.expect(409);
+		expect(await collectionUpdatedAt(ada, collection.id)).toBe(last);
+	});
+
+	describe("across owners and collections", () => {
+		it("answers GET, PUT and DELETE exactly as for an unknown id, and changes nothing", async () => {
+			const adas = await newCollection(ada, "Ada's");
+			const adasOther = await newCollection(ada, "Ada's other");
+			const bobs = await newCollection(bob, "Bob's");
+			const adaQuestion = await createQuestion(app, ada, adas.id);
+			const bobQuestion = await createQuestion(app, bob, bobs.id);
+
+			const unknown = `/api/collections/${adas.id}/questions/${randomUUID()}`;
+			const cases = {
+				"another instructor's collection": `/api/collections/${bobs.id}/questions/${bobQuestion.id}`,
+				"another instructor's question under the caller's collection": `/api/collections/${adas.id}/questions/${bobQuestion.id}`,
+				"the caller's question under the caller's other collection": `/api/collections/${adasOther.id}/questions/${adaQuestion.id}`,
+				"a non-UUID question id": `/api/collections/${adas.id}/questions/not-a-uuid`,
+				"a non-UUID collection id": `/api/collections/not-a-uuid/questions/${adaQuestion.id}`,
+				"an unknown collection id": `/api/collections/${randomUUID()}/questions/${adaQuestion.id}`,
+			};
+			const attempts = {
+				GET: (path: string) => request(app).get(path).set("Cookie", ada.cookie),
+				PUT: (path: string) => request(app).put(path).set("Cookie", ada.cookie).send(mcqInput("Taken over")),
+				DELETE: (path: string) => request(app).delete(path).set("Cookie", ada.cookie).set(json),
+			};
+
+			const before = await snapshot();
+			for (const [method, attempt] of Object.entries(attempts)) {
+				const baseline = await attempt(unknown);
+				expect(baseline.status).toBe(404);
+				expect(baseline.text).toBe(JSON.stringify({ error: QUESTION_NOT_FOUND }));
+				for (const [name, path] of Object.entries(cases)) {
+					const res = await attempt(path);
+					expect(res.status, `${method} ${name}`).toBe(404);
+					expect(res.text, `${method} ${name}`).toBe(baseline.text);
+					expect(res.headers["content-length"], `${method} ${name}`).toBe(baseline.headers["content-length"]);
+				}
+			}
+			expect(await snapshot()).toEqual(before);
+		});
+
+		it("answers list, create and reorder on another instructor's collection as for an unknown one", async () => {
+			const bobs = await newCollection(bob, "Bob's");
+			const bobQuestion = await createQuestion(app, bob, bobs.id);
+			const before = await snapshot();
+
+			for (const collectionId of [bobs.id, randomUUID(), "not-a-uuid"]) {
+				const base = `/api/collections/${collectionId}/questions`;
+				for (const res of [
+					await request(app).get(base).set("Cookie", ada.cookie),
+					await request(app).post(base).set("Cookie", ada.cookie).send(mcqInput()),
+					await request(app).put(`${base}/order`).set("Cookie", ada.cookie).send({ questionIds: [bobQuestion.id] }),
+				]) {
+					expect(res.status, collectionId).toBe(404);
+					expect(res.text).toBe(JSON.stringify({ error: COLLECTION_NOT_FOUND }));
+				}
+			}
+			expect(await snapshot()).toEqual(before);
+		});
+
+		it("refuses a reorder that includes another collection's or owner's question, moving nothing", async () => {
+			const adas = await newCollection(ada);
+			const adasOther = await newCollection(ada);
+			const bobs = await newCollection(bob);
+			const a = await createQuestion(app, ada, adas.id);
+			const b = await createQuestion(app, ada, adas.id);
+			const other = await createQuestion(app, ada, adasOther.id);
+			const bobQuestion = await createQuestion(app, bob, bobs.id);
+			const before = await snapshot();
+
+			for (const questionIds of [
+				[b.id, bobQuestion.id],
+				[b.id, other.id],
+				[b.id, a.id, bobQuestion.id],
+			]) {
+				const res = await request(app)
+					.put(`/api/collections/${adas.id}/questions/order`)
+					.set("Cookie", ada.cookie)
+					.send({ questionIds })
+					.expect(409);
+				expect(res.body).toEqual({ error: QUESTIONS_CHANGED });
+			}
+			// Bob cannot reorder Ada's collection with her own ids either.
+			await request(app)
+				.put(`/api/collections/${adas.id}/questions/order`)
+				.set("Cookie", bob.cookie)
+				.send({ questionIds: [b.id, a.id] })
+				.expect(404);
+			expect(await snapshot()).toEqual(before);
+		});
+	});
+
+	describe("reorder", () => {
+		it("puts the questions in the new order, contiguous from 0", async () => {
+			const collection = await newCollection(ada);
+			const [a, b, c] = [
+				await createQuestion(app, ada, collection.id),
+				await createQuestion(app, ada, collection.id),
+				await createQuestion(app, ada, collection.id),
+			];
+			const res = await request(app)
+				.put(`/api/collections/${collection.id}/questions/order`)
+				.set("Cookie", ada.cookie)
+				.send({ questionIds: [c.id, a.id.toUpperCase(), b.id] })
+				.expect(200);
+			const reordered = questionListResponseSchema.parse(res.body).questions;
+			expect(reordered.map(({ id, position }) => [id, position])).toEqual([
+				[c.id, 0],
+				[a.id, 1],
+				[b.id, 2],
+			]);
+			expect(await list(ada, collection.id)).toEqual(reordered);
+		});
+
+		it("answers 409 for a missing, extra or stale id and 400 for a duplicate, moving nothing", async () => {
+			const collection = await newCollection(ada);
+			const a = await createQuestion(app, ada, collection.id);
+			const b = await createQuestion(app, ada, collection.id);
+			const deleted = await createQuestion(app, ada, collection.id);
+			await request(app).delete(`/api/collections/${collection.id}/questions/${deleted.id}`).set("Cookie", ada.cookie).set(json).expect(204);
+			const before = await snapshot();
+			const send = (questionIds: string[]) =>
+				request(app).put(`/api/collections/${collection.id}/questions/order`).set("Cookie", ada.cookie).send({ questionIds });
+
+			for (const ids of [[b.id], [b.id, a.id, randomUUID()], [b.id, deleted.id], [b.id, a.id, deleted.id], []]) {
+				const res = await send(ids);
+				expect(res.status, JSON.stringify(ids)).toBe(409);
+				expect(res.body).toEqual({ error: QUESTIONS_CHANGED });
+			}
+			const duplicate = await send([a.id, a.id]);
+			expect(duplicate.status).toBe(400);
+			expect(duplicate.body).toEqual({ error: "Each question can appear only once." });
+			expect(await snapshot()).toEqual(before);
+		});
+
+		it("still reorders answered questions", async () => {
+			const collection = await newCollection(ada);
+			const a = await createQuestion(app, ada, collection.id);
+			const b = await createQuestion(app, ada, collection.id);
+			const { sessionId, participantId } = await sessionFor(ada, collection.id);
+			await query(
+				"insert into responses (session_id, collection_id, participant_id, question_id, answer) values ($1, $2, $3, $4, '{}')",
+				[sessionId, collection.id, participantId, a.id],
+			);
+			const res = await request(app)
+				.put(`/api/collections/${collection.id}/questions/order`)
+				.set("Cookie", ada.cookie)
+				.send({ questionIds: [b.id, a.id] })
+				.expect(200);
+			expect(questionListResponseSchema.parse(res.body).questions.map(({ id, hasResponses }) => [id, hasResponses])).toEqual([
+				[b.id, false],
+				[a.id, true],
+			]);
+		});
+	});
+
+	it("gives 20 concurrent creates positions 0 to 19, each exactly once", async () => {
+		const collection = await newCollection(ada);
+		const created = await Promise.all(
+			Array.from({ length: 20 }, (_, index) => createQuestion(app, ada, collection.id, mcqInput(`Q${index}`))),
+		);
+		expect(created.map(({ position }) => position).sort((x, y) => x - y)).toEqual(Array.from({ length: 20 }, (_, i) => i));
+		const stored = await query("select position from questions where collection_id = $1 order by position", [collection.id]);
+		expect(stored.rows.map(({ position }) => position)).toEqual(Array.from({ length: 20 }, (_, i) => i));
+	});
+
+	it("holds the cap of 200 questions under concurrent creates", async () => {
+		const collection = await newCollection(ada);
+		await query(
+			`insert into questions (collection_id, type, position, prompt, content)
+			 select $1, 'mcq', n, 'Filler', $2::jsonb from generate_series(0, $3::int - 1) as n`,
+			[
+				collection.id,
+				JSON.stringify({ options: [{ id: randomUUID(), text: "A", correct: true }, { id: randomUUID(), text: "B", correct: false }] }),
+				MAX_QUESTIONS_PER_COLLECTION - 3,
+			],
+		);
+		const results = await Promise.all(
+			Array.from({ length: 8 }, () =>
+				request(app).post(`/api/collections/${collection.id}/questions`).set("Cookie", ada.cookie).send(mcqInput()),
+			),
+		);
+		expect(results.filter(({ status }) => status === 201)).toHaveLength(3);
+		const refused = results.filter(({ status }) => status === 409);
+		expect(refused).toHaveLength(5);
+		for (const res of refused) {
+			expect(res.body).toEqual({ error: QUESTION_LIMIT_REACHED });
+		}
+		const stored = await query("select position from questions where collection_id = $1 order by position", [collection.id]);
+		expect(stored.rows.map(({ position }) => position)).toEqual(
+			Array.from({ length: MAX_QUESTIONS_PER_COLLECTION }, (_, i) => i),
+		);
+	});
+
+	describe("once a question has been answered or opened", () => {
+		it("refuses edits and deletes of an answered question, with nothing changed, and reports hasResponses", async () => {
+			const collection = await newCollection(ada);
+			const question = await createQuestion(app, ada, collection.id);
+			const { sessionId, participantId } = await sessionFor(ada, collection.id);
+			await query(
+				"insert into responses (session_id, collection_id, participant_id, question_id, answer) values ($1, $2, $3, $4, '{}')",
+				[sessionId, collection.id, participantId, question.id],
+			);
+			const path = `/api/collections/${collection.id}/questions/${question.id}`;
+			const got = await request(app).get(path).set("Cookie", ada.cookie).expect(200);
+			expect(got.body.question.hasResponses).toBe(true);
+			const before = await snapshot();
+
+			const edit = await request(app).put(path).set("Cookie", ada.cookie).send(mcqInput("Changed")).expect(409);
+			expect(edit.body).toEqual({ error: QUESTION_ANSWERED_NO_EDIT });
+			const remove = await request(app).delete(path).set("Cookie", ada.cookie).set(json).expect(409);
+			expect(remove.body).toEqual({ error: QUESTION_ANSWERED_NO_DELETE });
+			expect(await snapshot()).toEqual(before);
+		});
+
+		it.each(["PUT", "DELETE"])("makes a %s wait for a response being inserted concurrently, then refuses it", async (method) => {
+			const collection = await newCollection(ada);
+			const question = await createQuestion(app, ada, collection.id);
+			const { sessionId, participantId } = await sessionFor(ada, collection.id);
+			const path = `/api/collections/${collection.id}/questions/${question.id}`;
+
+			const client = await postgres.db.$client.connect();
+			try {
+				await client.query("begin");
+				await client.query(
+					"insert into responses (session_id, collection_id, participant_id, question_id, answer) values ($1, $2, $3, $4, '{}')",
+					[sessionId, collection.id, participantId, question.id],
+				);
+				let settled = false;
+				const pending = (
+					method === "PUT"
+						? request(app).put(path).set("Cookie", ada.cookie).send(mcqInput("Raced"))
+						: request(app).delete(path).set("Cookie", ada.cookie).set(json)
+				).then((res) => {
+					settled = true;
+					return res;
+				});
+				await new Promise((resolve) => setTimeout(resolve, 300));
+				expect(settled, "the write should wait for the uncommitted response").toBe(false);
+				await client.query("commit");
+
+				const res = await pending;
+				expect(res.status).toBe(409);
+				expect(res.body).toEqual({ error: method === "PUT" ? QUESTION_ANSWERED_NO_EDIT : QUESTION_ANSWERED_NO_DELETE });
+			} finally {
+				client.release();
+			}
+			const stored = await query("select prompt from questions where id = $1", [question.id]);
+			expect(stored.rows).toEqual([{ prompt: question.prompt }]);
+		});
+
+		it("refuses edits and deletes of a session's current question, with nothing changed", async () => {
+			const collection = await newCollection(ada);
+			const question = await createQuestion(app, ada, collection.id);
+			const { sessionId } = await sessionFor(ada, collection.id);
+			await query("update sessions set current_question_id = $1 where id = $2", [question.id, sessionId]);
+			const path = `/api/collections/${collection.id}/questions/${question.id}`;
+			const before = await snapshot();
+
+			const edit = await request(app).put(path).set("Cookie", ada.cookie).send(mcqInput("Changed")).expect(409);
+			expect(edit.body).toEqual({ error: QUESTION_OPEN_NO_EDIT });
+			const remove = await request(app).delete(path).set("Cookie", ada.cookie).set(json).expect(409);
+			expect(remove.body).toEqual({ error: QUESTION_OPEN_NO_DELETE });
+			expect(await snapshot()).toEqual(before);
+
+			// Closed again (as F6 must do), it can be edited and deleted.
+			await query("update sessions set current_question_id = null where id = $1", [sessionId]);
+			await request(app).put(path).set("Cookie", ada.cookie).send(mcqInput("Changed")).expect(200);
+			await request(app).delete(path).set("Cookie", ada.cookie).set(json).expect(204);
+		});
+	});
+
+	it("answers 500 for a stored row whose content does not parse, logging the id but not the content", async () => {
+		const collection = await newCollection(ada);
+		const good = await createQuestion(app, ada, collection.id);
+		const corrupt = await query(
+			"insert into questions (collection_id, type, position, prompt, content) values ($1, 'mcq', 1, 'Corrupt', $2::jsonb) returning id",
+			[collection.id, JSON.stringify({ options: [{ text: "SECRET-CONTENT", correct: "yes" }] })],
+		);
+		const corruptId = corrupt.rows[0].id as string;
+		const future = await query(
+			"insert into questions (collection_id, type, position, prompt, content) values ($1, 'hologram', 2, 'Future', '{}') returning id",
+			[collection.id],
+		);
+		logged.length = 0;
+
+		for (const path of [
+			`/api/collections/${collection.id}/questions/${corruptId}`,
+			`/api/collections/${collection.id}/questions/${future.rows[0].id as string}`,
+			`/api/collections/${collection.id}/questions`,
+		]) {
+			const res = await request(app).get(path).set("Cookie", ada.cookie);
+			expect(res.status, path).toBe(500);
+			expect(res.body).toEqual({ error: "Internal server error" });
+			expect(res.text).not.toContain("SECRET-CONTENT");
+		}
+		const edit = await request(app)
+			.put(`/api/collections/${collection.id}/questions/${corruptId}`)
+			.set("Cookie", ada.cookie)
+			.send(mcqInput());
+		expect(edit.status).toBe(500);
+
+		expect(logged.length).toBeGreaterThanOrEqual(4);
+		expect(logged.join("\n")).toContain(corruptId);
+		expect(logged.join("\n")).toContain("StoredQuestionInvalidError");
+		expect(logged.join("\n")).not.toContain("SECRET-CONTENT");
+		// The good question is still readable on its own.
+		await request(app).get(`/api/collections/${collection.id}/questions/${good.id}`).set("Cookie", ada.cookie).expect(200);
+	});
+});

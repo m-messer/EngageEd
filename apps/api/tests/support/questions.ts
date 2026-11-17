@@ -1,0 +1,255 @@
+import { randomUUID } from "node:crypto";
+import request from "supertest";
+import type { Express } from "express";
+import {
+	MAX_QUESTIONS_PER_COLLECTION,
+	questionResponseSchema,
+	type CreateQuestionRequest,
+	type Question,
+} from "@engageed/shared";
+import { toStoredContent } from "../../src/question-types";
+import { createCollectionsRouter } from "../../src/routes/collections";
+import { createQuestionsRouter } from "../../src/routes/questions";
+import { CollectionNotFoundError, type CollectionStore } from "../../src/services/collections";
+import {
+	QuestionHasResponsesError,
+	QuestionLimitError,
+	QuestionOpenInSessionError,
+	QuestionsChangedError,
+	QuestionTypeChangeError,
+	toQuestion,
+	type QuestionStore,
+} from "../../src/services/questions";
+import type { TestAppOptions } from "./auth";
+import { createTestApp } from "./auth";
+import { createMemoryCollectionStore, type SignedInInstructor } from "./collections";
+
+type MemoryCollections = ReturnType<typeof createMemoryCollectionStore>;
+
+type StoredQuestion = {
+	id: string;
+	collectionId: string;
+	type: string;
+	position: number;
+	prompt: string;
+	content: unknown;
+	createdAt: number;
+	updatedAt: number;
+};
+
+/**
+ * Questions in a Map with the Postgres store's semantics: a question is found
+ * only through its own collection and only for that collection's owner;
+ * contiguous positions; the cap; option ids from the real question-type
+ * registry; stored content validated on the way out with the real
+ * `toQuestion`; edits and deletes refused while `addResponse` or
+ * `openInSession` mark the question; the collection's `updatedAt` bumped on
+ * every successful write. It checks in JavaScript, so the live tests are what
+ * prove the SQL.
+ */
+export function createMemoryQuestionStore(collections: MemoryCollections, now: () => number = Date.now) {
+	const rows = new Map<string, StoredQuestion>();
+	const answered = new Set<string>();
+	const open = new Set<string>();
+
+	const ownsCollection = (ownerId: string, collectionId: string) =>
+		collections.all().some((row) => row.id === collectionId.toLowerCase() && row.ownerId === ownerId);
+	const inCollection = (collectionId: string) =>
+		[...rows.values()].filter((row) => row.collectionId === collectionId.toLowerCase()).sort((a, b) => a.position - b.position);
+	const find = (ownerId: string, collectionId: string, questionId: string) => {
+		const row = rows.get(questionId.toLowerCase());
+		return row && row.collectionId === collectionId.toLowerCase() && ownsCollection(ownerId, collectionId) ? row : undefined;
+	};
+	const out = (row: StoredQuestion): Question =>
+		toQuestion({
+			...row,
+			hasResponses: answered.has(row.id),
+			createdAt: new Date(row.createdAt),
+			updatedAt: new Date(row.updatedAt),
+		});
+
+	const store: QuestionStore & {
+		all(): StoredQuestion[];
+		addResponse(questionId: string): void;
+		openInSession(questionId: string): void;
+		/** Puts a row straight in, as a corrupt or future-type row would be. */
+		insertRaw(row: Partial<StoredQuestion> & { collectionId: string; content: unknown }): StoredQuestion;
+	} = {
+		async list(ownerId, collectionId) {
+			if (!ownsCollection(ownerId, collectionId)) {
+				throw new CollectionNotFoundError();
+			}
+			return inCollection(collectionId).map(out);
+		},
+		async create(ownerId, collectionId, input) {
+			if (!ownsCollection(ownerId, collectionId)) {
+				throw new CollectionNotFoundError();
+			}
+			const existing = inCollection(collectionId);
+			if (existing.length >= MAX_QUESTIONS_PER_COLLECTION) {
+				throw new QuestionLimitError();
+			}
+			const at = now();
+			const row: StoredQuestion = {
+				id: randomUUID(),
+				collectionId: collectionId.toLowerCase(),
+				type: input.type,
+				position: existing.length,
+				prompt: input.prompt,
+				content: toStoredContent(input, undefined),
+				createdAt: at,
+				updatedAt: at,
+			};
+			const question = out(row);
+			rows.set(row.id, row);
+			collections.touch(collectionId);
+			return question;
+		},
+		async get(ownerId, collectionId, questionId) {
+			const row = find(ownerId, collectionId, questionId);
+			return row && out(row);
+		},
+		async update(ownerId, collectionId, questionId, input) {
+			const row = find(ownerId, collectionId, questionId);
+			if (!row) {
+				return undefined;
+			}
+			const previous = out(row);
+			if (previous.type !== input.type) {
+				throw new QuestionTypeChangeError();
+			}
+			if (answered.has(row.id)) {
+				throw new QuestionHasResponsesError();
+			}
+			if (open.has(row.id)) {
+				throw new QuestionOpenInSessionError();
+			}
+			const next = {
+				...row,
+				prompt: input.prompt,
+				content: toStoredContent(input, previous),
+				updatedAt: Math.max(now(), row.updatedAt + 1),
+			};
+			const question = out(next);
+			rows.set(row.id, next);
+			collections.touch(collectionId);
+			return question;
+		},
+		async delete(ownerId, collectionId, questionId) {
+			const row = find(ownerId, collectionId, questionId);
+			if (!row) {
+				return false;
+			}
+			if (answered.has(row.id)) {
+				throw new QuestionHasResponsesError();
+			}
+			if (open.has(row.id)) {
+				throw new QuestionOpenInSessionError();
+			}
+			rows.delete(row.id);
+			for (const later of inCollection(collectionId)) {
+				if (later.position > row.position) {
+					later.position -= 1;
+					later.updatedAt = Math.max(now(), later.updatedAt + 1);
+				}
+			}
+			collections.touch(collectionId);
+			return true;
+		},
+		async reorder(ownerId, collectionId, questionIds) {
+			if (!ownsCollection(ownerId, collectionId)) {
+				throw new CollectionNotFoundError();
+			}
+			const current = new Set(inCollection(collectionId).map(({ id }) => id));
+			const wanted = questionIds.map((id) => id.toLowerCase());
+			if (wanted.length !== current.size || new Set(wanted).size !== wanted.length || !wanted.every((id) => current.has(id))) {
+				throw new QuestionsChangedError();
+			}
+			wanted.forEach((id, position) => {
+				const row = rows.get(id);
+				if (row && row.position !== position) {
+					row.position = position;
+					row.updatedAt = Math.max(now(), row.updatedAt + 1);
+				}
+			});
+			collections.touch(collectionId);
+			return inCollection(collectionId).map(out);
+		},
+		all: () => [...rows.values()].map((row) => ({ ...row })),
+		addResponse: (questionId) => {
+			answered.add(questionId);
+		},
+		openInSession: (questionId) => {
+			open.add(questionId);
+		},
+		insertRaw: (partial) => {
+			const at = now();
+			const row: StoredQuestion = {
+				id: randomUUID(),
+				type: "mcq",
+				position: inCollection(partial.collectionId).length,
+				prompt: "Raw",
+				createdAt: at,
+				updatedAt: at,
+				...partial,
+			};
+			rows.set(row.id, row);
+			return row;
+		},
+	};
+	return store;
+}
+
+/** A question store whose every method fails: for apps whose question routes are never reached. */
+export const unusedQuestions: QuestionStore = {
+	list: () => Promise.reject(new Error("unused")),
+	create: () => Promise.reject(new Error("unused")),
+	get: () => Promise.reject(new Error("unused")),
+	update: () => Promise.reject(new Error("unused")),
+	delete: () => Promise.reject(new Error("unused")),
+	reorder: () => Promise.reject(new Error("unused")),
+};
+
+/** The real app with the collections and questions routers over the given stores (in memory by default). */
+export function createQuestionsTestApp(
+	options: TestAppOptions & { collections?: CollectionStore; questions?: QuestionStore; now?: () => number } = {},
+) {
+	const collections = createMemoryCollectionStore(options.now);
+	const questions = createMemoryQuestionStore(collections, options.now);
+	const test = createTestApp({
+		...options,
+		routers: [
+			{ path: "/api/collections", router: createCollectionsRouter({ collections: options.collections ?? collections }) },
+			{
+				path: "/api/collections/:collectionId/questions",
+				router: createQuestionsRouter({ questions: options.questions ?? questions }),
+			},
+		],
+	});
+	return { ...test, collections, questions };
+}
+
+/** An MCQ request body with `count` options, the first one correct. */
+export function mcqInput(prompt = "Which is a vector?", count = 2): CreateQuestionRequest {
+	return {
+		type: "mcq",
+		prompt,
+		content: {
+			options: Array.from({ length: count }, (_, index) => ({ text: `Option ${index + 1}`, correct: index === 0 })),
+		},
+	};
+}
+
+/** POSTs a question and returns it, parsed with the shared schema. */
+export async function createQuestion(
+	app: Express,
+	who: SignedInInstructor,
+	collectionId: string,
+	body: object = mcqInput(),
+): Promise<Question> {
+	const res = await request(app).post(`/api/collections/${collectionId}/questions`).set("Cookie", who.cookie).send(body);
+	if (res.status !== 201) {
+		throw new Error(`create question: ${res.status} ${res.text}`);
+	}
+	return questionResponseSchema.parse(res.body).question;
+}

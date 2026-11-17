@@ -36,6 +36,8 @@ export function createMemoryCollectionStore(now: () => number = Date.now) {
 		all(): (Collection & { ownerId: string })[];
 		/** Marks a collection as having a session, as a sessions row would. */
 		addSession(collectionId: string): void;
+		/** Moves a collection's `updatedAt` forward as `touchUpdatedAt` does (a change to its questions). */
+		touch(collectionId: string): void;
 	} = {
 		async list(ownerId) {
 			const mine = [...rows.values()]
@@ -81,6 +83,12 @@ export function createMemoryCollectionStore(now: () => number = Date.now) {
 		all: () => [...rows.values()].map((row) => ({ ...out(row), ownerId: row.ownerId })),
 		addSession: (collectionId) => {
 			sessionsFor.add(collectionId);
+		},
+		touch: (collectionId) => {
+			const row = rows.get(collectionId.toLowerCase());
+			if (row) {
+				row.updatedAt = Math.max(now(), row.updatedAt + 1);
+			}
 		},
 	};
 	return store;

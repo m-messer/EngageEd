@@ -1,0 +1,58 @@
+/**
+ * The multiple-choice editor's draft and its conversions to and from the
+ * shared contract. Kept apart from the components so tests can call them.
+ */
+
+import { MCQ_MIN_OPTIONS, type McqOptionInput, type McqQuestion } from "@engageed/shared";
+
+export interface McqDraftOption {
+	/** Stable for the life of the draft: the `v-for` key and the base of the row's element ids. */
+	key: string
+	/** The stored option's id when the option was loaded from the server; absent for a new option. */
+	id?: string
+	text: string
+	correct: boolean
+}
+
+export interface McqDraft {
+	options: McqDraftOption[]
+}
+
+let nextKey = 0;
+
+function newKey(): string {
+	nextKey += 1;
+	return `o${nextKey}`;
+}
+
+/** An empty option, not correct. */
+export function newMcqOption(): McqDraftOption {
+	return { key: newKey(), text: "", correct: false };
+}
+
+/** A new question: the minimum number of empty options, none correct. */
+export function emptyMcqDraft(): McqDraft {
+	return { options: Array.from({ length: MCQ_MIN_OPTIONS }, newMcqOption) };
+}
+
+/** A stored question's options, keeping each option's id. */
+export function mcqDraftFromQuestion(question: McqQuestion): McqDraft {
+	return {
+		options: question.content.options.map((option) => ({
+			key: newKey(),
+			id: option.id,
+			text: option.text,
+			correct: option.correct,
+		})),
+	};
+}
+
+/**
+ * The `content` to send: the options in order, each kept option with its
+ * `id` (so students' answers still refer to it) and each new one without.
+ */
+export function mcqContentFromDraft(draft: McqDraft): { options: McqOptionInput[] } {
+	return {
+		options: draft.options.map(({ id, text, correct }) => (id === undefined ? { text, correct } : { id, text, correct })),
+	};
+}

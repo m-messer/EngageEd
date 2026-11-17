@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import {
+	createQuestionRequestSchema,
+	MAX_QUESTIONS_PER_COLLECTION,
+	QUESTION_TYPES,
+	reorderQuestionsRequestSchema,
+} from "../../../src/questions/index.js";
+
+const firstMessage = (result: { success: boolean; error?: { issues: { message: string }[] } }) =>
+	result.error?.issues[0]?.message;
+
+const ID = "6f1c8d3a-1b2c-4d5e-8f90-1234567890ab";
+const OTHER = "0d4f6a2b-3c5d-4e6f-9a0b-1c2d3e4f5a6b";
+
+const options = (count: number) =>
+	Array.from({ length: count }, (_, index) => ({ text: `Option ${index + 1}`, correct: index === 0 }));
+
+describe("createQuestionRequestSchema", () => {
+	it("knows the mcq type", () => {
+		expect(QUESTION_TYPES).toEqual(["mcq"]);
+	});
+
+	it("refuses an unknown type", () => {
+		const result = createQuestionRequestSchema.safeParse({ type: "essay", prompt: "Q", content: {} });
+		expect(firstMessage(result)).toBe("Unknown question type.");
+	});
+
+	it("accepts 2 and 10 options and refuses 1 and 11", () => {
+		for (const count of [2, 10]) {
+			expect(createQuestionRequestSchema.safeParse({ type: "mcq", prompt: "Q", content: { options: options(count) } }).success).toBe(true);
+		}
+		expect(
+			firstMessage(createQuestionRequestSchema.safeParse({ type: "mcq", prompt: "Q", content: { options: options(1) } })),
+		).toBe("A multiple-choice question needs at least 2 options.");
+		expect(
+			firstMessage(createQuestionRequestSchema.safeParse({ type: "mcq", prompt: "Q", content: { options: options(11) } })),
+		).toBe("A multiple-choice question can have at most 10 options.");
+	});
+
+	it("lower-cases option ids and treats two spellings of one id as a duplicate", () => {
+		const ok = createQuestionRequestSchema.parse({
+			type: "mcq",
+			prompt: "Q",
+			content: { options: [{ id: ID.toUpperCase(), text: "A", correct: true }, { text: "B", correct: false }] },
+		});
+		expect(ok.content.options[0].id).toBe(ID);
+
+		const duplicate = createQuestionRequestSchema.safeParse({
+			type: "mcq",
+			prompt: "Q",
+			content: {
+				options: [
+					{ id: ID, text: "A", correct: true },
+					{ id: ID.toUpperCase(), text: "B", correct: false },
+				],
+			},
+		});
+		expect(firstMessage(duplicate)).toBe("Each option can appear only once.");
+	});
+});
+
+describe("reorderQuestionsRequestSchema", () => {
+	it("lower-cases the ids", () => {
+		expect(reorderQuestionsRequestSchema.parse({ questionIds: [ID.toUpperCase(), OTHER] })).toEqual({
+			questionIds: [ID, OTHER],
+		});
+	});
+
+	it("refuses an id given twice, in any letter case", () => {
+		const result = reorderQuestionsRequestSchema.safeParse({ questionIds: [ID, ID.toUpperCase()] });
+		expect(firstMessage(result)).toBe("Each question can appear only once.");
+	});
+
+	it("refuses more ids than a collection can hold, and non-UUIDs", () => {
+		const tooMany = Array.from({ length: MAX_QUESTIONS_PER_COLLECTION + 1 }, () => crypto.randomUUID());
+		expect(reorderQuestionsRequestSchema.safeParse({ questionIds: tooMany }).success).toBe(false);
+		expect(reorderQuestionsRequestSchema.safeParse({ questionIds: ["order"] }).success).toBe(false);
+		expect(firstMessage(reorderQuestionsRequestSchema.safeParse({}))).toBe("You must give the questions in their new order.");
+	});
+
+	it("says why in its own words for too many ids and for a non-UUID", () => {
+		const tooMany = Array.from({ length: MAX_QUESTIONS_PER_COLLECTION + 1 }, () => crypto.randomUUID());
+		expect(firstMessage(reorderQuestionsRequestSchema.safeParse({ questionIds: tooMany }))).toBe(
+			`A collection can have at most ${MAX_QUESTIONS_PER_COLLECTION} questions.`,
+		);
+		expect(firstMessage(reorderQuestionsRequestSchema.safeParse({ questionIds: ["order"] }))).toBe("Each id must be a valid UUID.");
+	});
+});
+
+describe("an option id", () => {
+	it("is refused in its own words when it is not a UUID", () => {
+		const result = createQuestionRequestSchema.safeParse({
+			type: "mcq",
+			prompt: "Q",
+			content: { options: [{ id: "nope", text: "A", correct: true }, { text: "B", correct: false }] },
+		});
+		expect(firstMessage(result)).toBe("Each id must be a valid UUID.");
+	});
+});

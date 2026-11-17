@@ -8,10 +8,13 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AddQuestionButton: typeof import('./components/questions/AddQuestionButton.vue')['default']
     CollectionTitleDialog: typeof import('./components/CollectionTitleDialog.vue')['default']
     Home: typeof import('./components/Home.vue')['default']
     InstructorLayout: typeof import('./components/InstructorLayout.vue')['default']
     Login: typeof import('./components/Login.vue')['default']
+    QuestionEditor: typeof import('./components/questions/QuestionEditor.vue')['default']
+    QuestionList: typeof import('./components/questions/QuestionList.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
   }

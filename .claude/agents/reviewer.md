@@ -15,7 +15,7 @@ Check, in this order:
 3. **Security.** Authentication and ownership checks on every route and socket event; participant tokens bound to their session; input validated with the shared schemas; no SQL built from strings; no secrets or personal data in logs or responses; cookies httpOnly, secure and sameSite; rate limits on sign-in and join.
 4. **Conventions.** The rules in `CLAUDE.md`: shared contract not redeclared, logic out of handlers, question types kept behind the union.
 5. **Accessibility.** For student and instructor views: labels, keyboard use, focus, announced errors, 360px layout.
-6. **Tests.** Tests that cannot fail, assert on mocks, or were skipped.
+6. **Tests.** Tests that cannot fail, assert on mocks, or were skipped. Check that the work was test-first. In `git log`, the acceptance-tests commit should come before the implementation. Check that no acceptance test was weakened afterwards, by diffing its files from that commit to `HEAD`. Name any production code that no test exercises.
 
 Verify each finding against the code before you report it. Leave out style preferences and anything the linter already enforces.
 
