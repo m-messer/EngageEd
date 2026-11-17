@@ -10,6 +10,7 @@ import {
 import { instructorHandler } from "../middleware/auth";
 import { ApiError } from "../middleware/errors";
 import { parseBody } from "../middleware/validation";
+import { QuestionContentError } from "../question-types";
 import {
 	QuestionHasResponsesError,
 	QuestionLimitError,
@@ -56,6 +57,9 @@ function toQuestionApiError(error: unknown, operation: "create" | "update" | "de
 	}
 	if (error instanceof QuestionTypeChangeError) {
 		return new ApiError(400, QUESTION_TYPE_CHANGED);
+	}
+	if (error instanceof QuestionContentError) {
+		return new ApiError(400, error.message);
 	}
 	if (error instanceof QuestionHasResponsesError) {
 		return new ApiError(409, operation === "delete" ? QUESTION_ANSWERED_NO_DELETE : QUESTION_ANSWERED_NO_EDIT);

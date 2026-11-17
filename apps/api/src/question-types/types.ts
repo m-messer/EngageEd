@@ -16,8 +16,20 @@ export type QuestionTypeModule<T extends QuestionType> = {
 	 * The content to store for what the instructor sent. `previous` is the
 	 * stored content when replacing a question, undefined when creating one.
 	 * Anything that needs a stable identity (an MCQ option) gets a fresh
-	 * server-made id unless `previous` already has the id the client sent:
-	 * a client-supplied id is never adopted on its own say-so.
+	 * server-made id on create, whatever the client sent. On replace, a sent
+	 * id keeps its item only if `previous` has it; any other sent id throws
+	 * `QuestionContentError`, so a client-supplied id is never adopted.
 	 */
 	toStoredContent(input: InputContent<T>, previous: StoredContent<T> | undefined): StoredContent<T>;
 };
+
+/**
+ * The instructor's content cannot be stored, for a reason only the question
+ * type can see. The message is shown to the instructor as a 400.
+ */
+export class QuestionContentError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "QuestionContentError";
+	}
+}

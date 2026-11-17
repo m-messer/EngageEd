@@ -12,7 +12,7 @@ import {
 	SESSIONS_CURRENT_QUESTION_FK,
 } from "../db/schema";
 import { touchUpdatedAt } from "../db/timestamps";
-import { toStoredContent } from "../question-types";
+import { QuestionContentError, toStoredContent } from "../question-types";
 import { CollectionNotFoundError, ownedCollection } from "./collections";
 import { driverError, FOREIGN_KEY_VIOLATION, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
 
@@ -130,8 +130,8 @@ export type QuestionStore = {
 	get(ownerId: string, collectionId: string, questionId: string): Promise<Question | undefined>;
 	/**
 	 * Replaces prompt and content; position is unchanged. Undefined if not
-	 * found. Throws `QuestionTypeChangeError`, `QuestionHasResponsesError` or
-	 * `QuestionOpenInSessionError`.
+	 * found. Throws `QuestionTypeChangeError`, `QuestionContentError`,
+	 * `QuestionHasResponsesError` or `QuestionOpenInSessionError`.
 	 */
 	update(ownerId: string, collectionId: string, questionId: string, input: QuestionInput): Promise<Question | undefined>;
 	/**
@@ -231,6 +231,7 @@ async function attempt<T>(
 		}
 		if (
 			error instanceof QuestionStoreError ||
+			error instanceof QuestionContentError ||
 			error instanceof CollectionNotFoundError ||
 			error instanceof StoredQuestionInvalidError
 		) {

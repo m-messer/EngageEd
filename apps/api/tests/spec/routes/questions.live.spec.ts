@@ -150,14 +150,11 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 		expect(new Set(ids).size).toBe(2);
 	});
 
-	it("keeps a sent option id the question has, replaces the rest, and refuses a duplicate", async () => {
+	it("keeps a sent option id the question has, gives new options new ids, and refuses a duplicate", async () => {
 		const collection = await newCollection(ada);
 		const question = await createQuestion(app, ada, collection.id, mcqInput("Q", 3));
-		const bobsCollection = await newCollection(bob);
-		const bobs = await createQuestion(app, bob, bobsCollection.id, mcqInput("Bob's", 2));
-		if (question.type !== "mcq" || bobs.type !== "mcq") throw new Error("expected mcq");
+		if (question.type !== "mcq") throw new Error("expected mcq");
 		const [keep, , dropped] = question.content.options;
-		const foreign = bobs.content.options[0].id;
 
 		const res = await request(app)
 			.put(`/api/collections/${collection.id}/questions/${question.id}`)
@@ -169,19 +166,19 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 					options: [
 						{ text: "Brand new", correct: false },
 						{ id: keep.id.toUpperCase(), text: "Kept, edited", correct: false },
-						{ id: foreign, text: "Pretends to be Bob's", correct: true },
+						{ text: "Also new", correct: true },
 					],
 				},
 			})
 			.expect(200);
 		const updated = questionResponseSchema.parse(res.body).question;
 		if (updated.type !== "mcq") throw new Error("expected mcq");
-		const [fresh, kept, notAdopted] = updated.content.options;
+		const [fresh, kept, alsoFresh] = updated.content.options;
 		expect(updated.prompt).toBe("Edited");
 		expect(updated.position).toBe(question.position);
 		expect(kept).toEqual({ id: keep.id, text: "Kept, edited", correct: false });
 		expect(fresh.id).not.toBe(keep.id);
-		expect([keep.id, dropped.id, foreign]).not.toContain(notAdopted.id);
+		expect([keep.id, dropped.id, fresh.id]).not.toContain(alsoFresh.id);
 		expect(updated.content.options.map(({ id }) => id)).not.toContain(dropped.id);
 		expect(Date.parse(updated.updatedAt)).toBeGreaterThan(Date.parse(question.updatedAt));
 

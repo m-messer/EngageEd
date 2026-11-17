@@ -3,6 +3,7 @@ import { mcqQuestionType } from "./mcq";
 import type { QuestionTypeModule } from "./types";
 
 export type { InputContent, QuestionTypeModule, StoredContent } from "./types";
+export { QuestionContentError } from "./types";
 
 /**
  * The server side of the question-type registry, keyed by `type`. To add a

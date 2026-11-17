@@ -18,6 +18,7 @@ import {
 	QUESTION_TYPE_CHANGED,
 	QUESTIONS_CHANGED,
 } from "../../../src/routes/questions";
+import { MCQ_UNKNOWN_OPTION } from "../../../src/question-types/mcq";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { QuestionTypeChangeError, type QuestionStore } from "../../../src/services/questions";
 import { signIn, type SignedInInstructor } from "../../support/collections";
@@ -268,7 +269,6 @@ describe("PUT /api/collections/:collectionId/questions/:questionId", () => {
 		await createQuestion(app, ada, adas.id);
 		const question = await createQuestion(app, ada, adas.id, mcqInput("Q", 3));
 		const [keep] = options(question);
-		const foreign = randomUUID();
 		const collectionBefore = collections.all().find(({ id }) => id === adas.id)?.updatedAt;
 		clock.advance(1000);
 
@@ -279,7 +279,7 @@ describe("PUT /api/collections/:collectionId/questions/:questionId", () => {
 				type: "mcq",
 				prompt: "New prompt",
 				position: 0,
-				content: { options: [{ id: foreign, text: "New", correct: true }, { id: keep.id, text: "Kept", correct: false }] },
+				content: { options: [{ text: "New", correct: true }, { id: keep.id, text: "Kept", correct: false }] },
 			})
 			.expect(200);
 
@@ -288,10 +288,29 @@ describe("PUT /api/collections/:collectionId/questions/:questionId", () => {
 		expect(updated.position).toBe(1);
 		const [fresh, kept] = options(updated);
 		expect(kept).toEqual({ id: keep.id, text: "Kept", correct: false });
-		expect(fresh.id).not.toBe(foreign);
+		expect(options(question).map(({ id }) => id)).not.toContain(fresh.id);
 		expect(options(updated)).toHaveLength(2);
 		expect(updated.updatedAt).toBe(new Date(clock.now()).toISOString());
 		expect(collections.all().find(({ id }) => id === adas.id)?.updatedAt).not.toBe(collectionBefore);
+	});
+
+	it("answers 400 for an option id the question does not have, and changes nothing", async () => {
+		const { app, ada, adas, questions } = await setup();
+		const question = await createQuestion(app, ada, adas.id);
+		const [keep] = options(question);
+
+		const res = await request(app)
+			.put(`${base(adas.id)}/${question.id}`)
+			.set("Cookie", ada.cookie)
+			.send({
+				type: "mcq",
+				prompt: "Changed",
+				content: { options: [{ id: keep.id, text: "Kept", correct: true }, { id: randomUUID(), text: "Foreign", correct: false }] },
+			})
+			.expect(400);
+
+		expect(res.body).toEqual({ error: MCQ_UNKNOWN_OPTION });
+		expect(await questions.get(ada.id, adas.id, question.id)).toEqual(question);
 	});
 
 	it("answers 400 for a duplicate option id", async () => {

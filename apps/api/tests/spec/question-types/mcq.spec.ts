@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { mcqContentSchema, QUESTION_TYPES, type Question } from "@engageed/shared";
 import { questionTypes, toStoredContent } from "../../../src/question-types";
-import { mcqQuestionType } from "../../../src/question-types/mcq";
+import { MCQ_UNKNOWN_OPTION, mcqQuestionType } from "../../../src/question-types/mcq";
+import { QuestionContentError } from "../../../src/question-types/types";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -39,27 +40,41 @@ describe("mcqQuestionType.toStoredContent", () => {
 		]);
 	});
 
-	it("keeps an id the question has, and replaces new, foreign and repeated ones", () => {
+	it("keeps an id the question has, and gives new and repeated ones fresh ids", () => {
 		const [keep, drop] = [randomUUID(), randomUUID()];
-		const foreign = randomUUID();
 		const content = mcqQuestionType.toStoredContent(
 			{
 				options: [
 					{ text: "New", correct: false },
 					{ id: keep, text: "Kept", correct: true },
-					{ id: foreign, text: "Foreign", correct: false },
 					// The input schema refuses a repeat; the module does not rely on that.
 					{ id: keep, text: "Repeat", correct: false },
 				],
 			},
 			stored([keep, drop]),
 		);
-		const [fresh, kept, notAdopted, repeat] = content.options;
+		const [fresh, kept, repeat] = content.options;
 		expect(kept).toEqual({ id: keep, text: "Kept", correct: true });
-		for (const option of [fresh, notAdopted, repeat]) {
-			expect([keep, drop, foreign]).not.toContain(option.id);
+		for (const option of [fresh, repeat]) {
+			expect([keep, drop]).not.toContain(option.id);
 		}
-		expect(new Set(content.options.map(({ id }) => id)).size).toBe(4);
+		expect(new Set(content.options.map(({ id }) => id)).size).toBe(3);
+	});
+
+	it("refuses an id the question does not have when replacing", () => {
+		const keep = randomUUID();
+		const replace = () =>
+			mcqQuestionType.toStoredContent(
+				{
+					options: [
+						{ id: keep, text: "Kept", correct: true },
+						{ id: randomUUID(), text: "Foreign", correct: false },
+					],
+				},
+				stored([keep]),
+			);
+		expect(replace).toThrow(QuestionContentError);
+		expect(replace).toThrow(MCQ_UNKNOWN_OPTION);
 	});
 
 	it("matches a stored upper-case id against the lower-cased input", () => {
