@@ -105,6 +105,7 @@ type Row = {
 	current_question_id: string | null;
 	started_at: Date | string;
 	ended_at: Date | string | null;
+	updated_at: Date | string;
 };
 
 const iso = (value: Date | string) => new Date(value).toISOString();
@@ -123,11 +124,18 @@ function toSession(row: Row): Session {
 		currentQuestionId: row.current_question_id,
 		startedAt: iso(row.started_at),
 		endedAt: row.ended_at === null ? null : iso(row.ended_at),
+		// Milliseconds, as touchUpdatedAt moves it: every change shows in the string.
+		updatedAt: iso(row.updated_at),
 	};
 }
 
 export function toSessionState(session: Session): SessionState {
-	return { sessionId: session.id, status: session.status, currentQuestionId: session.currentQuestionId };
+	return {
+		sessionId: session.id,
+		status: session.status,
+		currentQuestionId: session.currentQuestionId,
+		updatedAt: session.updatedAt,
+	};
 }
 
 function requireOwner(ownerId: string): void {
@@ -144,13 +152,16 @@ function withTitle(statement: SQL): SQL {
 	return sql`with changed as (${statement})
 		select changed.id, changed.collection_id, ${collections.title} as collection_title, changed.join_code,
 			changed.status, changed.current_question_id, coalesce(changed.started_at, changed.created_at) as started_at,
-			changed.ended_at
+			changed.ended_at, changed.updated_at
 		from changed join ${collections} on ${collections.id} = changed.collection_id`;
 }
 
-/** The owner's session `sessionId`, with its collection's title. */
+/** The owner's session `sessionId`, with its collection's title. A draft (never written by this store) is no session. */
 function selectOwned(ownerId: string, sessionId: string): SQL {
-	return withTitle(sql`select * from ${sessions} where ${sessions.id} = ${sessionId} and ${sessions.ownerId} = ${ownerId}`);
+	return withTitle(
+		sql`select * from ${sessions} where ${sessions.id} = ${sessionId} and ${sessions.ownerId} = ${ownerId}
+			and ${sessions.status} <> 'draft'`,
+	);
 }
 
 /** The collection's session that has not ended, if the collection is the owner's. */
@@ -245,6 +256,11 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			throw new CollectionNotFoundError();
 		}
 		const [live] = await rows(selectUnended(ownerId, collectionId));
+		if (live?.status === "draft") {
+			// Only a row written outside this store; it holds the one-unended
+			// index, so going round again could never insert.
+			throw new Error(`${STORE}: a draft session blocks starting this collection`);
+		}
 		if (live) {
 			return toSession(live);
 		}
@@ -350,7 +366,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 								updated_at = ${touchUpdatedAt(sessions)}
 							where ${sessions.id} = ${sessionId} and ${sessions.ownerId} = ${ownerId}
 								and ${ownedCollection(ownerId, sessions.collectionId)}
-								and ${sessions.status} <> 'ended'
+								and ${sessions.status} = 'live'
 							returning *`),
 					);
 					// Ending an ended session changes nothing and answers it as it is.

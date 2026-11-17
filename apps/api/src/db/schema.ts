@@ -144,7 +144,7 @@ export const sessions = pgTable(
 			.references(() => users.id, { onDelete: "cascade" }),
 		collectionId: uuid("collection_id").notNull(),
 		joinCode: text("join_code").notNull(),
-		status: sessionStatus().notNull().default("draft"),
+		status: sessionStatus().notNull().default("live"),
 		// The question students can answer right now; null between questions.
 		// It must belong to the session's collection: see the foreign key below.
 		currentQuestionId: uuid("current_question_id"),

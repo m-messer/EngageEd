@@ -97,6 +97,13 @@ export type AuthServiceDependencies = {
 	limits: RateLimitConfig;
 	/** Prefix for the rate-limit counters. Tests pass their own. */
 	keyPrefix?: string;
+	/**
+	 * Told the id of every session this service ends (logout, a new sign-in
+	 * over an old session, a user that no longer exists), after the store has
+	 * deleted it, so whatever holds that session open (Socket.IO) can drop it.
+	 * It must not throw.
+	 */
+	onSessionEnded?: (sessionId: string) => void;
 };
 
 /** The one bucket for every client address that is not a valid IP. */
@@ -197,8 +204,15 @@ export function createAuthService({
 	limiter,
 	limits,
 	keyPrefix = "engageed:",
+	onSessionEnded = () => undefined,
 }: AuthServiceDependencies): AuthService {
 	const prefix = `${keyPrefix}ratelimit:`;
+
+	/** Deletes the session, then says so; an outage throws before anyone is told. */
+	async function endSession(sessionId: string): Promise<void> {
+		await sessions.destroy(sessionId);
+		onSessionEnded(sessionId);
+	}
 
 	/** Runs `step`, turning an outage into `unavailable` and anything else into `failed`. */
 	async function guarded<T>(step: () => Promise<T>): Promise<T> {
@@ -281,7 +295,7 @@ export function createAuthService({
 				});
 				const { id: sessionId, expiresInSeconds } = await guarded(async () => {
 					if (previousSessionId !== undefined) {
-						await sessions.destroy(previousSessionId);
+						await endSession(previousSessionId);
 					}
 					return sessions.create({ userId: user.id });
 				});
@@ -295,7 +309,7 @@ export function createAuthService({
 		},
 
 		async logout(sessionId) {
-			await sessions.destroy(sessionId);
+			await endSession(sessionId);
 		},
 
 		async authenticate(sessionId) {
@@ -305,7 +319,7 @@ export function createAuthService({
 			}
 			const user = await users.findById(session.userId);
 			if (!user) {
-				await sessions.destroy(sessionId);
+				await endSession(sessionId);
 				return undefined;
 			}
 			return { user, expiresInSeconds: session.expiresInSeconds };

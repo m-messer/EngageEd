@@ -31,7 +31,17 @@ function service(limits = DEFAULT_LIMITS) {
 	const flows = createMemorySignInFlowStore(clock);
 	const limiter = createMemoryRateLimiter(clock);
 	const oidc = createFakeOidc();
-	const auth = createAuthService({ users, sessions, flows, oidc, limiter, limits });
+	/** Every session id the service said it ended, in order. */
+	const ended: string[] = [];
+	const auth = createAuthService({
+		users,
+		sessions,
+		flows,
+		oidc,
+		limiter,
+		limits,
+		onSessionEnded: (sessionId) => ended.push(sessionId),
+	});
 
 	/** Starts a sign-in and has `identity` sign in at the provider; returns what the callback receives. */
 	async function atProvider(identity: FakeIdentity = ADA, returnTo?: unknown) {
@@ -41,7 +51,7 @@ function service(limits = DEFAULT_LIMITS) {
 		return { callback: new URLSearchParams({ code, state }), bindingId, state };
 	}
 
-	return { auth, users, sessions, flows, limiter, oidc, atProvider, advance: (ms: number) => (now += ms) };
+	return { auth, users, sessions, flows, limiter, oidc, ended, atProvider, advance: (ms: number) => (now += ms) };
 }
 
 const IP = "198.51.100.7";
@@ -209,7 +219,7 @@ describe("createAuthService", () => {
 		});
 
 		it("ends the session the browser already held", async () => {
-			const { auth, sessions, atProvider } = service();
+			const { auth, sessions, ended, atProvider } = service();
 			const first = await atProvider();
 			const { sessionId: old } = await auth.completeSignIn(first.callback, first.bindingId);
 
@@ -218,6 +228,7 @@ describe("createAuthService", () => {
 
 			expect(sessionId).not.toBe(old);
 			expect(sessions.ids()).toEqual([sessionId]);
+			expect(ended).toEqual([old]);
 		});
 
 		it("accepts each state once", async () => {
@@ -383,12 +394,47 @@ describe("createAuthService", () => {
 	});
 
 	it("ends the session when its user no longer exists", async () => {
-		const { auth, users, sessions, atProvider } = service();
+		const { auth, users, sessions, ended, atProvider } = service();
 		const { callback, bindingId } = await atProvider();
 		const { sessionId, user } = await auth.completeSignIn(callback, bindingId);
 		users.delete(user.id);
 
 		expect(await auth.authenticate(sessionId)).toBeUndefined();
 		expect(sessions.ids()).toEqual([]);
+		expect(ended).toEqual([sessionId]);
+	});
+
+	describe("logout", () => {
+		it("ends the session and says so, once the session store has deleted it", async () => {
+			const { auth, sessions, ended, atProvider } = service();
+			const { callback, bindingId } = await atProvider();
+			const { sessionId } = await auth.completeSignIn(callback, bindingId);
+			expect(ended).toEqual([]);
+
+			await auth.logout(sessionId);
+
+			expect(sessions.ids()).toEqual([]);
+			expect(ended).toEqual([sessionId]);
+		});
+
+		it("says nothing when the session store fails", async () => {
+			const ended: string[] = [];
+			const failing = {
+				...createMemorySessionStore(),
+				destroy: () => Promise.reject(new DependencyUnavailableError("redis")),
+			};
+			const auth = createAuthService({
+				users: createMemoryUserStore(),
+				sessions: failing,
+				flows: createMemorySignInFlowStore(),
+				oidc: createFakeOidc(),
+				limiter: createMemoryRateLimiter(),
+				limits: DEFAULT_LIMITS,
+				onSessionEnded: (sessionId) => ended.push(sessionId),
+			});
+
+			await expect(auth.logout("some-session")).rejects.toBeInstanceOf(DependencyUnavailableError);
+			expect(ended).toEqual([]);
+		});
 	});
 });
