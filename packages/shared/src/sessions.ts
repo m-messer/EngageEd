@@ -46,6 +46,8 @@ export const sessionSchema = z.object({
 	currentQuestionId: z.uuid().nullable(),
 	startedAt: z.iso.datetime(),
 	endedAt: z.iso.datetime().nullable(),
+	/** Orders changes; see `sessionStateSchema.updatedAt`. */
+	updatedAt: z.iso.datetime(),
 });
 
 export type Session = z.infer<typeof sessionSchema>;
@@ -101,6 +103,13 @@ export const sessionStateSchema = z.object({
 	sessionId: z.uuid(),
 	status: sessionStatusSchema,
 	currentQuestionId: z.uuid().nullable(),
+	/**
+	 * When the session last changed. Every change moves it forward by at least
+	 * a millisecond, so it orders states: pushes and acks can arrive out of
+	 * order, and a client keeps whichever state, or session from the REST
+	 * routes, has the latest `updatedAt` and drops any older one.
+	 */
+	updatedAt: z.iso.datetime(),
 });
 
 export type SessionState = z.infer<typeof sessionStateSchema>;
