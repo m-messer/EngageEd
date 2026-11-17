@@ -83,11 +83,17 @@ async function signedIn(
 
 	// Leave the shared database as we found it. A collection the test already
 	// deleted answers 404, which is fine. The API wants a JSON body on DELETE.
-	for (const id of created) {
-		const response = await request.delete(`/api/collections/${id}`, { data: {} });
-		expect([204, 404]).toContain(response.status());
+	// Try every one before failing, so one bad answer leaks nothing else.
+	try {
+		const statuses: Record<string, number> = {};
+		for (const id of created) {
+			statuses[id] = (await request.delete(`/api/collections/${id}`, { data: {} })).status();
+		}
+		const failed = Object.entries(statuses).filter(([, status]) => status !== 204 && status !== 404);
+		expect(failed, "collections that could not be deleted").toEqual([]);
+	} finally {
+		await context.close();
 	}
-	await context.close();
 }
 
 export const test = base.extend<{ alice: SignedIn; bob: SignedIn }>({
