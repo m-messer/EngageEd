@@ -23,7 +23,6 @@ RUN setcap -r /usr/bin/caddy \
 	&& chown -R web:web /config /data
 COPY apps/web/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/apps/web/dist /srv
-ENV API_UPSTREAM=http://api:3000
 # Empty: trust no X-Forwarded-For from clients. See the Caddyfile.
 ENV TRUSTED_PROXIES=""
 USER web
