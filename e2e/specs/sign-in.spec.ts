@@ -119,3 +119,30 @@ test("Log out returns to sign-in, and private pages then redirect to sign-in", a
 
 	await context.close();
 });
+
+test("when the session ends, the next request goes back to sign-in with a notice", async ({
+	alice,
+	browser,
+}, testInfo) => {
+	// Seed one so the list offers "New collection".
+	await alice.createCollection(uniqueTitle(testInfo, "Existing"));
+	// A context of its own from alice's saved session, so dropping its cookie
+	// signs no other test out.
+	const context = await browser.newContext({ storageState: ALICE.storageState });
+	const page = await context.newPage();
+	await page.goto("/EducatorHome");
+	await expect(page.getByRole("button", { name: "New collection" })).toBeVisible();
+
+	await context.clearCookies();
+	await page.getByRole("button", { name: "New collection" }).click();
+	const dialog = page.getByRole("dialog", { name: "New collection" });
+	await dialog.getByLabel("Title", { exact: true }).fill(uniqueTitle(testInfo, "Never created"));
+	await dialog.getByRole("button", { name: "Create" }).click();
+
+	await expect(page).toHaveURL((url) => url.pathname === "/");
+	await expect(page.getByText("Your session has ended. Please sign in again.")).toBeVisible();
+	await expect(page.getByRole("link", { name: SIGN_IN_LINK })).toBeVisible();
+	await expectAccessible(page);
+
+	await context.close();
+});
