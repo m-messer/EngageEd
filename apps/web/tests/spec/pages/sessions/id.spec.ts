@@ -295,6 +295,54 @@ describe("session page: live updates", () => {
 		expect(byId("session-title").textContent?.trim()).toBe("Renamed");
 	});
 
+	test("states delivered out of order: an older one is dropped", async () => {
+		await openPage();
+		const { handlers } = lastWatch();
+
+		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q2.id, updatedAt: "2026-11-17T10:05:00.000Z" });
+		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:04:00.000Z" });
+		await settle();
+
+		expect(byId("close-question").closest("li")?.textContent).toContain(q2.prompt);
+	});
+
+	test("a state older than the loaded session is dropped", async () => {
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: q2.id, updatedAt: "2026-11-17T10:05:00.000Z" }) } });
+		await openPage();
+
+		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:04:00.000Z" });
+		await settle();
+
+		expect(byId("close-question").closest("li")?.textContent).toContain(q2.prompt);
+	});
+
+	test("a response older than a state pushed while it was in flight does not overwrite it", async () => {
+		const pending = deferred();
+		mockedAxios.put.mockImplementationOnce(() => pending.promise);
+		await openPage();
+
+		await click(`open-question-${q1.id}`);
+		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q2.id, updatedAt: "2026-11-17T10:05:00.000Z" });
+		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, updatedAt: "2026-11-17T10:04:00.000Z" }) } });
+		await settle();
+
+		expect(byId("close-question").closest("li")?.textContent).toContain(q2.prompt);
+	});
+
+	test("a refetch newer than a state pushed while it was in flight wins", async () => {
+		await openPage();
+		const { handlers } = lastWatch();
+		const pending = deferred();
+		sessionReply = () => pending.promise;
+
+		handlers.onReconnect();
+		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q2.id, updatedAt: "2026-11-17T10:05:00.000Z" });
+		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, updatedAt: "2026-11-17T10:06:00.000Z" }) } });
+		await settle();
+
+		expect(byId("close-question").closest("li")?.textContent).toContain(q1.prompt);
+	});
+
 	test("a refused watch or lost live updates are shown in an alert", async () => {
 		await openPage();
 

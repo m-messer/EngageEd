@@ -9,12 +9,13 @@
  * reconnect it rewatches (the ack carries the state) and refetches.
  *
  * Stale responses: every load bumps `latestLoad` (as does unmounting), and a
- * load's results are applied only if no newer load has started. A refetch
- * after reconnecting keeps whatever state arrived while it was in flight.
+ * load's results are applied only if no newer load has started. Pushes, acks
+ * and responses can arrive out of order, so the page keeps whichever session
+ * state has the latest `updatedAt` and drops older ones (equal is a no-op).
  */
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import {listQuestions} from "@/api/questions";
-import {endSession, getSession, setCurrentQuestion} from "@/api/sessions";
+import {endSession, getSession, isNewer, setCurrentQuestion} from "@/api/sessions";
 import InstructorLayout from "@/components/InstructorLayout.vue";
 import {watchSession} from "@/realtime/sessionSocket";
 import {setPageTitle} from "@/router/navigation";
@@ -46,8 +47,6 @@ const pageHeading = ref<HTMLElement | null>(null);
 const questionsHeading = ref<HTMLElement | null>(null);
 
 let latestLoad = 0;
-/** Bumped by every state applied, so a refetch does not overwrite a newer push. */
-let stateVersion = 0;
 let stopWatching: (() => void) | null = null;
 
 function stopLiveUpdates() {
@@ -103,35 +102,42 @@ async function loadQuestions(thisLoad = latestLoad) {
   }
 }
 
-/** Takes a state from a push, an ack or a response. Ended is final: a late "live" never undoes it. */
+/** Whether a state stamped `updatedAt` may replace the one held. Ended is final: a "live" never undoes it. */
+function supersedes(current: Session, status: SessionState["status"], updatedAt: string): boolean {
+  if (current.status === "ended" && status === "live") return false;
+  return isNewer(updatedAt, current.updatedAt);
+}
+
+/** Takes a state from a push or an ack, if it is newer than the one held. */
 function applyState(state: SessionState) {
   const current = session.value;
   if (!current || state.sessionId !== current.id) return;
-  if (current.status === "ended" && state.status === "live") return;
-  stateVersion++;
-  session.value = { ...current, status: state.status, currentQuestionId: state.currentQuestionId };
+  if (!supersedes(current, state.status, state.updatedAt)) return;
+  session.value = { ...current, status: state.status, currentQuestionId: state.currentQuestionId, updatedAt: state.updatedAt };
 }
 
+/**
+ * Takes a session from a response. An older one keeps the state held, but its
+ * collection title is still the title as of that response: titles are not
+ * ordered by the session's `updatedAt`.
+ */
 function applySession(updated: Session) {
-  if (session.value?.status === "ended" && updated.status === "live") return;
-  stateVersion++;
-  session.value = updated;
+  const current = session.value;
+  if (!current || current.id !== updated.id || supersedes(current, updated.status, updated.updatedAt)) {
+    session.value = updated;
+  } else if (current.collectionTitle !== updated.collectionTitle) {
+    session.value = { ...current, collectionTitle: updated.collectionTitle };
+  }
 }
 
 /** After a reconnect: catch up on anything missed while disconnected. */
 async function refresh(thisLoad: number) {
   const current = session.value;
   if (!current) return;
-  const versionAtStart = stateVersion;
   try {
     const loaded = await getSession(current.id);
     if (thisLoad !== latestLoad || !session.value) return;
-    if (stateVersion === versionAtStart) {
-      applySession(loaded);
-    } else {
-      // A push arrived meanwhile and is newer than this response: keep its state.
-      session.value = { ...loaded, status: session.value.status, currentQuestionId: session.value.currentQuestionId };
-    }
+    applySession(loaded);
   } catch (error) {
     if (thisLoad !== latestLoad) return;
     actionError.value = toErrorMessage(error);

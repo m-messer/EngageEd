@@ -151,6 +151,48 @@ describe("watchSession", () => {
 		expect(h.onState).toHaveBeenCalledWith(state);
 	});
 
+	test("keeps only the newest state: a push older than one already passed on is dropped, an equal one is a no-op", () => {
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+		socket.accept();
+		const newer = { ...state, currentQuestionId: null, updatedAt: "2026-11-17T10:02:00.000Z" };
+
+		socket.fire("session:state", newer);
+		socket.fire("session:state", state);
+		socket.fire("session:state", { ...newer });
+
+		expect(h.onState).toHaveBeenCalledTimes(1);
+		expect(h.onState).toHaveBeenCalledWith(newer);
+	});
+
+	test("compares updatedAt as instants, not as strings", () => {
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+		socket.accept();
+
+		socket.fire("session:state", { ...state, updatedAt: "2026-11-17T10:01:00.5Z" });
+		// Later as an instant, though it sorts first as a string.
+		socket.fire("session:state", { ...state, currentQuestionId: null, updatedAt: "2026-11-17T10:01:00.900Z" });
+
+		expect(h.onState).toHaveBeenCalledTimes(2);
+	});
+
+	test("an ack older than a push already passed on is dropped", () => {
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+		socket.accept();
+		const pushed = { ...state, currentQuestionId: null, updatedAt: "2026-11-17T10:02:00.000Z" };
+
+		socket.fire("session:state", pushed);
+		socket.ack(null, { ok: true, state });
+
+		expect(h.onState).toHaveBeenCalledTimes(1);
+		expect(h.onState).toHaveBeenLastCalledWith(pushed);
+	});
+
 	test("a dropped connection is reported, and on reconnect it rewatches and asks for a refresh", () => {
 		const h = handlers();
 		watchSession(SESSION_ID, h);

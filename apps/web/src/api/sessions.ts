@@ -48,3 +48,13 @@ export async function endSession(sessionId: string): Promise<Session> {
 	const response = await axios.post(`${sessionUrl(sessionId)}/end`, {}, JSON_REQUEST);
 	return sessionResponseSchema.parse(response.data).session;
 }
+
+/**
+ * Whether a session or state stamped `updatedAt` is newer than one stamped
+ * `than` (null: nothing held yet). Every change moves `updatedAt` forward, so
+ * a client keeps the newest and drops anything older; an equal stamp is the
+ * same change again. Compared as instants: the strings need not sort.
+ */
+export function isNewer(updatedAt: string, than: string | null): boolean {
+	return than === null || Date.parse(updatedAt) > Date.parse(than);
+}

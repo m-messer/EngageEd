@@ -8,7 +8,8 @@
  *
  * `watchSession` follows one session: it watches it on every connect
  * (rooms are lost when the connection drops), passes on the state the watch
- * acks with and every `session:state` push, and says when the connection
+ * acks with and every `session:state` push (only ever a newer state than
+ * the last one passed on), and says when the connection
  * drops and when it comes back, so the caller can refetch what it missed.
  */
 
@@ -19,6 +20,7 @@ import {
 	sessionStateSchema,
 	watchSessionAckSchema,
 } from "@engageed/shared";
+import { isNewer } from "@/api/sessions";
 import { io, type Socket } from "socket.io-client";
 
 export type SessionSocket = Socket<SessionServerToClientEvents, SessionClientToServerEvents>;
@@ -50,6 +52,14 @@ export function watchSession(sessionId: string, handlers: SessionWatchHandlers):
 	const socket = createSessionSocket();
 	let stopped = false;
 	let connectedBefore = false;
+	/** The updatedAt of the newest state passed on: acks and pushes can arrive out of order. */
+	let newest: string | null = null;
+
+	function passOn(state: SessionState) {
+		if (!isNewer(state.updatedAt, newest)) return;
+		newest = state.updatedAt;
+		handlers.onState(state);
+	}
 
 	function watch() {
 		socket.timeout(WATCH_ACK_TIMEOUT_MS).emit("session:watch", { sessionId }, (error: Error | null, reply: unknown) => {
@@ -58,7 +68,7 @@ export function watchSession(sessionId: string, handlers: SessionWatchHandlers):
 			if (!ack?.success) {
 				handlers.onError(WATCH_FAILED_MESSAGE);
 			} else if (ack.data.ok) {
-				handlers.onState(ack.data.state);
+				passOn(ack.data.state);
 			} else {
 				handlers.onError(ack.data.error);
 			}
@@ -86,7 +96,7 @@ export function watchSession(sessionId: string, handlers: SessionWatchHandlers):
 
 	socket.on("session:state", (pushed) => {
 		const parsed = sessionStateSchema.safeParse(pushed);
-		if (parsed.success && parsed.data.sessionId === sessionId) handlers.onState(parsed.data);
+		if (parsed.success && parsed.data.sessionId === sessionId) passOn(parsed.data);
 	});
 
 	socket.connect();
