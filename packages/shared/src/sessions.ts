@@ -1,0 +1,142 @@
+import { z } from "zod";
+
+/**
+ * Live sessions: an instructor runs one of their collections, opening one
+ * question at a time. The REST routes below change a session; Socket.IO
+ * tells everyone watching it what changed (see `SessionServerToClientEvents`).
+ */
+
+/**
+ * The letters and digits a join code is made of: upper case, without 0, 1,
+ * I, L and O, which are easy to misread on a projector or mistype on a phone.
+ */
+export const JOIN_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+export const JOIN_CODE_LENGTH = 6;
+
+const JOIN_CODE_PATTERN = new RegExp(`^[${JOIN_CODE_ALPHABET}]{${JOIN_CODE_LENGTH}}$`);
+
+/**
+ * A join code as a student types it. Surrounding spaces and letter case do
+ * not matter: it comes out trimmed and upper case, as codes are stored.
+ */
+export const joinCodeSchema = z
+	.string({ error: "You must enter the join code." })
+	.trim()
+	.toUpperCase()
+	.min(1, "You must enter the join code.")
+	.regex(JOIN_CODE_PATTERN, `A join code is ${JOIN_CODE_LENGTH} letters and digits.`);
+
+/**
+ * A session is live from the moment it starts until its instructor ends it.
+ * Ended is final. (The database's `draft` status is never produced.)
+ */
+export const sessionStatusSchema = z.enum(["live", "ended"]);
+
+export type SessionStatus = z.infer<typeof sessionStatusSchema>;
+
+/** A session as its instructor sees it. Timestamps are ISO 8601 strings. */
+export const sessionSchema = z.object({
+	id: z.uuid(),
+	collectionId: z.uuid(),
+	/** The collection's title now, not when the session started. */
+	collectionTitle: z.string(),
+	joinCode: z.string().regex(JOIN_CODE_PATTERN),
+	status: sessionStatusSchema,
+	/** The question students can answer now; null between questions and once ended. */
+	currentQuestionId: z.uuid().nullable(),
+	startedAt: z.iso.datetime(),
+	endedAt: z.iso.datetime().nullable(),
+});
+
+export type Session = z.infer<typeof sessionSchema>;
+
+/**
+ * `POST /api/collections/:collectionId/sessions` request body: `{}`. Starts a
+ * session of the collection, 201 with the new session; if the collection
+ * already has a live session, 200 with that one instead, so a collection has
+ * at most one live session. A collection with no questions answers 409.
+ */
+export const startSessionRequestSchema = z.object({}).strict();
+
+export type StartSessionRequest = z.infer<typeof startSessionRequestSchema>;
+
+/**
+ * `PUT /api/sessions/:sessionId/current-question` request body. A question id
+ * of the session's collection opens that question, closing whichever was open;
+ * null closes the open question. An ended session answers 409.
+ */
+export const setCurrentQuestionRequestSchema = z.object({
+	questionId: z
+		.uuid({ error: "The question id must be a valid UUID or null." })
+		.transform((id) => id.toLowerCase())
+		.nullable(),
+});
+
+export type SetCurrentQuestionRequest = z.infer<typeof setCurrentQuestionRequestSchema>;
+
+/**
+ * `POST /api/sessions/:sessionId/end` request body: `{}`. Ends the session and
+ * closes its open question. Ending an ended session changes nothing.
+ */
+export const endSessionRequestSchema = z.object({}).strict();
+
+export type EndSessionRequest = z.infer<typeof endSessionRequestSchema>;
+
+/**
+ * The body of starting a session (201 or 200) and the 200 body of
+ * `GET /api/sessions/:sessionId`, setting the current question and ending.
+ */
+export const sessionResponseSchema = z.object({
+	session: sessionSchema,
+});
+
+export type SessionResponse = z.infer<typeof sessionResponseSchema>;
+
+/**
+ * What everyone watching a session is told after every change, and in reply
+ * to watching it. It names no instructor and carries nothing a student must
+ * not see, because students will watch the same room.
+ */
+export const sessionStateSchema = z.object({
+	sessionId: z.uuid(),
+	status: sessionStatusSchema,
+	currentQuestionId: z.uuid().nullable(),
+});
+
+export type SessionState = z.infer<typeof sessionStateSchema>;
+
+/** The payload of the `session:watch` event. */
+export const watchSessionRequestSchema = z.object({
+	sessionId: z.uuid(),
+});
+
+export type WatchSessionRequest = z.infer<typeof watchSessionRequestSchema>;
+
+/**
+ * The acknowledgement of `session:watch`: the session's state now, or a
+ * sentence safe to show. "Not yours" and "does not exist" get the same error.
+ */
+export const watchSessionAckSchema = z.discriminatedUnion("ok", [
+	z.object({ ok: z.literal(true), state: sessionStateSchema }),
+	z.object({ ok: z.literal(false), error: z.string().min(1) }),
+]);
+
+export type WatchSessionAck = z.infer<typeof watchSessionAckSchema>;
+
+/**
+ * Socket.IO events the server sends, for `Socket<SessionServerToClientEvents, ...>`.
+ * `session:state` goes to everyone watching the session, from whichever API
+ * replica made the change.
+ */
+export interface SessionServerToClientEvents {
+	"session:state": (state: SessionState) => void;
+}
+
+/**
+ * Socket.IO events a client sends. `session:watch` joins the session's room;
+ * an instructor may watch only their own sessions. Validate the payload with
+ * `watchSessionRequestSchema`: the types are not checked on the wire.
+ */
+export interface SessionClientToServerEvents {
+	"session:watch": (request: WatchSessionRequest, ack: (result: WatchSessionAck) => void) => void;
+}
