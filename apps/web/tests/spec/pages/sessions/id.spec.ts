@@ -43,6 +43,7 @@ function sessionOf(overrides: Record<string, unknown> = {}) {
 		currentQuestionId: null,
 		startedAt: "2026-11-17T10:00:00.000Z",
 		endedAt: null,
+		updatedAt: "2026-11-17T10:00:00.000Z",
 		...overrides,
 	};
 }
@@ -142,7 +143,7 @@ describe("session page: states", () => {
 	});
 
 	test("an ended session does not open a live connection or show the join code", async () => {
-		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ status: "ended", endedAt: "2026-11-17T11:00:00.000Z" }) } });
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ status: "ended", endedAt: "2026-11-17T11:00:00.000Z", updatedAt: "2026-11-17T11:00:00.000Z" }) } });
 		await openPage();
 
 		expect(live.watches).toHaveLength(0);
@@ -153,13 +154,13 @@ describe("session page: states", () => {
 
 describe("session page: focus", () => {
 	test("Open moves focus to Close question, and Close question back to that question's Open", async () => {
-		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ currentQuestionId: q2.id }) } });
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ currentQuestionId: q2.id, updatedAt: "2026-11-17T10:01:00.000Z" }) } });
 		await openPage();
 
 		await click(`open-question-${q2.id}`);
 		expect(activeId()).toBe("close-question");
 
-		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: sessionOf() } });
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ updatedAt: "2026-11-17T10:02:00.000Z" }) } });
 		await click("close-question");
 		expect(activeId()).toBe(`open-question-${q2.id}`);
 	});
@@ -173,7 +174,7 @@ describe("session page: focus", () => {
 		expect(byId<HTMLButtonElement>(`open-question-${q2.id}`).disabled).toBe(true);
 		expect(byId<HTMLButtonElement>("end-session").disabled).toBe(true);
 
-		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id }) } });
+		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, updatedAt: "2026-11-17T10:01:00.000Z" }) } });
 		await settle();
 		expect(byId<HTMLButtonElement>(`open-question-${q2.id}`).disabled).toBe(false);
 	});
@@ -191,7 +192,7 @@ describe("session page: focus", () => {
 	});
 
 	test("after ending, focus goes to the heading and the ending is announced", async () => {
-		mockedAxios.post.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ status: "ended", endedAt: "2026-11-17T11:00:00.000Z" }) } });
+		mockedAxios.post.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ status: "ended", endedAt: "2026-11-17T11:00:00.000Z", updatedAt: "2026-11-17T11:00:00.000Z" }) } });
 		await openPage();
 
 		await click("end-session");
@@ -217,7 +218,7 @@ describe("session page: focus", () => {
 		await openPage();
 		byId(`open-question-${q1.id}`).focus();
 
-		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id });
+		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:01:00.000Z" });
 		await settle();
 
 		expect(activeId()).toBe("session-questions-heading");
@@ -250,12 +251,12 @@ describe("session page: live updates", () => {
 		await openPage();
 		const { handlers } = lastWatch();
 
-		handlers.onState({ sessionId: OTHER_SESSION_ID, status: "live", currentQuestionId: q1.id });
+		handlers.onState({ sessionId: OTHER_SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:01:00.000Z" });
 		await settle();
 		expect(text()).not.toContain("Open now");
 
-		handlers.onState({ sessionId: SESSION_ID, status: "ended", currentQuestionId: null });
-		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id });
+		handlers.onState({ sessionId: SESSION_ID, status: "ended", currentQuestionId: null, updatedAt: "2026-11-17T10:02:00.000Z" });
+		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:03:00.000Z" });
 		await settle();
 		expect(text()).toContain("This session has ended.");
 		expect(document.getElementById("end-session")).toBeNull();
@@ -286,8 +287,8 @@ describe("session page: live updates", () => {
 		sessionReply = () => pending.promise;
 
 		handlers.onReconnect();
-		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q2.id });
-		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, collectionTitle: "Renamed" }) } });
+		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q2.id, updatedAt: "2026-11-17T10:05:00.000Z" });
+		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, collectionTitle: "Renamed", updatedAt: "2026-11-17T10:04:00.000Z" }) } });
 		await settle();
 
 		expect(byId("close-question").closest("li")?.textContent).toContain(q2.prompt);
@@ -308,7 +309,7 @@ describe("session page: live updates", () => {
 	test("a 409 on opening refetches, so an end made elsewhere removes the controls", async () => {
 		mockedAxios.put.mockRejectedValueOnce(httpError(409, { error: "This session has ended." }));
 		await openPage();
-		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ status: "ended", endedAt: "2026-11-17T11:00:00.000Z" }) } });
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ status: "ended", endedAt: "2026-11-17T11:00:00.000Z", updatedAt: "2026-11-17T11:00:00.000Z" }) } });
 
 		await click(`open-question-${q1.id}`);
 

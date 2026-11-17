@@ -65,7 +65,7 @@ const { watchSession, WATCH_FAILED_MESSAGE, LIVE_UPDATES_UNAVAILABLE_MESSAGE } =
 const SESSION_ID = "5d9c1b2e-7a3f-4e61-9b0c-2f4a6d8e1c35";
 const OTHER_ID = "6e0d2c3f-8b4a-4f72-8c1d-3a5b7e9f2d46";
 const QUESTION_ID = "00000000-0000-4000-8000-000000000001";
-const state = { sessionId: SESSION_ID, status: "live", currentQuestionId: QUESTION_ID };
+const state = { sessionId: SESSION_ID, status: "live", currentQuestionId: QUESTION_ID, updatedAt: "2026-11-17T10:01:00.000Z" };
 
 function handlers() {
 	return { onState: vi.fn(), onConnectionChange: vi.fn(), onReconnect: vi.fn(), onError: vi.fn() };
