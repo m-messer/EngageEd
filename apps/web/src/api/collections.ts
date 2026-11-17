@@ -55,7 +55,8 @@ export async function updateCollection(id: string, body: UpdateCollectionRequest
 /**
  * `DELETE /api/collections/:id`. Sends an empty JSON body so the request
  * carries `Content-Type: application/json`, which the API requires.
- * Rejects with a 409 when the collection has sessions.
+ * Its ended sessions and their responses are deleted with it. Rejects with a
+ * 409 when it has a live session.
  */
 export async function deleteCollection(id: string): Promise<void> {
 	await axios.delete(collectionUrl(id), { ...JSON_REQUEST, data: {} });

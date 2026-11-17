@@ -460,14 +460,14 @@ describe("EducatorHome collections: delete", () => {
 		mockedAxios.get.mockResolvedValueOnce(listResponse([week3, week2]));
 	});
 
-	test("the confirmation names the collection and warns that its questions go too", async () => {
+	test("the confirmation names the collection and warns that its questions and past sessions go too", async () => {
 		await mountPage();
 		await click(`delete-${week3.id}`);
 
 		const dialog = openDialog("delete-collection-heading");
 		expect(dialog).not.toBeNull();
 		expect(byId("delete-collection-heading").textContent).toContain("Delete “Week 3 quiz”?");
-		expect(dialog?.textContent).toContain("all of its questions will be deleted");
+		expect(dialog?.textContent).toContain("all of its questions and its past sessions with their responses will be deleted");
 		expect(mockedAxios.delete).not.toHaveBeenCalled();
 	});
 

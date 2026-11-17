@@ -311,7 +311,7 @@ const isPopulated = computed(() => !loading.value && !loadError.value && collect
           Delete “{{ deleting?.title }}”?
         </v-card-title>
         <v-card-text>
-          This collection and all of its questions will be deleted. This cannot be undone.
+          This collection, all of its questions and its past sessions with their responses will be deleted. This cannot be undone.
         </v-card-text>
         <v-card-actions class="flex-wrap justify-end">
           <v-btn id="delete-collection-cancel" @click="cancelDelete">Cancel</v-btn>
