@@ -1,0 +1,59 @@
+import { z } from "zod";
+import { hasBidiControls, hasControlCharacters, hasVisibleCharacter } from "../text.js";
+
+export const QUESTION_PROMPT_MAX_LENGTH = 2000;
+/** The most questions one collection may hold. */
+export const MAX_QUESTIONS_PER_COLLECTION = 200;
+
+/** Control characters other than the line break, which a prompt may contain. */
+function hasControlCharactersExceptNewline(text: string): boolean {
+	return hasControlCharacters(text.replaceAll("\n", ""));
+}
+
+/** Free text that may span several lines. Windows and old Mac line endings become "\n". */
+export function multilineText(messages: { required: string; tooLong: string }, maxLength: number) {
+	return z
+		.string({ error: messages.required })
+		.transform((text) => text.replace(/\r\n?/g, "\n").trim())
+		.pipe(
+			z
+				.string()
+				.min(1, messages.required)
+				.max(maxLength, messages.tooLong)
+				.refine((text) => !hasControlCharactersExceptNewline(text), "The text cannot contain control characters.")
+				.refine((text) => !hasBidiControls(text), "The text cannot contain text-direction control characters.")
+				.refine(hasVisibleCharacter, messages.required),
+		);
+}
+
+export const questionPromptSchema = multilineText(
+	{
+		required: "You must enter the question.",
+		tooLong: `The question must be at most ${QUESTION_PROMPT_MAX_LENGTH} characters long.`,
+	},
+	QUESTION_PROMPT_MAX_LENGTH,
+);
+
+/**
+ * The fields every stored question has, whatever its type. A question type's
+ * own module adds `type` and `content` to these.
+ */
+export const questionBaseShape = {
+	id: z.uuid(),
+	collectionId: z.uuid(),
+	/** Zero-based place in the collection; positions are contiguous. */
+	position: z.number().int().min(0),
+	prompt: z.string(),
+	/**
+	 * True once any student has answered it in any session. An answered
+	 * question can still be reordered, but not edited or deleted.
+	 */
+	hasResponses: z.boolean(),
+	createdAt: z.iso.datetime(),
+	updatedAt: z.iso.datetime(),
+} as const;
+
+/** The fields an instructor sends for a question of any type; the type's module adds `type` and `content`. */
+export const questionInputBaseShape = {
+	prompt: questionPromptSchema,
+} as const;
