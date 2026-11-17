@@ -312,7 +312,9 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 		expect(await query("select 1 from collections where title = 'Smuggled'")).toEqual([]);
 	});
 
-	it("AC9: deleting removes the questions; a session (any status) makes it 409 and keeps collection and questions", async () => {
+	// F6 rule 14 replaced "a collection with any session cannot be deleted":
+	// only a session that has not ended (live, or the never-produced draft) keeps it.
+	it("AC9: deleting removes the questions and ended sessions; a session that has not ended makes it 409 and keeps collection and questions", async () => {
 		const ada = await signIn(one, oidc, "Ada");
 		const plain = strictCollectionResponse.parse((await create(one, { title: "Plain" }, ada.cookie).expect(201)).body).collection;
 		await addQuestions(plain.id, 3);
@@ -321,7 +323,16 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 		expect(await row(plain.id)).toBeUndefined();
 		expect(await questionCount(plain.id)).toBe(0);
 
-		for (const status of ["draft", "live", "ended"]) {
+		const ended = strictCollectionResponse.parse((await create(one, { title: "Used ended" }, ada.cookie).expect(201)).body).collection;
+		await addQuestions(ended.id, 2);
+		await addSession(ada.id, ended.id, "ended");
+		await addSession(ada.id, ended.id, "ended");
+		await remove(two, ended.id, ada.cookie).expect(204);
+		expect(await row(ended.id)).toBeUndefined();
+		expect(await questionCount(ended.id)).toBe(0);
+		expect(await query("select 1 from sessions where collection_id = $1", [ended.id])).toEqual([]);
+
+		for (const status of ["draft", "live"]) {
 			const used = strictCollectionResponse.parse((await create(one, { title: `Used ${status}` }, ada.cookie).expect(201)).body).collection;
 			await addQuestions(used.id, 2);
 			await addSession(ada.id, used.id, status);

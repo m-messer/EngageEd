@@ -544,7 +544,7 @@ describe("AC15: renaming and deleting", () => {
 
 	test("a 409 keeps the row and shows the server's message in an alert", async () => {
 		const { axios } = await boot("/EducatorHome");
-		const message = "This collection has sessions and cannot be deleted.";
+		const message = "End the live session before deleting this collection.";
 		axios.delete.mockRejectedValueOnce(httpError(409, { error: message }, `${COLLECTIONS}/${week3.id}`));
 
 		await press(/delete.*Week 3 quiz/i, rowFor("Week 3 quiz"));

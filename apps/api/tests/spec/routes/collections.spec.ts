@@ -292,7 +292,7 @@ describe("DELETE /api/collections/:id", () => {
 		await request(app).get(`/api/collections/${created.id}`).set("Cookie", ada.cookie).expect(404);
 	});
 
-	it("answers 409 and keeps the collection when a session references it", async () => {
+	it("answers 409 and keeps the collection while it has a live session", async () => {
 		const { app, ada, collections } = await setup();
 		const created = await create(app, ada, "Used");
 		collections.addSession(created.id);
