@@ -72,16 +72,14 @@ server.listen(config.port, () => {
 	console.log(`Server running at http://localhost:${config.port}`);
 });
 
+// Socket.IO first (its clients would hold the http server open), then the
+// server and the services: see createShutdown.
 const shutdown = createShutdown({
 	server,
+	realtime,
 	closeServices: () =>
 		Promise.allSettled([postgres.close(), redisProbe.close(), authRedis.quit()]),
 });
 
-// Socket.IO first, or its clients would hold the http server open; then the
-// server and the services. realtime.close() is bounded and never rejects.
-const onSignal = (signal: NodeJS.Signals) => {
-	void realtime.close().then(() => shutdown(signal));
-};
-process.on("SIGTERM", onSignal);
-process.on("SIGINT", onSignal);
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);

@@ -135,4 +135,40 @@ describe("createShutdown", () => {
 
 		expect(await exitCode).toBe(0);
 	}, 5000);
+
+	it("closes Socket.IO first, and only then stops the http server and closes the services", async () => {
+		const port = await startServer();
+		const order: string[] = [];
+		let realtimeClosed: () => void = () => undefined;
+		let exited: (code: number) => void = () => undefined;
+		const exitCode = new Promise<number>((resolve) => (exited = resolve));
+		const closeServer = vi.spyOn(server!, "close");
+		const shutdown = createShutdown({
+			server: server!,
+			realtime: {
+				close: () => {
+					order.push("realtime");
+					return new Promise<void>((resolve) => (realtimeClosed = resolve));
+				},
+			},
+			closeServices: async () => {
+				order.push("services");
+			},
+			exit: (code) => exited(code),
+			log: () => undefined,
+		});
+
+		shutdown("SIGTERM");
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		// The server still answers while Socket.IO is closing.
+		expect(order).toEqual(["realtime"]);
+		expect(closeServer).not.toHaveBeenCalled();
+		expect(await body(await get(port, "/"))).toBe("ok");
+
+		realtimeClosed();
+		expect(await exitCode).toBe(0);
+		expect(order).toEqual(["realtime", "services"]);
+		expect(closeServer).toHaveBeenCalledTimes(1);
+	});
 });
