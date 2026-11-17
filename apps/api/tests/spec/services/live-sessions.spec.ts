@@ -176,6 +176,35 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			await expect(store.start(ada, id)).rejects.toBeInstanceOf(CollectionHasNoQuestionsError);
 		});
 
+		it("starts a new session when the live one it collided with ends before it can be read", async () => {
+			const { id } = await collection(ada);
+			const { session: first } = await createLiveSessionStore(postgres.db).start(ada, id);
+			// The start's first statement is its insert, which collides with the
+			// live session; that session ends straight after, before the start reads it.
+			let statements = 0;
+			const db = new Proxy(postgres.db, {
+				get(target, property, receiver) {
+					if (property !== "execute") {
+						return Reflect.get(target, property, receiver);
+					}
+					return async (statement: Parameters<typeof target.execute>[0]) => {
+						const result = await target.execute(statement);
+						if (++statements === 1) {
+							await query("update sessions set status = 'ended', ended_at = now() where id = $1", [first.id]);
+						}
+						return result;
+					};
+				},
+			});
+
+			const { session, created } = await createLiveSessionStore(db).start(ada, id);
+
+			expect(created).toBe(true);
+			expect(session.id).not.toBe(first.id);
+			expect(session.status).toBe("live");
+			expect(statements).toBeGreaterThan(3);
+		});
+
 		it("throws CollectionNotFoundError when the collection is deleted while the start waits on it", async () => {
 			const store = createLiveSessionStore(postgres.db);
 			const { id } = await collection(ada);
@@ -208,6 +237,30 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			expect((await store.setCurrentQuestion(ada, session.id, q1)).currentQuestionId).toBe(q1);
 			await store.end(ada, session.id);
 			await expect(store.setCurrentQuestion(ada, session.id, null)).rejects.toBeInstanceOf(SessionEndedError);
+		});
+	});
+
+	describe("setCurrentQuestion racing a question delete", () => {
+		it("throws QuestionNotFoundError when the question is deleted while the update waits on it, and changes nothing", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id, questions: [q1] } = await collection(ada);
+			const { session } = await store.start(ada, id);
+			const deleting = await postgres.db.$client.connect();
+			try {
+				await deleting.query("begin");
+				await deleting.query("delete from questions where id = $1", [q1]);
+				const opening = store.setCurrentQuestion(ada, session.id, q1);
+				// Let the update reach the question row the delete holds.
+				await new Promise((resolve) => setTimeout(resolve, 200));
+				await deleting.query("commit");
+
+				await expect(opening).rejects.toBeInstanceOf(QuestionNotFoundError);
+				expect(await query("select current_question_id from sessions where id = $1", [session.id])).toEqual([
+					{ current_question_id: null },
+				]);
+			} finally {
+				deleting.release();
+			}
 		});
 	});
 
