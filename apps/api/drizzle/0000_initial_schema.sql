@@ -61,13 +61,17 @@ CREATE TABLE "sessions" (
 --> statement-breakpoint
 CREATE TABLE "users" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"oidc_issuer" text NOT NULL,
+	"oidc_subject" text NOT NULL,
 	"email" text NOT NULL,
-	"password_hash" text NOT NULL,
 	"display_name" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "users_oidc_issuer_oidc_subject_unique" UNIQUE("oidc_issuer","oidc_subject"),
 	CONSTRAINT "users_email_length" CHECK (char_length("users"."email") between 1 and 320),
-	CONSTRAINT "users_display_name_length" CHECK (char_length("users"."display_name") between 1 and 80)
+	CONSTRAINT "users_display_name_length" CHECK (char_length("users"."display_name") between 1 and 80),
+	CONSTRAINT "users_oidc_issuer_length" CHECK (char_length("users"."oidc_issuer") between 1 and 2048),
+	CONSTRAINT "users_oidc_subject_length" CHECK (char_length("users"."oidc_subject") between 1 and 255)
 );
 --> statement-breakpoint
 ALTER TABLE "collections" ADD CONSTRAINT "collections_owner_id_users_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

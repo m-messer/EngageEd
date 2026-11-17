@@ -13,7 +13,7 @@ export const instructor = {
 };
 
 /** What axios rejects with when the server answers with an error status. */
-export function httpError(status: number, data: unknown = undefined, url = "/api/auth/login") {
+export function httpError(status: number, data: unknown = undefined, url = "/api/auth/me") {
     return Object.assign(new Error(`Request failed with status code ${status}`), {
         isAxiosError: true,
         config: { url },
@@ -22,7 +22,7 @@ export function httpError(status: number, data: unknown = undefined, url = "/api
 }
 
 /** What axios rejects with when no response arrives at all. */
-export function networkError(url = "/api/auth/login") {
+export function networkError(url = "/api/auth/me") {
     return Object.assign(new Error("Network Error"), {
         isAxiosError: true,
         code: "ERR_NETWORK",

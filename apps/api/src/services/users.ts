@@ -6,32 +6,34 @@ import { users } from "../db/schema";
 import { DependencyUnavailableError } from "./errors";
 import { isPostgresUnavailable } from "./postgres";
 
-/** An account with its password hash. Only the auth service ever sees one. */
-export type UserCredentials = AuthUser & { passwordHash: string };
-
-export type NewUserAccount = {
+/** Who the identity provider says signed in, already validated by the auth service. */
+export type Identity = {
+	issuer: string;
+	subject: string;
 	/** Already normalised (trimmed, lower-cased) by `emailSchema`. */
 	email: string;
 	displayName: string;
-	passwordHash: string;
 };
 
-/** Another account already has this email, in any letter case. */
-export class EmailTakenError extends Error {
+/**
+ * The email already belongs to an instructor with another (issuer, subject).
+ * Accounts are never linked by email: the sign-in is refused.
+ */
+export class EmailConflictError extends Error {
 	constructor() {
-		super("email already in use");
-		this.name = "EmailTakenError";
+		super("email belongs to another identity");
+		this.name = "EmailConflictError";
 	}
 }
 
 export type UserStore = {
-	/** Throws `EmailTakenError` if the email is taken, decided by the unique index. */
-	create(account: NewUserAccount): Promise<AuthUser>;
-	/** Case-insensitive. */
-	findCredentialsByEmail(email: string): Promise<UserCredentials | undefined>;
+	/**
+	 * Creates the instructor for this identity, or refreshes their email and
+	 * display name if they exist, in one statement. Throws
+	 * `EmailConflictError` if another identity has the email.
+	 */
+	upsertFromIdentity(identity: Identity): Promise<AuthUser>;
 	findById(id: string): Promise<AuthUser | undefined>;
-	/** Replaces the stored hash, for example with one made with newer parameters. */
-	updatePasswordHash(id: string, passwordHash: string): Promise<void>;
 };
 
 const UNIQUE_VIOLATION = "23505";
@@ -64,8 +66,8 @@ function queryFailure(operation: string, error: unknown): Error {
 
 /**
  * A replacement for a failed query's error that is safe to log. Drizzle's
- * wrapper lists the query parameters, which include the password hash and
- * the email, and Postgres's `detail` can repeat the whole row. This keeps the
+ * wrapper lists the query parameters, which include the email and the
+ * identity provider's subject, and Postgres's `detail` can repeat the whole row. This keeps the
  * operation, the SQLSTATE or socket error code, the constraint name and the
  * driver's own message, which names neither parameters nor row values.
  */
@@ -86,30 +88,30 @@ const publicColumns = {
 
 export function createUserStore(db: NodePgDatabase<typeof schema>): UserStore {
 	return {
-		async create(account) {
+		async upsertFromIdentity({ issuer, subject, email, displayName }) {
 			try {
-				const [created] = await db.insert(users).values(account).returning(publicColumns);
-				return created;
+				const [user] = await db
+					.insert(users)
+					.values({ oidcIssuer: issuer, oidcSubject: subject, email, displayName })
+					.onConflictDoUpdate({
+						target: [users.oidcIssuer, users.oidcSubject],
+						set: {
+							email: sql`excluded.email`,
+							displayName: sql`excluded.display_name`,
+							// $onUpdate does not run for ON CONFLICT DO UPDATE. Once
+							// db/timestamps.ts exists this becomes touchUpdatedAt(users).
+							updatedAt: sql`greatest(now(), ${users.updatedAt} + interval '1 millisecond')`,
+						},
+					})
+					.returning(publicColumns);
+				return user;
 			} catch (error) {
 				const { code, constraint } = driverError(error);
+				// Raised by the insert and by the update alike.
 				if (code === UNIQUE_VIOLATION && constraint === EMAIL_UNIQUE_INDEX) {
-					throw new EmailTakenError();
+					throw new EmailConflictError();
 				}
-				throw queryFailure("insert", error);
-			}
-		},
-
-		async findCredentialsByEmail(email) {
-			try {
-				const [found] = await db
-					.select({ ...publicColumns, passwordHash: users.passwordHash })
-					.from(users)
-					// Matches the expression of users_email_lower_unique, so the index is used.
-					.where(sql`lower(${users.email}) = lower(${email})`)
-					.limit(1);
-				return found;
-			} catch (error) {
-				throw queryFailure("lookup by email", error);
+				throw queryFailure("upsert", error);
 			}
 		},
 
@@ -123,14 +125,6 @@ export function createUserStore(db: NodePgDatabase<typeof schema>): UserStore {
 					return undefined;
 				}
 				throw queryFailure("lookup by id", error);
-			}
-		},
-
-		async updatePasswordHash(id, passwordHash) {
-			try {
-				await db.update(users).set({ passwordHash }).where(eq(users.id, id));
-			} catch (error) {
-				throw queryFailure("update password hash", error);
 			}
 		},
 	};

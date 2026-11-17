@@ -113,9 +113,9 @@ describe("auth store", () => {
 
 	test("clearUser can leave a notice", () => {
 		setUser(instructor);
-		clearUser("Your session has ended. Please log in again.");
+		clearUser("Your session has ended. Please sign in again.");
 
 		expect(useAuth().user.value).toBeNull();
-		expect(useAuth().notice.value).toBe("Your session has ended. Please log in again.");
+		expect(useAuth().notice.value).toBe("Your session has ended. Please sign in again.");
 	});
 });

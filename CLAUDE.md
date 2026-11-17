@@ -1,13 +1,13 @@
 # EngageEd
 
-Open-source (AGPL-3.0-or-later) live classroom engagement tool. Instructors author question collections and run live sessions; students join by link or QR code with a display name only and answer on their phones.
+Open-source (AGPL-3.0-or-later) live classroom engagement tool. Instructors sign in with their institution's single sign-on, author question collections and run live sessions; students join by link or QR code with a display name only and answer on their phones.
 
 ## Stack
 
 TypeScript end to end. The reasons are in `docs/adr/`.
 
 - **web**: Vue 3 (`<script setup lang="ts">`) + Vuetify, Vite, file-based routing (`unplugin-vue-router`), axios.
-- **api**: Express 5 + Socket.IO (Redis adapter), zod validation, Drizzle ORM on Postgres 16.
+- **api**: Express 5 + Socket.IO (Redis adapter), zod validation, Drizzle ORM on Postgres 16, openid-client for OpenID Connect sign-in.
 - **worker**: BullMQ consumers on Valkey (Redis-compatible).
 - **shared**: zod schemas and types for questions, responses and socket events.
 - Tests: Vitest everywhere, supertest for the API, Vue Test Utils for components, Playwright for end-to-end.
@@ -21,7 +21,7 @@ apps/web/          Vue app
 apps/api/          Express + Socket.IO; Drizzle schema in src/db/schema.ts, generated migrations in drizzle/
 apps/worker/       BullMQ consumers (@engageed/worker)
 packages/shared/   zod schemas, types, question-type registry (@engageed/shared)
-deploy/compose/    docker-compose.yml: dev stack and single-box install
+deploy/compose/    docker-compose.yml: dev stack and single-box install; keycloak/realm.json: the dev identity provider's realm
 docs/adr/          decision records
 e2e/               Playwright tests (planned)
 ```
@@ -36,12 +36,12 @@ Run from the repo root.
 - `npm run build` — build every workspace
 - `npm run <script> -w @engageed/api` (or `@engageed/web`, `@engageed/shared`) — one workspace
 - `docker build -f apps/api/Containerfile .` — images build from the repo root (also `apps/web`, `apps/worker`)
-- `docker compose -f deploy/compose/docker-compose.yml up --build -d` — web (8080), api (3000), worker, Postgres (5432) and Valkey (6379); a one-shot `migrate` service applies the migrations before the API starts. Add `down -v` to stop it and drop the data
+- `docker compose -f deploy/compose/docker-compose.yml --profile dev-idp up --build -d` — web (8080), api (3000), worker, Postgres (5432), Valkey (6379) and, with the `dev-idp` profile (or `COMPOSE_PROFILES=dev-idp`), a dev Keycloak identity provider `idp` (8180; instructors alice@example.org / alice-dev-only and bob@example.org / bob-dev-only). Without the profile there is nothing to sign in with unless `OIDC_*` points at a real provider; leave it off in production. A one-shot `migrate` service applies the migrations before the API starts. Add `down -v` (with the same `--profile`) to stop it and drop the data
 - `npm run db:generate` — write a new migration to `apps/api/drizzle/` after changing `apps/api/src/db/schema.ts`
 - `npm run db:migrate` — apply pending migrations to `DATABASE_URL` (default: the compose Postgres on localhost)
 - `npm run test:integration` — the database and probe tests against live Postgres and Valkey, failing instead of skipping when either is unreachable
 
-Host ports and database credentials are overridable (`WEB_PORT`, `API_PORT`, `POSTGRES_PORT`, `VALKEY_PORT`, `POSTGRES_PASSWORD`, ...): see `deploy/compose/.env.example`. For two API replicas give a port range: `API_PORT=3000-3001 docker compose -f deploy/compose/docker-compose.yml up -d --scale api=2`.
+Host ports, database credentials and the identity provider are overridable (`WEB_PORT`, `API_PORT`, `POSTGRES_PORT`, `VALKEY_PORT`, `IDP_PORT`, `POSTGRES_PASSWORD`, `OIDC_*`, ...): see `deploy/compose/.env.example`, which also shows how to point sign-in at Entra ID. For two API replicas give a port range: `API_PORT=3000-3001 docker compose -f deploy/compose/docker-compose.yml up -d --scale api=2`.
 
 `npm test` needs no services. The migration test in `apps/api/tests/spec/db/` creates and drops throwaway databases, so it only uses `TEST_DATABASE_URL` when that is set, or else `DATABASE_URL` (then the compose default) when that points at localhost, 127.0.0.1 or ::1; with no such server answering it is skipped. The live probe tests in `apps/api/tests/spec/services/` use the same Postgres and `TEST_REDIS_URL` (default `REDIS_URL`, then the compose default). `npm run test:integration` sets `REQUIRE_TEST_SERVICES=1`, which turns every skip into a failure.
 
@@ -52,16 +52,17 @@ The apps import `@engageed/shared` from its `dist/`, so rebuild it (`npm run bui
 - The zod schemas in `packages/shared` are the API contract. Change the schema first, then the handler and the form. Never redeclare a request or response type in an app.
 - Route handlers validate, authorise and delegate. Business logic and database access live in service modules that tests can call directly.
 - Every route that touches instructor data checks ownership. A test must prove instructor A cannot read or change instructor B's data.
+- Instructors sign in by OpenID Connect single sign-on only (ADR-007): there are no local accounts, passwords or registration. `GET /api/auth/login` starts the authorization code flow with PKCE, `GET /api/auth/callback` finishes it and creates or refreshes the user by (`oidc_issuer`, `oidc_subject`); accounts are never linked by email. Who may sign in is decided at the identity provider.
 - Students never sign in. They hold a signed anonymous participant token scoped to one session.
 - Everything under `/api` is private by default. `createApp` mounts, ahead of every API router, a JSON Content-Type check for every method but GET/HEAD/OPTIONS (415) and a guard that signs the request in (401) unless it is one of `PUBLIC_API_ROUTES` in `apps/api/src/middleware/auth.ts`. Add a feature's router through `createApp({ routers: [{ path: "/api/<feature>", router }] })`, never with `app.use` ahead of the guard; `tests/spec/app.routes.spec.ts` walks the router stack and fails otherwise. Wrap handlers in `instructorHandler` for a typed `req.instructor` (`id`, `email`, `displayName`) and scope every query by `req.instructor.id`. Making a route public means editing `PUBLIC_API_ROUTES` and the test's allow-list.
 - That Content-Type check and `SameSite=Lax` are the CSRF defence, so never enable CORS. The web app must send a JSON body, even `{}`, on POST, PUT, PATCH and DELETE.
 - Sessions are opaque ids in Valkey (only their SHA-256 is stored), with a sliding idle TTL under an absolute cap; there is no JWT and no server secret.
 - Expected failures in a handler: `throw new ApiError(status, message, headers?)`. A Valkey or Postgres outage in a service: throw `DependencyUnavailableError` (503; `isPostgresUnavailable` classifies driver errors). The error handler logs through `describeErrorForLog`, which never prints queries, parameters or Postgres `detail`; still do not log raw errors yourself.
-- The API's port is published on 127.0.0.1 only: with `TRUST_PROXY` set, a direct caller could pick the address the login rate limit counts against.
+- The API's port is published on 127.0.0.1 only: with `TRUST_PROXY` set, a direct caller could pick the address the sign-in-start rate limit (`GET /api/auth/login`) counts against.
 - Valkey connections that serve requests use `createRequestRedisConnection` (bounded command timeout), not the queue-forever default.
 - Question types are a discriminated union on `type`. Adding a type must not require edits outside its own schema, editor component and response handler.
 - Student-facing views are phone-first (360px wide) and must meet WCAG 2.2 AA: labelled controls, keyboard operable, visible focus, no information by colour alone.
-- Errors go to the client as JSON `{ error: string }` with a proper status code. Never return 200 with an error body.
+- Errors go to the client as JSON `{ error: string }` with a proper status code. Never return 200 with an error body. The one exception is the sign-in navigation: `GET /api/auth/login` and `GET /api/auth/callback` are browser page loads, so they fail by redirecting to `/?signInError=<code>` (codes and messages in `signInErrorSchema` / `SIGN_IN_ERROR_MESSAGES`), never with a JSON body and never with the identity provider's error text. Too many sign-in starts redirect to `/?signInError=rate_limited` with `Retry-After`; failures after the callback has matched its sign-in also carry `&returnTo=<path>`.
 - No secrets in the repo. Configuration comes from environment variables, with defaults that work under the compose stack.
 - Match the formatting of the file you are editing. Tests live in `tests/spec/` mirroring `src/`.
 - Migrations are generated by drizzle-kit from the schema, never written or edited by hand, and an applied migration is never changed. A new workspace must be added to the `package.json` COPY lines of every Containerfile.

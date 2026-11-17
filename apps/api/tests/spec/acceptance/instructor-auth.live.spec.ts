@@ -1,18 +1,25 @@
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import request, { type Response } from "supertest";
+import request from "supertest";
 import type { Express } from "express";
 import type { Redis } from "ioredis";
-import { errorResponseSchema } from "@engageed/shared";
 import { createApp } from "../../../src/app";
-import type { RateLimitConfig } from "../../../src/config";
 import { createAuthService } from "../../../src/services/auth";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
 import { createRedisRateLimiter } from "../../../src/services/rate-limit";
 import { createRequestRedisConnection } from "../../../src/services/redis";
 import { createRedisSessionStore } from "../../../src/services/sessions";
+import { createRedisSignInFlowStore } from "../../../src/services/sign-in-flows";
 import { createUserStore } from "../../../src/services/users";
-import { DEFAULT_LIMITS, fastPasswords, TEST_COOKIE } from "../../support/auth";
+import {
+	callback,
+	createFakeOidc,
+	DEFAULT_LIMITS,
+	signIn,
+	startSignIn,
+	TEST_COOKIE,
+	type FakeIdentity,
+} from "../../support/auth";
 import {
 	createMigratedTestDatabase,
 	postgresAnswers,
@@ -22,9 +29,9 @@ import {
 	servicesRequired,
 } from "../../support/services";
 
-// Acceptance tests for F3 "Instructor sign-in" against real Postgres and
-// Valkey: a throwaway database and a key prefix of this run's own. Skipped
-// when the services do not answer, unless REQUIRE_TEST_SERVICES=1.
+// Acceptance tests for F3 "Instructor sign-in by single sign-on" against real
+// Postgres and Valkey: a throwaway database and a key prefix of this run's
+// own. Skipped when the services do not answer, unless REQUIRE_TEST_SERVICES=1.
 const resolved = resolveTestDatabaseUrl();
 const redisUrl = resolveTestRedisUrl();
 const reachable =
@@ -36,35 +43,20 @@ describe.runIf(servicesRequired && !reachable)("instructor auth acceptance (Post
 	});
 });
 
-const PASSWORD = "Correct-h0rse!";
-const unique = (label = "live") => `${label}-${randomBytes(4).toString("hex")}@example.org`;
-
-function issuedCookies(res: Response): string[] {
-	const header = res.headers["set-cookie"] as unknown;
-	const all = Array.isArray(header) ? (header as string[]) : [];
-	return all.filter((value) => !/=;|expires=thu, 01 jan 1970/i.test(value));
-}
-
-function sessionPair(res: Response): string {
-	const issued = issuedCookies(res);
-	expect(issued).toHaveLength(1);
-	return issued[0].split(";")[0];
-}
-
-function expectJsonError(res: Response, status: number) {
-	expect(res.status).toBe(status);
-	expect(res.type).toBe("application/json");
-	expect(errorResponseSchema.safeParse(res.body).success).toBe(true);
-}
+const person = (label = "live"): FakeIdentity => {
+	const id = `${label}-${randomBytes(4).toString("hex")}`;
+	return { subject: id, email: `${id}@example.org`, name: "Ada Lovelace" };
+};
 
 describe.skipIf(!reachable)("instructor auth acceptance against live Postgres and Valkey", () => {
 	const keyPrefix = `engageed:acceptance:${randomBytes(4).toString("hex")}:`;
+	const oidc = createFakeOidc();
 	let database: { url: string; drop: () => Promise<void> };
 	let postgres: Postgres;
 	const connections: Redis[] = [];
 
 	/** One API replica: its own Valkey connection, the shared database and Valkey. */
-	function replica(limits: Partial<RateLimitConfig> = {}): Express {
+	function replica(): Express {
 		const redis = createRequestRedisConnection(redisUrl, "acceptance");
 		connections.push(redis);
 		return createApp({
@@ -72,9 +64,10 @@ describe.skipIf(!reachable)("instructor auth acceptance against live Postgres an
 			auth: createAuthService({
 				users: createUserStore(postgres.db),
 				sessions: createRedisSessionStore(redis, { ttlSeconds: 60, keyPrefix }),
+				flows: createRedisSignInFlowStore(redis, { keyPrefix }),
+				oidc,
 				limiter: createRedisRateLimiter(redis),
-				passwords: fastPasswords(),
-				limits: { ...DEFAULT_LIMITS, registerMaxPerIp: 1000, ...limits },
+				limits: DEFAULT_LIMITS,
 				keyPrefix,
 			}),
 			cookie: TEST_COOKIE,
@@ -82,26 +75,12 @@ describe.skipIf(!reachable)("instructor auth acceptance against live Postgres an
 		});
 	}
 
-	const register = (app: Express, body: object) => request(app).post("/api/auth/register").send(body);
-	const login = (app: Express, body: object, cookie?: string) => {
-		const req = request(app).post("/api/auth/login");
-		if (cookie) req.set("Cookie", cookie);
-		return req.send(body);
-	};
-	const me = (app: Express, cookie?: string) => {
-		const req = request(app).get("/api/auth/me");
-		return cookie ? req.set("Cookie", cookie) : req;
-	};
-	const logout = (app: Express, cookie?: string) => {
-		const req = request(app).post("/api/auth/logout");
-		if (cookie) req.set("Cookie", cookie);
-		return req.send({});
-	};
-	const rowsFor = async (email: string) =>
+	const me = (app: Express, cookie: string) => request(app).get("/api/auth/me").set("Cookie", cookie);
+	const rowsFor = async (subject: string) =>
 		(
 			await postgres.db.$client.query(
-				"select id, email, display_name, password_hash, created_at from users where lower(email) = lower($1)",
-				[email.trim()],
+				"select id, oidc_issuer, oidc_subject, email, display_name from users where oidc_subject = $1",
+				[subject],
 			)
 		).rows;
 
@@ -120,130 +99,88 @@ describe.skipIf(!reachable)("instructor auth acceptance against live Postgres an
 		await database?.drop();
 	});
 
-	it("AC1/6/7: registers without signing in, logs in, reads /me, logs out on one replica and is refused on another", async () => {
+	it("AC1/2/7: creates the instructor, refreshes them, and a logout on one replica is honoured on another", async () => {
 		const [one, two] = [replica(), replica()];
-		const email = unique("flow");
+		const who = person();
 
-		const reg = await register(one, { email, displayName: "Grace", password: PASSWORD }).expect(201);
-		expect(issuedCookies(reg)).toEqual([]);
-		expect(reg.body).toEqual({ user: { id: expect.any(String), email, displayName: "Grace" } });
+		const first = await signIn(one, oidc, who);
+		expect(await rowsFor(who.subject)).toEqual([
+			expect.objectContaining({ id: first.id, email: who.email, display_name: "Ada Lovelace" }),
+		]);
+		const second = await signIn(two, oidc, { ...who, name: "Ada King" });
+		expect(second.id).toBe(first.id);
+		expect(await rowsFor(who.subject)).toEqual([expect.objectContaining({ display_name: "Ada King" })]);
 
-		const res = await login(two, { email, password: PASSWORD }).expect(200);
-		const cookie = sessionPair(res);
-		expect((await me(one, cookie).expect(200)).body).toEqual(reg.body);
-
-		await logout(one, cookie).expect(204);
-		expectJsonError(await me(two, cookie), 401);
-		expectJsonError(await me(one, cookie), 401);
-		await logout(two).expect(204);
+		await me(two, first.cookie).expect(200);
+		await request(one).post("/api/auth/logout").set("Cookie", first.cookie).send({}).expect(204);
+		await me(two, first.cookie).expect(401);
+		await me(one, second.cookie).expect(200);
 	});
 
-	it("AC2: refuses every case and whitespace variant of a registered email with 409, keeping one row", async () => {
+	it("AC3: a state is single-use across replicas", async () => {
+		const [one, two] = [replica(), replica()];
+		const { state, flowCookie } = await startSignIn(one);
+		const code = oidc.authorize(state ?? "", person());
+
+		const results = await Promise.all([
+			callback(one, { code, state: state ?? "" }, [flowCookie]),
+			callback(two, { code, state: state ?? "" }, [flowCookie]),
+		]);
+
+		const locations = results.map((res) => res.headers.location).sort();
+		expect(locations).toEqual(["/?signInError=failed", "/EducatorHome"]);
+	});
+
+	it("AC3: an email held by another identity is refused and nothing changes", async () => {
 		const app = replica();
-		const email = unique("dup");
-		await register(app, { email, displayName: "First", password: PASSWORD }).expect(201);
+		const owner = person();
+		await signIn(app, oidc, owner);
+		const { state, flowCookie } = await startSignIn(app);
+		const intruder = { subject: `intruder-${randomBytes(3).toString("hex")}`, email: String(owner.email).toUpperCase() };
+		const code = oidc.authorize(state ?? "", intruder);
 
-		for (const variant of [email.toUpperCase(), `  ${email}  `, ` ${email.toUpperCase()}\t`]) {
-			expectJsonError(await register(app, { email: variant, displayName: "Second", password: PASSWORD }), 409);
-		}
+		const res = await callback(app, { code, state: state ?? "" }, [flowCookie]);
 
-		const rows = await rowsFor(email);
-		expect(rows).toHaveLength(1);
-		expect(rows[0].display_name).toBe("First");
-		expect(rows[0].email).toBe(email);
+		expect(res.headers.location).toBe("/?signInError=email_conflict");
+		expect(await rowsFor(intruder.subject)).toEqual([]);
+		expect(await rowsFor(owner.subject)).toHaveLength(1);
+	});
+});
+
+describe.skipIf(!reachable)("instructor auth acceptance: the migrated schema", () => {
+	let database: { url: string; drop: () => Promise<void> };
+	let postgres: Postgres;
+
+	beforeAll(async () => {
+		database = await createMigratedTestDatabase(resolved.url ?? "");
+		postgres = createPostgres(database.url);
 	});
 
-	it("AC2: lets exactly one of a burst of duplicate registrations through, across replicas", async () => {
-		const apps = [replica(), replica(), replica()];
-		const email = unique("burst");
-		const results = await Promise.all(
-			Array.from({ length: 6 }, (_, i) =>
-				register(apps[i % 3], { email: i % 2 ? ` ${email.toUpperCase()} ` : email, displayName: `B${i}`, password: PASSWORD }),
-			),
+	afterAll(async () => {
+		await postgres?.close();
+		await database?.drop();
+	});
+
+	it("AC6: users has no password column, and identifies an instructor by issuer and subject", async () => {
+		const { rows } = await postgres.db.$client.query<{ column_name: string; is_nullable: string }>(
+			"select column_name, is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'users'",
 		);
-		expect(results.filter((r) => r.status === 201)).toHaveLength(1);
-		for (const r of results.filter((r) => r.status !== 201)) {
-			expectJsonError(r, 409);
-		}
-		expect(await rowsFor(email)).toHaveLength(1);
+		const columns = rows.map((row) => row.column_name);
+
+		expect(columns.filter((name) => /pass|hash|secret|salt/i.test(name))).toEqual([]);
+		expect(rows).toEqual(
+			expect.arrayContaining([
+				{ column_name: "oidc_issuer", is_nullable: "NO" },
+				{ column_name: "oidc_subject", is_nullable: "NO" },
+			]),
+		);
 	});
 
-	it("AC8: issues a fresh id per login and never adopts a planted one", async () => {
-		const app = replica();
-		const email = unique("fixation");
-		await register(app, { email, displayName: "F", password: PASSWORD }).expect(201);
-		const planted = `engageed_session=${randomBytes(32).toString("base64url")}`;
+	it("AC6: no table anywhere in the schema keeps a password", async () => {
+		const { rows } = await postgres.db.$client.query<{ table_name: string; column_name: string }>(
+			"select table_name, column_name from information_schema.columns where table_schema = 'public' and column_name ~* 'pass'",
+		);
 
-		const first = sessionPair(await login(app, { email, password: PASSWORD }, planted).expect(200));
-		const second = sessionPair(await login(app, { email, password: PASSWORD }, first).expect(200));
-
-		expect(first).not.toBe(planted);
-		expect(second).not.toBe(first);
-		expectJsonError(await me(app, planted), 401);
-		await me(app, second).expect(200);
-	});
-
-	it("AC9: 429 with Retry-After after repeated failures, correct password refused, other account unaffected, open again after the window", async () => {
-		const app = replica({ loginWindowSeconds: 2 });
-		const [victim, other] = [unique("locked"), unique("bystander")];
-		await register(app, { email: victim, displayName: "V", password: PASSWORD }).expect(201);
-		await register(app, { email: other, displayName: "O", password: PASSWORD }).expect(201);
-
-		let limited: Response | undefined;
-		for (let i = 0; i < 50 && !limited; i++) {
-			const res = await login(app, { email: victim, password: "Wrong-h0rse!" });
-			if (res.status === 429) limited = res;
-			else expectJsonError(res, 401);
-		}
-		expect(limited, "never refused with 429").toBeDefined();
-		expectJsonError(limited as Response, 429);
-		expect(Number((limited as Response).headers["retry-after"])).toBeGreaterThan(0);
-
-		const correct = await login(app, { email: victim, password: PASSWORD });
-		expectJsonError(correct, 429);
-		expect(Number(correct.headers["retry-after"])).toBeGreaterThan(0);
-		expect(issuedCookies(correct)).toEqual([]);
-
-		await login(app, { email: other, password: PASSWORD }).expect(200);
-
-		await new Promise((resolve) => setTimeout(resolve, 2600));
-		await login(app, { email: victim, password: PASSWORD }).expect(200);
-	}, 20_000);
-
-	it("AC11/12: extra fields cannot set id, password hash or created_at, and no hash is returned", async () => {
-		const app = replica();
-		const email = unique("extras");
-		const chosenId = "11111111-1111-4111-8111-111111111111";
-		const chosenHash = "$argon2id$v=19$m=1024,t=1,p=1$AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-
-		const res = await register(app, {
-			email,
-			displayName: "X",
-			password: PASSWORD,
-			id: chosenId,
-			passwordHash: chosenHash,
-			password_hash: chosenHash,
-			createdAt: "2000-01-01T00:00:00Z",
-			created_at: "2000-01-01T00:00:00Z",
-		});
-
-		expect([201, 400]).toContain(res.status);
-		const rows = await rowsFor(email);
-		if (res.status === 400) {
-			expect(rows).toHaveLength(0);
-			return;
-		}
-		expect(rows).toHaveLength(1);
-		expect(rows[0].id).not.toBe(chosenId);
-		expect(rows[0].password_hash).not.toBe(chosenHash);
-		expect(rows[0].password_hash).toMatch(/^\$argon2id\$/);
-		expect(new Date(rows[0].created_at).getFullYear()).toBeGreaterThan(2000);
-		for (const text of [res.text, JSON.stringify(res.headers)]) {
-			expect(text).not.toContain(rows[0].password_hash);
-			expect(text).not.toContain(PASSWORD);
-		}
-		const signed = await login(app, { email, password: PASSWORD }).expect(200);
-		expect(signed.text).not.toContain(rows[0].password_hash);
-		expect(signed.text).not.toMatch(/argon2|password/i);
+		expect(rows).toEqual([]);
 	});
 });

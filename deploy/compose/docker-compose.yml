@@ -1,6 +1,10 @@
 # EngageEd dev stack and single-box install. Run from the repository root:
 #
-#   docker compose -f deploy/compose/docker-compose.yml up --build
+#   docker compose -f deploy/compose/docker-compose.yml --profile dev-idp up --build
+#
+# --profile dev-idp (or COMPOSE_PROFILES=dev-idp) also starts `idp`, a
+# throwaway Keycloak that instructors sign in through in development. Leave
+# it off anywhere real and point the OIDC_* settings at your own provider.
 #
 # THE DEFAULTS ARE FOR DEVELOPMENT. They use well-known database credentials
 # and publish the web app (8080) on all interfaces over plain HTTP. Browsers
@@ -15,13 +19,19 @@
 #     cookie travels over plain HTTP too;
 #   - set TRUSTED_PROXIES to that TLS proxy's address (as the web container
 #     sees it) and TRUST_PROXY=2, so the API sees each browser's address
-#     rather than the proxy's. Without them every client shares one login
-#     rate-limit bucket. See .env.example.
+#     rather than the proxy's. Without them every client shares one sign-in
+#     rate-limit bucket. See .env.example;
+#   - leave the `dev-idp` profile off and point the OIDC_* settings at the
+#     institution's identity provider (for example Entra ID): set OIDC_ISSUER,
+#     set OIDC_DISCOVERY_URL to empty, and set OIDC_ALLOW_INSECURE_HTTP=false.
+#     The bundled `idp` realm and users are for development only. See
+#     .env.example.
 # The API trusts X-Forwarded-For from TRUST_PROXY hops, so anything that can
-# reach the API port directly can choose the address its login attempts are
+# reach the API port directly can choose the address its sign-in starts are
 # counted against. That is why the port is on loopback: keep it there, or do
 # not publish it at all.
-# Postgres and Valkey are only ever published on 127.0.0.1.
+# Postgres, Valkey and the dev identity provider are only ever published on
+# 127.0.0.1.
 #
 # Every setting has a default that works as it is. To change one, export the
 # variable or copy .env.example to .env in this directory.
@@ -77,11 +87,22 @@ services:
       # Empty means the API's default; see .env.example.
       SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-}
       SESSION_MAX_AGE_SECONDS: ${SESSION_MAX_AGE_SECONDS:-}
-      LOGIN_MAX_FAILURES: ${LOGIN_MAX_FAILURES:-}
-      LOGIN_MAX_FAILURES_PER_IP: ${LOGIN_MAX_FAILURES_PER_IP:-}
-      LOGIN_WINDOW_SECONDS: ${LOGIN_WINDOW_SECONDS:-}
-      REGISTER_MAX_PER_IP: ${REGISTER_MAX_PER_IP:-}
-      REGISTER_WINDOW_SECONDS: ${REGISTER_WINDOW_SECONDS:-}
+      SIGN_IN_MAX_PER_IP: ${SIGN_IN_MAX_PER_IP:-}
+      SIGN_IN_WINDOW_SECONDS: ${SIGN_IN_WINDOW_SECONDS:-}
+      # Single sign-on. The defaults use the dev `idp` service below (profile
+      # dev-idp): browsers reach it at localhost:IDP_PORT, which is also the
+      # issuer in its tokens, while the API fetches its metadata over the
+      # compose network at http://idp:8080, which is why plain HTTP off
+      # loopback is allowed by default here. For another provider set
+      # OIDC_ISSUER, set OIDC_DISCOVERY_URL to EMPTY (it then defaults to the
+      # issuer) and OIDC_ALLOW_INSECURE_HTTP=false; see .env.example.
+      OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:${IDP_PORT:-8180}/realms/engageed}
+      OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL-http://idp:8080/realms/engageed}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-engageed}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-http://localhost:${WEB_PORT:-8080}/api/auth/callback}
+      OIDC_SCOPES: ${OIDC_SCOPES:-}
+      OIDC_ALLOW_INSECURE_HTTP: ${OIDC_ALLOW_INSECURE_HTTP:-true}
     # On 127.0.0.1 only: see the header. For more than one replica give a
     # range with a port for each, for example API_PORT=3000-3001 with
     # --scale api=2.
@@ -94,6 +115,10 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      # Only when the dev-idp profile is on; otherwise the API starts without it.
+      idp:
+        condition: service_healthy
+        required: false
     # Process liveness only: /health itself answers 503 while Postgres or
     # Valkey is away, and the API recovers from that without a restart.
     healthcheck:
@@ -165,6 +190,41 @@ services:
       timeout: 3s
       retries: 10
       start_period: 5s
+    restart: unless-stopped
+
+  # DEVELOPMENT ONLY: a Keycloak identity provider with a throwaway realm
+  # (deploy/compose/keycloak/realm.json): a public client for EngageEd and two
+  # instructors, alice@example.org / alice-dev-only and bob@example.org /
+  # bob-dev-only. Those passwords and the admin login below are not secrets.
+  # Never import that realm anywhere real. Keycloak fills in
+  # ${ENGAGEED_REDIRECT_URI} in it from the environment below. Its data lives
+  # in the container, so recreating it re-imports the realm.
+  # Admin console: http://localhost:8180/admin (admin / admin).
+  idp:
+    profiles: ["dev-idp"]
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      # Browsers and the `iss` claim use this URL; KC_HOSTNAME_BACKCHANNEL_DYNAMIC
+      # lets the API use http://idp:8080 for the token endpoint all the same.
+      KC_HOSTNAME: http://localhost:${IDP_PORT:-8180}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${IDP_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${IDP_ADMIN_PASSWORD:-admin}
+      # Substituted into realm.json on import.
+      ENGAGEED_REDIRECT_URI: ${OIDC_REDIRECT_URI:-http://localhost:${WEB_PORT:-8080}/api/auth/callback}
+    volumes:
+      - ./keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
+    ports:
+      - "127.0.0.1:${IDP_PORT:-8180}:8080"
+    # The image has no curl or wget; bash's /dev/tcp asks the management port.
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
     restart: unless-stopped
 
 volumes:

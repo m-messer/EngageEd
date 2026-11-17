@@ -5,8 +5,6 @@ import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
 import Home from "../../../src/components/Home.vue";
 import Login from "../../../src/components/Login.vue";
-import Register from "../../../src/components/Register.vue";
-import {nextTick} from "vue";
 import axios from "axios";
 import {flushPromises} from "@vue/test-utils";
 import router from "../../../src/router";
@@ -37,137 +35,23 @@ beforeAll(() => {
 })
 
 
-describe('Login and Register Form Interaction Tests', () => {
+describe("Sign-in page", () => {
+	beforeEach(() => {
+		resetAuth();
+	});
 
-	test("login shown on default", () => {
+	test("shows the single sign-on link and no register option", () => {
 		const wrapper = mount(Home, {
-			props: {},
 			global: {
-				components: {
-					Login,
-					Register,
-				},
+				components: { Login },
 				plugins: [vuetify],
 			},
 		});
 
-		// Assert the rendered text of the component
 		expect(wrapper.find("#login").exists()).toBe(true);
-	});
-
-	test("register form shown on click", async () => {
-		const wrapper = mount(Home, {
-			props: {},
-			global: {
-				components: {
-					Login,
-					Register,
-				},
-				plugins: [vuetify],
-			},
-		});
-
-		expect(wrapper.find("#login").exists()).toBe(true)
-
-		await wrapper.findComponent('#register-btn').trigger('click')
-
-		expect(wrapper.find("#login").exists()).toBe(false)
-		expect(wrapper.find("#register").exists()).toBe(true)
-	});
-
-	test("login form shown on click", async () => {
-		const wrapper = mount(Home, {
-			props: {},
-			global: {
-				components: {
-					Login,
-					Register,
-				},
-				plugins: [vuetify],
-			},
-		});
-
-		await wrapper.findComponent('#register-btn').trigger('click')
-
-		expect(wrapper.find("#login").exists()).toBe(false)
-		expect(wrapper.find("#register").exists()).toBe(true)
-
-		await wrapper.findComponent('#login-btn').trigger('click')
-
-		expect(wrapper.find("#login").exists()).toBe(true)
-		expect(wrapper.find("#register").exists()).toBe(false)
-	});
-
-	test("login shown on register submit", async () => {
-		const wrapper = mount(Home, {
-			props: {},
-			global: {
-				components: {
-					Login,
-					Register,
-				},
-				plugins: [vuetify],
-			},
-		});
-
-		// @ts-ignore
-		axios.post.mockResolvedValueOnce({status: 201, data: {user: instructor}})
-
-		expect(wrapper.find("#login").exists()).toBe(true)
-
-		await wrapper.findComponent('#register-btn').trigger('click')
-		expect(wrapper.find("#login").exists()).toBe(false)
-		expect(wrapper.find("#register").exists()).toBe(true)
-
-		await wrapper.get("#display-name").setValue("Ada Lovelace");
-		await wrapper.get("#email").setValue("test@test.com");
-		await wrapper.get("#confirm-email").setValue("test@test.com");
-		await wrapper.get("#password").setValue("SomePassword1!");
-		await wrapper.get("#confirm-password").setValue("SomePassword1!");
-
-		await wrapper.findComponent('form').trigger('submit.prevent')
-		await flushPromises()
-
-		expect(wrapper.find("#register").exists()).toBe(false)
-		expect(wrapper.find("#login").exists()).toBe(true)
-	});
-
-	test("registered toast shown on register submit", async () => {
-		const wrapper = mount(Home, {
-			attachTo: document.body,
-			global: {
-				components: {
-					Login,
-					Register,
-				},
-				plugins: [vuetify],
-			},
-		});
-
-		// @ts-ignore
-		axios.post.mockResolvedValueOnce({status: 201, data: {user: instructor}})
-
-		expect(wrapper.find("#login").exists()).toBe(true)
-
-		await wrapper.findComponent('#register-btn').trigger('click')
-		expect(wrapper.find("#login").exists()).toBe(false)
-		expect(wrapper.find("#register").exists()).toBe(true)
-
-		await wrapper.get("#display-name").setValue("Ada Lovelace");
-		await wrapper.get("#email").setValue("test@test.com");
-		await wrapper.get("#confirm-email").setValue("test@test.com");
-		await wrapper.get("#password").setValue("SomePassword1!");
-		await wrapper.get("#confirm-password").setValue("SomePassword1!");
-
-		await wrapper.findComponent('form').trigger('submit.prevent')
-		await flushPromises()
-		await nextTick()
-
-		expect(wrapper.find("#register").exists()).toBe(false)
-		expect(wrapper.find("#login").exists()).toBe(true)
-		const toast = document.body.querySelector('.v-snackbar')
-		expect(toast).not.toBeNull()
-		expect(toast!.textContent).toBe("You have successfully registered, please login.")
+		expect(wrapper.get("#sign-in-link").text()).toBe("Sign in with your institution account");
+		expect(wrapper.text()).not.toMatch(/regist/i);
+		expect(wrapper.findAll("input")).toHaveLength(0);
 	});
 })
 
@@ -181,7 +65,6 @@ describe("Session check messages", () => {
 			global: {
 				components: {
 					Login,
-					Register,
 				},
 				plugins: [vuetify],
 			},
@@ -217,6 +100,23 @@ describe("Session check messages", () => {
 		replace.mockRestore();
 	});
 
+	test("retrying into a signed-in session carries on to returnTo", async () => {
+		// @ts-ignore
+		axios.get.mockRejectedValueOnce(networkError("/api/auth/me"));
+		await expect(loadCurrentUser()).rejects.toBeTruthy();
+		await router.replace({path: "/", query: {returnTo: "/EducatorHome?tab=sessions"}});
+
+		const wrapper = mountHome();
+		const replace = vi.spyOn(router, "replace").mockResolvedValue(undefined);
+		// @ts-ignore
+		axios.get.mockResolvedValueOnce({status: 200, data: {user: instructor}});
+		await wrapper.get("#session-check-retry").trigger("click");
+		await flushPromises();
+
+		expect(replace).toHaveBeenCalledWith("/EducatorHome?tab=sessions");
+		replace.mockRestore();
+	});
+
 	test("retrying while the API is still unreachable keeps the message up", async () => {
 		// @ts-ignore
 		axios.get.mockRejectedValueOnce(networkError("/api/auth/me"));
@@ -232,7 +132,7 @@ describe("Session check messages", () => {
 		expect(wrapper.html()).not.toContain("v-btn--loading");
 	});
 
-	test("retrying when signed out clears the message and leaves the login form", async () => {
+	test("retrying when signed out clears the message and leaves the sign-in link", async () => {
 		// @ts-ignore
 		axios.get.mockRejectedValueOnce(networkError("/api/auth/me"));
 		await expect(loadCurrentUser()).rejects.toBeTruthy();
@@ -244,7 +144,7 @@ describe("Session check messages", () => {
 		await flushPromises();
 
 		expect(wrapper.find("#session-check-error").exists()).toBe(false);
-		expect(wrapper.find("#login").exists()).toBe(true);
+		expect(wrapper.find("#sign-in-link").exists()).toBe(true);
 	});
 
 	test("shows a notice when the session ended", () => {

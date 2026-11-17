@@ -1,45 +1,49 @@
-import { randomBytes } from "node:crypto";
+import { createHash, createSign, generateKeyPairSync, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import request, { type Response } from "supertest";
 import type { Express } from "express";
-import { authUserResponseSchema, errorResponseSchema } from "@engageed/shared";
+import { authUserResponseSchema, errorResponseSchema, signInErrorSchema } from "@engageed/shared";
 import { createApp } from "../../../src/app";
-import { loadConfig } from "../../../src/config";
+import type { OidcConfig } from "../../../src/config";
+import { FLOW_COOKIE_NAME } from "../../../src/routes/auth";
 import { createAuthService } from "../../../src/services/auth";
+import { createOpenIdClient } from "../../../src/services/oidc";
 import { createRedisRateLimiter } from "../../../src/services/rate-limit";
 import { createRequestRedisConnection } from "../../../src/services/redis";
 import { createRedisSessionStore } from "../../../src/services/sessions";
+import { createRedisSignInFlowStore } from "../../../src/services/sign-in-flows";
 import {
+	callback,
+	createFakeOidc,
 	createMemoryRateLimiter,
+	createMemorySessionStore,
+	createMemorySignInFlowStore,
 	createMemoryUserStore,
 	createTestApp,
 	DEFAULT_LIMITS,
-	fastPasswords,
+	issuedCookie,
+	setCookies,
+	signIn,
+	startSignIn,
 	TEST_COOKIE,
+	type FakeIdentity,
 } from "../../support/auth";
 import { closedPort, silentServer } from "../../support/services";
 
-// Acceptance tests for F3 "Instructor sign-in", written from the acceptance
-// criteria. Each describe block names the criterion it checks. The app is the
-// real one over the in-memory stores in tests/support; the live variant runs
-// the same flows against Postgres and Valkey.
+// Acceptance tests for F3 "Instructor sign-in by single sign-on", from the
+// acceptance criteria. Each describe block names the criterion it checks.
+// The app is the real one over the in-memory stores and the fake identity
+// provider in tests/support; the live variant runs against Postgres and Valkey.
 
-const PASSWORD = "Correct-h0rse!";
-const unique = (label = "user") => `${label}-${randomBytes(4).toString("hex")}@example.org`;
-const person = (overrides: Partial<{ email: string; displayName: string; password: string }> = {}) => ({
-	email: unique(),
-	displayName: "Ada Lovelace",
-	password: PASSWORD,
-	...overrides,
-});
+const person = (label = "user"): FakeIdentity => {
+	const id = `${label}-${randomBytes(4).toString("hex")}`;
+	return { subject: id, email: `${id}@example.org`, name: "Ada Lovelace" };
+};
 
-const register = (app: Express, body: unknown) => request(app).post("/api/auth/register").send(body as object);
-const login = (app: Express, body: unknown, cookie?: string) => {
-	const req = request(app).post("/api/auth/login");
-	if (cookie) {
-		req.set("Cookie", cookie);
-	}
-	return req.send(body as object);
+const me = (app: Express, cookie?: string) => {
+	const req = request(app).get("/api/auth/me");
+	return cookie ? req.set("Cookie", cookie) : req;
 };
 const logout = (app: Express, cookie?: string) => {
 	const req = request(app).post("/api/auth/logout");
@@ -48,640 +52,269 @@ const logout = (app: Express, cookie?: string) => {
 	}
 	return req.send({});
 };
-const me = (app: Express, cookie?: string) => {
-	const req = request(app).get("/api/auth/me");
-	return cookie ? req.set("Cookie", cookie) : req;
-};
-
-function setCookieHeaders(res: Response): string[] {
-	const header = res.headers["set-cookie"] as unknown;
-	if (Array.isArray(header)) {
-		return header;
-	}
-	return typeof header === "string" ? [header] : [];
-}
 
 /** Set-Cookie headers that set a non-empty value (ignores clearing cookies). */
 function issuedCookies(res: Response): string[] {
-	return setCookieHeaders(res).filter((value) => {
+	return setCookies(res).filter((value) => {
 		const pair = value.split(";")[0];
-		const v = pair.slice(pair.indexOf("=") + 1);
-		return v !== "" && !/expires=thu, 01 jan 1970/i.test(value);
+		return pair.slice(pair.indexOf("=") + 1) !== "" && !/expires=thu, 01 jan 1970/i.test(value);
 	});
 }
 
-/** The `name=value` of the one session cookie a login set. */
-function sessionPair(res: Response): string {
-	const issued = issuedCookies(res);
-	expect(issued, `expected exactly one cookie in ${JSON.stringify(setCookieHeaders(res))}`).toHaveLength(1);
-	return issued[0].split(";")[0];
+/**
+ * A failed sign-in: 302 to `/?signInError=<code>`, plus `&returnTo=<path>`
+ * when the failure came after the callback matched its sign-in (pass the
+ * path that sign-in started with).
+ */
+function expectSignInError(res: Response, code: string, returnTo?: string) {
+	expect(signInErrorSchema.safeParse(code).success).toBe(true);
+	expect(res.status).toBe(302);
+	const query = new URLSearchParams({ signInError: code, ...(returnTo === undefined ? {} : { returnTo }) });
+	expect(res.headers.location).toBe(`/?${query.toString()}`);
+	expect(issuedCookies(res).filter((value) => value.includes("session"))).toEqual([]);
 }
 
-function cookieAttributes(header: string): Map<string, string> {
-	const [, ...attributes] = header.split(";").map((part) => part.trim());
-	return new Map(
-		attributes.map((attribute) => {
-			const [key, ...rest] = attribute.split("=");
-			return [key.toLowerCase(), rest.join("=")];
-		}),
-	);
-}
+describe("AC1: the first sign-in creates the instructor and lands on the return path", () => {
+	it("redirects to returnTo with a session cookie, and /me returns { user: { id, email, displayName } }", async () => {
+		const { app, oidc, users } = createTestApp();
+		const who = person();
 
-function expectJsonError(res: Response, status?: number) {
-	if (status !== undefined) {
-		expect(res.status).toBe(status);
-	}
-	expect(res.status).toBeGreaterThanOrEqual(400);
-	expect(res.type).toBe("application/json");
-	expect(res.text).not.toMatch(/<html|<!doctype|<pre>/i);
-	expect(errorResponseSchema.safeParse(res.body).success, `body ${res.text}`).toBe(true);
-}
+		const { res, cookie, id } = await signIn(app, oidc, who, { returnTo: "/EducatorHome" });
 
-async function registered(app: Express, overrides: Parameters<typeof person>[0] = {}) {
-	const body = person(overrides);
-	const res = await register(app, body).expect(201);
-	return { ...body, user: res.body.user as { id: string; email: string; displayName: string } };
-}
+		expect(res.headers.location).toBe("/EducatorHome");
+		const body = authUserResponseSchema.parse((await me(app, cookie).expect(200)).body);
+		expect(body.user).toEqual({ id, email: who.email, displayName: "Ada Lovelace" });
+		expect(users.all()).toHaveLength(1);
+	});
 
-async function signIn(app: Express, who: { email: string; password: string }) {
-	const res = await login(app, { email: who.email, password: who.password }).expect(200);
-	return sessionPair(res);
-}
-
-describe("AC1: register creates the account without signing in", () => {
-	it("answers 201 { user: { id, email, displayName } }, sets no cookie, and /me stays 401", async () => {
+	it("does not set a session cookie when sign-in only starts", async () => {
 		const { app } = createTestApp();
-		const body = person({ email: unique("ac1") });
 
-		const res = await register(app, body);
+		const { res } = await startSignIn(app);
 
-		expect(res.status).toBe(201);
-		expect(authUserResponseSchema.strict().parse(res.body)).toEqual({
-			user: { id: expect.any(String), email: body.email, displayName: body.displayName },
+		expect(issuedCookies(res).filter((value) => value.includes("session"))).toEqual([]);
+	});
+});
+
+describe("AC2: later sign-ins refresh email and name and keep the instructor", () => {
+	it("keeps the id and updates the profile from the provider", async () => {
+		const { app, oidc, users } = createTestApp();
+		const who = person();
+		const first = await signIn(app, oidc, who);
+
+		const second = await signIn(app, oidc, { ...who, email: `NEW.${who.email as string}`, name: "Ada King" });
+
+		expect(second.id).toBe(first.id);
+		expect((await me(app, second.cookie).expect(200)).body.user).toEqual({
+			id: first.id,
+			email: `new.${who.email as string}`,
+			displayName: "Ada King",
 		});
-		expect(Object.keys(res.body.user).sort()).toEqual(["displayName", "email", "id"]);
-		expect(issuedCookies(res)).toEqual([]);
+		expect(users.all()).toHaveLength(1);
+	});
 
-		const cookies = setCookieHeaders(res).map((value) => value.split(";")[0]).join("; ");
-		expectJsonError(await me(app, cookies || undefined), 401);
+	it("falls back to the email's local part when the provider sends no usable name", async () => {
+		const { app, oidc } = createTestApp();
+		const who = { ...person("noname"), name: undefined };
+
+		const { cookie } = await signIn(app, oidc, who);
+
+		expect((await me(app, cookie).expect(200)).body.user.displayName).toBe(who.subject);
 	});
 });
 
-describe("AC2: an email can only be registered once", () => {
-	it.each([
-		["upper case", (email: string) => email.toUpperCase()],
-		["mixed case", (email: string) => email[0].toUpperCase() + email.slice(1)],
-		["surrounding spaces", (email: string) => `  ${email}  `],
-		["spaces and case", (email: string) => ` \t${email.toUpperCase()} `],
-	])("answers 409 { error } for the same email with %s, leaving one account", async (_label, variant) => {
-		const { app, users } = createTestApp();
-		const first = await registered(app, { email: unique("ac2") });
+describe("AC3: every failed sign-in redirects to /?signInError=<code> with no session", () => {
+	it("replayed state", async () => {
+		const { app, oidc } = createTestApp();
+		const { state, flowCookie } = await startSignIn(app);
+		const code = oidc.authorize(state ?? "", person());
+		await callback(app, { code, state: state ?? "" }, [flowCookie]).expect(302);
 
-		const res = await register(app, person({ email: variant(first.email), displayName: "Impostor" }));
-
-		expectJsonError(res, 409);
-		expect(users.all()).toHaveLength(1);
-		expect(users.all()[0].displayName).toBe("Ada Lovelace");
+		expectSignInError(await callback(app, { code, state: state ?? "" }, [flowCookie]), "failed");
 	});
 
-	it("answers 409 to the exact same request sent twice (double submit)", async () => {
-		const { app, users } = createTestApp();
-		const body = person();
+	it("missing or wrong flow cookie", async () => {
+		const { app, oidc } = createTestApp();
+		for (const cookie of [undefined, `engageed_signin=${randomBytes(32).toString("base64url")}`]) {
+			const { state } = await startSignIn(app);
+			const code = oidc.authorize(state ?? "", person());
+			expectSignInError(await callback(app, { code, state: state ?? "" }, [cookie]), "failed");
+		}
+	});
 
-		const [a, b] = await Promise.all([register(app, body), register(app, body)]);
+	it("the instructor cancels at the provider", async () => {
+		const { app } = createTestApp();
+		const { state, flowCookie } = await startSignIn(app);
 
-		expect([a.status, b.status].sort()).toEqual([201, 409]);
+		const res = await callback(app, { error: "access_denied", error_description: "denied by user", state: state ?? "" }, [
+			flowCookie,
+		]);
+
+		expectSignInError(res, "cancelled");
+		expect(String(res.headers.location)).not.toContain("denied");
+	});
+
+	it("the provider shares no email", async () => {
+		const { app, oidc } = createTestApp();
+		const { state, flowCookie } = await startSignIn(app);
+		const code = oidc.authorize(state ?? "", { subject: "s", name: "No Email" });
+
+		expectSignInError(await callback(app, { code, state: state ?? "" }, [flowCookie]), "email_missing");
+	});
+
+	it("the email belongs to another identity (no linking)", async () => {
+		const { app, oidc, users } = createTestApp();
+		const owner = person();
+		await signIn(app, oidc, owner);
+		const { state, flowCookie } = await startSignIn(app);
+		const code = oidc.authorize(state ?? "", { subject: "another", email: owner.email });
+
+		expectSignInError(await callback(app, { code, state: state ?? "" }, [flowCookie]), "email_conflict");
 		expect(users.all()).toHaveLength(1);
 	});
-});
 
-describe("AC3: invalid input answers 400 { error: string }", () => {
-	const longPassword = `Aa1!${"x".repeat(125)}`; // 129 characters
-	const cases: Array<[string, unknown]> = [
-		["a malformed email (no @)", person({ email: "not-an-email" })],
-		["a malformed email (no domain)", person({ email: "ada@" })],
-		["a malformed email (spaces inside)", person({ email: "ada lovelace@example.org" })],
-		["an empty email", person({ email: "" })],
-		["a password of 7 characters", person({ password: "Aa1!aaa" })],
-		["a password without an upper-case letter", person({ password: "correct-h0rse!" })],
-		["a password without a lower-case letter", person({ password: "CORRECT-H0RSE!" })],
-		["a password without a digit", person({ password: "Correct-horse!" })],
-		["a password without a symbol", person({ password: "CorrectH0rse" })],
-		["a password of 129 characters", person({ password: longPassword })],
-		["an empty display name", person({ displayName: "" })],
-		["a whitespace-only display name", person({ displayName: "   " })],
-		["an 81-character display name", person({ displayName: "x".repeat(81) })],
-		["a missing email", { displayName: "Ada", password: PASSWORD }],
-		["a missing display name", { email: unique(), password: PASSWORD }],
-		["a missing password", { email: unique(), displayName: "Ada" }],
-		["an empty object", {}],
-		["a number where the email goes", { ...person(), email: 42 }],
-		["an array where the password goes", { ...person(), password: [PASSWORD] }],
-		["a JSON array body", [person()]],
-	];
+	it("the provider is unreachable", async () => {
+		const { app, oidc } = createTestApp();
+		oidc.outage = true;
 
-	it.each(cases)("register refuses %s", async (_label, body) => {
-		const { app, users } = createTestApp();
-		const res = await register(app, body);
-		expectJsonError(res, 400);
-		expect(typeof res.body.error).toBe("string");
+		expectSignInError((await startSignIn(app)).res, "unavailable");
+	});
+
+	it("the provider says the email is not verified (email_verified: false)", async () => {
+		const { app, oidc, users } = createTestApp();
+		const { state, flowCookie } = await startSignIn(app);
+		const code = oidc.authorize(state ?? "", { ...person(), emailVerified: false });
+
+		expectSignInError(await callback(app, { code, state: state ?? "" }, [flowCookie]), "email_missing");
 		expect(users.all()).toEqual([]);
 	});
 
 	it.each([
-		["a JSON string", '"hello"'],
-		["JSON null", "null"],
-		["a JSON number", "42"],
-		["malformed JSON", '{"email": '],
-		["an empty body", ""],
-	])("register refuses a non-object body: %s", async (_label, raw) => {
-		const { app, users } = createTestApp();
-		const res = await request(app).post("/api/auth/register").set("Content-Type", "application/json").send(raw);
-		expectJsonError(res, 400);
-		expect(users.all()).toEqual([]);
+		["server_error", "unavailable"],
+		["temporarily_unavailable", "unavailable"],
+		["invalid_scope", "failed"],
+		["unauthorized_client", "failed"],
+		["login_required", "failed"],
+	])("the provider answers error=%s: %s, without passing its text on", async (error, code) => {
+		const { app, oidc } = createTestApp();
+		const { state, flowCookie } = await startSignIn(app);
+
+		const res = await callback(
+			app,
+			{
+				error,
+				error_description: "Call 0800 EVIL or visit https://evil.example",
+				error_uri: "https://evil.example/help",
+				state: state ?? "",
+			},
+			[flowCookie],
+		);
+
+		expectSignInError(res, code);
+		expect(`${String(res.headers.location)} ${res.text}`).not.toMatch(/evil|0800/i);
+		expect(oidc.exchanges).toBe(0);
 	});
 
-	it.each<[string, unknown]>([
-		["a malformed email", { email: "nope", password: PASSWORD }],
-		["a missing password", { email: unique() }],
-		["an empty password", { email: unique(), password: "" }],
-		["a missing email", { password: PASSWORD }],
-		["a JSON array body", [{ email: unique(), password: PASSWORD }]],
-	])("login refuses %s with 400", async (_label, body) => {
-		const { app, sessions } = createTestApp();
-		const res = await login(app, body);
-		expectJsonError(res, 400);
-		expect(sessions.ids()).toEqual([]);
-	});
-
-	it("accepts the boundaries: 8- and 128-character passwords, an 80-character name, plus addressing", async () => {
+	it("a provider error on a state this browser did not start is still just failed", async () => {
 		const { app } = createTestApp();
-		await register(app, person({ password: "Aa1!aaaa" })).expect(201);
-		const longest = `Aa1!${"x".repeat(124)}`;
-		expect(longest).toHaveLength(128);
-		const who = await registered(app, { password: longest, displayName: "y".repeat(80), email: unique("k1234567+test") });
-		await signIn(app, who);
+		const { state } = await startSignIn(app);
+
+		expectSignInError(await callback(app, { error: "access_denied", state: state ?? "" }, []), "failed");
 	});
 });
 
-describe("AC4: login sets a hardened session cookie", () => {
-	it("answers 200 { user } and sets an HttpOnly, SameSite=Lax, Path=/ cookie", async () => {
-		const { app } = createTestApp();
-		const who = await registered(app);
+describe("AC4: signing in replaces any session the browser held", () => {
+	it("issues a fresh id and ends the old one", async () => {
+		const { app, oidc } = createTestApp();
+		const first = await signIn(app, oidc, person());
 
-		const res = await login(app, { email: who.email, password: PASSWORD });
+		const second = await signIn(app, oidc, person(), { cookie: first.cookie });
 
-		expect(res.status).toBe(200);
-		expect(authUserResponseSchema.parse(res.body)).toEqual({ user: who.user });
-		const [header] = issuedCookies(res);
-		const attributes = cookieAttributes(header);
-		expect(attributes.has("httponly")).toBe(true);
-		expect(attributes.get("samesite")?.toLowerCase()).toBe("lax");
-		expect(attributes.get("path")).toBe("/");
-		expect(attributes.has("domain")).toBe(false);
-		// The value is opaque: not the user id, the email or anything guessable.
-		const value = header.split(";")[0].split("=").slice(1).join("=");
-		expect(value).not.toContain(who.user.id);
-		expect(value.length).toBeGreaterThanOrEqual(22);
-	});
-
-	it("marks the cookie Secure when COOKIE_SECURE is on, and the secure cookie works for /me", async () => {
-		const config = loadConfig({ COOKIE_SECURE: "true" });
-		const { app } = createTestApp({ cookie: { secure: config.cookieSecure, maxAgeSeconds: config.sessionTtlSeconds } });
-		const who = await registered(app);
-
-		const res = await login(app, { email: who.email, password: PASSWORD }).expect(200);
-
-		const [header] = issuedCookies(res);
-		const attributes = cookieAttributes(header);
-		expect(attributes.has("secure")).toBe(true);
-		expect(attributes.has("httponly")).toBe(true);
-		expect(attributes.get("samesite")?.toLowerCase()).toBe("lax");
-		expect(attributes.get("path")).toBe("/");
-		const meRes = await me(app, header.split(";")[0]).expect(200);
-		expect(meRes.body).toEqual({ user: who.user });
-	});
-
-	it("does not mark the cookie Secure when COOKIE_SECURE is off", async () => {
-		const config = loadConfig({ COOKIE_SECURE: "false" });
-		const { app } = createTestApp({ cookie: { secure: config.cookieSecure, maxAgeSeconds: config.sessionTtlSeconds } });
-		const who = await registered(app);
-		const res = await login(app, { email: who.email, password: PASSWORD }).expect(200);
-		expect(cookieAttributes(issuedCookies(res)[0]).has("secure")).toBe(false);
-	});
-
-	it("accepts the email in a different case and with surrounding spaces", async () => {
-		const { app } = createTestApp();
-		const who = await registered(app);
-		await login(app, { email: ` ${who.email.toUpperCase()} `, password: PASSWORD }).expect(200);
+		expect(second.cookie).not.toBe(first.cookie);
+		await me(app, first.cookie).expect(401);
 	});
 });
 
-describe("AC5: wrong password and unknown email are indistinguishable", () => {
-	it("answers the same status, body and cookies for both", async () => {
-		const { app } = createTestApp();
-		const who = await registered(app);
-
-		const wrongPassword = await login(app, { email: who.email, password: "Wrong-h0rse!" });
-		const unknownEmail = await login(app, { email: unique("nobody"), password: "Wrong-h0rse!" });
-
-		expect(wrongPassword.status).toBe(unknownEmail.status);
-		expect(wrongPassword.status).toBeGreaterThanOrEqual(400);
-		expect(wrongPassword.status).toBeLessThan(500);
-		expect(wrongPassword.body).toEqual(unknownEmail.body);
-		expect(wrongPassword.text).toBe(unknownEmail.text);
-		expectJsonError(wrongPassword);
-		expect(issuedCookies(wrongPassword)).toEqual([]);
-		expect(issuedCookies(unknownEmail)).toEqual([]);
-	});
-
-	it("does not accept the password in a different case", async () => {
-		const { app } = createTestApp();
-		const who = await registered(app);
-		expectJsonError(await login(app, { email: who.email, password: PASSWORD.toUpperCase() }), 401);
-	});
-});
-
-describe("AC6: /me", () => {
-	it("returns the same user as login with the cookie", async () => {
-		const { app } = createTestApp();
-		const who = await registered(app);
-		const loginRes = await login(app, { email: who.email, password: PASSWORD }).expect(200);
-
-		const res = await me(app, sessionPair(loginRes));
-
-		expect(res.status).toBe(200);
-		expect(res.body).toEqual(loginRes.body);
-		expect(res.body).toEqual({ user: who.user });
-	});
-
+describe("AC5: the return path cannot leave the site", () => {
 	it.each([
-		["no cookie", undefined],
-		["a made-up short value", "engageed_session=abc"],
-		["a made-up well-formed value", `engageed_session=${randomBytes(32).toString("base64url")}`],
-		["an empty value", "engageed_session="],
-		["the user id as the value", "engageed_session=0f8fad5b-d9cb-469f-a165-70867728950e"],
-		["an unrelated cookie", "other=1"],
-	])("answers 401 { error } with %s", async (_label, cookie) => {
-		const { app } = createTestApp();
-		await registered(app);
-		expectJsonError(await me(app, cookie), 401);
+		"https://evil.example",
+		"//evil.example",
+		"/\\evil.example",
+		"javascript:alert(1)",
+		"JaVaScRiPt:alert(document.cookie)",
+		// Browsers strip tabs and line breaks from URLs, which would leave "//evil.example".
+		"/\t/evil.example",
+		"/\n/evil.example",
+		"\\\\evil.example",
+		"evil.example",
+	])("%j lands on /EducatorHome", async (returnTo) => {
+		const { app, oidc } = createTestApp();
+
+		const { res } = await signIn(app, oidc, person(), { returnTo });
+
+		expect(res.headers.location).toBe("/EducatorHome");
+	});
+});
+
+describe("AC6: there are no local accounts or passwords", () => {
+	it("has no register or password login route, even for a signed-in instructor", async () => {
+		const { app, oidc } = createTestApp();
+		const { cookie } = await signIn(app, oidc, person());
+
+		for (const path of ["/api/auth/register", "/api/auth/login"]) {
+			await request(app).post(path).set("Cookie", cookie).send({ email: "a@example.org", password: "x" }).expect(404);
+		}
 	});
 
-	it("keeps two instructors' sessions apart", async () => {
-		const { app } = createTestApp();
-		const a = await registered(app, { displayName: "A" });
-		const b = await registered(app, { displayName: "B" });
-		const [ca, cb] = [await signIn(app, a), await signIn(app, b)];
+	it("does not depend on a password hashing library", () => {
+		const manifest = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")) as Record<
+			string,
+			Record<string, string> | undefined
+		>;
+		const lock = JSON.parse(readFileSync(new URL("../../../../../package-lock.json", import.meta.url), "utf8")) as {
+			packages: Record<string, unknown>;
+		};
 
-		expect((await me(app, ca).expect(200)).body.user).toEqual(a.user);
-		expect((await me(app, cb).expect(200)).body.user).toEqual(b.user);
+		for (const field of ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]) {
+			expect(Object.keys(manifest[field] ?? {})).not.toEqual(expect.arrayContaining([expect.stringMatching(/argon|bcrypt|scrypt/)]));
+		}
+		expect(Object.keys(lock.packages).filter((path) => /(^|\/)node_modules\/(argon2|bcrypt)$/.test(path))).toEqual([]);
 	});
 });
 
 describe("AC7: logout ends the session on the server", () => {
-	it("answers 204 and the old cookie value no longer works", async () => {
-		const { app } = createTestApp();
-		const who = await registered(app);
-		const cookie = await signIn(app, who);
-		await me(app, cookie).expect(200);
+	it("answers 204 and the old cookie no longer works; another session of the same instructor does", async () => {
+		const { app, oidc } = createTestApp();
+		const who = person();
+		const laptop = await signIn(app, oidc, who);
+		const phone = await signIn(app, oidc, who);
 
-		const res = await logout(app, cookie);
+		await logout(app, laptop.cookie).expect(204);
 
-		expect(res.status).toBe(204);
-		expect(res.text).toBe("");
-		// Replay the value the client held before logout: the server must refuse it.
-		expectJsonError(await me(app, cookie), 401);
+		await me(app, laptop.cookie).expect(401);
+		await me(app, phone.cookie).expect(200);
 	});
 
-	it("ends only that session: another device's session for the same user still works", async () => {
+	it("answers 204 without a session", async () => {
 		const { app } = createTestApp();
-		const who = await registered(app);
-		const phone = await signIn(app, who);
-		const laptop = await signIn(app, who);
 
-		await logout(app, phone).expect(204);
-
-		expectJsonError(await me(app, phone), 401);
-		await me(app, laptop).expect(200);
-	});
-
-	it("answers 204 without a session, with a made-up session, and when repeated", async () => {
-		const { app } = createTestApp();
 		await logout(app).expect(204);
-		await logout(app, `engageed_session=${randomBytes(32).toString("base64url")}`).expect(204);
-
-		const who = await registered(app);
-		const cookie = await signIn(app, who);
-		await logout(app, cookie).expect(204);
-		await logout(app, cookie).expect(204);
-	});
-
-	it("allows signing in again after logout", async () => {
-		const { app } = createTestApp();
-		const who = await registered(app);
-		await logout(app, await signIn(app, who)).expect(204);
-		await me(app, await signIn(app, who)).expect(200);
 	});
 });
 
-describe("AC8: session ids are fresh on every login (no fixation)", () => {
-	it("issues a different session id on each login", async () => {
-		const { app } = createTestApp();
-		const who = await registered(app);
+describe("AC8: two instructors' sessions stay apart", () => {
+	it("each cookie returns its own instructor", async () => {
+		const { app, oidc } = createTestApp();
+		const a = await signIn(app, oidc, person("a"));
+		const b = await signIn(app, oidc, person("b"));
 
-		const ids = new Set<string>();
-		for (let i = 0; i < 5; i++) {
-			ids.add(await signIn(app, who));
-		}
-
-		expect(ids.size).toBe(5);
-	});
-
-	it("never adopts a session id the client supplied before login", async () => {
-		const { app } = createTestApp();
-		const who = await registered(app);
-		const planted = randomBytes(32).toString("base64url");
-
-		const res = await login(app, { email: who.email, password: PASSWORD }, `engageed_session=${planted}`).expect(200);
-
-		const issued = sessionPair(res);
-		expect(issued.split("=").slice(1).join("=")).not.toBe(planted);
-		expectJsonError(await me(app, `engageed_session=${planted}`), 401);
-		await me(app, issued).expect(200);
-	});
-
-	it("replaces a valid session the client already held instead of reusing it", async () => {
-		const { app } = createTestApp();
-		const attacker = await registered(app, { displayName: "Attacker" });
-		const victim = await registered(app, { displayName: "Victim" });
-		const planted = await signIn(app, attacker);
-
-		const res = await login(app, { email: victim.email, password: PASSWORD }, planted).expect(200);
-
-		const issued = sessionPair(res);
-		expect(issued).not.toBe(planted);
-		// The planted id must not now identify the victim.
-		const plantedMe = await me(app, planted);
-		if (plantedMe.status === 200) {
-			expect(plantedMe.body.user.id).not.toBe(victim.user.id);
-		} else {
-			expectJsonError(plantedMe, 401);
-		}
-		expect((await me(app, issued).expect(200)).body.user).toEqual(victim.user);
+		expect((await me(app, a.cookie)).body.user.id).toBe(a.id);
+		expect((await me(app, b.cookie)).body.user.id).toBe(b.id);
+		expect(a.id).not.toBe(b.id);
 	});
 });
 
-describe("AC9: repeated failed logins are rate-limited", () => {
-	function clockedApp() {
-		let now = Date.parse("2026-11-16T09:00:00Z");
-		const limiter = createMemoryRateLimiter(() => now);
-		const { app } = createTestApp({ limiter });
-		return { app, advance: (ms: number) => void (now += ms) };
-	}
-
-	async function failUntilLimited(app: Express, email: string): Promise<Response> {
-		for (let attempt = 1; attempt <= 50; attempt++) {
-			const res = await login(app, { email, password: `Wrong-h0rse-${attempt}` });
-			if (res.status === 429) {
-				return res;
-			}
-			expectJsonError(res, 401);
-		}
-		throw new Error("50 failed logins were never refused with 429");
-	}
-
-	it("refuses with 429 and Retry-After once the limit is passed, then refuses the right password too", async () => {
-		const { app } = clockedApp();
-		const who = await registered(app);
-
-		const limited = await failUntilLimited(app, who.email);
-
-		expectJsonError(limited, 429);
-		const retryAfter = Number(limited.headers["retry-after"]);
-		expect(Number.isInteger(retryAfter)).toBe(true);
-		expect(retryAfter).toBeGreaterThan(0);
-
-		const correct = await login(app, { email: who.email, password: PASSWORD });
-		expectJsonError(correct, 429);
-		expect(Number(correct.headers["retry-after"])).toBeGreaterThan(0);
-		expect(issuedCookies(correct)).toEqual([]);
-	});
-
-	it("counts the email case-insensitively, so changing case does not reset the count", async () => {
-		const { app } = clockedApp();
-		const who = await registered(app);
-		await failUntilLimited(app, who.email);
-
-		expectJsonError(await login(app, { email: who.email.toUpperCase(), password: PASSWORD }), 429);
-		expectJsonError(await login(app, { email: ` ${who.email} `, password: PASSWORD }), 429);
-	});
-
-	it("lets the correct password in again once the window has ended", async () => {
-		const { app, advance } = clockedApp();
-		const who = await registered(app);
-		const limited = await failUntilLimited(app, who.email);
-		const retryAfter = Number(limited.headers["retry-after"]);
-
-		advance(Math.max(0, retryAfter - 2) * 1000);
-		expectJsonError(await login(app, { email: who.email, password: PASSWORD }), 429);
-
-		advance(3000);
-		await login(app, { email: who.email, password: PASSWORD }).expect(200);
-	});
-
-	it("does not lock a different account from the same address", async () => {
-		const { app } = clockedApp();
-		const victim = await registered(app);
-		const other = await registered(app, { displayName: "Other" });
-		await failUntilLimited(app, victim.email);
-
-		const res = await login(app, { email: other.email, password: PASSWORD });
-
-		expect(res.status).toBe(200);
-		expect(res.body.user).toEqual(other.user);
-	});
-
-	it("does not lock the same account from a different address behind a trusted proxy", async () => {
-		const { app } = createTestApp({ trustProxy: 1 });
-		const who = await registered(app);
-		for (let i = 0; i < 50; i++) {
-			const res = await login(app, { email: who.email, password: "Wrong-h0rse!" }).set("X-Forwarded-For", "203.0.113.7");
-			if (res.status === 429) break;
-		}
-		expect((await login(app, { email: who.email, password: PASSWORD }).set("X-Forwarded-For", "203.0.113.7")).status).toBe(429);
-
-		await login(app, { email: who.email, password: PASSWORD }).set("X-Forwarded-For", "198.51.100.9").expect(200);
-	});
-});
-
-describe("AC10: state-changing auth requests must be application/json", () => {
-	const nonJson: Array<[string, (req: request.Test, body: Record<string, string>) => request.Test]> = [
-		["form-encoded", (req, body) => req.type("form").send(body)],
-		["text/plain", (req, body) => req.set("Content-Type", "text/plain").send(JSON.stringify(body))],
-		["text/plain with a JSON-looking parameter", (req, body) => req.set("Content-Type", "text/plain; x=application/json").send(JSON.stringify(body))],
-		["multipart/form-data", (req, body) => Object.entries(body).reduce((r, [k, v]) => r.field(k, v), req)],
-		["no Content-Type", (req) => req],
-	];
-
-	it.each(nonJson)("register sent as %s is rejected and creates no account", async (_label, send) => {
-		const { app, users } = createTestApp();
-		const res = await send(request(app).post("/api/auth/register"), person());
-		expectJsonError(res);
-		expect(res.status).toBeLessThan(500);
-		expect(users.all()).toEqual([]);
-	});
-
-	it.each(nonJson)("login sent as %s is rejected and signs nobody in", async (_label, send) => {
-		const { app, sessions } = createTestApp();
-		const who = await registered(app);
-		const res = await send(request(app).post("/api/auth/login"), { email: who.email, password: PASSWORD });
-		expectJsonError(res);
-		expect(res.status).toBeLessThan(500);
-		expect(issuedCookies(res)).toEqual([]);
-		expect(sessions.ids()).toEqual([]);
-	});
-
-	it.each(nonJson)("logout sent as %s is rejected and leaves the session working", async (_label, send) => {
-		const { app } = createTestApp();
-		const who = await registered(app);
-		const cookie = await signIn(app, who);
-		const res = await send(request(app).post("/api/auth/logout").set("Cookie", cookie), {});
-		expectJsonError(res);
-		expect(res.status).toBeLessThan(500);
-		await me(app, cookie).expect(200);
-	});
-
-	it("does not count rejected non-JSON logins towards the rate limit", async () => {
-		const { app } = createTestApp();
-		const who = await registered(app);
-		for (let i = 0; i < 10; i++) {
-			await request(app).post("/api/auth/login").type("form").send({ email: who.email, password: "Wrong-h0rse!" });
-		}
-		await login(app, { email: who.email, password: PASSWORD }).expect(200);
-	});
-});
-
-describe("AC11: no secrets in responses, every error is JSON", () => {
-	const SECRET = "Unmistakable-S3cret!";
-	const hashPattern = /\$argon2|passwordHash|password_hash/i;
-
-	function expectNoSecret(res: Response) {
-		const headers = JSON.stringify(res.headers);
-		for (const text of [res.text ?? "", headers]) {
-			expect(text).not.toContain(SECRET);
-			expect(text).not.toMatch(hashPattern);
-		}
-	}
-
-	it("never echoes the password or a hash across a full flow, including failures", async () => {
-		const { app, users } = createTestApp();
-		const email = unique("secret");
-		const responses: Response[] = [];
-
-		responses.push(await register(app, { email, displayName: "S", password: SECRET }));
-		const storedHash = users.all()[0].passwordHash;
-		responses.push(await register(app, { email, displayName: "S", password: SECRET })); // 409
-		responses.push(await register(app, { email: unique(), displayName: "S", password: `${SECRET}${"x".repeat(120)}` })); // 400 too long
-		responses.push(await register(app, { email: "bad", displayName: "S", password: SECRET })); // 400
-		responses.push(await register(app, { email: unique(), displayName: "", password: SECRET })); // 400
-		responses.push(await login(app, { email, password: `${SECRET}-wrong` })); // 401
-		responses.push(await login(app, { email: unique(), password: SECRET })); // 401
-		responses.push(await login(app, { email, password: `${SECRET}${"y".repeat(130)}` })); // 400 too long
-		const ok = await login(app, { email, password: SECRET });
-		responses.push(ok);
-		const cookie = sessionPair(ok);
-		responses.push(await me(app, cookie));
-		responses.push(await logout(app, cookie));
-		responses.push(await me(app, cookie));
-		responses.push(
-			await request(app).post("/api/auth/login").type("form").send({ email, password: SECRET }),
-		);
-
-		for (const res of responses) {
-			expectNoSecret(res);
-			expect(res.text ?? "").not.toContain(storedHash);
-			if (res.status >= 400) {
-				expectJsonError(res);
-			}
-		}
-	});
-
-	it.each<[string, (app: Express) => request.Test]>([
-		["an unknown auth route", (app) => request(app).get("/api/auth/nope")],
-		["GET on the login route", (app) => request(app).get("/api/auth/login")],
-		["PUT on the register route", (app) => request(app).put("/api/auth/register").send({})],
-		["malformed JSON", (app) => request(app).post("/api/auth/login").set("Content-Type", "application/json").send("{oops")],
-		["an oversized body", (app) => request(app).post("/api/auth/register").send({ ...person(), pad: "x".repeat(2_000_000) })],
-		["an unsupported charset", (app) => request(app).post("/api/auth/login").set("Content-Type", "application/json; charset=utf-7").send("{}")],
-	])("answers %s with a JSON error, not HTML", async (_label, send) => {
-		const { app } = createTestApp();
-		const res = await send(app);
-		expectJsonError(res);
-		expect(res.status).toBeLessThan(500);
-	});
-});
-
-describe("AC12: unknown body fields cannot set columns", () => {
-	it("ignores id, passwordHash, createdAt and other extras on register", async () => {
-		const { app, users } = createTestApp();
-		const chosenId = "11111111-1111-4111-8111-111111111111";
-		const chosenHash = "$argon2id$v=19$m=1024,t=1,p=1$AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-		const body = {
-			...person(),
-			id: chosenId,
-			passwordHash: chosenHash,
-			password_hash: chosenHash,
-			createdAt: "2000-01-01T00:00:00Z",
-			role: "admin",
-			isAdmin: true,
-		};
-
-		const res = await register(app, body);
-
-		// Either rejected outright or accepted with the extras ignored.
-		if (res.status !== 201) {
-			expectJsonError(res, 400);
-			expect(users.all()).toEqual([]);
-			return;
-		}
-		expect(res.body.user.id).not.toBe(chosenId);
-		expect(Object.keys(res.body.user).sort()).toEqual(["displayName", "email", "id"]);
-		const [stored] = users.all();
-		expect(stored.id).not.toBe(chosenId);
-		expect(stored.passwordHash).not.toBe(chosenHash);
-		expect(Object.keys(stored).sort()).toEqual(["displayName", "email", "id", "passwordHash"]);
-		await login(app, { email: body.email, password: PASSWORD }).expect(200);
-	});
-
-	it("does not let extra fields on login change who is signed in", async () => {
-		const { app } = createTestApp();
-		const a = await registered(app, { displayName: "A" });
-		const b = await registered(app, { displayName: "B" });
-
-		const res = await login(app, { email: a.email, password: PASSWORD, id: b.user.id, userId: b.user.id });
-
-		if (res.status === 200) {
-			expect(res.body.user).toEqual(a.user);
-			expect((await me(app, sessionPair(res)).expect(200)).body.user).toEqual(a.user);
-		} else {
-			expectJsonError(res, 400);
-		}
-	});
-
-	it("does not trust a __proto__ key in the body", async () => {
-		const { app, users } = createTestApp();
-		const raw = `{"email":"${unique()}","displayName":"P","password":"${PASSWORD}","__proto__":{"id":"x","passwordHash":"y"}}`;
-		const res = await request(app).post("/api/auth/register").set("Content-Type", "application/json").send(raw);
-		expect([201, 400]).toContain(res.status);
-		if (res.status === 201) {
-			expect(users.all()[0].id).not.toBe("x");
-			expect(users.all()[0].passwordHash).not.toBe("y");
-		}
-	});
-});
-
-describe("AC13: the session store is unavailable", () => {
+describe("AC9: the session store is unavailable", () => {
 	type Server = { url: string; close: () => Promise<void> };
 	const servers: Array<[string, () => Promise<Server>]> = [
 		["refuses connections", async () => ({ url: `redis://127.0.0.1:${await closedPort()}`, close: async () => undefined })],
@@ -694,69 +327,325 @@ describe("AC13: the session store is unavailable", () => {
 		],
 	];
 
-	/** As production wires it: sessions and the limiter on one request connection. */
-	function appOnRedis(url: string, limiterToo: boolean) {
+	function appOnRedis(url: string) {
 		const redis = createRequestRedisConnection(url, "acceptance");
 		redis.on("error", () => undefined);
-		const users = createMemoryUserStore();
 		const app = createApp({
 			health: async () => ({ healthy: true, body: { status: "ok", checks: { postgres: "ok", redis: "ok" } } }),
 			auth: createAuthService({
-				users,
+				users: createMemoryUserStore(),
 				sessions: createRedisSessionStore(redis, { ttlSeconds: 60, keyPrefix: "engageed:acceptance:" }),
-				limiter: limiterToo ? createRedisRateLimiter(redis) : createMemoryRateLimiter(),
-				passwords: fastPasswords(),
+				flows: createRedisSignInFlowStore(redis, { keyPrefix: "engageed:acceptance:" }),
+				oidc: createFakeOidc(),
+				limiter: createRedisRateLimiter(redis),
 				limits: DEFAULT_LIMITS,
 			}),
 			cookie: TEST_COOKIE,
 			errors: { log: () => undefined },
 		});
-		return { app, users, close: () => redis.disconnect() };
+		return { app, close: () => redis.disconnect() };
 	}
 
-	async function timed(send: () => Promise<Response>) {
-		const started = Date.now();
-		const res = await send();
-		return { res, ms: Date.now() - started };
-	}
-
-	function expectPrompt5xx({ res, ms }: { res: Response; ms: number }) {
-		expect(res.status).toBeGreaterThanOrEqual(500);
-		expect(res.status).toBeLessThan(600);
-		expectJsonError(res);
-		expect(ms).toBeLessThan(5000);
-	}
-
-	it.each(servers)("with the whole Valkey down (it %s), every auth route answers JSON 5xx promptly", async (_label, start) => {
+	it.each(servers)("(it %s) sign-in redirects as unavailable and the JSON routes answer 5xx, promptly", async (_label, start) => {
 		const server = await start();
-		const { app, close } = appOnRedis(server.url, true);
+		const { app, close } = appOnRedis(server.url);
 		try {
-			expectPrompt5xx(await timed(() => register(app, person())));
-			expectPrompt5xx(await timed(() => login(app, { email: unique(), password: PASSWORD })));
-			expectPrompt5xx(await timed(() => me(app, `engageed_session=${randomBytes(32).toString("base64url")}`)));
-			expectPrompt5xx(await timed(() => logout(app, `engageed_session=${randomBytes(32).toString("base64url")}`)));
+			const started = Date.now();
+			expectSignInError(await request(app).get("/api/auth/login"), "unavailable");
+			expectSignInError(
+				await callback(app, { code: "c", state: "s" }, [`engageed_signin=${"B".repeat(43)}`]),
+				"unavailable",
+			);
+			for (const res of [
+				await me(app, `engageed_session=${randomBytes(32).toString("base64url")}`),
+				await logout(app, `engageed_session=${randomBytes(32).toString("base64url")}`),
+			]) {
+				expect(res.status).toBe(503);
+				expect(errorResponseSchema.safeParse(res.body).success).toBe(true);
+			}
+			expect(Date.now() - started).toBeLessThan(10_000);
 		} finally {
 			close();
 			await server.close();
 		}
 	}, 30_000);
+});
 
-	it.each(servers)("when only the session store is down (it %s), a correct login fails with JSON 5xx and no cookie", async (_label, start) => {
-		const server = await start();
-		const { app, users, close } = appOnRedis(server.url, false);
-		try {
-			// Seed the account directly: registration does not touch the session store.
-			const who = person();
-			await register(app, who).expect(201);
-			expect(users.all()).toHaveLength(1);
+describe("AC10: logout must be sent as application/json", () => {
+	it("refuses a form-encoded logout and keeps the session", async () => {
+		const { app, oidc } = createTestApp();
+		const { cookie } = await signIn(app, oidc, person());
 
-			const result = await timed(() => login(app, { email: who.email, password: PASSWORD }));
+		await request(app).post("/api/auth/logout").set("Cookie", cookie).type("form").send({ a: "1" }).expect(415);
 
-			expectPrompt5xx(result);
-			expect(issuedCookies(result.res)).toEqual([]);
-		} finally {
-			close();
-			await server.close();
-		}
-	}, 30_000);
+		await me(app, cookie).expect(200);
+		expect(issuedCookie(await me(app, cookie), "engageed_session")).toBe(cookie);
+	});
+});
+
+describe("AC11: login to callback through the real OpenID Connect client", () => {
+	// The other blocks use the fake OidcClient from tests/support, which builds
+	// the authorization URL itself. Here the app runs createOpenIdClient (the
+	// production client on openid-client) against a provider behind `fetch`,
+	// so what reaches the provider and what is checked on the way back is the
+	// real thing. The provider plays fair: it remembers each authorization
+	// request, redeems a code once and only with the verifier for its
+	// challenge, and puts the request's nonce in the ID token.
+	const ISSUER = "http://idp.acceptance.test/realms/engageed";
+	const AUTHORIZE = `${ISSUER}/protocol/openid-connect/auth`;
+	const TOKEN = `${ISSUER}/protocol/openid-connect/token`;
+	const CONFIG: OidcConfig = {
+		issuer: ISSUER,
+		discoveryUrl: ISSUER,
+		clientId: "engageed",
+		clientSecret: undefined,
+		redirectUri: "http://localhost:8080/api/auth/callback",
+		scopes: "openid email profile",
+		// A plain-HTTP provider off loopback, as OIDC_ALLOW_INSECURE_HTTP=true allows.
+		allowHttp: true,
+	};
+	const METADATA = {
+		issuer: ISSUER,
+		authorization_endpoint: AUTHORIZE,
+		token_endpoint: TOKEN,
+		jwks_uri: `${ISSUER}/protocol/openid-connect/certs`,
+		response_types_supported: ["code"],
+		id_token_signing_alg_values_supported: ["RS256"],
+		code_challenge_methods_supported: ["S256"],
+	};
+	const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+	// ID token signatures are verified against this (non-repudiation checks).
+	const JWKS = { keys: [{ ...publicKey.export({ format: "jwk" }), alg: "RS256", use: "sig" }] };
+
+	function signedIdToken(claims: Record<string, unknown>): string {
+		const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+		const now = Math.floor(Date.now() / 1000);
+		const body = `${encode({ alg: "RS256", typ: "JWT" })}.${encode({ iss: ISSUER, aud: "engageed", iat: now, exp: now + 300, ...claims })}`;
+		return `${body}.${createSign("RSA-SHA256").update(body).sign(privateKey).toString("base64url")}`;
+	}
+
+	const json = (body: unknown, status = 200) =>
+		new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+	type Claims = Record<string, unknown> & { sub: string };
+
+	function provider() {
+		const authorized = new Map<string, { challenge: string; nonce: string; claims: Claims }>();
+		const idp = {
+			/** Throw on every request, as if the provider were down. */
+			down: false,
+			/** Answer the token endpoint with this instead of redeeming the code. */
+			tokenAnswer: undefined as (() => globalThis.Response) | undefined,
+			/** Put this nonce in ID tokens instead of the one the request carried. */
+			nonce: undefined as string | undefined,
+			/** Every code_verifier the token endpoint was sent. */
+			verifiers: [] as string[],
+			/** The user signs in at the authorization URL the app sent them to; returns the callback query. */
+			authorize(location: string, claims: Claims) {
+				const url = new URL(location);
+				const code = randomBytes(16).toString("hex");
+				authorized.set(code, {
+					challenge: url.searchParams.get("code_challenge") ?? "",
+					nonce: url.searchParams.get("nonce") ?? "",
+					claims,
+				});
+				return { code, state: url.searchParams.get("state") ?? "" };
+			},
+			fetch: (async (input: string | URL | Request, init: RequestInit = {}) => {
+				if (idp.down) {
+					throw new TypeError("fetch failed");
+				}
+				const url = new URL(input instanceof Request ? input.url : String(input));
+				if (url.href === `${ISSUER}/.well-known/openid-configuration`) {
+					return json(METADATA);
+				}
+				if (url.href === METADATA.jwks_uri) {
+					return json(JWKS);
+				}
+				if (url.href !== TOKEN) {
+					throw new TypeError("fetch failed");
+				}
+				if (idp.tokenAnswer) {
+					return idp.tokenAnswer();
+				}
+				const form = new URLSearchParams(typeof init.body === "string" ? init.body : String(init.body ?? ""));
+				const verifier = form.get("code_verifier") ?? "";
+				idp.verifiers.push(verifier);
+				const code = form.get("code") ?? "";
+				const issued = authorized.get(code);
+				authorized.delete(code);
+				if (
+					!issued ||
+					form.get("grant_type") !== "authorization_code" ||
+					createHash("sha256").update(verifier).digest("base64url") !== issued.challenge
+				) {
+					return json({ error: "invalid_grant", error_description: "PKCE verification failed" }, 400);
+				}
+				return json({
+					access_token: "at",
+					token_type: "Bearer",
+					expires_in: 300,
+					id_token: signedIdToken({ nonce: idp.nonce ?? issued.nonce, ...issued.claims }),
+				});
+			}) as typeof fetch,
+		};
+		return idp;
+	}
+
+	function appWithRealClient() {
+		const idp = provider();
+		const users = createMemoryUserStore();
+		const app = createApp({
+			health: async () => ({ healthy: true, body: { status: "ok", checks: { postgres: "ok", redis: "ok" } } }),
+			auth: createAuthService({
+				users,
+				sessions: createMemorySessionStore(),
+				flows: createMemorySignInFlowStore(),
+				oidc: createOpenIdClient(CONFIG, { fetch: idp.fetch }),
+				limiter: createMemoryRateLimiter(),
+				limits: DEFAULT_LIMITS,
+			}),
+			cookie: TEST_COOKIE,
+			errors: { log: () => undefined },
+		});
+		return { app, idp, users };
+	}
+
+	async function login(app: Express, returnTo = "/EducatorHome/sessions") {
+		const res = await request(app).get("/api/auth/login").query({ returnTo });
+		return { res, location: String(res.headers.location), flowCookie: issuedCookie(res, FLOW_COOKIE_NAME) };
+	}
+
+	const ada = (): Claims => ({ sub: `ada-${randomBytes(4).toString("hex")}`, email: "ada@example.org", name: "Ada Lovelace" });
+
+	it("sends the browser to the authorization endpoint with PKCE S256, state, nonce and response_mode=query, and sets only the flow cookie", async () => {
+		const { app } = appWithRealClient();
+
+		const { res, location, flowCookie } = await login(app);
+
+		expect(res.status).toBe(302);
+		const url = new URL(location);
+		expect(`${url.origin}${url.pathname}`).toBe(AUTHORIZE);
+		const params = Object.fromEntries(url.searchParams);
+		expect(params).toMatchObject({
+			client_id: "engageed",
+			redirect_uri: CONFIG.redirectUri,
+			response_type: "code",
+			response_mode: "query",
+			code_challenge_method: "S256",
+		});
+		expect(params.scope.split(" ")).toContain("openid");
+		// A SHA-256 digest in base64url is 43 characters; state and nonce are unguessable and distinct.
+		expect(params.code_challenge).toMatch(/^[\w-]{43}$/);
+		expect(params.state.length).toBeGreaterThanOrEqual(32);
+		expect(params.nonce.length).toBeGreaterThanOrEqual(32);
+		expect(new Set([params.state, params.nonce, params.code_challenge]).size).toBe(3);
+		// The PKCE verifier and the flow binding stay on the server and in the cookie, never in the URL.
+		expect(location).not.toContain("code_verifier");
+		expect(flowCookie).toBeDefined();
+		expect(location).not.toContain(String(flowCookie).split("=")[1]);
+
+		const flowHeader = setCookies(res).find((value) => value.startsWith(`${FLOW_COOKIE_NAME}=`)) ?? "";
+		expect(flowHeader).toMatch(/;\s*HttpOnly/i);
+		expect(flowHeader).toMatch(/;\s*SameSite=Lax/i);
+		expect(issuedCookies(res).filter((value) => !value.startsWith(`${FLOW_COOKIE_NAME}=`))).toEqual([]);
+	});
+
+	it("makes state, nonce and challenge fresh for every sign-in", async () => {
+		const { app } = appWithRealClient();
+
+		const [one, two] = [await login(app), await login(app)];
+
+		const pick = (location: string) => {
+			const params = new URL(location).searchParams;
+			return [params.get("state"), params.get("nonce"), params.get("code_challenge")];
+		};
+		const [a, b] = [pick(one.location), pick(two.location)];
+		a.forEach((value, index) => expect(value).not.toBe(b[index]));
+		expect(one.flowCookie).not.toBe(two.flowCookie);
+	});
+
+	it("signs the instructor in at returnTo; the verifier sent to the token endpoint is the one the challenge was made from", async () => {
+		const { app, idp, users } = appWithRealClient();
+		const claims = ada();
+		const { location, flowCookie } = await login(app, "/EducatorHome/sessions");
+
+		const res = await callback(app, idp.authorize(location, claims), [flowCookie]);
+
+		expect(res.status).toBe(302);
+		expect(res.headers.location).toBe("/EducatorHome/sessions");
+		expect(idp.verifiers).toHaveLength(1);
+		expect(createHash("sha256").update(idp.verifiers[0]).digest("base64url")).toBe(
+			new URL(location).searchParams.get("code_challenge"),
+		);
+		const cookie = issuedCookie(res, "engageed_session");
+		expect(cookie).toBeDefined();
+		expect((await me(app, cookie).expect(200)).body.user).toEqual({
+			id: users.all()[0].id,
+			email: "ada@example.org",
+			displayName: "Ada Lovelace",
+		});
+	});
+
+	it("refuses a code issued for another sign-in (code injection): PKCE fails and nobody is signed in", async () => {
+		const { app, idp, users } = appWithRealClient();
+		const victim = await login(app);
+		const attacker = await login(app);
+		const stolen = idp.authorize(attacker.location, { sub: "mallory", email: "mallory@example.org" });
+		const { state } = idp.authorize(victim.location, ada());
+
+		expectSignInError(await callback(app, { code: stolen.code, state }, [victim.flowCookie]), "failed", "/EducatorHome/sessions");
+		expect(users.all()).toEqual([]);
+	});
+
+	it("refuses an ID token carrying another nonce", async () => {
+		const { app, idp, users } = appWithRealClient();
+		const { location, flowCookie } = await login(app);
+		idp.nonce = randomBytes(32).toString("base64url");
+
+		expectSignInError(await callback(app, idp.authorize(location, ada()), [flowCookie]), "failed", "/EducatorHome/sessions");
+		expect(users.all()).toEqual([]);
+	});
+
+	it("reports failed, without the provider's text, when the token endpoint refuses the code", async () => {
+		const { app, idp } = appWithRealClient();
+		const { location, flowCookie } = await login(app);
+		idp.tokenAnswer = () => json({ error: "invalid_grant", error_description: "Code expired, see https://evil.example" }, 400);
+
+		const res = await callback(app, idp.authorize(location, ada()), [flowCookie]);
+
+		expectSignInError(res, "failed", "/EducatorHome/sessions");
+		expect(`${String(res.headers.location)} ${res.text}`).not.toMatch(/invalid_grant|expired|evil/i);
+	});
+
+	it.each<[string, Partial<Claims>]>([
+		["no email", { email: undefined }],
+		["email_verified: false", { email_verified: false }],
+		["a malformed email", { email: "not an email" }],
+	])("reports email_missing for an ID token with %s", async (_label, change) => {
+		const { app, idp, users } = appWithRealClient();
+		const { location, flowCookie } = await login(app);
+
+		expectSignInError(await callback(app, idp.authorize(location, { ...ada(), ...change }), [flowCookie]), "email_missing", "/EducatorHome/sessions");
+		expect(users.all()).toEqual([]);
+	});
+
+	it("reports unavailable when the provider cannot be reached to start a sign-in, and sets no cookie", async () => {
+		const { app, idp } = appWithRealClient();
+		idp.down = true;
+
+		const { res, flowCookie } = await login(app);
+
+		expectSignInError(res, "unavailable");
+		expect(flowCookie).toBeUndefined();
+	});
+
+	it("reports unavailable when the token endpoint cannot be reached", async () => {
+		const { app, idp } = appWithRealClient();
+		const { location, flowCookie } = await login(app);
+		const query = idp.authorize(location, ada());
+		idp.down = true;
+
+		expectSignInError(await callback(app, query, [flowCookie]), "unavailable", "/EducatorHome/sessions");
+	});
 });

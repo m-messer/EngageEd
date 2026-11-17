@@ -71,8 +71,8 @@ function safeMessage(error: Record<string, unknown>): string {
  * The text logged for a failed request: each error in the `cause` chain as
  * "Name: message [code=..., constraint=...]" plus its stack frames. It never
  * includes a query, its parameters, Postgres's `detail` (which repeats row
- * values) or any other field, so a password hash or an email in a failed
- * query cannot reach the log, however deeply it is nested.
+ * values) or any other field, so an identity provider subject or an email in
+ * a failed query cannot reach the log, however deeply it is nested.
  */
 export function describeErrorForLog(error: unknown): string {
 	const lines: string[] = [];
@@ -116,10 +116,38 @@ export type ErrorHandlerOptions = {
 	log?: (message: string) => void;
 	/** The clock for the outage log throttle. Tests pass their own. */
 	now?: () => number;
+	/**
+	 * The outage throttle to share with other code that reports outages
+	 * (`createApp` passes one to the sign-in routes too). Made from `log` and
+	 * `now` when not given.
+	 */
+	outageLog?: OutageLog;
 };
+
+/** Logs that a dependency is unavailable, at most once a minute per dependency. */
+export type OutageLog = (error: DependencyUnavailableError, context?: string) => void;
 
 function logError(message: string): void {
 	console.error(message);
+}
+
+/**
+ * A throttled outage logger: the first unavailable error for a dependency
+ * logs one summary line (no stack), and further ones for that dependency
+ * within `OUTAGE_LOG_INTERVAL_MS` are dropped.
+ */
+export function createOutageLog({ log = logError, now = Date.now }: ErrorHandlerOptions = {}): OutageLog {
+	const lastOutageLog = new Map<string, number>();
+	return (error, context = "answering 503") => {
+		const last = lastOutageLog.get(error.dependency);
+		if (last !== undefined && now() - last < OUTAGE_LOG_INTERVAL_MS) {
+			return;
+		}
+		lastOutageLog.set(error.dependency, now());
+		log(
+			`${error.dependency} unavailable, ${context} (logged at most once a minute): ${summary(error.cause ?? error)}`,
+		);
+	};
 }
 
 /**
@@ -130,19 +158,9 @@ function logError(message: string): void {
  * detail of 503s and 500s is logged only, scrubbed.
  * Mount last.
  */
-export function errorHandler({ log = logError, now = Date.now }: ErrorHandlerOptions = {}): ErrorRequestHandler {
-	const lastOutageLog = new Map<string, number>();
-
-	function logOutage(error: DependencyUnavailableError): void {
-		const last = lastOutageLog.get(error.dependency);
-		if (last !== undefined && now() - last < OUTAGE_LOG_INTERVAL_MS) {
-			return;
-		}
-		lastOutageLog.set(error.dependency, now());
-		log(
-			`${error.dependency} unavailable, answering 503 (logged at most once a minute): ${summary(error.cause ?? error)}`,
-		);
-	}
+export function errorHandler(options: ErrorHandlerOptions = {}): ErrorRequestHandler {
+	const log = options.log ?? logError;
+	const logOutage = options.outageLog ?? createOutageLog(options);
 
 	return (error, _req, res, next) => {
 		if (res.headersSent) {

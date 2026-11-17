@@ -147,8 +147,8 @@ export function createRequireInstructor(auth: AuthService, cookie: SessionCookie
  * in tests/spec/app.routes.spec.ts holds the same list and must change too.
  */
 export const PUBLIC_API_ROUTES: readonly string[] = [
-	"POST /api/auth/register",
-	"POST /api/auth/login",
+	"GET /api/auth/login",
+	"GET /api/auth/callback",
 	"POST /api/auth/logout",
 ];
 

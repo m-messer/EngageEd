@@ -6,9 +6,8 @@ import {
 	errorMessage,
 	errorStatus,
 	fetchCurrentUser,
-	login,
 	logout,
-	register,
+	signInUrl,
 } from "../../../src/api/auth";
 import { httpError, instructor, networkError } from "../../utils";
 
@@ -19,7 +18,7 @@ const mockedAxios = axios as unknown as {
 
 describe("errorMessage", () => {
 	test("uses the server's error string", () => {
-		expect(errorMessage(httpError(401, { error: "Incorrect email or password." }))).toBe("Incorrect email or password.");
+		expect(errorMessage(httpError(401, { error: "You are not signed in." }))).toBe("You are not signed in.");
 		expect(errorMessage(httpError(429, { error: "Too many attempts." }))).toBe("Too many attempts.");
 		expect(errorMessage(httpError(503, { error: "The service is temporarily unavailable." }))).toBe(
 			"The service is temporarily unavailable.",
@@ -53,28 +52,6 @@ describe("auth calls", () => {
 		headers: expect.objectContaining({ "Content-Type": "application/json" }),
 	});
 
-	test("login posts JSON to a relative URL and returns the parsed user", async () => {
-		mockedAxios.post.mockResolvedValueOnce({ status: 200, data: { user: instructor } });
-
-		const body = { email: instructor.email, password: "pw" };
-		await expect(login(body)).resolves.toEqual(instructor);
-		expect(mockedAxios.post).toHaveBeenCalledWith("/api/auth/login", body, jsonHeaders);
-	});
-
-	test("login rejects a response that is not the contract's shape", async () => {
-		mockedAxios.post.mockResolvedValueOnce({ status: 200, data: "<!doctype html>" });
-
-		await expect(login({ email: instructor.email, password: "pw" })).rejects.toBeTruthy();
-	});
-
-	test("register posts JSON and returns the parsed user", async () => {
-		mockedAxios.post.mockResolvedValueOnce({ status: 201, data: { user: instructor } });
-
-		const body = { email: instructor.email, displayName: instructor.displayName, password: "SomePassword1!" };
-		await expect(register(body)).resolves.toEqual(instructor);
-		expect(mockedAxios.post).toHaveBeenCalledWith("/api/auth/register", body, jsonHeaders);
-	});
-
 	test("logout posts an empty JSON object", async () => {
 		mockedAxios.post.mockResolvedValueOnce({ status: 204, data: "" });
 
@@ -104,6 +81,30 @@ describe("auth calls", () => {
 	});
 });
 
+describe("signInUrl", () => {
+	test("starts single sign-on and returns to the given path", () => {
+		expect(signInUrl("/EducatorHome")).toBe("/api/auth/login?returnTo=%2FEducatorHome");
+	});
+
+	test("encodes a path with its own query and hash", () => {
+		const url = signInUrl("/collections/7?tab=questions&x=a b#top");
+		expect(url).toBe("/api/auth/login?returnTo=%2Fcollections%2F7%3Ftab%3Dquestions%26x%3Da%20b%23top");
+		expect(new URL(url, "https://engageed.example").searchParams.get("returnTo")).toBe("/collections/7?tab=questions&x=a b#top");
+	});
+
+	test.each([
+		["nothing", undefined],
+		["an empty string", ""],
+		["another site", "https://evil.example/"],
+		["a protocol-relative URL", "//evil.example"],
+		["a backslash trick", "/\\evil.example"],
+		["a relative path", "EducatorHome"],
+		["a repeated query value", ["/a", "/b"]],
+	])("falls back to the instructor home for %s", (_label, value) => {
+		expect(signInUrl(value)).toBe("/api/auth/login?returnTo=%2FEducatorHome");
+	});
+});
+
 describe("createUnauthorizedHandler", () => {
 	test("reports a 401 from any other API call and still rejects", async () => {
 		const onUnauthorized = vi.fn();
@@ -118,7 +119,7 @@ describe("createUnauthorizedHandler", () => {
 		const onUnauthorized = vi.fn();
 		const handler = createUnauthorizedHandler(onUnauthorized);
 
-		for (const url of ["/api/auth/me", "/api/auth/login", "/api/auth/register", "/api/auth/logout"]) {
+		for (const url of ["/api/auth/me", "/api/auth/logout"]) {
 			await expect(handler(httpError(401, { error: "x" }, url))).rejects.toBeTruthy();
 		}
 		expect(onUnauthorized).not.toHaveBeenCalled();

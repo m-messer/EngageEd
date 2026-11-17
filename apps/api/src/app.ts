@@ -6,7 +6,7 @@ import {
 	requireJsonContentType,
 	type SessionCookieOptions,
 } from "./middleware/auth";
-import { errorHandler, notFound, type ErrorHandlerOptions } from "./middleware/errors";
+import { createOutageLog, errorHandler, notFound, type ErrorHandlerOptions } from "./middleware/errors";
 import { createAuthRouter } from "./routes/auth";
 import type { AuthService } from "./services/auth";
 import type { HealthCheck } from "./services/health";
@@ -24,7 +24,7 @@ export type ApiRouter = { path: `/api/${string}`; router: Router };
 export type AppDependencies = {
 	/** Builds the `/health` report; see `createHealthCheck`. */
 	health: HealthCheck;
-	/** Sign-in, sessions and the current instructor; see `createAuthService`. */
+	/** Single sign-on, sessions and the current instructor; see `createAuthService`. */
 	auth: AuthService;
 	/** The session cookie's attributes. */
 	cookie: SessionCookieOptions;
@@ -56,6 +56,8 @@ export function createApp({ health, auth, cookie, routers = [], trustProxy = fal
 	// Tutorial for express: https://dev.to/wizdomtek/typescript-express-building-robust-apis-with-nodejs-1fln
 	const app = express();
 	app.set("trust proxy", trustProxy);
+	// One throttle, so an outage is logged once a minute whichever route meets it.
+	const outageLog = errors?.outageLog ?? createOutageLog(errors);
 	app.disable("x-powered-by");
 
 	// Rejects a malformed body with 400 before any route sees it.
@@ -74,7 +76,7 @@ export function createApp({ health, auth, cookie, routers = [], trustProxy = fal
 	app.use("/api", createApiGuard(createRequireInstructor(auth, cookie)));
 
 	// Add API routers here or through `routers`, never above the two lines before.
-	mount(app, "/api/auth", createAuthRouter({ auth, cookie }));
+	mount(app, "/api/auth", createAuthRouter({ auth, cookie, log: errors?.log, outageLog }));
 	for (const { path, router } of routers) {
 		if (!path.startsWith("/api/")) {
 			throw new Error(`createApp: router path ${path} is not under /api/`);
@@ -84,7 +86,7 @@ export function createApp({ health, auth, cookie, routers = [], trustProxy = fal
 
 	// These two must come last.
 	app.use(notFound);
-	app.use(errorHandler(errors));
+	app.use(errorHandler({ ...errors, outageLog }));
 
 	return app;
 }
