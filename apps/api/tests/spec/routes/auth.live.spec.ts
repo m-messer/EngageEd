@@ -3,14 +3,25 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
 import type { Redis } from "ioredis";
+import type { RateLimitConfig } from "../../../src/config";
 import { createApp } from "../../../src/app";
 import { createAuthService } from "../../../src/services/auth";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
 import { createRedisRateLimiter } from "../../../src/services/rate-limit";
 import { createRequestRedisConnection } from "../../../src/services/redis";
 import { createRedisSessionStore, sessionKey } from "../../../src/services/sessions";
+import { createRedisSignInFlowStore } from "../../../src/services/sign-in-flows";
 import { createUserStore } from "../../../src/services/users";
-import { DEFAULT_LIMITS, fastPasswords, TEST_COOKIE } from "../../support/auth";
+import {
+	callback,
+	createFakeOidc,
+	DEFAULT_LIMITS,
+	issuedCookie,
+	signIn,
+	startSignIn,
+	TEST_COOKIE,
+	type FakeOidc,
+} from "../../support/auth";
 import {
 	createMigratedTestDatabase,
 	postgresAnswers,
@@ -39,8 +50,11 @@ describe.skipIf(!reachable)("auth flow against live Postgres and Valkey", () => 
 	let postgres: Postgres;
 	const connections: Redis[] = [];
 
+	/** The one identity provider every replica talks to. */
+	const oidc: FakeOidc = createFakeOidc();
+
 	/** One API replica: its own connections, the shared database and Valkey. */
-	function replica(): Express {
+	function replica(limits: Partial<RateLimitConfig> = {}): Express {
 		const redis = createRequestRedisConnection(redisUrl, "test");
 		connections.push(redis);
 		return createApp({
@@ -48,9 +62,10 @@ describe.skipIf(!reachable)("auth flow against live Postgres and Valkey", () => 
 			auth: createAuthService({
 				users: createUserStore(postgres.db),
 				sessions: createRedisSessionStore(redis, { ttlSeconds: 60, keyPrefix }),
+				flows: createRedisSignInFlowStore(redis, { keyPrefix }),
+				oidc,
 				limiter: createRedisRateLimiter(redis),
-				passwords: fastPasswords(),
-				limits: { ...DEFAULT_LIMITS, registerMaxPerIp: 1000 },
+				limits: { ...DEFAULT_LIMITS, ...limits },
 				keyPrefix,
 			}),
 			cookie: TEST_COOKIE,
@@ -73,70 +88,73 @@ describe.skipIf(!reachable)("auth flow against live Postgres and Valkey", () => 
 		await database?.drop();
 	});
 
-	it("registers, signs in, reads me, signs out, and refuses the old cookie", async () => {
+	it("signs in, reads me, signs out, and refuses the old cookie", async () => {
 		const app = replica();
-		const ada = { email: "Ada@Example.org", displayName: "Ada", password: "Correct-h0rse" };
+		const subject = `subject-${randomBytes(6).toString("hex")}`;
+		const email = `ada-${randomBytes(3).toString("hex")}@example.org`;
 
-		const registered = await request(app).post("/api/auth/register").send(ada).expect(201);
-		expect(registered.headers["set-cookie"]).toBeUndefined();
-		await request(app).post("/api/auth/register").send({ ...ada, email: "ada@example.ORG" }).expect(409);
-
-		const login = await request(app)
-			.post("/api/auth/login")
-			.send({ email: "ADA@example.org", password: ada.password })
-			.expect(200);
-		const cookie = (login.headers["set-cookie"] as unknown as string[])[0].split(";")[0];
-		const id = cookie.split("=")[1];
-		expect(login.body.user).toEqual(registered.body.user);
-		expect(await connections[0].exists(sessionKey(keyPrefix, id))).toBe(1);
+		const { id, cookie } = await signIn(app, oidc, { subject, email: email.toUpperCase(), name: "Ada" });
+		const sessionId = cookie.split("=")[1];
+		expect(await connections[0].exists(sessionKey(keyPrefix, sessionId))).toBe(1);
 
 		const me = await request(app).get("/api/auth/me").set("Cookie", cookie).expect(200);
-		expect(me.body).toEqual({ user: registered.body.user });
-		expect(me.text).not.toMatch(/argon2|passwordHash|password_hash/);
+		expect(me.body).toEqual({ user: { id, email, displayName: "Ada" } });
+		expect(me.text).not.toContain(subject);
 
 		await request(app)
 			.post("/api/auth/logout")
 			.set("Content-Type", "application/json")
 			.set("Cookie", cookie)
 			.expect(204);
-		expect(await connections[0].exists(sessionKey(keyPrefix, id))).toBe(0);
+		expect(await connections[0].exists(sessionKey(keyPrefix, sessionId))).toBe(0);
 		await request(app).get("/api/auth/me").set("Cookie", cookie).expect(401);
 	});
 
-	it("lets exactly one of several concurrent registrations of one email succeed", async () => {
-		const apps = [replica(), replica()];
-		const email = `race-${randomBytes(3).toString("hex")}@example.org`;
+	it("finishes on one replica a sign-in started on another, once only", async () => {
+		const [one, two] = [replica(), replica()];
+		const subject = `grace-${randomBytes(3).toString("hex")}`;
 
-		const results = await Promise.all(
-			Array.from({ length: 8 }, (_, i) =>
-				request(apps[i % 2])
-					.post("/api/auth/register")
-					.send({ email: i % 3 ? email : email.toUpperCase(), displayName: `R${i}`, password: "Correct-h0rse" }),
-			),
-		);
+		const { state, flowCookie } = await startSignIn(one, "/EducatorHome/x");
+		const code = oidc.authorize(state ?? "", { subject, email: `${subject}@example.org`, name: "Grace" });
+		const res = await callback(two, { code, state: state ?? "" }, [flowCookie]).expect(302);
 
-		expect(results.map((res) => res.status).sort()).toEqual([201, 409, 409, 409, 409, 409, 409, 409]);
-		const rows = await postgres.db.$client.query("select count(*)::int as n from users where lower(email) = $1", [
-			email,
-		]);
-		expect(rows.rows[0].n).toBe(1);
+		expect(res.headers.location).toBe("/EducatorHome/x");
+		const cookie = issuedCookie(res, "engageed_session") ?? "";
+		await request(one).get("/api/auth/me").set("Cookie", cookie).expect(200);
+		const replay = await callback(one, { code, state: state ?? "" }, [flowCookie]);
+		expect(replay.headers.location).toBe("/?signInError=failed");
 	});
 
-	it("holds the login rate limit across two replicas sharing Valkey", async () => {
-		const [one, two] = [replica(), replica()];
-		const email = `limit-${randomBytes(3).toString("hex")}@example.org`;
-		await request(one).post("/api/auth/register").send({ email, displayName: "L", password: "Correct-h0rse" }).expect(201);
+	it("keeps one row per identity and refreshes it on later sign-ins", async () => {
+		const app = replica();
+		const subject = `lin-${randomBytes(3).toString("hex")}`;
+		const first = await signIn(app, oidc, { subject, email: `${subject}@example.org`, name: "Lin" });
 
-		for (let attempt = 0; attempt < 5; attempt++) {
-			await request(attempt % 2 ? one : two)
-				.post("/api/auth/login")
-				.send({ email, password: "Wrong-h0rse" })
-				.expect(401);
+		const second = await signIn(app, oidc, { subject, email: `${subject}@new.example.org`, name: "Lin N." });
+
+		expect(second.id).toBe(first.id);
+		const rows = await postgres.db.$client.query("select email, display_name from users where oidc_subject = $1", [subject]);
+		expect(rows.rows).toEqual([{ email: `${subject}@new.example.org`, display_name: "Lin N." }]);
+	});
+
+	it("holds the sign-in rate limit across two replicas sharing Valkey", async () => {
+		const limits = { signInMaxPerIp: 3 };
+		const [one, two] = [replica(limits), replica(limits)];
+		const address = `198.51.100.${Math.floor(Math.random() * 200) + 1}`;
+		const start = (app: Express) => request(app).get("/api/auth/login").set("X-Forwarded-For", address);
+		// The limit counts per req.ip; trust the header for this test only.
+		for (const app of [one, two]) {
+			app.set("trust proxy", 1);
 		}
 
+		const toProvider = (res: { headers: Record<string, string> }) => !res.headers.location.startsWith("/?");
+		expect(toProvider(await start(one))).toBe(true);
+		expect(toProvider(await start(two))).toBe(true);
+		expect(toProvider(await start(one))).toBe(true);
+
 		for (const app of [one, two]) {
-			const res = await request(app).post("/api/auth/login").send({ email, password: "Correct-h0rse" });
-			expect(res.status).toBe(429);
+			const res = await start(app);
+			expect(res.headers.location).toBe("/?signInError=rate_limited");
 			expect(Number(res.headers["retry-after"])).toBeGreaterThan(0);
 		}
 	});

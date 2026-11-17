@@ -1,5 +1,5 @@
 {
-  "id": "b9ca525d-18e5-4c96-b82d-220ffb783a03",
+  "id": "88f20a12-af12-4acf-b98c-b2fcf51f0bd4",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -655,14 +655,20 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "email": {
-          "name": "email",
+        "oidc_issuer": {
+          "name": "oidc_issuer",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "password_hash": {
-          "name": "password_hash",
+        "oidc_subject": {
+          "name": "oidc_subject",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -707,7 +713,16 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "users_oidc_issuer_oidc_subject_unique": {
+          "name": "users_oidc_issuer_oidc_subject_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "oidc_issuer",
+            "oidc_subject"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "users_email_length": {
@@ -717,6 +732,14 @@
         "users_display_name_length": {
           "name": "users_display_name_length",
           "value": "char_length(\"users\".\"display_name\") between 1 and 80"
+        },
+        "users_oidc_issuer_length": {
+          "name": "users_oidc_issuer_length",
+          "value": "char_length(\"users\".\"oidc_issuer\") between 1 and 2048"
+        },
+        "users_oidc_subject_length": {
+          "name": "users_oidc_subject_length",
+          "value": "char_length(\"users\".\"oidc_subject\") between 1 and 255"
         }
       },
       "isRLSEnabled": false

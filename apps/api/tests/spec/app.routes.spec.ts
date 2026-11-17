@@ -3,13 +3,13 @@ import { Router } from "express";
 import request from "supertest";
 import { MOUNT_PATH, createApp } from "../../src/app";
 import { instructorHandler, PUBLIC_API_ROUTES } from "../../src/middleware/auth";
-import { createTestApp, TEST_COOKIE, unusedAuth } from "../support/auth";
+import { createTestApp, signIn, TEST_COOKIE, unusedAuth } from "../support/auth";
 
 /**
  * The /api routes anyone may call without signing in. Changing this list is a
  * security decision: it must match PUBLIC_API_ROUTES in middleware/auth.ts.
  */
-const ALLOWED_PUBLIC = ["POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/logout"];
+const ALLOWED_PUBLIC = ["GET /api/auth/login", "GET /api/auth/callback", "POST /api/auth/logout"];
 
 type Layer = {
 	name: string;
@@ -101,8 +101,8 @@ describe("the /api route audit", () => {
 	it("finds the routes it is meant to audit", () => {
 		expect(routes().map(({ route }) => route)).toEqual(
 			expect.arrayContaining([
-				"POST /api/auth/register",
-				"POST /api/auth/login",
+				"GET /api/auth/login",
+				"GET /api/auth/callback",
 				"POST /api/auth/logout",
 				"GET /api/auth/me",
 				"GET /api/things/",
@@ -131,10 +131,13 @@ describe("the /api route audit", () => {
 	});
 
 	it("also guards an /api path no route matches, and variant spellings of public paths", async () => {
-		for (const path of ["/api/nope", "/api/auth/nope", "/api/auth/login/", "/API/AUTH/LOGIN"]) {
+		for (const path of ["/api/nope", "/api/auth/nope", "/api/auth/login", "/api/auth/callback"]) {
 			await request(app).post(path).send({}).expect(401);
 		}
-		await request(app).get("/api/auth/login").expect(401);
+		for (const path of ["/api/auth/login/", "/API/AUTH/LOGIN", "/api/auth/callback/", "/api/auth/Callback"]) {
+			await request(app).get(path).expect(401);
+		}
+		await request(app).head("/api/auth/login").expect(401);
 	});
 
 	it("refuses to mount a router outside /api", () => {
@@ -151,12 +154,9 @@ describe("the /api route audit", () => {
 
 describe("a router added later under /api", () => {
 	async function signedInApp() {
-		const { app: withThings } = createTestApp({ routers: [{ path: "/api/things", router: thingsRouter() }] });
-		const credentials = { email: "ada@example.org", password: "Correct-h0rse" };
-		await request(withThings).post("/api/auth/register").send({ ...credentials, displayName: "Ada" }).expect(201);
-		const login = await request(withThings).post("/api/auth/login").send(credentials).expect(200);
-		const cookie = (login.headers["set-cookie"] as unknown as string[])[0].split(";")[0];
-		return { app: withThings, cookie, userId: login.body.user.id as string };
+		const { app: withThings, oidc } = createTestApp({ routers: [{ path: "/api/things", router: thingsRouter() }] });
+		const { id, cookie } = await signIn(withThings, oidc);
+		return { app: withThings, cookie, userId: id };
 	}
 
 	it("inherits the JSON Content-Type check on state-changing methods", async () => {

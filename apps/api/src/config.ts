@@ -36,30 +36,86 @@ const envSchema = z.object({
 	COOKIE_SECURE: booleanFlag.default(false),
 	SESSION_TTL_SECONDS: positiveInt.default(7 * 24 * 60 * 60),
 	SESSION_MAX_AGE_SECONDS: positiveInt.default(DEFAULT_SESSION_MAX_AGE_SECONDS),
-	// Rate limits. The per-(email, IP) limit is what stops password guessing
-	// against one account, so it is tight. The per-IP limits only cap one
-	// address's total, and a whole lecture hall or staff room can share one
-	// campus NAT address: hundreds of instructors signing in or registering at
-	// once must not lock each other out. So they are loose, at the cost of
-	// letting one address try up to 300 passwords per window spread across
-	// different accounts (still at most 5 per account).
-	LOGIN_MAX_FAILURES: positiveInt.default(5),
-	LOGIN_MAX_FAILURES_PER_IP: positiveInt.default(300),
-	LOGIN_WINDOW_SECONDS: positiveInt.default(15 * 60),
-	REGISTER_MAX_PER_IP: positiveInt.default(100),
-	REGISTER_WINDOW_SECONDS: positiveInt.default(60 * 60),
+	// Sign-in starts allowed per client IP in each window. Each start stores a
+	// pending flow in Valkey for ten minutes, so this caps how much one
+	// address can make it hold. Loose, because a whole staff room can share
+	// one campus NAT address.
+	SIGN_IN_MAX_PER_IP: positiveInt.default(300),
+	SIGN_IN_WINDOW_SECONDS: positiveInt.default(15 * 60),
+	// OpenID Connect. The defaults are the compose stack's Keycloak realm as
+	// seen from the host; docker-compose.yml sets OIDC_DISCOVERY_URL to reach
+	// it by its service name instead. See deploy/compose/.env.example.
+	OIDC_ISSUER: z.url().default("http://localhost:8180/realms/engageed"),
+	OIDC_DISCOVERY_URL: z.url().optional(),
+	OIDC_CLIENT_ID: z.string().min(1).default("engageed"),
+	OIDC_CLIENT_SECRET: z.string().min(1).optional(),
+	OIDC_REDIRECT_URI: z.url().default("http://localhost:8080/api/auth/callback"),
+	OIDC_SCOPES: z
+		.string()
+		.trim()
+		.refine((value) => value.split(/\s+/).includes("openid"), "must include openid")
+		.default("openid email profile"),
+	// Lets the API talk to the identity provider over plain HTTP on a host
+	// other than this machine's loopback. Only for a dev provider on a private
+	// network, such as the compose stack's `idp` service.
+	OIDC_ALLOW_INSECURE_HTTP: booleanFlag.default(false),
 });
 
 export type RateLimitConfig = {
-	/** Failed sign-ins allowed per (email, client IP) in one window. */
-	loginMaxFailures: number;
-	/** Failed sign-ins allowed per client IP, whatever the email, in one window. */
-	loginMaxFailuresPerIp: number;
-	loginWindowSeconds: number;
-	/** Registration attempts allowed per client IP in one window. */
-	registerMaxPerIp: number;
-	registerWindowSeconds: number;
+	/** Sign-in starts (`GET /api/auth/login`) allowed per client IP in one window. */
+	signInMaxPerIp: number;
+	signInWindowSeconds: number;
 };
+
+export type OidcConfig = {
+	/** The issuer identifier: the ID token's `iss` must equal it. */
+	issuer: string;
+	/**
+	 * Where the API fetches the provider's metadata (a `.well-known` URL, or
+	 * a base URL it is appended to). Defaults to the issuer; differs when the
+	 * API reaches the provider by another host name than browsers do.
+	 */
+	discoveryUrl: string;
+	clientId: string;
+	/** Unset: a public client, protected by PKCE alone. */
+	clientSecret: string | undefined;
+	/** This API's `/api/auth/callback` as the browser reaches it. */
+	redirectUri: string;
+	/** Space-separated; always includes `openid`. */
+	scopes: string;
+	/**
+	 * Whether requests to the provider may use plain HTTP. True only when the
+	 * issuer or discovery URL is http: and `loadConfig` accepted that: an
+	 * HTTPS issuer never gets an http: discovery URL, and an http: URL off this
+	 * machine's loopback needs OIDC_ALLOW_INSECURE_HTTP=true.
+	 */
+	allowHttp: boolean;
+};
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * The OIDC_* variables whose URLs break the TLS rules in `OidcConfig.allowHttp`
+ * (empty if none), and whether plain HTTP is then allowed.
+ */
+export function checkOidcTransport(
+	issuer: string,
+	discoveryUrl: string,
+	allowInsecureHttp: boolean,
+): { invalid: string[]; allowHttp: boolean } {
+	const invalid: string[] = [];
+	const issuerUrl = new URL(issuer);
+	const discovery = new URL(discoveryUrl);
+	const plain = (url: URL) => url.protocol === "http:";
+	const acceptable = (url: URL) => !plain(url) || allowInsecureHttp || LOOPBACK_HOSTS.has(url.hostname);
+	if (!acceptable(issuerUrl)) {
+		invalid.push("OIDC_ISSUER");
+	}
+	if (plain(discovery) && (!plain(issuerUrl) || !acceptable(discovery))) {
+		invalid.push("OIDC_DISCOVERY_URL");
+	}
+	return { invalid, allowHttp: invalid.length === 0 && (plain(issuerUrl) || plain(discovery)) };
+}
 
 export type Config = {
 	port: number;
@@ -74,6 +130,7 @@ export type Config = {
 	/** Absolute lifetime of a session from sign-in, however active it is. */
 	sessionMaxAgeSeconds: number;
 	rateLimits: RateLimitConfig;
+	oidc: OidcConfig;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -87,6 +144,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		throw new Error(`Invalid environment variables: ${names.join(", ")}`);
 	}
 	const data = parsed.data;
+	const discoveryUrl = data.OIDC_DISCOVERY_URL ?? data.OIDC_ISSUER;
+	const transport = checkOidcTransport(data.OIDC_ISSUER, discoveryUrl, data.OIDC_ALLOW_INSECURE_HTTP);
+	if (transport.invalid.length > 0) {
+		throw new Error(`Invalid environment variables: ${transport.invalid.join(", ")} (plain HTTP not allowed)`);
+	}
 	return {
 		port: data.PORT,
 		databaseUrl: data.DATABASE_URL,
@@ -96,11 +158,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		sessionTtlSeconds: data.SESSION_TTL_SECONDS,
 		sessionMaxAgeSeconds: data.SESSION_MAX_AGE_SECONDS,
 		rateLimits: {
-			loginMaxFailures: data.LOGIN_MAX_FAILURES,
-			loginMaxFailuresPerIp: data.LOGIN_MAX_FAILURES_PER_IP,
-			loginWindowSeconds: data.LOGIN_WINDOW_SECONDS,
-			registerMaxPerIp: data.REGISTER_MAX_PER_IP,
-			registerWindowSeconds: data.REGISTER_WINDOW_SECONDS,
+			signInMaxPerIp: data.SIGN_IN_MAX_PER_IP,
+			signInWindowSeconds: data.SIGN_IN_WINDOW_SECONDS,
+		},
+		oidc: {
+			issuer: data.OIDC_ISSUER,
+			discoveryUrl,
+			clientId: data.OIDC_CLIENT_ID,
+			clientSecret: data.OIDC_CLIENT_SECRET,
+			redirectUri: data.OIDC_REDIRECT_URI,
+			scopes: data.OIDC_SCOPES.split(/\s+/).join(" "),
+			allowHttp: transport.allowHttp,
 		},
 	};
 }

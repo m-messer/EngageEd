@@ -2,11 +2,12 @@ import { createApp } from "./app";
 import { loadConfig } from "./config";
 import { createAuthService } from "./services/auth";
 import { createHealthCheck } from "./services/health";
-import { createPasswordHasher } from "./services/passwords";
+import { createOpenIdClient } from "./services/oidc";
 import { createPostgres } from "./services/postgres";
 import { createRedisRateLimiter } from "./services/rate-limit";
 import { createRedisProbe, createRequestRedisConnection } from "./services/redis";
 import { createRedisSessionStore } from "./services/sessions";
+import { createRedisSignInFlowStore } from "./services/sign-in-flows";
 import { createUserStore } from "./services/users";
 import { createShutdown } from "./shutdown";
 
@@ -26,8 +27,10 @@ const app = createApp({
 			ttlSeconds: config.sessionTtlSeconds,
 			maxAgeSeconds: config.sessionMaxAgeSeconds,
 		}),
+		flows: createRedisSignInFlowStore(authRedis),
+		// Discovers the provider on the first sign-in, not here.
+		oidc: createOpenIdClient(config.oidc),
 		limiter: createRedisRateLimiter(authRedis),
-		passwords: createPasswordHasher(),
 		limits: config.rateLimits,
 	}),
 	cookie: { secure: config.cookieSecure, maxAgeSeconds: config.sessionTtlSeconds },

@@ -6,6 +6,7 @@
  * the student pages to come, never trigger a session check.
  */
 
+import { safeReturnTo } from "@engageed/shared";
 import type { Router } from "vue-router";
 import { installUnauthorizedInterceptor } from "@/api/auth";
 import { clearUser, loadCurrentUser, SESSION_ENDED_MESSAGE, useAuth } from "@/stores/auth";
@@ -14,23 +15,21 @@ declare module "vue-router" {
 	interface RouteMeta {
 		/** Only a signed-in instructor may open this page. */
 		requiresAuth?: boolean
-		/** A signed-in instructor is sent on to their home page. */
+		/** A signed-in instructor is sent on to `returnTo`, or else their home page. */
 		guestOnly?: boolean
 	}
 }
 
 export const SIGN_IN_PATH = "/";
-export const INSTRUCTOR_HOME_PATH = "/EducatorHome";
-
 /**
- * The `redirect` query value if it is a path inside this app, else `undefined`,
- * so a crafted link cannot send the instructor to another site after login.
+ * The sign-in page's query parameter naming the page to return to after
+ * signing in. Always read it through `safeReturnTo`.
  */
-export function safeRedirect(value: unknown): string | undefined {
-	if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) {
-		return undefined;
-	}
-	return value;
+export const RETURN_TO_QUERY = "returnTo";
+
+/** The sign-in page, remembering `returnTo` (a path in this app) for after sign-in. */
+function signInRoute(returnTo?: string) {
+	return { path: SIGN_IN_PATH, query: returnTo ? { [RETURN_TO_QUERY]: returnTo } : {} };
 }
 
 export function installAuthGuard(router: Router) {
@@ -55,14 +54,14 @@ export function installAuthGuard(router: Router) {
 		} catch {
 			// The API could not answer. The store keeps the message and the sign-in
 			// page shows it with a retry; nothing is cached as "signed out".
-			return requiresAuth ? { path: SIGN_IN_PATH, query: { redirect: to.fullPath } } : true;
+			return requiresAuth ? signInRoute(to.fullPath) : true;
 		}
 
 		if (requiresAuth && !user) {
-			return { path: SIGN_IN_PATH, query: { redirect: to.fullPath } };
+			return signInRoute(to.fullPath);
 		}
 		if (guestOnly && user) {
-			return INSTRUCTOR_HOME_PATH;
+			return safeReturnTo(to.query[RETURN_TO_QUERY]);
 		}
 		return true;
 	});
@@ -73,7 +72,6 @@ export function installAuthGuard(router: Router) {
 		}
 		clearUser(SESSION_ENDED_MESSAGE);
 		const current = router.currentRoute.value;
-		const redirect = current.meta.requiresAuth ? current.fullPath : undefined;
-		void router.replace({ path: SIGN_IN_PATH, query: redirect ? { redirect } : {} });
+		void router.replace(signInRoute(current.meta.requiresAuth ? current.fullPath : undefined));
 	});
 }

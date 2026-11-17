@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Client, Pool } from "pg";
 import { runMigrations } from "../../../src/db/migrate";
@@ -99,10 +99,10 @@ describe.skipIf(!reachable)("migrations", () => {
 		return result.rows[0].n;
 	}
 
-	const addUser = (email: string) =>
+	const addUser = (email: string, subject: string = randomUUID()) =>
 		one(
-			"insert into users (email, password_hash, display_name) values ($1, 'hash', 'Name') returning id",
-			[email],
+			"insert into users (oidc_issuer, oidc_subject, email, display_name) values ('https://idp.example.test', $2, $1, 'Name') returning id",
+			[email, subject],
 		);
 	const addCollection = (ownerId: string, title = "Week 1") =>
 		one("insert into collections (owner_id, title) values ($1, $2) returning id", [ownerId, title]);
@@ -226,6 +226,20 @@ describe.skipIf(!reachable)("migrations", () => {
 		});
 	});
 
+	it("rejects a second user with the same issuer and subject, but not the same subject at another issuer", async () => {
+		await addUser("ada@example.org", "subject-1");
+
+		await expect(addUser("ada2@example.org", "subject-1")).rejects.toMatchObject({
+			code: UNIQUE_VIOLATION,
+			constraint: "users_oidc_issuer_oidc_subject_unique",
+		});
+		await expect(
+			one(
+				"insert into users (oidc_issuer, oidc_subject, email, display_name) values ('https://other.example.test', 'subject-1', 'ada3@example.org', 'Ada') returning id",
+			),
+		).resolves.toEqual(expect.any(String));
+	});
+
 	it("rejects a second session with the same join code while the first has not ended", async () => {
 		const { userId, collectionId, sessionId } = await addClassroom("a");
 		await expect(addSession(userId, collectionId, "CODEA")).rejects.toMatchObject({
@@ -280,13 +294,15 @@ describe.skipIf(!reachable)("migrations", () => {
 		await addSession(userId, collectionId, "ABCDEFGHIJKL");
 	});
 
-	it("bounds the length of emails, names and titles", async () => {
+	it("bounds the length of emails, subjects, names and titles", async () => {
 		const userId = await addUser("ada@example.org");
 		// Thunks, so each insert starts only when it is awaited: a rejection
 		// created up front would be unhandled until its turn came.
 		const cases: [() => Promise<unknown>, string][] = [
 			[() => addUser(""), "users_email_length"],
 			[() => addUser(`${"a".repeat(309)}@example.org`), "users_email_length"],
+			[() => addUser("empty-subject@example.org", ""), "users_oidc_subject_length"],
+			[() => addUser("long-subject@example.org", "s".repeat(256)), "users_oidc_subject_length"],
 			[
 				() => pool.query("update users set display_name = '' where id = $1", [userId]),
 				"users_display_name_length",

@@ -4,27 +4,32 @@ import type { Express } from "express";
 import { authUserResponseSchema, errorResponseSchema } from "@engageed/shared";
 import { createApp } from "../../../src/app";
 import { SECURE_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME } from "../../../src/middleware/auth";
+import { FLOW_COOKIE_NAME, SECURE_FLOW_COOKIE_NAME } from "../../../src/routes/auth";
 import { createAuthService } from "../../../src/services/auth";
 import { createRedisRateLimiter } from "../../../src/services/rate-limit";
 import { createRequestRedisConnection } from "../../../src/services/redis";
 import { createRedisSessionStore } from "../../../src/services/sessions";
+import { createRedisSignInFlowStore } from "../../../src/services/sign-in-flows";
 import { createPostgres } from "../../../src/services/postgres";
 import { createUserStore } from "../../../src/services/users";
 import {
+	ADA,
+	BOB,
+	callback,
+	createFakeOidc,
 	createMemorySessionStore,
 	createMemoryUserStore,
 	createTestApp,
 	DEFAULT_LIMITS,
-	fastPasswords,
+	issuedCookie,
+	setCookies,
+	signIn,
+	startSignIn,
+	TEST_AUTHORIZATION_ENDPOINT,
 	TEST_COOKIE,
 } from "../../support/auth";
 import { closedPort, silentServer } from "../../support/services";
 
-const ADA = { email: "Ada@Example.org", displayName: "Ada Lovelace", password: "Correct-h0rse" };
-
-const register = (app: Express, body: object = ADA) => request(app).post("/api/auth/register").send(body);
-const login = (app: Express, body: object = { email: ADA.email, password: ADA.password }) =>
-	request(app).post("/api/auth/login").send(body);
 const logout = (app: Express, cookie?: string) => {
 	const req = request(app).post("/api/auth/logout").set("Content-Type", "application/json");
 	return cookie ? req.set("Cookie", cookie) : req;
@@ -34,334 +39,386 @@ const me = (app: Express, cookie?: string) => {
 	return cookie ? req.set("Cookie", cookie) : req;
 };
 
-function setCookies(res: Response): string[] {
-	const header = res.headers["set-cookie"] as unknown;
-	return Array.isArray(header) ? header : [];
+function attributes(header: string): string[] {
+	return header
+		.split(";")
+		.slice(1)
+		.map((part) => part.trim());
 }
 
-/** The `name=value` pair of the session cookie the response set. */
-function sessionCookie(res: Response, name = SESSION_COOKIE_NAME): string {
-	const cookie = setCookies(res).find((value) => value.startsWith(`${name}=`));
-	if (!cookie) {
-		throw new Error(`no ${name} cookie in ${JSON.stringify(setCookies(res))}`);
-	}
-	return cookie.split(";")[0];
+/** A failed sign-in: a redirect to the error page with `code`, no session and no body to parse. */
+function expectSignInError(res: Response, code: string) {
+	expect(res.status).toBe(302);
+	expect(res.headers.location).toBe(`/?signInError=${code}`);
+	expect(res.type).not.toBe("application/json");
+	expect(issuedCookie(res, SESSION_COOKIE_NAME)).toBeUndefined();
+	expect(issuedCookie(res, SECURE_SESSION_COOKIE_NAME)).toBeUndefined();
 }
 
-async function signedIn(app: Express): Promise<string> {
-	await register(app).expect(201);
-	return sessionCookie(await login(app).expect(200));
-}
+describe("GET /api/auth/login", () => {
+	it("redirects to the provider and sets a short-lived HttpOnly, SameSite=Lax flow cookie", async () => {
+		const { app, flows } = createTestApp();
 
-function expectNoHash(res: Response): void {
-	expect(res.text).not.toMatch(/passwordHash|password_hash|\$argon2/);
-}
+		const { res, state, flowCookie } = await startSignIn(app, "/EducatorHome/sessions");
 
-describe("POST /api/auth/register", () => {
-	it("creates the account and answers 201 with the user, without signing in", async () => {
-		const { app, users } = createTestApp();
-
-		const res = await register(app);
-
-		expect(res.status).toBe(201);
-		expect(authUserResponseSchema.parse(res.body)).toEqual({
-			user: { id: expect.any(String), email: "ada@example.org", displayName: "Ada Lovelace" },
-		});
-		expect(Object.keys(res.body.user).sort()).toEqual(["displayName", "email", "id"]);
-		expect(setCookies(res)).toEqual([]);
-		expectNoHash(res);
-		expect(users.all()).toHaveLength(1);
-		expect(users.all()[0].passwordHash).toMatch(/^\$argon2id\$/);
-		expect(users.all()[0].passwordHash).not.toContain(ADA.password);
+		expect(res.status).toBe(302);
+		expect(res.headers.location?.startsWith(`${TEST_AUTHORIZATION_ENDPOINT}?`)).toBe(true);
+		expect(state).toBeDefined();
+		expect(res.headers["cache-control"]).toBe("no-store");
+		expect(flowCookie).toMatch(new RegExp(`^${FLOW_COOKIE_NAME}=[\\w-]{43}$`));
+		const header = setCookies(res).find((value) => value.startsWith(`${FLOW_COOKIE_NAME}=`)) ?? "";
+		expect(attributes(header)).toEqual(expect.arrayContaining(["Max-Age=600", "Path=/", "HttpOnly", "SameSite=Lax"]));
+		expect(attributes(header)).not.toContain("Secure");
+		expect(issuedCookie(res, SESSION_COOKIE_NAME)).toBeUndefined();
+		expect(flows.size()).toBe(1);
 	});
 
-	it("answers 400 with the first validation message", async () => {
-		const { app } = createTestApp();
+	it("uses a Secure __Host- flow cookie when COOKIE_SECURE is on", async () => {
+		const { app } = createTestApp({ cookie: { secure: true, maxAgeSeconds: 604_800 } });
 
-		const res = await register(app, { ...ADA, password: "short" });
+		const { res, flowCookie } = await startSignIn(app, undefined, SECURE_FLOW_COOKIE_NAME);
 
-		expect(res.status).toBe(400);
-		expect(res.body).toEqual({ error: expect.stringMatching(/^Your password must be between 8 and 128/) });
-		expect(errorResponseSchema.safeParse(res.body).success).toBe(true);
+		expect(flowCookie).toBeDefined();
+		const header = setCookies(res).find((value) => value.startsWith(`${SECURE_FLOW_COOKIE_NAME}=`)) ?? "";
+		expect(attributes(header)).toEqual(expect.arrayContaining(["Secure", "Path=/", "HttpOnly"]));
 	});
 
-	it("answers 400 for a body that is not an object", async () => {
-		const { app } = createTestApp();
+	it("redirects to the error page, storing nothing, when the provider is unreachable", async () => {
+		const log = vi.fn();
+		const { app, flows, oidc } = createTestApp({ errors: { log } });
+		oidc.outage = true;
 
-		const res = await request(app)
-			.post("/api/auth/register")
-			.set("Content-Type", "application/json")
-			.send("[1, 2]");
+		const { res, flowCookie } = await startSignIn(app);
 
-		expect(res.status).toBe(400);
-		expect(res.body).toEqual({ error: "The request body must be a JSON object." });
-	});
-
-	it("answers 409 for an email that is already registered, in any case", async () => {
-		const { app, users } = createTestApp();
-		await register(app).expect(201);
-
-		for (const email of [ADA.email, "ada@example.ORG", "  ADA@EXAMPLE.ORG  "]) {
-			const res = await register(app, { ...ADA, email });
-			expect(res.status, email).toBe(409);
-			expect(res.body).toEqual({ error: "This email is already in use." });
-		}
-		expect(users.all()).toHaveLength(1);
-	});
-
-	it("rate-limits registrations per client IP", async () => {
-		const { app } = createTestApp({ limits: { registerMaxPerIp: 2, registerWindowSeconds: 60 } });
-		await register(app, { ...ADA, email: "a@example.org" }).expect(201);
-		await register(app, { ...ADA, email: "b@example.org" }).expect(201);
-
-		const res = await register(app, { ...ADA, email: "c@example.org" });
-
-		expect(res.status).toBe(429);
-		expect(res.body).toEqual({ error: "Too many attempts. Try again in 1 minute." });
-		expect(Number(res.headers["retry-after"])).toBeGreaterThan(0);
-		expect(Number(res.headers["retry-after"])).toBeLessThanOrEqual(60);
-	});
-});
-
-describe("POST /api/auth/login", () => {
-	it("answers 200 with the user and sets the session cookie", async () => {
-		const { app, sessions } = createTestApp();
-		await register(app).expect(201);
-
-		const res = await login(app);
-
-		expect(res.status).toBe(200);
-		expect(authUserResponseSchema.parse(res.body).user).toMatchObject({
-			email: "ada@example.org",
-			displayName: "Ada Lovelace",
-		});
-		expectNoHash(res);
-		const [cookie] = setCookies(res);
-		const [pair, ...attributes] = cookie.split(";").map((part) => part.trim());
-		expect(pair).toMatch(/^engageed_session=[A-Za-z0-9_-]{43}$/);
-		expect(attributes).toEqual(
-			expect.arrayContaining(["Max-Age=604800", "Path=/", "HttpOnly", "SameSite=Lax"]),
+		expectSignInError(res, "unavailable");
+		expect(flowCookie).toBeUndefined();
+		expect(flows.size()).toBe(0);
+		expect(log).toHaveBeenCalledTimes(1);
+		expect(log.mock.calls[0][0]).toMatch(
+			/^idp unavailable, sign-in failed \(unavailable\) \(logged at most once a minute\): Error: connect ECONNREFUSED$/,
 		);
-		expect(attributes).not.toContain("Secure");
-		expect(attributes.some((attribute) => attribute.startsWith("Domain"))).toBe(false);
-		expect(sessions.ids()).toEqual([pair.split("=")[1]]);
 	});
 
-	it("marks the cookie Secure, with the __Host- prefix, when COOKIE_SECURE is on", async () => {
-		const { app } = createTestApp({ cookie: { secure: true, maxAgeSeconds: 60 } });
-		await register(app).expect(201);
+	it("logs an outage once a minute, as one summary line, however many sign-ins it fails", async () => {
+		let now = 1_000_000;
+		const log = vi.fn();
+		const { app, oidc } = createTestApp({ errors: { log, now: () => now } });
+		oidc.outage = true;
 
-		const res = await login(app).expect(200);
-
-		const [cookie] = setCookies(res);
-		expect(cookie.startsWith(`${SECURE_SESSION_COOKIE_NAME}=`)).toBe(true);
-		expect(cookie).toContain("Secure");
-		expect(cookie).toContain("Path=/");
-		expect(cookie).toContain("Max-Age=60");
-	});
-
-	it("matches the email case-insensitively", async () => {
-		const { app } = createTestApp();
-		await register(app, { ...ADA, email: "A@x.org" }).expect(201);
-
-		await login(app, { email: "a@X.org", password: ADA.password }).expect(200);
-		await register(app, { ...ADA, email: "a@X.org" }).expect(409);
-	});
-
-	it("answers an unknown email and a wrong password identically", async () => {
-		const { app } = createTestApp();
-		await register(app).expect(201);
-
-		const unknown = await login(app, { email: "nobody@example.org", password: ADA.password });
-		const wrong = await login(app, { email: ADA.email, password: "Wrong-h0rse" });
-
-		for (const res of [unknown, wrong]) {
-			expect(res.status).toBe(401);
-			expect(res.body).toEqual({ error: "Incorrect email or password." });
-			expect(setCookies(res)).toEqual([]);
+		for (let attempt = 0; attempt < 5; attempt++) {
+			expectSignInError((await startSignIn(app)).res, "unavailable");
 		}
-		expect(unknown.text).toBe(wrong.text);
-		const headers = (res: Response) => {
-			const { date: _date, ...rest } = res.headers;
-			return rest;
-		};
-		expect(headers(unknown)).toEqual(headers(wrong));
-	});
+		const { state, flowCookie } = await (async () => {
+			oidc.outage = false;
+			const started = await startSignIn(app);
+			oidc.outage = true;
+			return started;
+		})();
+		expectSignInError(await callback(app, { code: "c", state: state ?? "" }, [flowCookie]), "unavailable");
+		expect(log).toHaveBeenCalledTimes(1);
+		expect(log.mock.calls[0][0]).not.toContain("\n");
 
-	it("verifies a password even when the email is unknown", async () => {
-		const passwords = fastPasswords();
-		const verify = vi.spyOn(passwords, "verify");
-		const { app } = createTestApp({ passwords });
-
-		await login(app, { email: "nobody@example.org", password: "anything" }).expect(401);
-
-		expect(verify).toHaveBeenCalledWith(undefined, "anything");
-	});
-
-	it("answers 400 when the password is missing", async () => {
-		const { app } = createTestApp();
-
-		const res = await login(app, { email: ADA.email });
-
-		expect(res.status).toBe(400);
-		expect(res.body).toEqual({ error: "You must enter your password." });
-	});
-
-	it("issues a new session id on every sign-in and ends the one the client held", async () => {
-		const { app, sessions } = createTestApp();
-		await register(app).expect(201);
-
-		const first = sessionCookie(await login(app).expect(200));
-		const second = sessionCookie(await login(app).set("Cookie", first).expect(200));
-		const third = sessionCookie(await login(app).expect(200));
-
-		expect(new Set([first, second, third]).size).toBe(3);
-		await me(app, first).expect(401);
-		await me(app, second).expect(200);
-		await me(app, third).expect(200);
-		expect(sessions.ids()).toHaveLength(2);
+		now += 60_000;
+		await startSignIn(app);
+		expect(log).toHaveBeenCalledTimes(2);
 	});
 
 	describe("rate limit", () => {
-		it("answers 429 with Retry-After after too many failures and does not check the password", async () => {
-			const passwords = fastPasswords();
-			const { app } = createTestApp({ passwords });
-			await register(app).expect(201);
-			const verify = vi.spyOn(passwords, "verify");
+		/** Whether this GET /login went to the provider (true) or was rate limited (false). */
+		const started = (res: Response) => String(res.headers.location).startsWith(TEST_AUTHORIZATION_ENDPOINT);
 
-			for (let attempt = 1; attempt <= 5; attempt++) {
-				await login(app, { email: ADA.email, password: "Wrong-h0rse" }).expect(401);
-			}
-			const blocked = await login(app);
+		it("redirects to /?signInError=rate_limited with Retry-After past the per-IP limit, and starts nothing", async () => {
+			const { app, flows } = createTestApp({ limits: { signInMaxPerIp: 2, signInWindowSeconds: 120 } });
+			await startSignIn(app);
+			await startSignIn(app);
 
-			expect(blocked.status).toBe(429);
-			expect(blocked.body).toEqual({ error: "Too many attempts. Try again in 15 minutes." });
-			const retryAfter = Number(blocked.headers["retry-after"]);
-			expect(retryAfter).toBeGreaterThan(890);
-			expect(retryAfter).toBeLessThanOrEqual(900);
-			expect(setCookies(blocked)).toEqual([]);
-			expect(verify).toHaveBeenCalledTimes(5);
-		});
+			const { res } = await startSignIn(app);
 
-		it("counts per email and IP, so another account from the same IP still works", async () => {
-			const { app } = createTestApp();
-			await register(app).expect(201);
-			await register(app, { ...ADA, email: "grace@example.org" }).expect(201);
-
-			for (let attempt = 1; attempt <= 5; attempt++) {
-				await login(app, { email: ADA.email, password: "Wrong-h0rse" }).expect(401);
-			}
-
-			await login(app, { email: ADA.email, password: ADA.password }).expect(429);
-			await login(app, { email: "grace@example.org", password: ADA.password }).expect(200);
-		});
-
-		it("counts unknown emails the same as real ones", async () => {
-			const { app } = createTestApp();
-
-			for (let attempt = 1; attempt <= 5; attempt++) {
-				await login(app, { email: "nobody@example.org", password: "x" }).expect(401);
-			}
-
-			await login(app, { email: "nobody@example.org", password: "x" }).expect(429);
-		});
-
-		it("limits failures per IP across emails, more loosely", async () => {
-			const { app } = createTestApp({ limits: { loginMaxFailures: 5, loginMaxFailuresPerIp: 8 } });
-			await register(app).expect(201);
-
-			for (let attempt = 1; attempt <= 8; attempt++) {
-				await login(app, { email: `guess${attempt}@example.org`, password: "x" }).expect(401);
-			}
-
-			const res = await login(app);
-			expect(res.status).toBe(429);
-			expect(res.headers["retry-after"]).toBeDefined();
-		});
-
-		it("clears the email and IP counter on a successful sign-in", async () => {
-			const { app } = createTestApp();
-			await register(app).expect(201);
-
-			for (let attempt = 1; attempt <= 4; attempt++) {
-				await login(app, { email: ADA.email, password: "Wrong-h0rse" }).expect(401);
-			}
-			await login(app).expect(200);
-			for (let attempt = 1; attempt <= 5; attempt++) {
-				await login(app, { email: ADA.email, password: "Wrong-h0rse" }).expect(401);
-			}
-
-			await login(app).expect(429);
+			expectSignInError(res, "rate_limited");
+			expect(res.headers["retry-after"]).toBe("120");
+			expect(issuedCookie(res, FLOW_COOKIE_NAME)).toBeUndefined();
+			expect(flows.size()).toBe(2);
 		});
 
 		it("ignores X-Forwarded-For unless a proxy is trusted", async () => {
-			const { app } = createTestApp({ limits: { loginMaxFailures: 2 } });
+			const { app } = createTestApp({ limits: { signInMaxPerIp: 2 } });
+			const start = (forwarded: string) => request(app).get("/api/auth/login").set("X-Forwarded-For", forwarded);
 
-			for (const forwarded of ["203.0.113.1", "203.0.113.2"]) {
-				await login(app, { email: ADA.email, password: "x" }).set("X-Forwarded-For", forwarded).expect(401);
-			}
-
-			await login(app, { email: ADA.email, password: "x" }).set("X-Forwarded-For", "203.0.113.3").expect(429);
+			expect(started(await start("203.0.113.1"))).toBe(true);
+			expect(started(await start("203.0.113.2"))).toBe(true);
+			expect(started(await start("203.0.113.3"))).toBe(false);
 		});
 
 		it("counts per forwarded client address behind a trusted proxy", async () => {
-			const { app } = createTestApp({ limits: { loginMaxFailures: 2 }, trustProxy: 1 });
-			const attempt = (forwarded: string) =>
-				login(app, { email: ADA.email, password: "x" }).set("X-Forwarded-For", forwarded);
+			const { app, limiter } = createTestApp({ limits: { signInMaxPerIp: 1 }, trustProxy: 1 });
+			const start = (forwarded: string) => request(app).get("/api/auth/login").set("X-Forwarded-For", forwarded);
 
-			await attempt("203.0.113.1").expect(401);
-			await attempt("203.0.113.1").expect(401);
-			await attempt("203.0.113.1").expect(429);
+			expect(started(await start("203.0.113.1"))).toBe(true);
+			expect(started(await start("203.0.113.1"))).toBe(false);
 			// A client cannot pick its address: the proxy appends the real one last.
-			await attempt("203.0.113.2, 203.0.113.1").expect(429);
-			await attempt("203.0.113.2").expect(401);
+			expect(started(await start("203.0.113.2, 203.0.113.1"))).toBe(false);
+			expect(started(await start("203.0.113.2"))).toBe(true);
+			expect(limiter.keys()).toContain("engageed:ratelimit:signin:ip:203.0.113.1");
 		});
 
-		it("behind two proxies (TRUST_PROXY=2) counts against the client the outer proxy saw", async () => {
-			const { app, limiter } = createTestApp({ limits: { loginMaxFailures: 2 }, trustProxy: 2 });
-			// What the API receives behind a TLS proxy and the web container:
-			// "<client>, <TLS proxy>", with the web container as the socket peer.
-			const attempt = (forwarded: string) =>
-				login(app, { email: ADA.email, password: "x" }).set("X-Forwarded-For", forwarded);
+		it("puts forwarded values that are not IP addresses in one bucket", async () => {
+			const { app, limiter } = createTestApp({ limits: { signInMaxPerIp: 2 }, trustProxy: 1 });
+			const start = (forwarded: string) => request(app).get("/api/auth/login").set("X-Forwarded-For", forwarded);
 
-			await attempt("203.0.113.1, 10.0.0.2").expect(401);
-			await attempt("203.0.113.1, 10.0.0.2").expect(401);
-			await attempt("203.0.113.1, 10.0.0.2").expect(429);
-			// Another client behind the same TLS proxy has its own count.
-			await attempt("203.0.113.2, 10.0.0.2").expect(401);
-			// A value the client prepended itself is not the one counted.
-			await attempt("198.51.100.66, 203.0.113.1, 10.0.0.2").expect(429);
-			expect(limiter.keys()).toContain("engageed:ratelimit:login:ip:203.0.113.1");
-			expect(limiter.keys()).not.toContain("engageed:ratelimit:login:ip:10.0.0.2");
+			expect(started(await start("not-an-ip"))).toBe(true);
+			expect(started(await start("x".repeat(3000)))).toBe(true);
+			expect(started(await start("1.2.3"))).toBe(false);
+			expect(limiter.keys()).toEqual(["engageed:ratelimit:signin:ip:invalid"]);
+		});
+	});
+});
+
+describe("GET /api/auth/callback", () => {
+	it("signs the instructor in, clears the flow cookie and redirects to the return path", async () => {
+		const { app, oidc, sessions } = createTestApp();
+
+		const { res, cookie, id } = await signIn(app, oidc, ADA, { returnTo: "/EducatorHome/collections?tab=2" });
+
+		expect(res.status).toBe(302);
+		expect(res.headers.location).toBe("/EducatorHome/collections?tab=2");
+		expect(res.headers["cache-control"]).toBe("no-store");
+		const header = setCookies(res).find((value) => value.startsWith(`${SESSION_COOKIE_NAME}=`)) ?? "";
+		expect(attributes(header)).toEqual(expect.arrayContaining(["Max-Age=604800", "Path=/", "HttpOnly", "SameSite=Lax"]));
+		expect(attributes(header)).not.toContain("Secure");
+		const cleared = setCookies(res).find((value) => value.startsWith(`${FLOW_COOKIE_NAME}=;`));
+		expect(cleared).toContain("Expires=Thu, 01 Jan 1970 00:00:00 GMT");
+		expect(sessions.ids()).toEqual([cookie.split("=")[1]]);
+		const body = await me(app, cookie).expect(200);
+		expect(body.body).toEqual({ user: { id, email: "ada@example.org", displayName: "Ada Lovelace" } });
+	});
+
+	it("uses Secure __Host- cookies when COOKIE_SECURE is on", async () => {
+		const { app, oidc } = createTestApp({ cookie: { secure: true, maxAgeSeconds: 604_800 } });
+
+		const { res, cookie } = await signIn(app, oidc, ADA, {
+			sessionCookieName: SECURE_SESSION_COOKIE_NAME,
+			flowCookieName: SECURE_FLOW_COOKIE_NAME,
 		});
 
-		it("with only one trusted hop, the same traffic all counts against the TLS proxy", async () => {
-			const { app, limiter } = createTestApp({ limits: { loginMaxFailures: 2 }, trustProxy: 1 });
-			const attempt = (forwarded: string) =>
-				login(app, { email: ADA.email, password: "x" }).set("X-Forwarded-For", forwarded);
+		const header = setCookies(res).find((value) => value.startsWith(`${SECURE_SESSION_COOKIE_NAME}=`)) ?? "";
+		expect(attributes(header)).toContain("Secure");
+		await me(app, cookie).expect(200);
+	});
 
-			await attempt("203.0.113.1, 10.0.0.2").expect(401);
-			await attempt("203.0.113.2, 10.0.0.2").expect(401);
-			// Every client looks like the proxy, and client-prepended values are ignored.
-			await attempt("198.51.100.66, 203.0.113.3, 10.0.0.2").expect(429);
-			expect(limiter.keys().filter((key) => key.includes(":login:ip:"))).toEqual([
-				"engageed:ratelimit:login:ip:10.0.0.2",
-			]);
-		});
+	it("lands on the default page when no return path was given", async () => {
+		const { app, oidc } = createTestApp();
 
-		it("puts forwarded values that are not IP addresses in one bucket, so rotating junk does not help", async () => {
-			const { app, limiter } = createTestApp({ limits: { loginMaxFailures: 3 }, trustProxy: 1 });
-			const junk = ["10.9.20737.3", "x".repeat(3000), "not-an-ip", "1.2.3"];
+		const { res } = await signIn(app, oidc);
 
-			for (const forwarded of junk.slice(0, 3)) {
-				await login(app, { email: ADA.email, password: "x" }).set("X-Forwarded-For", forwarded).expect(401);
-			}
-			await login(app, { email: ADA.email, password: "x" }).set("X-Forwarded-For", junk[3]).expect(429);
-			for (const key of limiter.keys()) {
-				expect(key.length).toBeLessThan(120);
-			}
-			expect(limiter.keys()).toContain("engageed:ratelimit:login:ip:invalid");
-		});
+		expect(res.headers.location).toBe("/EducatorHome");
+	});
+
+	it.each(["//evil.example/", "https://evil.example/", "/\\evil.example", "javascript:alert(1)", "/%0d%0aSet-Cookie:x=1"])(
+		"never redirects off the site for returnTo=%s",
+		async (returnTo) => {
+			const { app, oidc } = createTestApp();
+
+			const { res } = await signIn(app, oidc, ADA, { returnTo });
+
+			const location = String(res.headers.location);
+			expect(location.startsWith("/")).toBe(true);
+			expect(location.startsWith("//")).toBe(false);
+			expect(location).not.toMatch(/[\\\r\n]/);
+		},
+	);
+
+	it("issues a new session id and ends the one the browser held", async () => {
+		const { app, oidc, sessions } = createTestApp();
+		const ada = await signIn(app, oidc, ADA);
+
+		const bob = await signIn(app, oidc, BOB, { cookie: ada.cookie });
+
+		expect(bob.cookie).not.toBe(ada.cookie);
+		expect(sessions.ids()).toEqual([bob.cookie.split("=")[1]]);
+		await me(app, ada.cookie).expect(401);
+		expect((await me(app, bob.cookie).expect(200)).body.user.email).toBe("bob@example.org");
+	});
+
+	it("never adopts a session id the browser planted", async () => {
+		const { app, oidc } = createTestApp();
+		const planted = `${SESSION_COOKIE_NAME}=${"A".repeat(43)}`;
+
+		const { cookie } = await signIn(app, oidc, ADA, { cookie: planted });
+
+		expect(cookie).not.toBe(planted);
+	});
+
+	it("refuses a replayed callback", async () => {
+		const { app, oidc } = createTestApp();
+		const { state, flowCookie } = await startSignIn(app);
+		const code = oidc.authorize(state ?? "", ADA);
+		await callback(app, { code, state: state ?? "" }, [flowCookie]).expect(302);
+
+		expectSignInError(await callback(app, { code, state: state ?? "" }, [flowCookie]), "failed");
+	});
+
+	it.each([
+		["without the flow cookie", () => undefined],
+		["with another browser's flow cookie", () => `${FLOW_COOKIE_NAME}=${"B".repeat(43)}`],
+		["with an empty flow cookie", () => `${FLOW_COOKIE_NAME}=`],
+	])("refuses a callback %s (login CSRF)", async (_label, cookie) => {
+		const { app, oidc, users } = createTestApp();
+		const { state } = await startSignIn(app);
+		const code = oidc.authorize(state ?? "", ADA);
+
+		expectSignInError(await callback(app, { code, state: state ?? "" }, [cookie()]), "failed");
+		expect(users.all()).toEqual([]);
+		expect(oidc.exchanges).toBe(0);
+	});
+
+	it("refuses a flow cookie from one sign-in on another's callback", async () => {
+		const { app, oidc } = createTestApp();
+		const victim = await startSignIn(app);
+		const attacker = await startSignIn(app);
+		const code = oidc.authorize(attacker.state ?? "", BOB);
+
+		expectSignInError(await callback(app, { code, state: attacker.state ?? "" }, [victim.flowCookie]), "failed");
+	});
+
+	it.each<Record<string, string>>([{}, { code: "abc" }, { state: "made-up", code: "abc" }, { state: "", code: "" }])(
+		"refuses a callback with query %j",
+		async (query) => {
+			const { app } = createTestApp();
+			const { flowCookie } = await startSignIn(app);
+
+			expectSignInError(await callback(app, query, [flowCookie]), "failed");
+		},
+	);
+
+	it.each<[string, (oidc: ReturnType<typeof createTestApp>["oidc"], state: string) => Record<string, string>]>([
+		["a cancellation", (_oidc, state) => ({ error: "access_denied", state })],
+		["a missing email", (oidc, state) => ({ code: oidc.authorize(state, { subject: "x" }), state })],
+		["a refused code", (oidc, state) => (oidc.authorize(state, ADA), { code: "forged", state })],
+	])("sends the return path back with %s, so the instructor can try again", async (_label, query) => {
+		const { app, oidc } = createTestApp();
+		const { state, flowCookie } = await startSignIn(app, "/EducatorHome/collections/7?tab=questions");
+
+		const res = await callback(app, query(oidc, state ?? ""), [flowCookie]);
+
+		const location = new URL(String(res.headers.location), "http://web.test");
+		expect(location.pathname).toBe("/");
+		expect(location.searchParams.get("returnTo")).toBe("/EducatorHome/collections/7?tab=questions");
+		expect(issuedCookie(res, SESSION_COOKIE_NAME)).toBeUndefined();
+	});
+
+	it("leaves the return path out for the default page and before the sign-in is matched", async () => {
+		const { app, oidc } = createTestApp();
+		const plain = await startSignIn(app);
+		expectSignInError(
+			await callback(app, { error: "access_denied", state: plain.state ?? "" }, [plain.flowCookie]),
+			"cancelled",
+		);
+
+		const other = await startSignIn(app, "/EducatorHome/x");
+		const code = oidc.authorize(other.state ?? "", ADA);
+		// No flow cookie: the sign-in is not this browser's, so nothing of it is echoed.
+		expectSignInError(await callback(app, { code, state: other.state ?? "" }, []), "failed");
+	});
+
+	it("reports a cancellation at the provider without repeating its text", async () => {
+		const { app } = createTestApp();
+		const { state, flowCookie } = await startSignIn(app);
+
+		const res = await callback(
+			app,
+			{ error: "access_denied", error_description: "<b>User said no</b>", state: state ?? "" },
+			[flowCookie],
+		);
+
+		expectSignInError(res, "cancelled");
+		expect(res.text).not.toContain("User said no");
+	});
+
+	it("reports the provider being unreachable during the exchange, and logs it", async () => {
+		const log = vi.fn();
+		const { app, oidc } = createTestApp({ errors: { log } });
+		const { state, flowCookie } = await startSignIn(app);
+		const code = oidc.authorize(state ?? "", ADA);
+		oidc.outage = true;
+
+		expectSignInError(await callback(app, { code, state: state ?? "" }, [flowCookie]), "unavailable");
+		expect(log).toHaveBeenCalledTimes(1);
+	});
+
+	it("logs a provider or token error in full, not through the outage throttle", async () => {
+		const log = vi.fn();
+		const { app, oidc } = createTestApp({ errors: { log } });
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const { state, flowCookie } = await startSignIn(app);
+			oidc.authorize(state ?? "", ADA);
+			await callback(app, { code: "forged", state: state ?? "" }, [flowCookie]);
+		}
+
+		expect(log).toHaveBeenCalledTimes(2);
+		expect(log.mock.calls[0][0]).toMatch(/^Sign-in failed \(failed\): Error: invalid_grant/);
+	});
+
+	it("reports failed for a code the provider refuses, and logs it without the code", async () => {
+		const log = vi.fn();
+		const { app, oidc } = createTestApp({ errors: { log } });
+		const { state, flowCookie } = await startSignIn(app);
+		oidc.authorize(state ?? "", ADA);
+
+		expectSignInError(await callback(app, { code: "forged-code", state: state ?? "" }, [flowCookie]), "failed");
+		expect(log).toHaveBeenCalledTimes(1);
+		expect(log.mock.calls[0][0]).not.toContain("forged-code");
+	});
+
+	it("reports email_missing when the provider shares no email", async () => {
+		const { app, oidc, users } = createTestApp();
+		const { state, flowCookie } = await startSignIn(app);
+		const code = oidc.authorize(state ?? "", { subject: "no-email", name: "Nobody" });
+
+		expectSignInError(await callback(app, { code, state: state ?? "" }, [flowCookie]), "email_missing");
+		expect(users.all()).toEqual([]);
+	});
+
+	it("reports email_conflict for another identity with the same email, keeping the existing session", async () => {
+		const { app, oidc } = createTestApp();
+		const ada = await signIn(app, oidc, ADA);
+		const { state, flowCookie } = await startSignIn(app);
+		const code = oidc.authorize(state ?? "", { subject: "other", email: "Ada@Example.org" });
+
+		const res = await callback(app, { code, state: state ?? "" }, [flowCookie, ada.cookie]);
+
+		expectSignInError(res, "email_conflict");
+		await me(app, ada.cookie).expect(200);
+	});
+
+	it("reports unavailable when Postgres is unreachable", async () => {
+		const postgres = createPostgres(`postgres://u:p@127.0.0.1:${await closedPort()}/db`);
+		try {
+			const { app, oidc } = createTestApp({ users: createUserStore(postgres.db) });
+			const { state, flowCookie } = await startSignIn(app);
+			const code = oidc.authorize(state ?? "", ADA);
+
+			const started = Date.now();
+			expectSignInError(await callback(app, { code, state: state ?? "" }, [flowCookie]), "unavailable");
+			expect(Date.now() - started).toBeLessThan(2500);
+		} finally {
+			await postgres.close();
+		}
+	});
+});
+
+describe("removed password routes", () => {
+	it.each([
+		["post", "/api/auth/register"],
+		["post", "/api/auth/login"],
+	] as const)("%s %s needs a session like any unknown /api path, and is 404 with one", async (method, path) => {
+		const { app, oidc } = createTestApp();
+		const body = { email: "ada@example.org", password: "Correct-h0rse", displayName: "Ada" };
+
+		await request(app)[method](path).send(body).expect(401);
+		const { cookie } = await signIn(app, oidc);
+		const res = await request(app)[method](path).set("Cookie", cookie).send(body);
+		expect(res.status).toBe(404);
+		expect(res.body).toEqual({ error: "Not found" });
 	});
 });
 
@@ -371,8 +428,8 @@ describe("session lifetime", () => {
 	it("never sets a cookie Max-Age past the session's absolute cap, and signs out once it passes", async () => {
 		let now = Date.parse("2026-11-01T09:00:00Z");
 		const sessions = createMemorySessionStore(() => now, { ttlSeconds: 7 * DAY, maxAgeSeconds: 30 * DAY });
-		const { app } = createTestApp({ sessions, cookie: { secure: false, maxAgeSeconds: 7 * DAY } });
-		const cookie = await signedIn(app);
+		const { app, oidc } = createTestApp({ sessions, cookie: { secure: false, maxAgeSeconds: 7 * DAY } });
+		const { cookie } = await signIn(app, oidc);
 		const started = now;
 
 		// In use every six days, so the idle lifetime never runs out.
@@ -394,43 +451,21 @@ describe("session lifetime", () => {
 		expect(sessions.ids()).toEqual([]);
 	});
 
-	it("gives the login cookie the shorter of the idle lifetime and the cap", async () => {
+	it("gives the sign-in cookie the shorter of the idle lifetime and the cap", async () => {
 		const sessions = createMemorySessionStore(Date.now, { ttlSeconds: 7 * DAY, maxAgeSeconds: 3600 });
-		const { app } = createTestApp({ sessions, cookie: { secure: false, maxAgeSeconds: 7 * DAY } });
-		await register(app).expect(201);
+		const { app, oidc } = createTestApp({ sessions, cookie: { secure: false, maxAgeSeconds: 7 * DAY } });
 
-		const res = await login(app).expect(200);
+		const { res } = await signIn(app, oidc);
 
-		expect(setCookies(res)[0]).toContain("Max-Age=3600");
-	});
-});
-
-describe("when Postgres is unreachable", () => {
-	it("answers 503, not 500, quickly", async () => {
-		const postgres = createPostgres(`postgres://u:p@127.0.0.1:${await closedPort()}/db`);
-		const log = vi.fn();
-		try {
-			const { app } = createTestApp({ users: createUserStore(postgres.db), errors: { log } });
-
-			for (const send of [() => register(app), () => login(app)]) {
-				const started = Date.now();
-				const res = await send();
-				expect(res.status).toBe(503);
-				expect(res.body).toEqual({ error: "Service temporarily unavailable. Try again shortly." });
-				expect(Date.now() - started).toBeLessThan(2500);
-			}
-			expect(log).toHaveBeenCalledTimes(1);
-			expect(log.mock.calls[0][0]).toMatch(/^postgres unavailable/);
-		} finally {
-			await postgres.close();
-		}
+		const header = setCookies(res).find((value) => value.startsWith(`${SESSION_COOKIE_NAME}=`));
+		expect(header).toContain("Max-Age=3600");
 	});
 });
 
 describe("POST /api/auth/logout", () => {
 	it("answers 204, ends the session and clears the cookie", async () => {
-		const { app, sessions } = createTestApp();
-		const cookie = await signedIn(app);
+		const { app, oidc, sessions } = createTestApp();
+		const { cookie } = await signIn(app, oidc);
 
 		const res = await logout(app, cookie);
 
@@ -445,8 +480,8 @@ describe("POST /api/auth/logout", () => {
 	});
 
 	it("makes a replayed cookie answer 401", async () => {
-		const { app } = createTestApp();
-		const cookie = await signedIn(app);
+		const { app, oidc } = createTestApp();
+		const { cookie } = await signIn(app, oidc);
 		await logout(app, cookie).expect(204);
 
 		const res = await me(app, cookie);
@@ -465,17 +500,17 @@ describe("POST /api/auth/logout", () => {
 
 describe("GET /api/auth/me", () => {
 	it("answers 200 with the signed-in user and renews the cookie", async () => {
-		const { app } = createTestApp();
-		const cookie = await signedIn(app);
+		const { app, oidc } = createTestApp();
+		const { cookie } = await signIn(app, oidc);
 
 		const res = await me(app, cookie);
 
 		expect(res.status).toBe(200);
 		expect(authUserResponseSchema.parse(res.body).user).toMatchObject({ email: "ada@example.org" });
 		expect(Object.keys(res.body.user).sort()).toEqual(["displayName", "email", "id"]);
-		expectNoHash(res);
+		expect(res.text).not.toContain(ADA.subject);
 		expect(res.headers["cache-control"]).toBe("no-store");
-		expect(sessionCookie(res)).toBe(cookie);
+		expect(issuedCookie(res, SESSION_COOKIE_NAME)).toBe(cookie);
 		expect(setCookies(res)[0]).toContain("Max-Age=604800");
 	});
 
@@ -500,8 +535,8 @@ describe("GET /api/auth/me", () => {
 	});
 
 	it("answers 401 and ends the session when the user no longer exists", async () => {
-		const { app, users, sessions } = createTestApp();
-		const cookie = await signedIn(app);
+		const { app, oidc, users, sessions } = createTestApp();
+		const { cookie } = await signIn(app, oidc);
 		users.delete(users.all()[0].id);
 
 		await me(app, cookie).expect(401);
@@ -511,47 +546,27 @@ describe("GET /api/auth/me", () => {
 });
 
 describe("CSRF defences", () => {
-	it.each(["/api/auth/register", "/api/auth/login", "/api/auth/logout"])(
-		"refuses a form-encoded post to %s with 415",
-		async (path) => {
-			const { app, users } = createTestApp();
+	it("refuses a form-encoded or text/plain logout, and one with no Content-Type, with 415", async () => {
+		const { app, oidc } = createTestApp();
+		const { cookie } = await signIn(app, oidc);
 
-			const res = await request(app)
-				.post(path)
-				.type("form")
-				.send({ email: ADA.email, displayName: ADA.displayName, password: ADA.password });
-
+		for (const send of [
+			(req: request.Test) => req.type("form").send({ a: "1" }),
+			(req: request.Test) => req.set("Content-Type", "text/plain").send("{}"),
+			(req: request.Test) => req,
+		]) {
+			const res = await send(request(app).post("/api/auth/logout").set("Cookie", cookie));
 			expect(res.status).toBe(415);
 			expect(res.body).toEqual({ error: "Requests must be sent as application/json." });
-			expect(users.all()).toEqual([]);
-		},
-	);
-
-	it("refuses text/plain, which a form can also send, and a post with no Content-Type", async () => {
-		const { app } = createTestApp();
-		const cookie = await signedIn(app);
-
-		await request(app).post("/api/auth/login").set("Content-Type", "text/plain").send(JSON.stringify(ADA)).expect(415);
-		await request(app).post("/api/auth/logout").set("Cookie", cookie).expect(415);
+		}
 		await me(app, cookie).expect(200);
-	});
-
-	it("accepts application/json with a charset", async () => {
-		const { app } = createTestApp();
-		await register(app).expect(201);
-
-		await request(app)
-			.post("/api/auth/login")
-			.set("Content-Type", "application/json; charset=utf-8")
-			.send(JSON.stringify({ email: ADA.email, password: ADA.password }))
-			.expect(200);
 	});
 
 	it("sends no CORS headers", async () => {
 		const { app } = createTestApp();
 
 		const res = await request(app)
-			.options("/api/auth/login")
+			.options("/api/auth/logout")
 			.set("Origin", "https://evil.example")
 			.set("Access-Control-Request-Method", "POST");
 
@@ -561,31 +576,35 @@ describe("CSRF defences", () => {
 });
 
 describe("when Valkey is unreachable", () => {
-	async function appOnRedis(redisUrl: string) {
+	function appOnRedis(redisUrl: string) {
 		const redis = createRequestRedisConnection(redisUrl, "test");
 		redis.on("error", () => undefined);
-		const users = createMemoryUserStore();
-		const log = vi.fn();
+		const oidc = createFakeOidc();
 		const app = createApp({
 			health: async () => ({ healthy: true, body: { status: "ok", checks: { postgres: "ok", redis: "ok" } } }),
 			auth: createAuthService({
-				users,
+				users: createMemoryUserStore(),
 				sessions: createRedisSessionStore(redis, { ttlSeconds: 60, keyPrefix: "engageed:test:" }),
+				flows: createRedisSignInFlowStore(redis, { keyPrefix: "engageed:test:" }),
+				oidc,
 				limiter: createRedisRateLimiter(redis),
-				passwords: fastPasswords(),
 				limits: DEFAULT_LIMITS,
 			}),
 			cookie: TEST_COOKIE,
-			errors: { log },
+			errors: { log: () => undefined },
 		});
-		return { app, users, log, close: () => redis.disconnect() };
+		return { app, close: () => redis.disconnect() };
+	}
+
+	function expectPrompt(started: number) {
+		expect(Date.now() - started).toBeLessThan(2500);
 	}
 
 	async function expect503(res: Response, started: number) {
 		expect(res.status).toBe(503);
 		expect(res.type).toBe("application/json");
 		expect(res.body).toEqual({ error: "Service temporarily unavailable. Try again shortly." });
-		expect(Date.now() - started).toBeLessThan(2500);
+		expectPrompt(started);
 	}
 
 	it.each([
@@ -597,25 +616,26 @@ describe("when Valkey is unreachable", () => {
 				return { url: `redis://127.0.0.1:${silent.port}`, close: silent.close };
 			},
 		],
-	])("answers 503 quickly, failing closed, when the connection is %s", async (_case, server) => {
+	])("fails closed and promptly when the connection is %s", async (_case, server) => {
 		const { url, close: closeServer } = await server();
-		const { app, users, log, close } = await appOnRedis(url);
+		const { app, close } = appOnRedis(url);
 		try {
 			let started = Date.now();
-			await expect503(await register(app), started);
-			// Fail closed: the limiter could not count, so nothing was created or checked.
-			expect(users.all()).toEqual([]);
+			const login = await request(app).get("/api/auth/login");
+			expectSignInError(login, "unavailable");
+			expect(issuedCookie(login, FLOW_COOKIE_NAME)).toBeUndefined();
+			expectPrompt(started);
 
 			started = Date.now();
-			await expect503(await login(app), started);
+			const back = await callback(app, { code: "c", state: "s" }, [`${FLOW_COOKIE_NAME}=${"B".repeat(43)}`]);
+			expectSignInError(back, "unavailable");
+			expectPrompt(started);
 
 			started = Date.now();
 			await expect503(await me(app, `engageed_session=${"A".repeat(43)}`), started);
 
 			started = Date.now();
 			await expect503(await logout(app, `engageed_session=${"A".repeat(43)}`), started);
-
-			expect(log).toHaveBeenCalled();
 		} finally {
 			close();
 			await closeServer();

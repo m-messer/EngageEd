@@ -1,13 +1,14 @@
-import {flushPromises, mount} from "@vue/test-utils";
-import {beforeEach, describe, expect, test, vi} from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
+import { SIGN_IN_ERROR_MESSAGES, signInErrorSchema } from "@engageed/shared";
+import axios from "axios";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { createVuetify } from "vuetify";
 import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
 import Login from "../../../src/components/Login.vue";
-import axios from "axios";
 import router from "../../../src/router";
-import {resetAuth, useAuth} from "../../../src/stores/auth";
-import {deferred, httpError, instructor, networkError} from "../../utils";
+import { resetAuth } from "../../../src/stores/auth";
+import { httpError } from "../../utils";
 
 const vuetify = createVuetify({
 	components,
@@ -16,352 +17,145 @@ const vuetify = createVuetify({
 
 global.ResizeObserver = require("resize-observer-polyfill");
 
-describe("Email Validation", () => {
-	test("empty email - blur", async () => {
-		const wrapper = mount(Login, {
-			props: {},
-			global: {
-				plugins: [vuetify],
-			},
-		});
+const mockedAxios = axios as unknown as {
+	get: ReturnType<typeof vi.fn>
+	post: ReturnType<typeof vi.fn>
+};
 
-		const email = wrapper.get("#email");
+/** Opens the sign-in page with the given query, signed out, and mounts the component. */
+async function mountAt(query: Record<string, string | string[]> = {}) {
+	resetAuth();
+	mockedAxios.get.mockRejectedValue(httpError(401, { error: "You are not signed in." }, "/api/auth/me"));
+	await router.replace({ path: "/", query });
+	await flushPromises();
+	const wrapper = mount(Login, { global: { plugins: [vuetify] }, attachTo: document.body });
+	mounted.push(wrapper);
+	await flushPromises();
+	return wrapper;
+}
 
-		await email.setValue("");
-		await email.trigger("blur");
+const mounted: Array<ReturnType<typeof mount>> = [];
 
-		expect(wrapper.html()).toContain("You must enter your email.");
+afterEach(() => {
+	mounted.splice(0).forEach((wrapper) => wrapper.unmount());
+	resetAuth();
+});
+
+describe("the sign-in link", () => {
+	test("is a real link (works without JavaScript) to start single sign-on", async () => {
+		const wrapper = await mountAt();
+
+		const link = wrapper.get("#sign-in-link");
+		expect(link.element.tagName).toBe("A");
+		expect(link.attributes("href")).toBe("/api/auth/login?returnTo=%2FEducatorHome");
+		expect(link.text()).toBe("Sign in with your institution account");
 	});
 
-	test("invalid email - blur", async () => {
-		const wrapper = mount(Login, {
-			props: {},
-			global: {
-				plugins: [vuetify],
-			},
-		});
+	test("is keyboard reachable: not disabled, not removed from the tab order, not hidden", async () => {
+		const wrapper = await mountAt();
 
-		const email = wrapper.get("#email");
-
-		await email.setValue("test");
-		await email.trigger("blur");
-
-		expect(wrapper.html()).toContain("You must enter a valid email.");
+		const link = wrapper.get("#sign-in-link");
+		expect(link.attributes("tabindex")).not.toBe("-1");
+		expect(link.attributes("aria-disabled")).not.toBe("true");
+		expect(link.attributes("aria-hidden")).not.toBe("true");
 	});
 
-	test("valid email - blur", async () => {
-		const wrapper = mount(Login, {
-			props: {},
-			global: {
-				plugins: [vuetify],
-			},
-		});
+	test("carries the page the instructor was trying to reach", async () => {
+		const wrapper = await mountAt({ returnTo: "/EducatorHome?tab=sessions" });
 
-		const email = wrapper.get("#email");
-
-		await email.setValue("test@test.com");
-		await email.trigger("blur");
-
-		expect(wrapper.html()).not.toContain("v-messages__message");
-	});
-})
-
-describe("Password Validation", () => {
-	test("empty password - blur", async () => {
-		const wrapper = mount(Login, {
-			props: {},
-			global: {
-				plugins: [vuetify],
-			},
-		});
-
-		const password = wrapper.get("#password");
-
-		await password.setValue("");
-		await password.trigger("blur");
-
-		expect(wrapper.html()).toContain("You must enter your password.");
-	});
-
-	test("valid password - blur", async () => {
-		const wrapper = mount(Login, {
-			props: {},
-			global: {
-				plugins: [vuetify],
-			},
-		});
-
-		const password = wrapper.get("#password");
-
-		await password.setValue("some_password");
-		await password.trigger("blur");
-
-		expect(wrapper.html()).not.toContain("v-messages__message");
-	});
-
-	test("empty email and password - submit", async () => {
-		const wrapper = mount(Login, {
-			props: {},
-			global: {
-				plugins: [vuetify],
-			},
-		});
-
-		await wrapper.get("#email").setValue("");
-		await wrapper.get("#password").setValue("");
-
-		await wrapper.find("button").trigger("click");
-
-		expect(wrapper.html()).toContain("You must enter your email.");
-		expect(wrapper.html()).toContain("You must enter your password.");
-	});
-})
-
-describe("Submit button validation", () => {
-	test("invalid email and no password - submit", async () => {
-		const wrapper = mount(Login, {
-			props: {},
-			global: {
-				plugins: [vuetify],
-			},
-		});
-
-		await wrapper.get("#email").setValue("test");
-		await wrapper.get("#password").setValue("");
-
-		await wrapper.find("button").trigger("click");
-
-		expect(wrapper.html()).toContain("You must enter a valid email.");
-		expect(wrapper.html()).toContain("You must enter your password.");
-	});
-
-	test("valid email, and no password - submit", async () => {
-		const wrapper = mount(Login, {
-			props: {},
-			global: {
-				plugins: [vuetify],
-			},
-		});
-
-		await wrapper.get("#email").setValue("test@test.com");
-		await wrapper.get("#password").setValue("");
-
-		await wrapper.find("button").trigger("click");
-
-		expect(wrapper.get("#email-messages").html()).not.toContain(
-			"v-messages__message",
+		expect(wrapper.get("#sign-in-link").attributes("href")).toBe(
+			"/api/auth/login?returnTo=%2FEducatorHome%3Ftab%3Dsessions",
 		);
-		expect(wrapper.html()).toContain("You must enter your password.");
 	});
 
-	test("no email, and valid password - submit", async () => {
-		const wrapper = mount(Login, {
-			props: {},
-			global: {
-				plugins: [vuetify],
-			},
-		});
+	test.each([
+		["another site", "https://evil.example/"],
+		["a protocol-relative URL", "//evil.example"],
+		["a backslash trick", "/\\evil.example"],
+	])("ignores %s as a return path", async (_label, returnTo) => {
+		const wrapper = await mountAt({ returnTo });
 
-		await wrapper.get("#email").setValue("");
-		await wrapper.get("#password").setValue("some_password");
-
-		await wrapper.find("button").trigger("click");
-		expect(wrapper.html()).toContain("You must enter your email.");
-
-
-		expect(router.currentRoute.value.fullPath).toBe('/');
-	});
-})
-
-describe("Login API Mock Tests", () => {
-	beforeEach(() => {
-		resetAuth();
+		expect(wrapper.get("#sign-in-link").attributes("href")).toBe("/api/auth/login?returnTo=%2FEducatorHome");
 	});
 
-	function mountLogin() {
-		return mount(Login, {
-			props: {},
-			global: {
-				plugins: [vuetify],
-			},
-		});
-	}
+	test("has no form fields", async () => {
+		const wrapper = await mountAt();
 
-	async function submit(wrapper: ReturnType<typeof mountLogin>, email = "test@test.com", password = "SomePassword1!") {
-		await wrapper.get("#email").setValue(email);
-		await wrapper.get("#password").setValue(password);
-		await wrapper.find("form").trigger("submit.prevent");
-		await flushPromises();
-	}
+		expect(wrapper.findAll("input")).toHaveLength(0);
+		expect(wrapper.find("form").exists()).toBe(false);
+	});
+});
 
-	test("posts the credentials as JSON to the login endpoint", async () => {
-		const wrapper = mountLogin();
-		const push = vi.spyOn(router, "push").mockResolvedValue(undefined);
-		// @ts-ignore
-		axios.post.mockResolvedValueOnce({status: 200, data: {user: instructor}});
+describe("sign-in errors", () => {
+	test("every code in the contract has a message, rate_limited included", () => {
+		expect(signInErrorSchema.options).toContain("rate_limited");
+		for (const code of signInErrorSchema.options) {
+			expect(SIGN_IN_ERROR_MESSAGES[code], code).toBeTruthy();
+		}
+	});
 
-		await submit(wrapper, "  K1234567@KCL.ac.uk ", "SomePassword1!");
+	test("no alert, and nothing focused, without a signInError", async () => {
+		const wrapper = await mountAt();
 
-		expect(axios.post).toHaveBeenCalledTimes(1);
-		expect(axios.post).toHaveBeenCalledWith(
-			"/api/auth/login",
-			{email: "k1234567@kcl.ac.uk", password: "SomePassword1!"},
-			expect.objectContaining({headers: expect.objectContaining({"Content-Type": "application/json"})}),
+		expect(wrapper.find("#sign-in-error").exists()).toBe(false);
+		expect(document.activeElement).toBe(document.body);
+	});
+
+	test.each(signInErrorSchema.options)(
+		"signInError=%s shows its message in an announced alert",
+		async (code) => {
+			const message = SIGN_IN_ERROR_MESSAGES[code];
+			const wrapper = await mountAt({ signInError: code });
+
+			const alert = wrapper.get("#sign-in-error");
+			expect(alert.text()).toContain(message);
+			expect(alert.attributes("role")).toBe("alert");
+			// The link stays available so the instructor can try again.
+			expect(wrapper.find("#sign-in-link").exists()).toBe(true);
+		},
+	);
+
+	test("moves focus to the alert so it is read out on page load", async () => {
+		const wrapper = await mountAt({ signInError: "failed" });
+
+		const alert = wrapper.get("#sign-in-error");
+		expect(alert.attributes("tabindex")).toBe("-1");
+		expect(document.activeElement).toBe(alert.element);
+	});
+
+	test("keeps the returnTo the API sent back with the failure", async () => {
+		const wrapper = await mountAt({ signInError: "cancelled", returnTo: "/EducatorHome?tab=sessions" });
+
+		expect(wrapper.get("#sign-in-error").text()).toContain(SIGN_IN_ERROR_MESSAGES.cancelled);
+		expect(wrapper.get("#sign-in-link").attributes("href")).toBe(
+			"/api/auth/login?returnTo=%2FEducatorHome%3Ftab%3Dsessions",
 		);
-		expect(axios.postForm).not.toHaveBeenCalled();
-		push.mockRestore();
 	});
 
-	test("401 from server - shows the server's message and stays put", async () => {
-		const wrapper = mountLogin();
-		const push = vi.spyOn(router, "push");
-		// @ts-ignore
-		axios.post.mockRejectedValueOnce(httpError(401, {error: "Incorrect email or password."}));
+	test("still refuses an off-site returnTo that comes with a failure", async () => {
+		const wrapper = await mountAt({ signInError: "failed", returnTo: "//evil.example" });
 
-		await submit(wrapper);
-
-		const alert = wrapper.get("#login-error");
-		expect(alert.text()).toContain("Incorrect email or password.");
-		expect(alert.attributes("role")).toBe("alert");
-		expect(push).not.toHaveBeenCalled();
-		expect(useAuth().user.value).toBeNull();
-		expect(wrapper.html()).not.toContain("v-btn--loading");
-		push.mockRestore();
+		expect(wrapper.get("#sign-in-link").attributes("href")).toBe("/api/auth/login?returnTo=%2FEducatorHome");
 	});
 
-	test("429 from server - shows the server's rate limit message", async () => {
-		const wrapper = mountLogin();
-		// @ts-ignore
-		axios.post.mockRejectedValueOnce(httpError(429, {error: "Too many attempts. Try again in 15 minutes."}));
+	test("drops signInError from the address so a reload does not repeat it, keeping returnTo and the message", async () => {
+		const wrapper = await mountAt({ signInError: "unavailable", returnTo: "/EducatorHome" });
 
-		await submit(wrapper);
-
-		expect(wrapper.get("#login-error").text()).toContain("Too many attempts. Try again in 15 minutes.");
+		expect(router.currentRoute.value.query).toEqual({ returnTo: "/EducatorHome" });
+		expect(wrapper.get("#sign-in-error").text()).toContain(SIGN_IN_ERROR_MESSAGES.unavailable);
+		expect(document.activeElement).toBe(wrapper.get("#sign-in-error").element);
+		expect(wrapper.get("#sign-in-link").attributes("href")).toBe("/api/auth/login?returnTo=%2FEducatorHome");
 	});
 
-	test("400 from server - shows the server's message", async () => {
-		const wrapper = mountLogin();
-		// @ts-ignore
-		axios.post.mockRejectedValueOnce(httpError(400, {error: "You must enter a valid email."}));
+	test.each([
+		["an unknown code", "<script>alert(1)</script>"],
+		["a different case", "FAILED"],
+		["an empty value", ""],
+		["a repeated parameter", ["failed", "cancelled"]],
+	])("ignores %s", async (_label, signInError) => {
+		const wrapper = await mountAt({ signInError });
 
-		await submit(wrapper);
-
-		expect(wrapper.get("#login-error").text()).toContain("You must enter a valid email.");
+		expect(wrapper.find("#sign-in-error").exists()).toBe(false);
+		expect(wrapper.text()).not.toContain("<script>");
 	});
-
-	test("503 during an outage - shows the server's message", async () => {
-		const wrapper = mountLogin();
-		// @ts-ignore
-		axios.post.mockRejectedValueOnce(httpError(503, {error: "Service temporarily unavailable. Try again shortly."}));
-
-		await submit(wrapper);
-
-		expect(wrapper.get("#login-error").text()).toBe("Service temporarily unavailable. Try again shortly.");
-		expect(useAuth().user.value).toBeNull();
-	});
-
-	test("network failure - shows the connection message", async () => {
-		const wrapper = mountLogin();
-		// @ts-ignore
-		axios.post.mockRejectedValueOnce(networkError());
-
-		await submit(wrapper);
-
-		expect(wrapper.get("#login-error").text()).toContain("Cannot connect to server, please try again later.");
-		expect(router.currentRoute.value.fullPath).toBe('/');
-	});
-
-	test("a new attempt clears the previous error", async () => {
-		const wrapper = mountLogin();
-		// @ts-ignore
-		axios.post.mockRejectedValueOnce(httpError(401, {error: "Incorrect email or password."}));
-		await submit(wrapper);
-		expect(wrapper.find("#login-error").exists()).toBe(true);
-
-		const deferredPromise = deferred();
-		// @ts-ignore
-		axios.post.mockReturnValueOnce(deferredPromise.promise);
-		await wrapper.find("form").trigger("submit.prevent");
-
-		expect(wrapper.find("#login-error").exists()).toBe(false);
-		deferredPromise.resolve({status: 200, data: {user: instructor}});
-		await flushPromises();
-	});
-
-	test("valid email and password response - stores the user and goes to the educator home", async () => {
-		const wrapper = mountLogin();
-		const push = vi.spyOn(router, "push").mockResolvedValue(undefined);
-
-		await wrapper.get("#email").setValue("test@test.com");
-		await wrapper.get("#password").setValue("SomePassword1!");
-
-		const deferredPromise = deferred()
-		// @ts-ignore
-		axios.post.mockReturnValueOnce(deferredPromise.promise)
-
-		expect(wrapper.html()).not.toContain('v-btn--loading')
-		await wrapper.find("form").trigger("submit.prevent");
-
-		const button = wrapper.get("#login-submit");
-		expect(button.classes()).toContain('v-btn--loading')
-		// The accessible name survives the loading state.
-		expect(button.text()).toContain("Login")
-		deferredPromise.resolve({status: 200, data: {user: instructor}})
-		await flushPromises()
-
-		expect(wrapper.html()).not.toContain('v-btn--loading')
-		expect(wrapper.html()).not.toContain("v-messages__message");
-		expect(wrapper.findComponent('.v-alert').exists()).toBeFalsy();
-		expect(useAuth().user.value).toEqual(instructor);
-		expect(push).toHaveBeenCalledWith("/EducatorHome");
-		push.mockRestore();
-	});
-
-	test("returns to the page the guard redirected from", async () => {
-		// @ts-ignore
-		axios.get.mockRejectedValueOnce(httpError(401, {error: "You are not signed in."}, "/api/auth/me"));
-		await router.replace({path: "/", query: {redirect: "/EducatorHome?tab=sessions"}});
-		const wrapper = mountLogin();
-		const push = vi.spyOn(router, "push").mockResolvedValue(undefined);
-		// @ts-ignore
-		axios.post.mockResolvedValueOnce({status: 200, data: {user: instructor}});
-
-		await submit(wrapper);
-
-		expect(push).toHaveBeenCalledWith("/EducatorHome?tab=sessions");
-		push.mockRestore();
-	});
-
-	test("ignores a redirect to another site", async () => {
-		// @ts-ignore
-		axios.get.mockRejectedValueOnce(httpError(401, {error: "You are not signed in."}, "/api/auth/me"));
-		await router.replace({path: "/", query: {redirect: "//evil.example/phish"}});
-		const wrapper = mountLogin();
-		const push = vi.spyOn(router, "push").mockResolvedValue(undefined);
-		// @ts-ignore
-		axios.post.mockResolvedValueOnce({status: 200, data: {user: instructor}});
-
-		await submit(wrapper);
-
-		expect(push).toHaveBeenCalledWith("/EducatorHome");
-		push.mockRestore();
-	});
-})
-
-describe("Accessibility", () => {
-	test("fields have labels and autocomplete hints, and the button id is unique", () => {
-		const wrapper = mount(Login, {
-			props: {},
-			global: {
-				plugins: [vuetify],
-			},
-		});
-
-		expect(wrapper.find('label[for="email"]').text()).toContain("Email");
-		expect(wrapper.find('label[for="password"]').text()).toContain("Password");
-		expect(wrapper.get("#email").attributes("autocomplete")).toBe("email");
-		expect(wrapper.get("#password").attributes("autocomplete")).toBe("current-password");
-		expect(wrapper.find("#register-submit").exists()).toBe(false);
-		expect(wrapper.get("#login-submit").attributes("type")).toBe("submit");
-	});
-})
+});

@@ -2,16 +2,20 @@
  * stores/auth.ts
  *
  * The signed-in instructor, held in plain Vue reactivity. `loaded` turns true
- * once the app knows the answer (from `/api/auth/me`, a login or a logout); a
+ * once the app knows the answer (from `/api/auth/me` or a logout); a
  * failed `/me` (network error, 503) leaves it false so the next attempt asks
  * again instead of treating the instructor as signed out for good.
+ *
+ * Signing in happens outside the app (single sign-on is a full-page round trip
+ * through the identity provider), so the app learns about a new session only
+ * from `/api/auth/me` when it loads again.
  */
 
 import type { AuthUser } from "@engageed/shared";
 import { computed, reactive } from "vue";
 import { errorMessage, errorStatus, fetchCurrentUser, logout } from "@/api/auth";
 
-export const SESSION_ENDED_MESSAGE = "Your session has ended. Please log in again.";
+export const SESSION_ENDED_MESSAGE = "Your session has ended. Please sign in again.";
 
 interface AuthState {
 	user: AuthUser | null
@@ -59,6 +63,7 @@ export function loadCurrentUser(): Promise<AuthUser | null> {
 	return pending;
 }
 
+/** Records a known instructor without asking `/api/auth/me`. */
 export function setUser(user: AuthUser) {
 	state.user = user;
 	state.loaded = true;

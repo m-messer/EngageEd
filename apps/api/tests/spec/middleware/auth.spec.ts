@@ -9,7 +9,7 @@ import {
 	signedInInstructor,
 } from "../../../src/middleware/auth";
 import { errorHandler } from "../../../src/middleware/errors";
-import { createTestApp, TEST_COOKIE } from "../../support/auth";
+import { createTestApp, signIn, TEST_COOKIE } from "../../support/auth";
 
 const withCookie = (cookie: string | undefined) => ({ headers: { cookie } }) as unknown as Request;
 
@@ -38,14 +38,8 @@ describe("signedInInstructor", () => {
  * sharing the auth service (and so the stores) of a test app.
  */
 async function ownedRouteApp() {
-	const { app: authApp, auth } = createTestApp();
-	const credentials = { email: "ada@example.org", password: "Correct-h0rse" };
-	await request(authApp)
-		.post("/api/auth/register")
-		.send({ ...credentials, displayName: "Ada" })
-		.expect(201);
-	const login = await request(authApp).post("/api/auth/login").send(credentials).expect(200);
-	const cookie = (login.headers["set-cookie"] as unknown as string[])[0].split(";")[0];
+	const { app: authApp, auth, oidc } = createTestApp();
+	const { id, cookie } = await signIn(authApp, oidc, { subject: "ada", email: "ada@example.org", name: "Ada" });
 
 	const app = express();
 	const requireInstructor = createRequireInstructor(auth, TEST_COOKIE);
@@ -64,7 +58,7 @@ async function ownedRouteApp() {
 		}),
 	);
 	app.use(errorHandler({ log: () => undefined }));
-	return { app, cookie, userId: login.body.user.id as string };
+	return { app, cookie, userId: id };
 }
 
 describe("requireInstructor and instructorHandler", () => {

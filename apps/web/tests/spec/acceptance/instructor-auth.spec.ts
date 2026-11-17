@@ -1,14 +1,19 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { SIGN_IN_ERROR_MESSAGES, signInErrorSchema } from "@engageed/shared";
 import { httpError, instructor } from "../../utils";
 
 // Acceptance tests for F3 "Instructor sign-in" (web), written from the
-// acceptance criteria. Each test boots the whole app (App.vue, the real
-// router with its guard, the real store and forms) on fresh modules, with
-// only axios mocked, and drives it the way a visitor would.
+// acceptance criteria. Instructors sign in only through single sign-on: the
+// page offers one link to `/api/auth/login`, the browser leaves the app for the
+// identity provider, and comes back with a session cookie (or with
+// `/?signInError=<code>`). Each test boots the whole app (App.vue, the real
+// router with its guard, the real store and components) on fresh modules,
+// with only axios mocked, and drives it the way a visitor would. A return from
+// the identity provider is a fresh page load, so it is a fresh boot.
 
 global.ResizeObserver = require("resize-observer-polyfill");
-// jsdom has no visualViewport; Vuetify's overlays (the snackbar) need one.
+// jsdom has no visualViewport; Vuetify's overlays need one.
 Object.defineProperty(window, "visualViewport", {
 	value: {
 		width: 360,
@@ -58,33 +63,6 @@ async function settle() {
 	}
 }
 
-function input(id: string): HTMLInputElement {
-	const el = document.getElementById(id);
-	if (!(el instanceof HTMLInputElement)) {
-		throw new Error(`no input #${id} in ${document.body.innerHTML.slice(0, 500)}`);
-	}
-	return el;
-}
-
-async function type(id: string, value: string) {
-	const el = input(id);
-	el.value = value;
-	el.dispatchEvent(new Event("input", { bubbles: true }));
-	await flushPromises();
-}
-
-function submitButton(): HTMLButtonElement {
-	const buttons = [...document.querySelectorAll<HTMLButtonElement>("form button[type=submit]")];
-	expect(buttons, "exactly one submit button in the visible form").toHaveLength(1);
-	return buttons[0];
-}
-
-/** Submits as a user would: a native click on the form's submit button. */
-async function submit() {
-	submitButton().click();
-	await settle();
-}
-
 function buttonByText(text: string): HTMLButtonElement {
 	const found = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 	if (!found) {
@@ -110,55 +88,14 @@ function elementContaining(text: string): Element | null {
 	return all.find((el) => ![...el.children].some((child) => child.textContent?.includes(text))) ?? null;
 }
 
-function accessibleName(el: HTMLElement): string {
-	const labelledBy = el.getAttribute("aria-labelledby");
-	if (labelledBy) {
-		const text = labelledBy
-			.split(/\s+/)
-			.map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
-			.join(" ")
-			.trim();
-		if (text) return text;
-	}
-	const ariaLabel = el.getAttribute("aria-label")?.trim();
-	if (ariaLabel) return ariaLabel;
-	if (el.id) {
-		const label = [...document.querySelectorAll("label")]
-			.filter((l) => l.htmlFor === el.id)
-			.map((l) => l.textContent?.trim() ?? "")
-			.find(Boolean);
-		if (label) return label;
-	}
-	const wrapping = el.closest("label")?.textContent?.trim();
-	return wrapping ?? "";
+function signInLink(): HTMLAnchorElement {
+	const links = [...document.querySelectorAll<HTMLAnchorElement>("a[href^='/api/auth/login']")];
+	expect(links, "exactly one sign-in link").toHaveLength(1);
+	return links[0];
 }
 
-async function openRegister() {
-	buttonByText("Register").click();
-	await settle();
-	expect(document.getElementById("display-name")).not.toBeNull();
-}
-
-const VALID = {
-	displayName: "Ada Lovelace",
-	email: "ada@example.org",
-	password: "Correct-h0rse!",
-};
-
-async function fillRegister(values: Partial<{ displayName: string, email: string, confirmEmail: string, password: string, confirmPassword: string }> = {}) {
-	const v = {
-		displayName: VALID.displayName,
-		email: VALID.email,
-		confirmEmail: values.email ?? VALID.email,
-		password: VALID.password,
-		confirmPassword: values.password ?? VALID.password,
-		...values,
-	};
-	await type("display-name", v.displayName);
-	await type("email", v.email);
-	await type("confirm-email", v.confirmEmail);
-	await type("password", v.password);
-	await type("confirm-password", v.confirmPassword);
+function returnToOf(link: HTMLAnchorElement): string | null {
+	return new URL(link.getAttribute("href") ?? "", "https://engageed.example").searchParams.get("returnTo");
 }
 
 beforeEach(() => {
@@ -170,188 +107,87 @@ afterEach(() => {
 	wrapper = undefined;
 });
 
-describe("AC14: guarded home page and successful login", () => {
-	test("a signed-out visitor who opens /EducatorHome ends up on /", async () => {
+describe("AC14: guarded home page and signing in", () => {
+	test("a signed-out visitor who opens /EducatorHome ends up on / with returnTo", async () => {
 		const { router } = await boot("/EducatorHome", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
 
 		expect(router.currentRoute.value.path).toBe("/");
+		expect(router.currentRoute.value.query.returnTo).toBe("/EducatorHome");
 		expect(document.body.textContent).not.toContain("Educator Home");
-		expect(document.getElementById("login-submit") ?? submitButton()).toBeTruthy();
 	});
 
-	test("after logging in they land on /EducatorHome and see their display name", async () => {
-		const { axios, router } = await boot("/EducatorHome", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
-		axios.post.mockResolvedValueOnce({ status: 200, data: { user: instructor } });
+	test("the sign-in link sends the browser to single sign-on, returning to the attempted page", async () => {
+		const { axios } = await boot("/EducatorHome?tab=sessions", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
 
-		await type("email", instructor.email);
-		await type("password", "Correct-h0rse!");
-		await submit();
-
-		expect(axios.post).toHaveBeenCalledTimes(1);
-		expect(axios.post.mock.calls[0][0]).toBe("/api/auth/login");
-		expect(axios.post.mock.calls[0][1]).toEqual({ email: instructor.email, password: "Correct-h0rse!" });
-		await vi.waitFor(() => expect(router.currentRoute.value.path).toBe("/EducatorHome"));
-		await settle();
-		expect(document.body.textContent).toContain(instructor.displayName);
-	});
-
-	test("logging in from / (no redirect) also lands on /EducatorHome", async () => {
-		const { axios, router } = await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
-		axios.post.mockResolvedValueOnce({ status: 200, data: { user: instructor } });
-
-		await type("email", instructor.email);
-		await type("password", "Correct-h0rse!");
-		await submit();
-
-		await vi.waitFor(() => expect(router.currentRoute.value.path).toBe("/EducatorHome"));
-		await settle();
-		expect(document.body.textContent).toContain(instructor.displayName);
-	});
-});
-
-describe("AC15: a wrong password", () => {
-	test("shows the server's message in an announced element and keeps the visitor on the form with their email", async () => {
-		const serverMessage = "The server says these credentials are wrong.";
-		const { axios, router } = await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
-		axios.post.mockRejectedValueOnce(httpError(401, { error: serverMessage }, "/api/auth/login"));
-
-		await type("email", "k1234567@kcl.ac.uk");
-		await type("password", "Wrong-h0rse!");
-		await submit();
-
-		const message = elementContaining(serverMessage);
-		expect(message, "server message on the page").not.toBeNull();
-		expect(isAnnounced(message), "message is in a role=alert/status or aria-live region").toBe(true);
-		expect(router.currentRoute.value.path).toBe("/");
-		expect(input("email").value).toBe("k1234567@kcl.ac.uk");
-		expect(input("password").type).toBe("password");
-		expect(submitButton().textContent?.trim()).toBe("Login");
-	});
-});
-
-describe("AC16: registering", () => {
-	test("sends exactly { email, displayName, password } as JSON to /api/auth/register", async () => {
-		const { axios } = await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
-		axios.post.mockResolvedValueOnce({ status: 201, data: { user: { ...instructor, email: VALID.email, displayName: VALID.displayName } } });
-		await openRegister();
-
-		await fillRegister();
-		await submit();
-
-		expect(axios.post).toHaveBeenCalledTimes(1);
-		const [url, body, config] = axios.post.mock.calls[0];
-		expect(url).toBe("/api/auth/register");
-		expect(body).toEqual({ email: VALID.email, displayName: VALID.displayName, password: VALID.password });
-		expect(Object.keys(body).sort()).toEqual(["displayName", "email", "password"]);
-		// Sent as JSON: a plain object (axios serialises it as JSON), with a JSON Content-Type.
-		expect(body).not.toBeInstanceOf(FormData);
-		expect(body).not.toBeInstanceOf(URLSearchParams);
-		expect(typeof body).toBe("object");
-		const headers = Object.fromEntries(Object.entries(config?.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
-		expect(String(headers["content-type"])).toMatch(/^application\/json/);
-		expect((axios as unknown as { postForm: Mocked }).postForm).not.toHaveBeenCalled();
-	});
-
-	test("on success shows the login form with a confirmation", async () => {
-		const { axios } = await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
-		axios.post.mockResolvedValueOnce({ status: 201, data: { user: { ...instructor, email: VALID.email, displayName: VALID.displayName } } });
-		await openRegister();
-
-		await fillRegister();
-		await submit();
-
-		expect(document.getElementById("display-name")).toBeNull();
-		expect(submitButton().textContent?.trim()).toBe("Login");
-		expect(input("password").getAttribute("autocomplete")).toBe("current-password");
-		await vi.waitFor(() => expect(document.body.textContent).toMatch(/registered/i));
-	});
-
-	test("on 409 shows the server's message and stays on the register form", async () => {
-		const serverMessage = "That address belongs to someone already.";
-		const { axios } = await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
-		axios.post.mockRejectedValueOnce(httpError(409, { error: serverMessage }, "/api/auth/register"));
-		await openRegister();
-
-		await fillRegister();
-		await submit();
-
-		await vi.waitFor(() => expect(document.body.textContent).toContain(serverMessage));
-		expect(document.getElementById("display-name")).not.toBeNull();
-		expect(input("email").value).toBe(VALID.email);
-	});
-});
-
-describe("AC17: client-side validation", () => {
-	const refused: Array<[string, Parameters<typeof fillRegister>[0]]> = [
-		["a malformed email", { email: "ada.example.org", confirmEmail: "ada.example.org" }],
-		["an email with no domain", { email: "ada@", confirmEmail: "ada@" }],
-		["passwords that do not match", { password: "Correct-h0rse!", confirmPassword: "Correct-h0rse?" }],
-		["emails that do not match", { email: "ada@example.org", confirmEmail: "ada@example.com" }],
-		["a password that is too short", { password: "Aa1!aaa", confirmPassword: "Aa1!aaa" }],
-		["a password without a symbol", { password: "CorrectH0rse", confirmPassword: "CorrectH0rse" }],
-		["a password without a digit", { password: "Correct-horse", confirmPassword: "Correct-horse" }],
-		["a password without an upper-case letter", { password: "correct-h0rse", confirmPassword: "correct-h0rse" }],
-		["a password without a lower-case letter", { password: "CORRECT-H0RSE", confirmPassword: "CORRECT-H0RSE" }],
-		["a password over 128 characters", { password: `Aa1!${"x".repeat(125)}`, confirmPassword: `Aa1!${"x".repeat(125)}` }],
-		["an empty name", { displayName: "" }],
-		["a whitespace-only name", { displayName: "   " }],
-		["an 81-character name", { displayName: "n".repeat(81) }],
-	];
-
-	test.each(refused)("register refuses %s without calling the API", async (_label, values) => {
-		const { axios } = await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
-		await openRegister();
-
-		await fillRegister(values);
-		await submit();
-
-		expect(axios.post).not.toHaveBeenCalled();
-		expect(document.getElementById("display-name")).not.toBeNull();
-	});
-
-	test("register accepts k1234567+test@kcl.ac.uk and a 20-character valid password", async () => {
-		const { axios } = await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
-		axios.post.mockResolvedValueOnce({ status: 201, data: { user: { ...instructor, email: "k1234567+test@kcl.ac.uk" } } });
-		await openRegister();
-		const password = "Abcdefgh1!Abcdefgh1!";
-		expect(password).toHaveLength(20);
-
-		await fillRegister({ email: "k1234567+test@kcl.ac.uk", password });
-		await submit();
-
-		expect(axios.post).toHaveBeenCalledTimes(1);
-		expect(axios.post.mock.calls[0][1]).toEqual({ email: "k1234567+test@kcl.ac.uk", displayName: VALID.displayName, password });
-	});
-
-	test("register treats confirm-email case and spacing as a match", async () => {
-		const { axios } = await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
-		axios.post.mockResolvedValueOnce({ status: 201, data: { user: instructor } });
-		await openRegister();
-
-		await fillRegister({ email: "ada@example.org", confirmEmail: " ADA@example.org " });
-		await submit();
-
-		expect(axios.post).toHaveBeenCalledTimes(1);
-	});
-
-	test.each([
-		["a malformed email", "not-an-email", "Correct-h0rse!"],
-		["an empty password", "ada@example.org", ""],
-	])("login refuses %s without calling the API", async (_label, email, password) => {
-		const { axios } = await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
-		await type("email", email);
-		await type("password", password);
-		await submit();
+		const link = signInLink();
+		expect(new URL(link.href).pathname).toBe("/api/auth/login");
+		expect(returnToOf(link)).toBe("/EducatorHome?tab=sessions");
+		// Nothing is posted: signing in is a navigation, not an XHR.
 		expect(axios.post).not.toHaveBeenCalled();
 	});
 
-	test("login accepts k1234567+test@kcl.ac.uk", async () => {
-		const { axios } = await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
-		axios.post.mockResolvedValueOnce({ status: 200, data: { user: instructor } });
-		await type("email", "k1234567+test@kcl.ac.uk");
-		await type("password", "Abcdefgh1!Abcdefgh1!");
-		await submit();
-		expect(axios.post).toHaveBeenCalledTimes(1);
+	test("opening / directly returns to /EducatorHome after sign-in", async () => {
+		await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
+
+		expect(returnToOf(signInLink())).toBe("/EducatorHome");
+	});
+
+	test("a crafted off-site returnTo is not passed on", async () => {
+		await boot("/?returnTo=%2F%2Fevil.example", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
+
+		expect(returnToOf(signInLink())).toBe("/EducatorHome");
+	});
+
+	test("back from the identity provider, signed in, they see /EducatorHome and their display name", async () => {
+		const { router } = await boot("/EducatorHome", (axios) => axios.get.mockResolvedValue({ status: 200, data: { user: instructor } }));
+
+		expect(router.currentRoute.value.path).toBe("/EducatorHome");
+		await vi.waitFor(() => expect(document.body.textContent).toContain(instructor.displayName));
+	});
+
+	test("the page offers no password, email or register form", async () => {
+		await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
+
+		expect(document.querySelectorAll("input, form")).toHaveLength(0);
+		expect(document.body.textContent).not.toMatch(/regist/i);
+	});
+});
+
+describe("AC15: a failed sign-in", () => {
+	test.each(signInErrorSchema.options)(
+		"/?signInError=%s shows its message in an announced, focused element, with the link to try again",
+		async (code) => {
+			const message = SIGN_IN_ERROR_MESSAGES[code];
+			const { router } = await boot(`/?signInError=${code}`, (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
+
+			const shown = elementContaining(message);
+			expect(shown, "message on the page").not.toBeNull();
+			expect(isAnnounced(shown), "message is in a role=alert/status or aria-live region").toBe(true);
+			expect(shown?.closest("[role=alert]")?.contains(document.activeElement)).toBe(true);
+			expect(router.currentRoute.value.path).toBe("/");
+			expect(signInLink()).toBeTruthy();
+		},
+	);
+
+	test("a failure that carries returnTo keeps it on the link to try again, and leaves it in the address", async () => {
+		const { router } = await boot("/?signInError=cancelled&returnTo=%2FEducatorHome%3Ftab%3Dsessions", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
+
+		expect(document.body.textContent).toContain(SIGN_IN_ERROR_MESSAGES.cancelled);
+		expect(returnToOf(signInLink())).toBe("/EducatorHome?tab=sessions");
+		expect(router.currentRoute.value.query).toEqual({ returnTo: "/EducatorHome?tab=sessions" });
+	});
+
+	test("without a failure nothing on the page takes focus", async () => {
+		await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
+
+		expect(document.activeElement).toBe(document.body);
+	});
+
+	test("an unknown code shows no message and echoes nothing", async () => {
+		await boot("/?signInError=Your%20account%20is%20locked", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
+
+		expect(document.body.textContent).not.toContain("locked");
+		expect(document.querySelector("[role=alert]")).toBeNull();
 	});
 });
 
@@ -398,81 +234,82 @@ describe("AC18: logging out", () => {
 	});
 });
 
-describe("AC19: form accessibility", () => {
-	function checkInputs(expected: Record<string, { type: string, autocomplete: string }>) {
-		const inputs = [...document.querySelectorAll<HTMLInputElement>("form input")].filter(
-			(el) => el.type !== "hidden",
-		);
-		expect(inputs.length).toBe(Object.keys(expected).length);
-		for (const el of inputs) {
-			expect(accessibleName(el), `accessible name of #${el.id}`).not.toBe("");
-			const want = expected[el.id];
-			expect(want, `unexpected input #${el.id}`).toBeDefined();
-			expect(el.type, `type of #${el.id}`).toBe(want.type);
-			expect(el.getAttribute("autocomplete"), `autocomplete of #${el.id}`).toBe(want.autocomplete);
+describe("AC19: sign-in accessibility", () => {
+	test("the sign-in link is a named, keyboard-operable link", async () => {
+		await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
+		const link = signInLink();
+
+		expect(link.tagName).toBe("A");
+		expect(link.textContent?.trim()).toBe("Sign in with your institution account");
+		expect(link.getAttribute("tabindex")).not.toBe("-1");
+		expect(link.getAttribute("aria-hidden")).not.toBe("true");
+		expect(link.getAttribute("aria-disabled")).not.toBe("true");
+
+		link.focus();
+		expect(document.activeElement).toBe(link);
+	});
+
+	test("the page has a level-one heading", async () => {
+		await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
+
+		expect(document.querySelector("h1")?.textContent?.trim()).toBeTruthy();
+	});
+});
+
+describe("AC20: the sign-in link and error messages resist crafted URLs", () => {
+	test("the attempted page is percent-encoded into one returnTo parameter, whatever its query holds", async () => {
+		await boot("/EducatorHome?tab=a&returnTo=%2F%2Fevil.example&note=b%26c", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
+
+		const link = signInLink();
+		const href = link.getAttribute("href") ?? "";
+		expect(href).toMatch(/^\/api\/auth\/login\?returnTo=[^&#]+$/);
+		const params = new URL(href, "https://engageed.example").searchParams;
+		expect([...params.keys()]).toEqual(["returnTo"]);
+		const returnTo = params.get("returnTo") ?? "";
+		expect(returnTo.startsWith("/EducatorHome?")).toBe(true);
+		// The nested values survive the round trip unchanged.
+		const nested = new URL(returnTo, "https://engageed.example").searchParams;
+		expect(nested.get("tab")).toBe("a");
+		expect(nested.get("note")).toBe("b&c");
+	});
+
+	test.each(["https://evil.example/", "/\\evil.example", "javascript:alert(1)", "/\t/evil.example", "EducatorHome"])(
+		"returnTo=%j on the sign-in page becomes /EducatorHome",
+		async (returnTo) => {
+			await boot(`/?returnTo=${encodeURIComponent(returnTo)}`, (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
+
+			expect(returnToOf(signInLink())).toBe("/EducatorHome");
+		},
+	);
+
+	test.each(Object.entries(SIGN_IN_ERROR_MESSAGES))("signInError=%s is shown in exactly one role=alert", async (code, message) => {
+		await boot(`/?signInError=${code}`, (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
+
+		const alerts = [...document.querySelectorAll("[role=alert]")];
+		expect(alerts).toHaveLength(1);
+		expect(alerts[0].textContent).toContain(message);
+		// The message is text, not only a colour.
+		expect(alerts[0].textContent?.trim().length).toBeGreaterThan(0);
+	});
+
+	test.each([
+		"toString",
+		"__proto__",
+		"constructor",
+		"hasOwnProperty",
+		"CANCELLED",
+		"cancelled%20",
+		"%3Cb%3Ecancelled%3C%2Fb%3E",
+		"cancelled&signInError=failed",
+		"",
+	])("signInError=%s shows nothing", async (raw) => {
+		await boot(`/?signInError=${raw}`, (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
+
+		expect(document.querySelector("[role=alert]")).toBeNull();
+		for (const message of Object.values(SIGN_IN_ERROR_MESSAGES)) {
+			expect(document.body.textContent).not.toContain(message);
 		}
-		const ids = inputs.map((el) => el.id);
-		expect(new Set(ids).size).toBe(ids.length);
-	}
-
-	function checkSubmit(text: string) {
-		const button = submitButton();
-		expect(button.tagName).toBe("BUTTON");
-		expect(button.getAttribute("type")).toBe("submit");
-		expect(button.disabled).toBe(false);
-		expect(button.getAttribute("tabindex")).not.toBe("-1");
-		expect(button.getAttribute("aria-hidden")).not.toBe("true");
-		expect(button.closest("form")).not.toBeNull();
-		expect(accessibleName(button) || button.textContent?.trim()).toBe(text);
-	}
-
-	test("login form", async () => {
-		await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
-		checkInputs({
-			email: { type: "email", autocomplete: "email" },
-			password: { type: "password", autocomplete: "current-password" },
-		});
-		checkSubmit("Login");
-	});
-
-	test("register form", async () => {
-		await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
-		await openRegister();
-		checkInputs({
-			"display-name": { type: "text", autocomplete: "name" },
-			"email": { type: "email", autocomplete: "email" },
-			"confirm-email": { type: "email", autocomplete: "email" },
-			"password": { type: "password", autocomplete: "new-password" },
-			"confirm-password": { type: "password", autocomplete: "new-password" },
-		});
-		checkSubmit("Register");
-	});
-
-	test("the login submit button submits the form natively (Enter or activation)", async () => {
-		const { axios } = await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
-		axios.post.mockResolvedValueOnce({ status: 200, data: { user: instructor } });
-		await type("email", instructor.email);
-		await type("password", "Correct-h0rse!");
-
-		// requestSubmit is what the browser does for Enter in a field and for a
-		// keyboard-activated submit button; it only works with a real submitter.
-		const form = submitButton().form as HTMLFormElement;
-		form.requestSubmit(submitButton());
-		await settle();
-
-		expect(axios.post).toHaveBeenCalledTimes(1);
-	});
-
-	test("the register submit button submits the form natively", async () => {
-		const { axios } = await boot("/", (axios) => axios.get.mockRejectedValue(SIGNED_OUT()));
-		axios.post.mockResolvedValueOnce({ status: 201, data: { user: instructor } });
-		await openRegister();
-		await fillRegister();
-
-		const form = submitButton().form as HTMLFormElement;
-		form.requestSubmit(submitButton());
-		await settle();
-
-		expect(axios.post).toHaveBeenCalledTimes(1);
+		expect(document.body.textContent).not.toMatch(/function|\[object/);
+		expect(signInLink()).toBeTruthy();
 	});
 });

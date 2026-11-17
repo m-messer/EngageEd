@@ -25,15 +25,24 @@ describe("auth guard", () => {
 		app = await freshApp();
 	});
 
-	test("redirects a signed-out visitor from /EducatorHome to / and remembers the path", async () => {
+	test("redirects a signed-out visitor from /EducatorHome to / carrying returnTo", async () => {
 		app.axios.get.mockRejectedValueOnce(httpError(401, { error: "You are not signed in." }, "/api/auth/me"));
 
 		await app.router.push("/EducatorHome");
 
 		expect(app.router.currentRoute.value.path).toBe("/");
-		expect(app.router.currentRoute.value.query.redirect).toBe("/EducatorHome");
+		expect(app.router.currentRoute.value.query.returnTo).toBe("/EducatorHome");
 		expect(app.axios.get).toHaveBeenCalledTimes(1);
 		expect(app.axios.get).toHaveBeenCalledWith("/api/auth/me", expect.anything());
+	});
+
+	test("returnTo carries the full attempted path, query and hash included", async () => {
+		app.axios.get.mockRejectedValueOnce(httpError(401, { error: "You are not signed in." }, "/api/auth/me"));
+
+		await app.router.push("/EducatorHome?tab=sessions#recent");
+
+		expect(app.router.currentRoute.value.path).toBe("/");
+		expect(app.router.currentRoute.value.query.returnTo).toBe("/EducatorHome?tab=sessions#recent");
 	});
 
 	test("lets a signed-in instructor through and calls /me only once", async () => {
@@ -57,6 +66,22 @@ describe("auth guard", () => {
 		await app.router.push("/");
 
 		expect(app.router.currentRoute.value.path).toBe("/EducatorHome");
+	});
+
+	test("sends a signed-in instructor who opens the sign-in page with a returnTo on to that page", async () => {
+		app.axios.get.mockResolvedValueOnce({ status: 200, data: { user: instructor } });
+
+		await app.router.push({ path: "/", query: { returnTo: "/EducatorHome?tab=sessions" } });
+
+		expect(app.router.currentRoute.value.fullPath).toBe("/EducatorHome?tab=sessions");
+	});
+
+	test("ignores an off-site returnTo for a signed-in instructor", async () => {
+		app.axios.get.mockResolvedValueOnce({ status: 200, data: { user: instructor } });
+
+		await app.router.push({ path: "/", query: { returnTo: "//evil.example/EducatorHome" } });
+
+		expect(app.router.currentRoute.value.fullPath).toBe("/EducatorHome");
 	});
 
 	test("leaves a signed-out visitor on /", async () => {
@@ -83,7 +108,7 @@ describe("auth guard", () => {
 		await app.router.push("/EducatorHome");
 
 		expect(app.router.currentRoute.value.path).toBe("/");
-		expect(app.router.currentRoute.value.query.redirect).toBe("/EducatorHome");
+		expect(app.router.currentRoute.value.query.returnTo).toBe("/EducatorHome");
 		expect(app.store.useAuth().loadError.value).toBe("Cannot connect to server, please try again later.");
 		expect(app.store.useAuth().loaded.value).toBe(false);
 		// The redirect to the sign-in page does not ask /me a second time.
@@ -118,9 +143,9 @@ describe("session ending mid-use", () => {
 		await expect(onRejected(httpError(401, { error: "You are not signed in." }, "/api/collections"))).rejects.toBeTruthy();
 		await vi.waitFor(() => expect(app.router.currentRoute.value.path).toBe("/"));
 
-		expect(app.router.currentRoute.value.query.redirect).toBe("/EducatorHome");
+		expect(app.router.currentRoute.value.query.returnTo).toBe("/EducatorHome");
 		expect(app.store.useAuth().user.value).toBeNull();
-		expect(app.store.useAuth().notice.value).toBe("Your session has ended. Please log in again.");
+		expect(app.store.useAuth().notice.value).toBe("Your session has ended. Please sign in again.");
 		expect(app.axios.get).toHaveBeenCalledTimes(1);
 	});
 

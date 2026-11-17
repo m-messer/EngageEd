@@ -142,7 +142,7 @@ describe("errorHandler with expected failures", () => {
 });
 
 describe("log scrubbing", () => {
-	const HASH = "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo";
+	const SUBJECT = "f3b1c2d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 	const EMAIL = "ada@example.org";
 
 	/** Shaped like drizzle-orm's DrizzleQueryError wrapping a pg DatabaseError. */
@@ -152,15 +152,15 @@ describe("log scrubbing", () => {
 			code: "23514",
 			constraint: "users_display_name_length",
 			table: "users",
-			detail: `Failing row contains (1, ${EMAIL}, ${HASH}, Ada, now, now).`,
+			detail: `Failing row contains (1, ${EMAIL}, ${SUBJECT}, Ada, now, now).`,
 			where: `SQL statement with ${EMAIL}`,
 		});
 		return Object.assign(
-			new Error(`Failed query: insert into "users" ("email", "password_hash") values ($1, $2)\nparams: ${EMAIL},${HASH}`),
+			new Error(`Failed query: insert into "users" ("oidc_subject", "email") values ($1, $2)\nparams: ${SUBJECT},${EMAIL}`),
 			{
 				name: "DrizzleQueryError",
-				query: 'insert into "users" ("email", "password_hash") values ($1, $2)',
-				params: [EMAIL, HASH],
+				query: 'insert into "users" ("oidc_subject", "email") values ($1, $2)',
+				params: [SUBJECT, EMAIL],
 				cause: pgError,
 			},
 		);
@@ -169,8 +169,7 @@ describe("log scrubbing", () => {
 	it("never prints a query, its parameters or Postgres's detail", () => {
 		const text = describeErrorForLog(drizzleError());
 
-		expect(text).not.toContain(HASH);
-		expect(text).not.toContain("argon2");
+		expect(text).not.toContain(SUBJECT);
 		expect(text).not.toContain(EMAIL);
 		expect(text).not.toContain("insert into");
 		expect(text).toContain("DrizzleQueryError: Failed query (query and parameters withheld)");
@@ -184,7 +183,7 @@ describe("log scrubbing", () => {
 
 		const text = describeErrorForLog(outer);
 
-		expect(text).not.toContain(HASH);
+		expect(text).not.toContain(SUBJECT);
 		expect(text).not.toContain(EMAIL);
 		expect(text.match(/Caused by:/g)).toHaveLength(3);
 	});
@@ -205,7 +204,7 @@ describe("log scrubbing", () => {
 
 		expect(log).toHaveBeenCalledTimes(1);
 		const logged = inspect(log.mock.calls[0]);
-		expect(logged).not.toContain(HASH);
+		expect(logged).not.toContain(SUBJECT);
 		expect(logged).not.toContain(EMAIL);
 		expect(logged).toContain("users_display_name_length");
 	});
@@ -215,7 +214,7 @@ describe("log scrubbing", () => {
 
 		await request(app).get("/fail").expect(503);
 
-		expect(inspect(log.mock.calls)).not.toContain(HASH);
+		expect(inspect(log.mock.calls)).not.toContain(SUBJECT);
 		expect(inspect(log.mock.calls)).not.toContain(EMAIL);
 	});
 });

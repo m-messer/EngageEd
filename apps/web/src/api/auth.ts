@@ -1,29 +1,31 @@
 /**
  * api/auth.ts
  *
- * The instructor auth calls. The API keeps the session in an httpOnly cookie,
- * so nothing here sees or stores a token; every call is a same-origin request
- * to a relative `/api/...` URL (proxied by Vite in development and by the web
- * container in production).
+ * The instructor auth calls. Instructors sign in only through the institution's
+ * single sign-on: the browser navigates (a full page load, not XHR) to
+ * {@link signInUrl}, and the API sends it back signed in. The API keeps the
+ * session in an httpOnly cookie, so nothing here sees or stores a token; every
+ * call is a same-origin request to a relative `/api/...` URL (proxied by Vite in
+ * development and by the web container in production).
  */
 
 import {
 	type AuthUser,
 	authUserResponseSchema,
 	errorResponseSchema,
-	type LoginRequest,
-	type RegisterRequest,
+	safeReturnTo,
 } from "@engageed/shared";
 import axios from "axios";
 
 export const CONNECTION_ERROR_MESSAGE = "Cannot connect to server, please try again later.";
 
 export const AUTH_ENDPOINTS = {
-	register: "/api/auth/register",
-	login: "/api/auth/login",
 	logout: "/api/auth/logout",
 	me: "/api/auth/me",
 } as const;
+
+/** Starts single sign-on. A page the browser navigates to, never an XHR endpoint. */
+export const SIGN_IN_ENDPOINT = "/api/auth/login";
 
 const JSON_REQUEST = {
 	headers: {
@@ -52,16 +54,13 @@ export function errorMessage(error: unknown): string {
 	return parsed.success ? parsed.data.error : CONNECTION_ERROR_MESSAGE;
 }
 
-/** `POST /api/auth/register`. Creates the account; it does not sign in. */
-export async function register(body: RegisterRequest): Promise<AuthUser> {
-	const response = await axios.post(AUTH_ENDPOINTS.register, body, JSON_REQUEST);
-	return authUserResponseSchema.parse(response.data).user;
-}
-
-/** `POST /api/auth/login`. The API sets the session cookie on success. */
-export async function login(body: LoginRequest): Promise<AuthUser> {
-	const response = await axios.post(AUTH_ENDPOINTS.login, body, JSON_REQUEST);
-	return authUserResponseSchema.parse(response.data).user;
+/**
+ * The URL that starts single sign-on and brings the instructor back to
+ * `returnTo` afterwards. Anything that is not a same-origin path (another
+ * site, `//evil`, a missing value) becomes the instructor home page.
+ */
+export function signInUrl(returnTo?: unknown): string {
+	return `${SIGN_IN_ENDPOINT}?returnTo=${encodeURIComponent(safeReturnTo(returnTo))}`;
 }
 
 /** `POST /api/auth/logout`. */
@@ -86,7 +85,7 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
 	}
 }
 
-/** Calls whose 401 means "not signed in" or "wrong password", not "session ended". */
+/** Calls whose 401 means "not signed in", not "session ended". */
 const SESSION_CHECK_EXEMPT: readonly string[] = Object.values(AUTH_ENDPOINTS);
 
 /**

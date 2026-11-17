@@ -12,11 +12,17 @@ describe("loadConfig", () => {
 			sessionTtlSeconds: 604_800,
 			sessionMaxAgeSeconds: 2_592_000,
 			rateLimits: {
-				loginMaxFailures: 5,
-				loginMaxFailuresPerIp: 300,
-				loginWindowSeconds: 900,
-				registerMaxPerIp: 100,
-				registerWindowSeconds: 3600,
+				signInMaxPerIp: 300,
+				signInWindowSeconds: 900,
+			},
+			oidc: {
+				issuer: "http://localhost:8180/realms/engageed",
+				discoveryUrl: "http://localhost:8180/realms/engageed",
+				clientId: "engageed",
+				clientSecret: undefined,
+				redirectUri: "http://localhost:8080/api/auth/callback",
+				scopes: "openid email profile",
+				allowHttp: true,
 			},
 		});
 	});
@@ -27,11 +33,8 @@ describe("loadConfig", () => {
 			COOKIE_SECURE: "true",
 			SESSION_TTL_SECONDS: "3600",
 			SESSION_MAX_AGE_SECONDS: "86400",
-			LOGIN_MAX_FAILURES: "3",
-			LOGIN_MAX_FAILURES_PER_IP: "30",
-			LOGIN_WINDOW_SECONDS: "600",
-			REGISTER_MAX_PER_IP: "4",
-			REGISTER_WINDOW_SECONDS: "120",
+			SIGN_IN_MAX_PER_IP: "30",
+			SIGN_IN_WINDOW_SECONDS: "600",
 		});
 
 		expect(config).toMatchObject({
@@ -40,19 +43,106 @@ describe("loadConfig", () => {
 			sessionTtlSeconds: 3600,
 			sessionMaxAgeSeconds: 86_400,
 			rateLimits: {
-				loginMaxFailures: 3,
-				loginMaxFailuresPerIp: 30,
-				loginWindowSeconds: 600,
-				registerMaxPerIp: 4,
-				registerWindowSeconds: 120,
+				signInMaxPerIp: 30,
+				signInWindowSeconds: 600,
 			},
 		});
 	});
 
+	it("reads the OpenID Connect settings, with discovery defaulting to the issuer", () => {
+		const entra = loadConfig({
+			OIDC_ISSUER: "https://login.microsoftonline.com/tenant-id/v2.0",
+			OIDC_CLIENT_ID: "app-id",
+			OIDC_CLIENT_SECRET: "s3cret",
+			OIDC_REDIRECT_URI: "https://engageed.example.ac.uk/api/auth/callback",
+			OIDC_SCOPES: "  openid   email profile offline_access ",
+		});
+
+		expect(entra.oidc).toEqual({
+			issuer: "https://login.microsoftonline.com/tenant-id/v2.0",
+			discoveryUrl: "https://login.microsoftonline.com/tenant-id/v2.0",
+			clientId: "app-id",
+			clientSecret: "s3cret",
+			redirectUri: "https://engageed.example.ac.uk/api/auth/callback",
+			scopes: "openid email profile offline_access",
+			allowHttp: false,
+		});
+		expect(
+			loadConfig({ OIDC_DISCOVERY_URL: "http://idp:8080/realms/engageed", OIDC_ALLOW_INSECURE_HTTP: "true" }).oidc,
+		).toMatchObject({
+			issuer: "http://localhost:8180/realms/engageed",
+			discoveryUrl: "http://idp:8080/realms/engageed",
+		});
+	});
+
+	describe("plain HTTP to the identity provider", () => {
+		const COMPOSE = {
+			OIDC_ISSUER: "http://localhost:8180/realms/engageed",
+			OIDC_DISCOVERY_URL: "http://idp:8080/realms/engageed",
+		};
+
+		it("refuses an http: discovery URL for an https: issuer, whatever OIDC_ALLOW_INSECURE_HTTP says", () => {
+			for (const allow of ["false", "true"]) {
+				expect(() =>
+					loadConfig({
+						OIDC_ISSUER: "https://login.example.ac.uk/realms/staff",
+						OIDC_DISCOVERY_URL: "http://login.example.ac.uk/realms/staff",
+						OIDC_ALLOW_INSECURE_HTTP: allow,
+					}),
+				).toThrow("Invalid environment variables: OIDC_DISCOVERY_URL");
+			}
+		});
+
+		it("refuses an http: issuer off this machine's loopback unless OIDC_ALLOW_INSECURE_HTTP=true", () => {
+			expect(() => loadConfig({ OIDC_ISSUER: "http://login.example.ac.uk/realms/staff" })).toThrow(
+				"Invalid environment variables: OIDC_ISSUER",
+			);
+			expect(
+				loadConfig({ OIDC_ISSUER: "http://login.example.ac.uk/realms/staff", OIDC_ALLOW_INSECURE_HTTP: "true" }).oidc
+					.allowHttp,
+			).toBe(true);
+		});
+
+		it("refuses an http: discovery URL off loopback (the compose idp) unless OIDC_ALLOW_INSECURE_HTTP=true", () => {
+			expect(() => loadConfig(COMPOSE)).toThrow("Invalid environment variables: OIDC_DISCOVERY_URL");
+			expect(loadConfig({ ...COMPOSE, OIDC_ALLOW_INSECURE_HTTP: "true" }).oidc).toMatchObject({
+				issuer: COMPOSE.OIDC_ISSUER,
+				discoveryUrl: COMPOSE.OIDC_DISCOVERY_URL,
+				allowHttp: true,
+			});
+		});
+
+		it.each(["http://localhost:8180/r", "http://127.0.0.1:8180/r", "http://[::1]:8180/r"])(
+			"allows a loopback http: issuer %s without the flag",
+			(issuer) => {
+				expect(loadConfig({ OIDC_ISSUER: issuer }).oidc.allowHttp).toBe(true);
+			},
+		);
+
+		it("keeps plain HTTP off for an https: provider even with the flag", () => {
+			expect(
+				loadConfig({ OIDC_ISSUER: "https://login.example.ac.uk/r", OIDC_ALLOW_INSECURE_HTTP: "true" }).oidc.allowHttp,
+			).toBe(false);
+		});
+	});
+
+	it("refuses scopes without openid and an issuer that is not a URL", () => {
+		expect(() => loadConfig({ OIDC_SCOPES: "email profile" })).toThrow("Invalid environment variables: OIDC_SCOPES");
+		expect(() => loadConfig({ OIDC_ISSUER: "engageed" })).toThrow("Invalid environment variables: OIDC_ISSUER");
+	});
+
+	it("names OIDC_CLIENT_SECRET without repeating it", () => {
+		const attempt = () => loadConfig({ OIDC_CLIENT_SECRET: "hunter2", OIDC_ISSUER: "nope" });
+
+		expect(attempt).toThrow("Invalid environment variables: OIDC_ISSUER");
+		expect(attempt).not.toThrow(/hunter2/);
+	});
+
 	it("treats an empty variable as unset", () => {
-		expect(loadConfig({ COOKIE_SECURE: "", LOGIN_MAX_FAILURES: "" })).toMatchObject({
+		expect(loadConfig({ COOKIE_SECURE: "", SIGN_IN_MAX_PER_IP: "", OIDC_CLIENT_SECRET: "" })).toMatchObject({
 			cookieSecure: false,
-			rateLimits: { loginMaxFailures: 5 },
+			rateLimits: { signInMaxPerIp: 300 },
+			oidc: { clientSecret: undefined },
 		});
 	});
 
@@ -75,8 +165,8 @@ describe("loadConfig", () => {
 	});
 
 	it("refuses a rate limit of zero", () => {
-		expect(() => loadConfig({ LOGIN_MAX_FAILURES: "0" })).toThrow(
-			"Invalid environment variables: LOGIN_MAX_FAILURES",
+		expect(() => loadConfig({ SIGN_IN_MAX_PER_IP: "0" })).toThrow(
+			"Invalid environment variables: SIGN_IN_MAX_PER_IP",
 		);
 	});
 

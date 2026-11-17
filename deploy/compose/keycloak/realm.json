@@ -1,0 +1,50 @@
+{
+	"realm": "engageed",
+	"displayName": "EngageEd (development)",
+	"enabled": true,
+	"sslRequired": "external",
+	"registrationAllowed": false,
+	"resetPasswordAllowed": false,
+	"rememberMe": false,
+	"loginWithEmailAllowed": true,
+	"duplicateEmailsAllowed": false,
+	"clients": [
+		{
+			"clientId": "engageed",
+			"name": "EngageEd",
+			"enabled": true,
+			"protocol": "openid-connect",
+			"publicClient": true,
+			"standardFlowEnabled": true,
+			"implicitFlowEnabled": false,
+			"directAccessGrantsEnabled": false,
+			"serviceAccountsEnabled": false,
+			"frontchannelLogout": false,
+			"redirectUris": ["${ENGAGEED_REDIRECT_URI}"],
+			"webOrigins": [],
+			"attributes": {
+				"pkce.code.challenge.method": "S256"
+			}
+		}
+	],
+	"users": [
+		{
+			"username": "alice",
+			"email": "alice@example.org",
+			"emailVerified": true,
+			"firstName": "Alice",
+			"lastName": "Example",
+			"enabled": true,
+			"credentials": [{ "type": "password", "value": "alice-dev-only", "temporary": false }]
+		},
+		{
+			"username": "bob",
+			"email": "bob@example.org",
+			"emailVerified": true,
+			"firstName": "Bob",
+			"lastName": "Example",
+			"enabled": true,
+			"credentials": [{ "type": "password", "value": "bob-dev-only", "temporary": false }]
+		}
+	]
+}

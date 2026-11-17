@@ -29,23 +29,34 @@ const updatedAt = () =>
 const lengthBetween = (name: string, column: AnyPgColumn, min: number, max: number) =>
 	check(name, sql`char_length(${column}) between ${sql.raw(String(min))} and ${sql.raw(String(max))}`);
 
-/** Instructors. Students never get a row here. */
+/**
+ * Instructors, created on their first single sign-on. Students never get a
+ * row here. An instructor is the identity provider's (issuer, subject) pair;
+ * email and display name are copied from the ID token on every sign-in.
+ */
 export const users = pgTable(
 	"users",
 	{
 		id: id(),
+		oidcIssuer: text("oidc_issuer").notNull(),
+		oidcSubject: text("oidc_subject").notNull(),
 		email: text().notNull(),
-		passwordHash: text("password_hash").notNull(),
 		displayName: text("display_name").notNull(),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
 	},
 	(table) => [
-		// Case-insensitive uniqueness: look users up with lower(email) = lower($1).
+		// The sign-in upsert's conflict target.
+		unique("users_oidc_issuer_oidc_subject_unique").on(table.oidcIssuer, table.oidcSubject),
+		// Case-insensitive uniqueness, so one address is never two instructors.
+		// Look users up with lower(email) = lower($1).
 		uniqueIndex("users_email_lower_unique").on(sql`lower(${table.email})`),
 		// 320 is the longest address RFC 5321 allows (64 + "@" + 255).
 		lengthBetween("users_email_length", table.email, 1, 320),
 		lengthBetween("users_display_name_length", table.displayName, 1, 80),
+		// A subject is at most 255 ASCII characters (OpenID Connect Core 1.0, 2).
+		lengthBetween("users_oidc_issuer_length", table.oidcIssuer, 1, 2048),
+		lengthBetween("users_oidc_subject_length", table.oidcSubject, 1, 255),
 	],
 );
 
