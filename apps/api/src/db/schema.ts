@@ -178,6 +178,12 @@ export const sessions = pgTable(
 		// Target of the composite foreign key that ties responses to the
 		// session's collection.
 		unique("sessions_id_collection_id_unique").on(table.id, table.collectionId),
+		// At most one session of a collection that has not ended: starting one
+		// while another is live is decided by this index (ON CONFLICT), never by
+		// a check first, so two racing starts cannot both create one.
+		uniqueIndex("sessions_collection_id_not_ended_unique")
+			.on(table.collectionId)
+			.where(sql`${table.status} <> 'ended'`),
 		uniqueIndex("sessions_join_code_not_ended_unique")
 			.on(table.joinCode)
 			.where(sql`${table.status} <> 'ended'`),
