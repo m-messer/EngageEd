@@ -10,8 +10,10 @@ import {
 	type WatchSessionAck,
 } from "@engageed/shared";
 import { NOT_SIGNED_IN, sessionIdFromCookieHeader, type SessionCookieOptions } from "./middleware/auth";
+import { describeErrorForLog } from "./middleware/errors";
 import { SESSION_NOT_FOUND, type SessionEvents } from "./routes/sessions";
 import type { AuthService } from "./services/auth";
+import { DependencyUnavailableError } from "./services/errors";
 import type { LiveSessionStore } from "./services/live-sessions";
 import { createRedisConnection } from "./services/redis";
 
@@ -33,7 +35,10 @@ export type Realtime = SessionEvents & {
 	close(): Promise<void>;
 };
 
-const SERVICE_UNAVAILABLE = "The service is unavailable. Try again shortly.";
+/** For an outage: the client retries on this sentence. */
+export const SERVICE_UNAVAILABLE = "The service is unavailable. Try again shortly.";
+/** For anything else that should not have failed. */
+export const SOMETHING_WENT_WRONG = "Something went wrong.";
 const VALKEY_CLOSE_TIMEOUT_MS = 1000;
 
 type SocketData = { instructorId: string };
@@ -93,6 +98,15 @@ function settledWithin(promise: Promise<unknown> | void, ms: number): Promise<vo
 
 export function createRealtime({ auth, cookie, sessions, redisUrl, log = console.error }: RealtimeOptions): Realtime {
 	let closing: Promise<void> | undefined;
+
+	/** The sentence a client is told for `error`; an unexpected one is logged, scrubbed. */
+	function failure(where: string, error: unknown): string {
+		if (error instanceof DependencyUnavailableError) {
+			return SERVICE_UNAVAILABLE;
+		}
+		log(`socket.io ${where}: ${describeErrorForLog(error)}`);
+		return SOMETHING_WENT_WRONG;
+	}
 	const io = new Server<SessionClientToServerEvents, SessionServerToClientEvents, Record<string, never>, SocketData>({
 		path: "/socket.io",
 		serveClient: false,
@@ -137,7 +151,7 @@ export function createRealtime({ auth, cookie, sessions, redisUrl, log = console
 				socket.data.instructorId = session.user.id;
 				next();
 			},
-			() => next(new Error(SERVICE_UNAVAILABLE)),
+			(error: unknown) => next(new Error(failure("handshake", error))),
 		);
 	});
 
@@ -147,8 +161,8 @@ export function createRealtime({ auth, cookie, sessions, redisUrl, log = console
 			const last = args[args.length - 1];
 			const ack = typeof last === "function" ? (last as (result: WatchSessionAck) => void) : () => undefined;
 			const payload = args.length > 0 && args[0] !== last ? args[0] : undefined;
-			watch(socket.data.instructorId, payload, (sessionId) => socket.join(room(sessionId))).then(ack, () =>
-				ack({ ok: false, error: SERVICE_UNAVAILABLE }),
+			watch(socket.data.instructorId, payload, (sessionId) => socket.join(room(sessionId))).then(ack, (error: unknown) =>
+				ack({ ok: false, error: failure("session:watch", error) }),
 			);
 		}) as SessionClientToServerEvents["session:watch"]);
 	});

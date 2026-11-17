@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { SessionState } from "@engageed/shared";
 import { createRealtime, type RealtimeOptions } from "../../src/realtime";
 import type { AuthService } from "../../src/services/auth";
+import { describeErrorForLog } from "../../src/middleware/errors";
 import { DependencyUnavailableError } from "../../src/services/errors";
 import type { LiveSessionStore } from "../../src/services/live-sessions";
 import { TEST_COOKIE, unusedAuth } from "../support/auth";
@@ -14,6 +15,7 @@ import { client, connectResult, listen, type Replica, watcher, type Watcher } fr
 // behaviour against live Postgres and Valkey is in realtime.live.spec.ts.
 
 const SERVICE_UNAVAILABLE = "The service is unavailable. Try again shortly.";
+const SOMETHING_WENT_WRONG = "Something went wrong.";
 const COOKIE = `engageed_session=${"A".repeat(43)}`;
 const INSTRUCTOR = { id: randomUUID(), email: "ada@example.org", displayName: "Ada" };
 
@@ -104,5 +106,43 @@ describe("when a dependency is unavailable", () => {
 		const w = await watching(server);
 
 		expect(await w.watch(randomUUID())).toEqual({ ok: false, error: SERVICE_UNAVAILABLE });
+	});
+});
+
+describe("when something unexpected fails", () => {
+	/** An error whose message must not reach the client, and whose query must not reach the log. */
+	function unexpected() {
+		return Object.assign(new Error("Failed query: select secret"), { params: ["ada@example.org"] });
+	}
+
+	it("refuses the handshake with a generic sentence and logs the error scrubbed", async () => {
+		const error = unexpected();
+		const logged: string[] = [];
+		const server = await serve({
+			auth: { ...unusedAuth, authenticate: () => Promise.reject(error) },
+			log: (message) => logged.push(message),
+		});
+		const socket = client(server.url, { cookie: COOKIE });
+		try {
+			expect(await connectResult(socket)).toEqual({ connected: false, error: SOMETHING_WENT_WRONG });
+		} finally {
+			socket.close();
+		}
+		expect(logged).toEqual([`socket.io handshake: ${describeErrorForLog(error)}`]);
+		expect(logged.join("\n")).not.toMatch(/secret|ada@example/);
+	});
+
+	it("acks session:watch with a generic sentence and logs the error scrubbed", async () => {
+		const error = unexpected();
+		const logged: string[] = [];
+		const server = await serve({
+			sessions: storeAnswering(() => Promise.reject(error)),
+			log: (message) => logged.push(message),
+		});
+		const w = await watching(server);
+
+		expect(await w.watch(randomUUID())).toEqual({ ok: false, error: SOMETHING_WENT_WRONG });
+		expect(logged).toEqual([`socket.io session:watch: ${describeErrorForLog(error)}`]);
+		expect(logged.join("\n")).not.toMatch(/secret|ada@example/);
 	});
 });
