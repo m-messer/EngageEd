@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "sessions_collection_id_not_ended_unique" ON "sessions" USING btree ("collection_id") WHERE "sessions"."status" <> 'ended';

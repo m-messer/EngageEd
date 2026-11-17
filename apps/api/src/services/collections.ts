@@ -3,7 +3,13 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Collection } from "@engageed/shared";
 import * as schema from "../db/schema";
-import { collections, RESPONSES_QUESTION_FK, SESSIONS_COLLECTION_FK, SESSIONS_CURRENT_QUESTION_FK } from "../db/schema";
+import {
+	collections,
+	RESPONSES_QUESTION_FK,
+	SESSIONS_COLLECTION_FK,
+	SESSIONS_CURRENT_QUESTION_FK,
+	sessions,
+} from "../db/schema";
 import { touchUpdatedAt } from "../db/timestamps";
 import { driverError, FOREIGN_KEY_VIOLATION, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
 
@@ -16,9 +22,10 @@ export const COLLECTION_LIST_LIMIT = 500;
 
 /**
  * The foreign keys that can refuse deleting a collection, all of which mean
- * it has a session: the session's own key on the collection, and the keys on
- * the questions the delete cascades to, which only a session's open question
- * or its responses hold. Postgres reports whichever it checks first. Any
+ * it has a session that has not ended (ended ones are deleted first): the
+ * session's own key on the collection, and the keys on the questions the
+ * delete cascades to, which only a session's open question or its responses
+ * hold. Postgres reports whichever it checks first. Any
  * other foreign key violation is a bug, not "has sessions", and stays a 500.
  */
 export const COLLECTION_IN_USE_FKS: ReadonlySet<string> = new Set([
@@ -27,7 +34,7 @@ export const COLLECTION_IN_USE_FKS: ReadonlySet<string> = new Set([
 	RESPONSES_QUESTION_FK,
 ]);
 
-/** A session (live, ended or draft) still references the collection, so it cannot be deleted. */
+/** A session that has not ended (live, or a draft) references the collection, so it cannot be deleted. */
 export class CollectionInUseError extends Error {
 	constructor() {
 		super("collection has sessions");
@@ -66,9 +73,10 @@ export type CollectionStore = {
 	 */
 	rename(ownerId: string, id: string, input: { title: string }): Promise<Collection | undefined>;
 	/**
-	 * Deletes the collection and, by cascade, its questions. False if there is
-	 * no such collection of this owner. Throws `CollectionInUseError` when a
-	 * session references it, as decided by the foreign keys.
+	 * Deletes the collection, its ended sessions (with their participants and
+	 * responses) and, by cascade, its questions, all or nothing. False if there
+	 * is no such collection of this owner. Throws `CollectionInUseError` when a
+	 * session that has not ended references it, as decided by the foreign keys.
 	 */
 	delete(ownerId: string, id: string): Promise<boolean>;
 	/**
@@ -217,10 +225,25 @@ export function createCollectionStore(db: NodePgDatabase<typeof schema>): Collec
 		async delete(ownerId, id) {
 			requireOwner(ownerId);
 			try {
-				const deleted = await db
-					.delete(collections)
-					.where(ownedBy(ownerId, id))
-					.returning({ id: collections.id });
+				// One transaction: the ended sessions go first (their participants and
+				// responses by cascade), then the collection. A session that has not
+				// ended is left alone, so the collection's delete fails on its foreign
+				// key and the transaction rolls the ended sessions back. A start that
+				// commits before that foreign key check is seen by it (409); one that
+				// waits on the collection row afterwards fails on its own foreign key.
+				// So the database decides, and a live session is never deleted.
+				const deleted = await db.transaction(async (tx) => {
+					await tx
+						.delete(sessions)
+						.where(
+							and(
+								eq(sessions.collectionId, id),
+								eq(sessions.status, "ended"),
+								ownedCollection(ownerId, sessions.collectionId),
+							),
+						);
+					return tx.delete(collections).where(ownedBy(ownerId, id)).returning({ id: collections.id });
+				});
 				return deleted.length > 0;
 			} catch (error) {
 				if (isMalformedId(error)) {

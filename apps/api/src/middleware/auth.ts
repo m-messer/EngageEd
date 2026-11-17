@@ -79,7 +79,19 @@ function baseCookieOptions({ secure }: SessionCookieOptions): CookieOptions {
 
 /** The value of the cookie `name` in the request, if any. */
 export function readCookie(req: Request, name: string): string | undefined {
-	const header = req.headers.cookie;
+	return cookieFromHeader(req.headers.cookie, name);
+}
+
+/**
+ * The session id from a Cookie header, as `readSessionId` reads it from a
+ * request; for Socket.IO's handshake, which is not an Express request.
+ */
+export function sessionIdFromCookieHeader(header: string | undefined, options: SessionCookieOptions): string | undefined {
+	return cookieFromHeader(header, sessionCookieName(options)) || undefined;
+}
+
+/** The value of the cookie `name` in a Cookie header, if any. */
+function cookieFromHeader(header: string | undefined, name: string): string | undefined {
 	if (!header) {
 		return undefined;
 	}
