@@ -262,13 +262,26 @@ describe("session page: live updates", () => {
 		expect(document.getElementById("end-session")).toBeNull();
 	});
 
-	test("the connection-lost message appears only after having been connected, and goes on reconnect", async () => {
+	test("a first connection that fails says so too, and the message goes once connected", async () => {
 		await openPage();
 		const { handlers } = lastWatch();
+		expect(document.getElementById("connection-lost")).toBeNull();
 
 		handlers.onConnectionChange(false);
 		await settle();
+		const status = byId("connection-lost");
+		expect(status.closest("[role=status]")).not.toBeNull();
+		expect(status.textContent).toMatch(/not connected/i);
+		expect(status.textContent).toMatch(/trying again/i);
+
+		handlers.onConnectionChange(true);
+		await settle();
 		expect(document.getElementById("connection-lost")).toBeNull();
+	});
+
+	test("the connection-lost message appears when a connection drops, and goes on reconnect", async () => {
+		await openPage();
+		const { handlers } = lastWatch();
 
 		handlers.onConnectionChange(true);
 		handlers.onConnectionChange(false);

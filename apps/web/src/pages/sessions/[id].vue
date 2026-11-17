@@ -42,11 +42,11 @@ const actionError = ref("");
 /** An open, close or end request in flight. */
 const busy = ref(false);
 /**
- * "connecting" until the first connect; "lost" whenever the connection is
- * down after that (it is being retried); "stopped" once live updates gave up
- * for good, with the reason in `liveStop`.
+ * "connecting" until the first connect, or "unreachable" if that fails;
+ * "lost" whenever the connection is down after that. Both are being retried.
+ * "stopped" once live updates gave up for good, with the reason in `liveStop`.
  */
-const connection = ref<"connecting" | "connected" | "lost" | "stopped">("connecting");
+const connection = ref<"connecting" | "unreachable" | "connected" | "lost" | "stopped">("connecting");
 /** Why live updates stopped; shown in its own alert, so an action's error never replaces it. */
 const liveStop = ref<LiveUpdatesStop | null>(null);
 
@@ -160,6 +160,7 @@ function startLiveUpdates(sessionId: string, thisLoad: number) {
       if (connection.value === "stopped") return;
       if (connected) connection.value = "connected";
       else if (connection.value === "connected") connection.value = "lost";
+      else if (connection.value === "connecting") connection.value = "unreachable";
     },
     onReconnect: () => void refresh(thisLoad),
     onStopped: (stop) => {
@@ -350,6 +351,9 @@ async function confirmEnd() {
         <p v-if="!isLive" id="session-ended" class="text-body-1 mb-4">This session has ended.</p>
         <p v-else-if="connection === 'lost'" id="connection-lost" class="connection-lost text-body-1 mb-4">
           <v-icon icon="mdi-wifi-off" size="small" class="me-1" aria-hidden="true"></v-icon>Connection lost. Changes made elsewhere will show once it is back. Reconnecting…
+        </p>
+        <p v-else-if="connection === 'unreachable'" id="connection-lost" class="connection-lost text-body-1 mb-4">
+          <v-icon icon="mdi-wifi-off" size="small" class="me-1" aria-hidden="true"></v-icon>Not connected for live updates yet. Changes made elsewhere will show once it connects. Trying again…
         </p>
         <!-- Says what the alert below says first, so the two never disagree. -->
         <p v-else-if="connection === 'stopped'" id="live-updates-stopped-status" class="text-body-1 mb-4">
