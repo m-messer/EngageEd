@@ -306,6 +306,8 @@ async function confirmDelete() {
       notice.value = `Question ${number} no longer exists. It may have been deleted elsewhere, so it has been removed from the list.`;
     } else {
       actionError.value = toErrorMessage(error);
+      // A 409 means it was answered or opened since the list loaded: reload so it shows as locked.
+      if (errorStatus(error) === 409) await load({ quiet: true });
     }
   } finally {
     busyIds.delete(question.id);
@@ -316,7 +318,9 @@ async function confirmDelete() {
     const neighbour = questions.value[Math.min(index, questions.value.length - 1)];
     await focusById(neighbour ? headingId(neighbour) : "add-question-btn");
   } else {
-    await focusById(button?.id ?? null);
+    // Its delete button is disabled if the reload found it locked; the heading then takes focus.
+    const reloaded = questions.value.find((q) => q.id === question.id);
+    await focusById(reloaded?.hasResponses ? headingId(reloaded) : (button?.id ?? null));
   }
 }
 

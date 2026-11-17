@@ -49,7 +49,7 @@ export type UpdateQuestionRequest = z.infer<typeof updateQuestionRequestSchema>;
 export const reorderQuestionsRequestSchema = z.object({
 	questionIds: z
 		.array(idInputSchema, { error: "You must give the questions in their new order." })
-		.max(MAX_QUESTIONS_PER_COLLECTION)
+		.max(MAX_QUESTIONS_PER_COLLECTION, `A collection can have at most ${MAX_QUESTIONS_PER_COLLECTION} questions.`)
 		.refine((ids) => new Set(ids).size === ids.length, "Each question can appear only once."),
 });
 

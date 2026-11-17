@@ -322,6 +322,25 @@ describe("question list: delete", () => {
 		expect(byId("questions-action-error").getAttribute("role")).toBe("alert");
 	});
 
+	test("409 because it was answered meanwhile reloads the list, which then shows it locked", async () => {
+		const [q1, q2] = threeQuestions();
+		lists[week3.id] = [q1, q2];
+		const message = "This question has responses and cannot be deleted.";
+		mockedAxios.delete.mockRejectedValueOnce(httpError(409, { error: message }, `${LIST_URL}/${q1.id}`));
+		await openPage();
+		expect(document.getElementById(`question-locked-${q1.id}`)).toBeNull();
+
+		// Meanwhile a student answered it.
+		lists[week3.id] = [{ ...q1, hasResponses: true }, q2];
+		await openDelete(q1);
+		await click("delete-question-confirm");
+
+		expect(byId("questions-action-error").textContent).toContain(message);
+		expect(document.getElementById(`question-locked-${q1.id}`)).not.toBeNull();
+		expect(byId(`delete-question-${q1.id}`)?.hasAttribute("disabled")).toBe(true);
+		expect(activeId()).toBe(`question-heading-${q1.id}`);
+	});
+
 	test("404 removes the question and says it no longer exists", async () => {
 		const [q1, q2] = threeQuestions();
 		lists[week3.id] = [q1, q2];

@@ -31,7 +31,7 @@ export function multilineText(messages: { required: string; tooLong: string }, m
  * letter case is accepted and it comes out lower case, as the server writes
  * ids, so that two spellings of one id count as the same id.
  */
-export const idInputSchema = z.uuid().transform((id) => id.toLowerCase());
+export const idInputSchema = z.uuid({ error: "Each id must be a valid UUID." }).transform((id) => id.toLowerCase());
 
 export const questionPromptSchema = multilineText(
 	{

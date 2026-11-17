@@ -77,4 +77,23 @@ describe("reorderQuestionsRequestSchema", () => {
 		expect(reorderQuestionsRequestSchema.safeParse({ questionIds: ["order"] }).success).toBe(false);
 		expect(firstMessage(reorderQuestionsRequestSchema.safeParse({}))).toBe("You must give the questions in their new order.");
 	});
+
+	it("says why in its own words for too many ids and for a non-UUID", () => {
+		const tooMany = Array.from({ length: MAX_QUESTIONS_PER_COLLECTION + 1 }, () => crypto.randomUUID());
+		expect(firstMessage(reorderQuestionsRequestSchema.safeParse({ questionIds: tooMany }))).toBe(
+			`A collection can have at most ${MAX_QUESTIONS_PER_COLLECTION} questions.`,
+		);
+		expect(firstMessage(reorderQuestionsRequestSchema.safeParse({ questionIds: ["order"] }))).toBe("Each id must be a valid UUID.");
+	});
+});
+
+describe("an option id", () => {
+	it("is refused in its own words when it is not a UUID", () => {
+		const result = createQuestionRequestSchema.safeParse({
+			type: "mcq",
+			prompt: "Q",
+			content: { options: [{ id: "nope", text: "A", correct: true }, { text: "B", correct: false }] },
+		});
+		expect(firstMessage(result)).toBe("Each id must be a valid UUID.");
+	});
 });
