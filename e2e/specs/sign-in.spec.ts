@@ -136,7 +136,7 @@ test("when the session ends, the next request goes back to sign-in with a notice
 	await context.clearCookies();
 	await page.getByRole("button", { name: "New collection" }).click();
 	const dialog = page.getByRole("dialog", { name: "New collection" });
-	await dialog.getByLabel("Title", { exact: true }).fill(uniqueTitle(testInfo, "Never created"));
+	await dialog.getByRole("textbox", { name: "Title", exact: true }).fill(uniqueTitle(testInfo, "Never created"));
 	await dialog.getByRole("button", { name: "Create" }).click();
 
 	await expect(page).toHaveURL((url) => url.pathname === "/");

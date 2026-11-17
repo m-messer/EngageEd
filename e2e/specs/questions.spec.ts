@@ -17,13 +17,10 @@ async function openCollection(page: Page, collectionId: string, title: string) {
 	await expect(page.getByText("Loading the questions…")).toHaveCount(0);
 }
 
-// Found by label text, not role and name: Vuetify gives each field two labels, so its
-// accessible name is doubled ("Question Question"). The test "the editor's fields are
-// named once by their labels" covers that defect; the flows here still run meanwhile.
-const promptField = (page: Page) => page.getByLabel("Question", { exact: true });
-const optionField = (page: Page, n: number) => page.getByLabel(`Option ${n}`, { exact: true });
+const promptField = (page: Page) => page.getByRole("textbox", { name: "Question", exact: true });
+const optionField = (page: Page, n: number) => page.getByRole("textbox", { name: `Option ${n}`, exact: true });
 /** Every option's text field. */
-const optionFields = (page: Page) => page.getByLabel(/^Option \d+$/);
+const optionFields = (page: Page) => page.getByRole("textbox", { name: /^Option \d+$/ });
 const correctBox = (page: Page, n: number) => page.getByRole("checkbox", { name: `Option ${n} is correct`, exact: true });
 const removeButton = (page: Page, n: number) => page.getByRole("button", { name: `Remove option ${n}`, exact: true });
 

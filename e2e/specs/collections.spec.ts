@@ -7,9 +7,6 @@ const HOME = "/EducatorHome";
 /** The polite status region under the Collections heading. */
 const status = (page: Page) => page.getByRole("status");
 
-// The title field is found by its label text, not role and name: Vuetify gives it two
-// labels, so its accessible name is "Title Title". The last test here covers that defect.
-
 const listHeading = (page: Page) => page.getByRole("heading", { level: 2, name: "Collections" });
 
 /** Opens the home page and waits for the list (or its empty state) to load. */
@@ -29,7 +26,7 @@ test("create a collection through the New collection dialog", async ({ alice }, 
 
 	const dialog = page.getByRole("dialog", { name: "New collection" });
 	await expect(dialog).toBeVisible();
-	const field = dialog.getByLabel("Title", { exact: true });
+	const field = dialog.getByRole("textbox", { name: "Title", exact: true });
 	await expect(field).toBeFocused();
 	await expect(field).toHaveValue("");
 	await expectAccessible(page);
@@ -67,7 +64,7 @@ test("the New collection dialog refuses an empty title and Cancel creates nothin
 	const opener = page.getByRole("button", { name: "New collection" });
 	await opener.click();
 	const dialog = page.getByRole("dialog", { name: "New collection" });
-	const field = dialog.getByLabel("Title", { exact: true });
+	const field = dialog.getByRole("textbox", { name: "Title", exact: true });
 	await field.fill("   ");
 	await dialog.getByRole("button", { name: "Create" }).click();
 
@@ -91,7 +88,7 @@ test("rename a collection through its Rename dialog", async ({ alice }, testInfo
 
 	const dialog = page.getByRole("dialog", { name: `Rename “${oldTitle}”` });
 	await expect(dialog).toBeVisible();
-	const field = dialog.getByLabel("Title", { exact: true });
+	const field = dialog.getByRole("textbox", { name: "Title", exact: true });
 	await expect(field).toHaveValue(oldTitle);
 	await expect(field).toBeFocused();
 	await expectAccessible(page);
