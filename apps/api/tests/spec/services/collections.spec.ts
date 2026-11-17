@@ -295,6 +295,19 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 		]);
 	});
 
+	it("refuses to delete a collection with a draft session, and keeps both", async () => {
+		const created = await store.create(ada, { title: "Drafted" });
+		await query("insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, 'DRAFT1', 'draft')", [
+			ada,
+			created.id,
+		]);
+
+		await expect(store.delete(ada, created.id)).rejects.toBeInstanceOf(CollectionInUseError);
+
+		expect(await store.get(ada, created.id)).toEqual(created);
+		expect((await query("select join_code, status from sessions")).rows).toEqual([{ join_code: "DRAFT1", status: "draft" }]);
+	});
+
 	it("refuses to delete a collection whose session has an open question and responses", async () => {
 		const created = await store.create(ada, { title: "Answered" });
 		const { rows: [question] } = await query(

@@ -156,9 +156,12 @@ function withTitle(statement: SQL): SQL {
 		from changed join ${collections} on ${collections.id} = changed.collection_id`;
 }
 
-/** The owner's session `sessionId`, with its collection's title. */
+/** The owner's session `sessionId`, with its collection's title. A draft (never written by this store) is no session. */
 function selectOwned(ownerId: string, sessionId: string): SQL {
-	return withTitle(sql`select * from ${sessions} where ${sessions.id} = ${sessionId} and ${sessions.ownerId} = ${ownerId}`);
+	return withTitle(
+		sql`select * from ${sessions} where ${sessions.id} = ${sessionId} and ${sessions.ownerId} = ${ownerId}
+			and ${sessions.status} <> 'draft'`,
+	);
 }
 
 /** The collection's session that has not ended, if the collection is the owner's. */
@@ -253,6 +256,11 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			throw new CollectionNotFoundError();
 		}
 		const [live] = await rows(selectUnended(ownerId, collectionId));
+		if (live?.status === "draft") {
+			// Only a row written outside this store; it holds the one-unended
+			// index, so going round again could never insert.
+			throw new Error(`${STORE}: a draft session blocks starting this collection`);
+		}
 		if (live) {
 			return toSession(live);
 		}
@@ -358,7 +366,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 								updated_at = ${touchUpdatedAt(sessions)}
 							where ${sessions.id} = ${sessionId} and ${sessions.ownerId} = ${ownerId}
 								and ${ownedCollection(ownerId, sessions.collectionId)}
-								and ${sessions.status} <> 'ended'
+								and ${sessions.status} = 'live'
 							returning *`),
 					);
 					// Ending an ended session changes nothing and answers it as it is.

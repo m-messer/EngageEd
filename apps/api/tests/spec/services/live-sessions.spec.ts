@@ -224,6 +224,59 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 		});
 	});
 
+	describe("a draft session (only ever written outside the store)", () => {
+		const draft = async (ownerId: string, collectionId: string) =>
+			(
+				await query("insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, 'DRAFT1', 'draft') returning id", [
+					ownerId,
+					collectionId,
+				])
+			)[0].id as string;
+
+		it("is a session that does not exist to get, state, setCurrentQuestion and end, which change nothing", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id, questions: [q1] } = await collection(ada);
+			const sessionId = await draft(ada, id);
+
+			expect(await store.get(ada, sessionId)).toBeUndefined();
+			expect(await store.state(ada, sessionId)).toBeUndefined();
+			await expect(store.setCurrentQuestion(ada, sessionId, q1)).rejects.toBeInstanceOf(SessionNotFoundError);
+			await expect(store.setCurrentQuestion(ada, sessionId, null)).rejects.toBeInstanceOf(SessionNotFoundError);
+			await expect(store.end(ada, sessionId)).rejects.toBeInstanceOf(SessionNotFoundError);
+			expect(await query("select status, current_question_id, ended_at from sessions where id = $1", [sessionId])).toEqual([
+				{ status: "draft", current_question_id: null, ended_at: null },
+			]);
+		});
+
+		it("blocks a start, which fails at once without creating or returning a session", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id } = await collection(ada);
+			await draft(ada, id);
+			let draws = 0;
+			const counting = createLiveSessionStore(postgres.db, {
+				newJoinCode: () => {
+					draws++;
+					return newJoinCode();
+				},
+			});
+
+			await expect(counting.start(ada, id)).rejects.toThrow(/draft session/);
+			expect(draws).toBe(1);
+			await expect(store.start(ada, id)).rejects.toThrow(/draft session/);
+			expect(await query("select status from sessions where collection_id = $1", [id])).toEqual([{ status: "draft" }]);
+		});
+
+		it("is no longer what a sessions row defaults to: a row inserted without a status is live", async () => {
+			const { id } = await collection(ada);
+			const [row] = await query("insert into sessions (owner_id, collection_id, join_code) values ($1, $2, 'DFLT12') returning status", [
+				ada,
+				id,
+			]);
+
+			expect(row.status).toBe("live");
+		});
+	});
+
 	describe("updatedAt", () => {
 		it("is the row's updated_at as a millisecond ISO string on every session the store returns", async () => {
 			const store = createLiveSessionStore(postgres.db);
