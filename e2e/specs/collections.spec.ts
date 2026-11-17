@@ -135,7 +135,7 @@ test("delete a collection through its confirmation dialog", async ({ alice }, te
 	await deleteButton.click();
 	let dialog = page.getByRole("dialog", { name: `Delete “${title}”?` });
 	await expect(dialog).toBeVisible();
-	await expect(dialog.getByText("This collection and all of its questions will be deleted. This cannot be undone.")).toBeVisible();
+	await expect(dialog.getByText("This collection, all of its questions and its past sessions with their responses will be deleted. This cannot be undone.")).toBeVisible();
 	await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
 	await expectAccessible(page);
 	await dialog.getByRole("button", { name: "Cancel" }).click();
