@@ -191,6 +191,8 @@ describe.skipIf(!reachable)("live sessions acceptance against live Postgres and 
 			expect(session.joinCode).toMatch(JOIN_CODE_PATTERN);
 			expect(Date.parse(session.startedAt)).toBeGreaterThanOrEqual(before - 5000);
 			expect(Date.parse(session.startedAt)).toBeLessThanOrEqual(Date.now() + 5000);
+			expect(Date.parse(session.updatedAt)).toBeGreaterThanOrEqual(before - 5000);
+			expect(Date.parse(session.updatedAt)).toBeLessThanOrEqual(Date.now() + 5000);
 			expect(await query("select owner_id, status from sessions where id = $1", [session.id])).toEqual([
 				{ owner_id: ada.id, status: "live" },
 			]);
@@ -375,17 +377,20 @@ describe.skipIf(!reachable)("live sessions acceptance against live Postgres and 
 			const { questions: [q1, q2], session } = await started(ada);
 
 			const opened = parsedSession(await setCurrent(one, session.id, ada, { questionId: q1.id }), 200);
-			expect(opened).toEqual({ ...session, currentQuestionId: q1.id });
-			expect(parsedSession(await read(two, session.id, ada), 200).currentQuestionId).toBe(q1.id);
+			expect(opened).toEqual({ ...session, currentQuestionId: q1.id, updatedAt: opened.updatedAt });
+			expect(Date.parse(opened.updatedAt)).toBeGreaterThan(Date.parse(session.updatedAt));
+			expect(parsedSession(await read(two, session.id, ada), 200)).toEqual(opened);
 
 			const replaced = parsedSession(await setCurrent(two, session.id, ada, { questionId: q2.id }), 200);
 			expect(replaced.currentQuestionId).toBe(q2.id);
+			expect(Date.parse(replaced.updatedAt)).toBeGreaterThan(Date.parse(opened.updatedAt));
 			expect(await query("select current_question_id from sessions where id = $1", [session.id])).toEqual([
 				{ current_question_id: q2.id },
 			]);
 
 			const closed = parsedSession(await setCurrent(one, session.id, ada, { questionId: null }), 200);
-			expect(closed).toEqual({ ...session, currentQuestionId: null });
+			expect(closed).toEqual({ ...session, currentQuestionId: null, updatedAt: closed.updatedAt });
+			expect(Date.parse(closed.updatedAt)).toBeGreaterThan(Date.parse(replaced.updatedAt));
 		});
 
 		it("accepts a question id in upper case and answers with it in lower case", async () => {
@@ -430,10 +435,11 @@ describe.skipIf(!reachable)("live sessions acceptance against live Postgres and 
 		it("answers 200 ended, endedAt set and the open question closed; ending again changes nothing", async () => {
 			const ada = await instructor("Ada");
 			const { questions: [q1], session } = await started(ada);
-			parsedSession(await setCurrent(one, session.id, ada, { questionId: q1.id }), 200);
+			const opened = parsedSession(await setCurrent(one, session.id, ada, { questionId: q1.id }), 200);
 			const before = Date.now();
 
 			const ended = parsedSession(await end(two, session.id, ada), 200);
+			expect(Date.parse(ended.updatedAt)).toBeGreaterThan(Date.parse(opened.updatedAt));
 			expect(ended).toMatchObject({ id: session.id, status: "ended", currentQuestionId: null, joinCode: session.joinCode, startedAt: session.startedAt });
 			expect(ended.endedAt).not.toBeNull();
 			expect(Date.parse(ended.endedAt ?? "")).toBeGreaterThanOrEqual(before - 5000);
@@ -522,12 +528,17 @@ describe.skipIf(!reachable)("live sessions acceptance against live Postgres and 
 			const updatedAt = async () => (await query("select to_char(updated_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS') as t from sessions where id = $1", [session.id]))[0].t;
 			await query("update sessions set updated_at = '2099-01-01T00:00:00Z' where id = $1", [session.id]);
 
-			parsedSession(await setCurrent(one, session.id, ada, { questionId: q1.id }), 200);
+			// The session each change answers with carries the stored value.
+			const opened = parsedSession(await setCurrent(one, session.id, ada, { questionId: q1.id }), 200);
 			expect(await updatedAt()).toBe("2099-01-01T00:00:00.001");
-			parsedSession(await setCurrent(one, session.id, ada, { questionId: null }), 200);
+			expect(Date.parse(opened.updatedAt)).toBe(Date.parse("2099-01-01T00:00:00.001Z"));
+			const closed = parsedSession(await setCurrent(one, session.id, ada, { questionId: null }), 200);
 			expect(await updatedAt()).toBe("2099-01-01T00:00:00.002");
-			parsedSession(await end(one, session.id, ada), 200);
+			expect(Date.parse(closed.updatedAt)).toBe(Date.parse("2099-01-01T00:00:00.002Z"));
+			const ended = parsedSession(await end(one, session.id, ada), 200);
 			expect(await updatedAt()).toBe("2099-01-01T00:00:00.003");
+			expect(Date.parse(ended.updatedAt)).toBe(Date.parse("2099-01-01T00:00:00.003Z"));
+			expect(parsedSession(await read(two, session.id, ada), 200)).toEqual(ended);
 		});
 	});
 

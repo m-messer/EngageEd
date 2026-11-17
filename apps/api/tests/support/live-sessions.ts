@@ -48,7 +48,8 @@ import { DEFAULT_LIMITS, type FakeOidc, TEST_COOKIE } from "./auth";
  *   export function createCollectionSessionsRouter(options: { sessions: LiveSessionStore }): Router;
  *   // GET /:sessionId, PUT /:sessionId/current-question, POST /:sessionId/end
  *   // (mounted at /api/sessions). After each successful change it calls
- *   // events.sessionChanged with the session's new state.
+ *   // events.sessionChanged with the session's new state, whose updatedAt
+ *   // is the updatedAt of the session that change answers with.
  *   export function createSessionsRouter(options: { sessions: LiveSessionStore; events: SessionEvents }): Router;
  *   export type SessionEvents = { sessionChanged(state: SessionState): void };
  *
