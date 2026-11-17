@@ -33,15 +33,20 @@ test("create a collection through the New collection dialog", async ({ alice }, 
 
 	const title = uniqueTitle(testInfo, "Created");
 	await field.fill(title);
+	const created = page.waitForResponse(
+		(response) => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/collections",
+	);
 	await dialog.getByRole("button", { name: "Create" }).click();
+	// Clean up whatever the page created, even if the rest of the test fails.
+	const response = await created;
+	expect(response.status()).toBe(201);
+	const id = collectionResponseSchema.parse(await response.json()).collection.id;
+	alice.deleteAfterTest(id);
 
 	await expect(dialog).toBeHidden();
 	const link = page.getByRole("link", { name: title, exact: true });
 	await expect(link).toBeVisible();
-	const href = await link.getAttribute("href");
-	const id = href?.match(/^\/collections\/([0-9a-f-]{36})$/)?.[1];
-	expect(id, `link href ${href}`).toBeDefined();
-	alice.deleteAfterTest(id as string);
+	await expect(link).toHaveAttribute("href", `/collections/${id}`);
 
 	await expect(status(page)).toHaveText(`Created “${title}”.`);
 	await expect(link).toBeFocused();
@@ -60,6 +65,11 @@ test("the New collection dialog refuses an empty title and Cancel creates nothin
 	await alice.createCollection(uniqueTitle(testInfo, "Existing"));
 	await openHome(page);
 	const before = await page.getByRole("list").getByRole("listitem").count();
+	// Nothing may reach the server either, not just the page's list.
+	const writes: string[] = [];
+	page.on("request", (request) => {
+		if (request.method() !== "GET") writes.push(`${request.method()} ${request.url()}`);
+	});
 
 	const opener = page.getByRole("button", { name: "New collection" });
 	await opener.click();
@@ -76,6 +86,7 @@ test("the New collection dialog refuses an empty title and Cancel creates nothin
 	await expect(dialog).toBeHidden();
 	await expect(opener).toBeFocused();
 	await expect(page.getByRole("list").getByRole("listitem")).toHaveCount(before);
+	expect(writes).toEqual([]);
 });
 
 test("rename a collection through its Rename dialog", async ({ alice }, testInfo) => {
