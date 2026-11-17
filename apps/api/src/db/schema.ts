@@ -18,8 +18,9 @@ import { onUpdateUpdatedAt } from "./timestamps";
 
 /**
  * The foreign key a collection's sessions hold on it. Deleting a collection
- * that has sessions fails on it (or, as only a session can have responses or
- * an open question, on one of `COLLECTION_IN_USE_FKS`).
+ * deletes its ended sessions first; one that has not ended makes the delete
+ * fail on this key (or, as only a session can have responses or an open
+ * question, on one of `COLLECTION_IN_USE_FKS`).
  */
 export const SESSIONS_COLLECTION_FK = "sessions_collection_id_owner_id_collections_fk";
 
@@ -155,8 +156,9 @@ export const sessions = pgTable(
 	(table) => [
 		// (collection_id, owner_id) must be a real collection of that owner, so a
 		// session cannot run someone else's collection. NO ACTION: a collection
-		// with session history cannot be deleted on its own, but deleting the
-		// owner still works because the check runs after the cascades.
+		// cannot be deleted while a session references it, so the collection
+		// store deletes the ended ones first and a live one refuses the delete;
+		// deleting the owner still works because the check runs after the cascades.
 		foreignKey({
 			name: SESSIONS_COLLECTION_FK,
 			columns: [table.collectionId, table.ownerId],

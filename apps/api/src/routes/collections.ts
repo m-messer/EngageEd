@@ -11,7 +11,7 @@ import { parseBody } from "../middleware/validation";
 import { CollectionInUseError, CollectionNotFoundError, type CollectionStore } from "../services/collections";
 
 export const COLLECTION_NOT_FOUND = "Collection not found.";
-export const COLLECTION_IN_USE = "This collection has sessions and cannot be deleted.";
+export const COLLECTION_IN_USE = "End the live session before deleting this collection.";
 
 /** The textual form Postgres accepts for a uuid, in either letter case. */
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
