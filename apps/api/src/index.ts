@@ -1,6 +1,8 @@
 import { createApp } from "./app";
 import { loadConfig } from "./config";
+import { createCollectionsRouter } from "./routes/collections";
 import { createAuthService } from "./services/auth";
+import { createCollectionStore } from "./services/collections";
 import { createHealthCheck } from "./services/health";
 import { createOpenIdClient } from "./services/oidc";
 import { createPostgres } from "./services/postgres";
@@ -34,6 +36,9 @@ const app = createApp({
 		limits: config.rateLimits,
 	}),
 	cookie: { secure: config.cookieSecure, maxAgeSeconds: config.sessionTtlSeconds },
+	routers: [
+		{ path: "/api/collections", router: createCollectionsRouter({ collections: createCollectionStore(postgres.db) }) },
+	],
 	trustProxy: config.trustProxy,
 });
 

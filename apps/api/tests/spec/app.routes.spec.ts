@@ -3,7 +3,9 @@ import { Router } from "express";
 import request from "supertest";
 import { MOUNT_PATH, createApp } from "../../src/app";
 import { instructorHandler, PUBLIC_API_ROUTES } from "../../src/middleware/auth";
+import { createCollectionsRouter } from "../../src/routes/collections";
 import { createTestApp, signIn, TEST_COOKIE, unusedAuth } from "../support/auth";
+import { unusedCollections } from "../support/collections";
 
 /**
  * The /api routes anyone may call without signing in. Changing this list is a
@@ -40,7 +42,10 @@ const app = createApp({
 	health: async () => ({ healthy: true, body: { status: "ok", checks: { postgres: "ok", redis: "ok" } } }),
 	auth: unusedAuth,
 	cookie: TEST_COOKIE,
-	routers: [{ path: "/api/things", router: thingsRouter() }],
+	routers: [
+		{ path: "/api/things", router: thingsRouter() },
+		{ path: "/api/collections", router: createCollectionsRouter({ collections: unusedCollections }) },
+	],
 	errors: { log: () => undefined },
 });
 const stack = (app as unknown as { router: { stack: Layer[] } }).router.stack;
@@ -107,6 +112,11 @@ describe("the /api route audit", () => {
 				"GET /api/auth/me",
 				"GET /api/things/",
 				"POST /api/things/:id/archive",
+				"GET /api/collections/",
+				"POST /api/collections/",
+				"GET /api/collections/:id",
+				"PATCH /api/collections/:id",
+				"DELETE /api/collections/:id",
 			]),
 		);
 	});

@@ -12,12 +12,13 @@
 import {
 	type AuthUser,
 	authUserResponseSchema,
-	errorResponseSchema,
 	safeReturnTo,
 } from "@engageed/shared";
 import axios from "axios";
+import { type ErrorLike, errorStatus, JSON_REQUEST } from "./client";
 
-export const CONNECTION_ERROR_MESSAGE = "Cannot connect to server, please try again later.";
+// Re-exported so existing imports keep working; the definitions live in ./client.
+export { CONNECTION_ERROR_MESSAGE, errorMessage, errorStatus } from "./client";
 
 export const AUTH_ENDPOINTS = {
 	logout: "/api/auth/logout",
@@ -26,33 +27,6 @@ export const AUTH_ENDPOINTS = {
 
 /** Starts single sign-on. A page the browser navigates to, never an XHR endpoint. */
 export const SIGN_IN_ENDPOINT = "/api/auth/login";
-
-const JSON_REQUEST = {
-	headers: {
-		"Accept": "application/json",
-		"Content-Type": "application/json",
-	},
-};
-
-interface ErrorLike {
-	response?: { status?: number, data?: unknown }
-	config?: { url?: string }
-}
-
-/** The HTTP status of a failed request, or `undefined` when no response arrived. */
-export function errorStatus(error: unknown): number | undefined {
-	return (error as ErrorLike | null | undefined)?.response?.status;
-}
-
-/**
- * The message to show the user for a failed request: the server's `error`
- * string when it sent one, otherwise the generic connection message (network
- * failure, a proxy error page, or a body that is not the API's error shape).
- */
-export function errorMessage(error: unknown): string {
-	const parsed = errorResponseSchema.safeParse((error as ErrorLike | null | undefined)?.response?.data);
-	return parsed.success ? parsed.data.error : CONNECTION_ERROR_MESSAGE;
-}
 
 /**
  * The URL that starts single sign-on and brings the instructor back to

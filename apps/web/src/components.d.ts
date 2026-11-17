@@ -8,7 +8,9 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    CollectionTitleDialog: typeof import('./components/CollectionTitleDialog.vue')['default']
     Home: typeof import('./components/Home.vue')['default']
+    InstructorLayout: typeof import('./components/InstructorLayout.vue')['default']
     Login: typeof import('./components/Login.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
