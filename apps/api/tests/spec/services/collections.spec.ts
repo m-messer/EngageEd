@@ -70,7 +70,12 @@ describe("createCollectionStore without an owner", () => {
 describe("createCollectionStore.delete on a foreign key violation", () => {
 	function failingDelete(constraint: string) {
 		const failure = Object.assign(new Error("violates foreign key constraint"), { code: "23503", constraint });
-		const db = { delete: () => ({ where: () => ({ returning: () => Promise.reject(failure) }) }) };
+		// The delete of the collection itself fails, whether or not it runs in a
+		// transaction after other statements (which this fake lets succeed).
+		const db = {
+			delete: () => ({ where: () => ({ returning: () => Promise.reject(failure) }) }),
+			transaction: (run: (tx: unknown) => Promise<unknown>) => run(db),
+		};
 		return createCollectionStore(db as never);
 	}
 
