@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createShutdown } from "../../src/shutdown";
 
 let server: Server | undefined;
+/** Resolves when the server has received the request to /slow. */
+let slowReceived: Promise<void>;
 
 afterEach(() => {
 	server?.closeAllConnections();
@@ -12,6 +14,8 @@ afterEach(() => {
 
 /** A server with a fast route and one that never answers. */
 async function startServer(): Promise<number> {
+	let received: () => void = () => undefined;
+	slowReceived = new Promise((resolve) => (received = resolve));
 	server = createServer((req, res) => {
 		if (req.url === "/hang") {
 			res.writeHead(200);
@@ -19,6 +23,7 @@ async function startServer(): Promise<number> {
 			return;
 		}
 		if (req.url === "/slow") {
+			received();
 			setTimeout(() => res.end("done"), 50);
 			return;
 		}
@@ -77,7 +82,8 @@ describe("createShutdown", () => {
 		const port = await startServer();
 		const { shutdown, closeServices, exitCode } = harness(5000);
 		const pending = get(port, "/slow");
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		// Shutting down before the request arrives would refuse it, not finish it.
+		await slowReceived;
 
 		shutdown("SIGTERM");
 

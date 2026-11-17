@@ -25,6 +25,13 @@ describe("emailSchema", () => {
 		expect(firstMessage(emailSchema.safeParse(undefined))).toBe("You must enter your email.");
 	});
 
+	it.each(["a\u0000b@example.org", "a@exa\u0007mple.org", "ada@example.org\u0000", "a​@example.org"])(
+		"rejects an address with a control or invisible character: %j",
+		(email) => {
+			expect(emailSchema.safeParse(email).success).toBe(false);
+		},
+	);
+
 	it("rejects something that is not an address", () => {
 		expect(firstMessage(emailSchema.safeParse("ada"))).toBe("You must enter a valid email.");
 	});
@@ -69,6 +76,26 @@ describe("displayNameSchema", () => {
 
 	it("asks for a name when it is empty or only spaces", () => {
 		expect(firstMessage(displayNameSchema.safeParse("  "))).toBe("You must enter your name.");
+	});
+
+	it.each([
+		["NUL", "A\u0000B"],
+		["a bell", "A\u0007B"],
+		["a newline", "Ada\nLovelace"],
+		["a tab", "Ada\tLovelace"],
+		["DEL", "A\u007fB"],
+		["a C1 control", "A\u0085B"],
+		["a line separator", "A\u2028B"],
+	])("rejects a name containing %s", (_case, name) => {
+		expect(firstMessage(displayNameSchema.safeParse(name))).toBe(
+			"Your name cannot contain line breaks or control characters.",
+		);
+	});
+
+	it("allows accents, other scripts and emoji built with a zero-width joiner", () => {
+		for (const name of ["Zoë Ó Briain", "李小龍", "Sam 👩‍💻"]) {
+			expect(displayNameSchema.safeParse(name).success, name).toBe(true);
+		}
 	});
 
 	it("rejects a name longer than 80 characters", () => {

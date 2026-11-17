@@ -161,6 +161,6 @@ describe("error handling", () => {
 		expect(res.body).toEqual({ error: "Internal server error" });
 		expect(res.text).not.toContain("hunter2");
 		expect(res.text).not.toContain("10.0.0.5");
-		expect(log).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("hunter2") }));
+		expect(log).toHaveBeenCalledWith(expect.stringContaining("hunter2"));
 	});
 });

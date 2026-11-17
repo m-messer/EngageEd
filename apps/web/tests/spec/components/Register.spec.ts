@@ -80,7 +80,7 @@ describe("Display name validation", () => {
         await name.setValue("Ada Lovelace");
         await name.trigger("blur");
 
-        expect(wrapper.html()).not.toContain("v-messages__message");
+        expect(wrapper.find(".v-input--error").exists()).toBe(false);
     });
 })
 
@@ -131,7 +131,7 @@ describe("Email validation", () => {
         await email.trigger("blur");
         await flushPromises();
 
-        expect(wrapper.html()).not.toContain("v-messages__message");
+        expect(wrapper.find(".v-input--error").exists()).toBe(false);
         expect(axios.post).not.toHaveBeenCalled();
         expect(axios.get).not.toHaveBeenCalled();
     });
@@ -149,7 +149,7 @@ describe("Email validation", () => {
         await email.setValue("k1234567+engage@kcl.ac.uk");
         await email.trigger("blur");
 
-        expect(wrapper.html()).not.toContain("v-messages__message");
+        expect(wrapper.find(".v-input--error").exists()).toBe(false);
     });
 
     test("empty confirm email - blur", async () => {
@@ -201,7 +201,7 @@ describe("Email validation", () => {
         await confirmEmail.setValue("correct@email.com");
         await confirmEmail.trigger("blur");
 
-        expect(wrapper.html()).not.toContain("v-messages__message");
+        expect(wrapper.find(".v-input--error").exists()).toBe(false);
     });
 })
 
@@ -236,6 +236,7 @@ describe("Password Validation", () => {
         await password.trigger("blur");
 
         expect(wrapper.html()).toContain(PASSWORD_REQUIREMENT);
+        expect(wrapper.find(".v-input--error").exists()).toBe(true);
     });
 
     test("valid password - blur", async () => {
@@ -251,7 +252,7 @@ describe("Password Validation", () => {
         await password.setValue("SomePassword!1");
         await password.trigger("blur");
 
-        expect(wrapper.html()).not.toContain("v-messages__message");
+        expect(wrapper.find(".v-input--error").exists()).toBe(false);
     });
 
     test("empty confirm password - blur", async () => {
@@ -303,7 +304,7 @@ describe("Password Validation", () => {
         await confirmPassword.setValue("SomePassword!1");
         await confirmPassword.trigger("blur");
 
-        expect(wrapper.html()).not.toContain("v-messages__message");
+        expect(wrapper.find(".v-input--error").exists()).toBe(false);
     });
 
 })
@@ -480,7 +481,7 @@ describe("Submit Tests", () => {
 
         expect(wrapper.html()).not.toContain('v-btn--loading')
 
-        expect(wrapper.html()).not.toContain("v-messages__message");
+        expect(wrapper.find(".v-input--error").exists()).toBe(false);
         expect(wrapper.findComponent('.v-alert').exists()).toBeFalsy();
         expect(wrapper.emitted('registered')).toBeTruthy()
     });
@@ -511,7 +512,7 @@ describe("Submit Tests", () => {
         await flushPromises()
 
         expect(wrapper.html()).not.toContain('v-btn--loading')
-        expect(wrapper.html()).not.toContain("v-messages__message");
+        expect(wrapper.find(".v-input--error").exists()).toBe(false);
         expect(wrapper.findComponent('.v-alert').exists()).toBeFalsy();
         expect(wrapper.emitted('registered')).toBeTruthy()
     });
@@ -631,15 +632,38 @@ describe("Accessibility", () => {
         }
     });
 
-    test("the password requirements are shown before the instructor types", () => {
+    function describedBy(wrapper: ReturnType<typeof mount>, inputId: string) {
+        const ids = (wrapper.get(`#${inputId}`).attributes("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+        return ids.map(id => document.getElementById(id)?.textContent ?? "").join(" ");
+    }
+
+    test("the password requirements are shown before the instructor types, and are tied to the field", () => {
         const wrapper = mount(Register, {
             props: {},
             global: {
                 plugins: [vuetify],
             },
+            attachTo: document.body,
         });
 
-        expect(wrapper.get("#password-requirements").text()).toBe(PASSWORD_HINT);
         expect(PASSWORD_HINT).toContain("8 to 128 characters");
+        expect(describedBy(wrapper, "password")).toContain(PASSWORD_HINT);
+        wrapper.unmount();
+    });
+
+    test("a failed password rule is tied to the field too", async () => {
+        const wrapper = mount(Register, {
+            props: {},
+            global: {
+                plugins: [vuetify],
+            },
+            attachTo: document.body,
+        });
+
+        await wrapper.get("#password").setValue("short");
+        await wrapper.get("#password").trigger("blur");
+
+        expect(describedBy(wrapper, "password")).toContain(PASSWORD_REQUIREMENT);
+        wrapper.unmount();
     });
 })

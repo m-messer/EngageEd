@@ -47,4 +47,18 @@ describe("createPasswordHasher", () => {
 		expect(unknown).toBeGreaterThan(known / 3);
 		expect(unknown).toBeLessThan(known * 3);
 	});
+
+	it("says a hash needs redoing when its parameters differ from the hasher's", async () => {
+		const cheap = createPasswordHasher({ memoryCost: 1024, timeCost: 1, parallelism: 1 });
+		const oldHash = await cheap.hash("x");
+
+		expect(hasher.needsRehash(oldHash)).toBe(true);
+		expect(cheap.needsRehash(oldHash)).toBe(false);
+		expect(hasher.needsRehash(await hasher.hash("x"))).toBe(false);
+	});
+
+	it("says anything that is not an argon2id hash needs redoing", () => {
+		expect(hasher.needsRehash("$argon2i$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaA")).toBe(true);
+		expect(hasher.needsRehash("not a hash")).toBe(true);
+	});
 });

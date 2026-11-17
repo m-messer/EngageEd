@@ -249,6 +249,17 @@ describe("Login API Mock Tests", () => {
 		expect(wrapper.get("#login-error").text()).toContain("You must enter a valid email.");
 	});
 
+	test("503 during an outage - shows the server's message", async () => {
+		const wrapper = mountLogin();
+		// @ts-ignore
+		axios.post.mockRejectedValueOnce(httpError(503, {error: "Service temporarily unavailable. Try again shortly."}));
+
+		await submit(wrapper);
+
+		expect(wrapper.get("#login-error").text()).toBe("Service temporarily unavailable. Try again shortly.");
+		expect(useAuth().user.value).toBeNull();
+	});
+
 	test("network failure - shows the connection message", async () => {
 		const wrapper = mountLogin();
 		// @ts-ignore

@@ -9,6 +9,8 @@ export type PasswordHasher = {
 	 * so the response time does not reveal whether the account exists.
 	 */
 	verify(hash: string | undefined, password: string): Promise<boolean>;
+	/** Whether `hash` was made with other parameters than this hasher's, and should be redone. */
+	needsRehash(hash: string): boolean;
 };
 
 export type Argon2Parameters = {
@@ -42,6 +44,14 @@ export function createPasswordHasher(parameters: Argon2Parameters = OWASP_ARGON2
 
 	return {
 		hash: (password) => argon2.hash(password, options),
+		needsRehash(hash) {
+			try {
+				// Also true for a hash that is not argon2id (needsRehash compares the version and parameters only).
+				return !hash.startsWith("$argon2id$") || argon2.needsRehash(hash, parameters);
+			} catch {
+				return false;
+			}
+		},
 		async verify(hash, password) {
 			if (hash === undefined) {
 				await argon2.verify(await dummyHash(), password);

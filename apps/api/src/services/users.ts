@@ -3,6 +3,8 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AuthUser } from "@engageed/shared";
 import * as schema from "../db/schema";
 import { users } from "../db/schema";
+import { DependencyUnavailableError } from "./errors";
+import { isPostgresUnavailable } from "./postgres";
 
 /** An account with its password hash. Only the auth service ever sees one. */
 export type UserCredentials = AuthUser & { passwordHash: string };
@@ -28,6 +30,8 @@ export type UserStore = {
 	/** Case-insensitive. */
 	findCredentialsByEmail(email: string): Promise<UserCredentials | undefined>;
 	findById(id: string): Promise<AuthUser | undefined>;
+	/** Replaces the stored hash, for example with one made with newer parameters. */
+	updatePasswordHash(id: string, passwordHash: string): Promise<void>;
 };
 
 const UNIQUE_VIOLATION = "23505";
@@ -46,6 +50,16 @@ function driverError(error: unknown): PgErrorFields {
 		return cause as PgErrorFields;
 	}
 	return error as PgErrorFields;
+}
+
+/**
+ * What a failed query throws: `DependencyUnavailableError` (a 503) when
+ * Postgres is unreachable, otherwise an error that is safe to log. Neither
+ * carries the query's parameters.
+ */
+function queryFailure(operation: string, error: unknown): Error {
+	const safe = safeError(operation, error);
+	return isPostgresUnavailable(error) ? new DependencyUnavailableError("postgres", safe) : safe;
 }
 
 /**
@@ -81,7 +95,7 @@ export function createUserStore(db: NodePgDatabase<typeof schema>): UserStore {
 				if (code === UNIQUE_VIOLATION && constraint === EMAIL_UNIQUE_INDEX) {
 					throw new EmailTakenError();
 				}
-				throw safeError("insert", error);
+				throw queryFailure("insert", error);
 			}
 		},
 
@@ -95,7 +109,7 @@ export function createUserStore(db: NodePgDatabase<typeof schema>): UserStore {
 					.limit(1);
 				return found;
 			} catch (error) {
-				throw safeError("lookup by email", error);
+				throw queryFailure("lookup by email", error);
 			}
 		},
 
@@ -108,7 +122,15 @@ export function createUserStore(db: NodePgDatabase<typeof schema>): UserStore {
 				if (driverError(error).code === INVALID_TEXT_REPRESENTATION) {
 					return undefined;
 				}
-				throw safeError("lookup by id", error);
+				throw queryFailure("lookup by id", error);
+			}
+		},
+
+		async updatePasswordHash(id, passwordHash) {
+			try {
+				await db.update(users).set({ passwordHash }).where(eq(users.id, id));
+			} catch (error) {
+				throw queryFailure("update password hash", error);
 			}
 		},
 	};

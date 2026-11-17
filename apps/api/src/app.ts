@@ -1,10 +1,25 @@
-import express, { type Request, type Response } from "express";
+import express, { type Request, type Response, type Router } from "express";
 import type { HealthEndpointResponse } from "@engageed/shared";
-import { createRequireInstructor, type SessionCookieOptions } from "./middleware/auth";
+import {
+	createApiGuard,
+	createRequireInstructor,
+	requireJsonContentType,
+	type SessionCookieOptions,
+} from "./middleware/auth";
 import { errorHandler, notFound, type ErrorHandlerOptions } from "./middleware/errors";
 import { createAuthRouter } from "./routes/auth";
 import type { AuthService } from "./services/auth";
 import type { HealthCheck } from "./services/health";
+
+/** Marks a router with the path `createApp` mounted it on, for the route-audit test. */
+export const MOUNT_PATH = Symbol("engageed.mountPath");
+
+/**
+ * An instructor-data router and where it goes, under `/api/`. Every route in
+ * it is behind `requireInstructor`; use `instructorHandler` for typed
+ * `req.instructor`.
+ */
+export type ApiRouter = { path: `/api/${string}`; router: Router };
 
 export type AppDependencies = {
 	/** Builds the `/health` report; see `createHealthCheck`. */
@@ -13,6 +28,8 @@ export type AppDependencies = {
 	auth: AuthService;
 	/** The session cookie's attributes. */
 	cookie: SessionCookieOptions;
+	/** The routers of later features (collections, sessions, ...), all private. */
+	routers?: ApiRouter[];
 	/**
 	 * Express's `trust proxy`: how `req.ip` is worked out behind a proxy.
 	 * False (the default) uses the socket address and ignores X-Forwarded-For.
@@ -21,11 +38,21 @@ export type AppDependencies = {
 	errors?: ErrorHandlerOptions;
 };
 
+function mount(app: express.Express, path: string, router: Router): void {
+	Object.defineProperty(router, MOUNT_PATH, { value: path });
+	app.use(path, router);
+}
+
 /**
  * Builds the Express app around the services it is given. Importing this
  * module opens no connections, so tests can pass in fakes.
+ *
+ * Everything under `/api` goes through, in order: the JSON Content-Type check
+ * for state-changing methods (415), then the guard that signs the request in
+ * (401) unless it is one of `PUBLIC_API_ROUTES`. Routers come after both, so
+ * a route cannot be added under `/api` without them.
  */
-export function createApp({ health, auth, cookie, trustProxy = false, errors }: AppDependencies) {
+export function createApp({ health, auth, cookie, routers = [], trustProxy = false, errors }: AppDependencies) {
 	// Tutorial for express: https://dev.to/wizdomtek/typescript-express-building-robust-apis-with-nodejs-1fln
 	const app = express();
 	app.set("trust proxy", trustProxy);
@@ -33,9 +60,6 @@ export function createApp({ health, auth, cookie, trustProxy = false, errors }: 
 
 	// Rejects a malformed body with 400 before any route sees it.
 	app.use(express.json());
-
-	// Every route on instructor data goes through this; pass it to their routers.
-	const requireInstructor = createRequireInstructor(auth, cookie);
 
 	app.get("/", (req: Request, res: Response) => {
 		res.send("Hello, TypeScript Express!");
@@ -46,9 +70,19 @@ export function createApp({ health, auth, cookie, trustProxy = false, errors }: 
 		res.status(report.healthy ? 200 : 503).json(report.body);
 	});
 
-	app.use("/api/auth", createAuthRouter({ auth, cookie, requireInstructor }));
+	app.use("/api", requireJsonContentType);
+	app.use("/api", createApiGuard(createRequireInstructor(auth, cookie)));
 
-	// Add routes above this line: these two must come last.
+	// Add API routers here or through `routers`, never above the two lines before.
+	mount(app, "/api/auth", createAuthRouter({ auth, cookie }));
+	for (const { path, router } of routers) {
+		if (!path.startsWith("/api/")) {
+			throw new Error(`createApp: router path ${path} is not under /api/`);
+		}
+		mount(app, path, router);
+	}
+
+	// These two must come last.
 	app.use(notFound);
 	app.use(errorHandler(errors));
 

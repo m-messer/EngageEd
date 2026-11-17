@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
 import { createUserStore, EmailTakenError, type UserStore } from "../../../src/services/users";
+import { DependencyUnavailableError } from "../../../src/services/errors";
 import {
+	closedPort,
 	createMigratedTestDatabase,
 	postgresAnswers,
 	resolveTestDatabaseUrl,
@@ -14,6 +16,30 @@ const resolved = resolveTestDatabaseUrl();
 const reachable = resolved.url !== undefined && (await postgresAnswers(resolved.url));
 
 const HASH = "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaGhhc2g";
+
+describe("createUserStore when Postgres is unreachable", () => {
+	it("throws DependencyUnavailableError from every method, without the parameters", async () => {
+		const postgres = createPostgres(`postgres://u:p@127.0.0.1:${await closedPort()}/db`);
+		const users = createUserStore(postgres.db);
+		try {
+			for (const attempt of [
+				() => users.create({ email: "ada@example.org", displayName: "Ada", passwordHash: HASH }),
+				() => users.findCredentialsByEmail("ada@example.org"),
+				() => users.findById("3f2b8a52-8c1e-4b8e-9a63-0f6f4f0c2d11"),
+				() => users.updatePasswordHash("3f2b8a52-8c1e-4b8e-9a63-0f6f4f0c2d11", HASH),
+			]) {
+				const error = await attempt().catch((failure: unknown) => failure);
+				expect(error).toBeInstanceOf(DependencyUnavailableError);
+				expect((error as DependencyUnavailableError).dependency).toBe("postgres");
+				const text = JSON.stringify({ message: (error as Error).message, cause: String((error as Error).cause) });
+				expect(text).not.toContain(HASH);
+				expect(text).not.toContain("ada@example.org");
+			}
+		} finally {
+			await postgres.close();
+		}
+	});
+});
 
 describe.runIf(servicesRequired && !reachable)("user store (database required)", () => {
 	it("can reach the test database", () => {
@@ -76,6 +102,16 @@ describe.skipIf(!reachable)("createUserStore against a live Postgres", () => {
 		for (const attempt of rejected) {
 			expect((attempt as PromiseRejectedResult).reason).toBeInstanceOf(EmailTakenError);
 		}
+	});
+
+	it("replaces the password hash of one user only", async () => {
+		const ada = await users.create({ email: "ada@example.org", displayName: "Ada", passwordHash: HASH });
+		const grace = await users.create({ email: "grace@example.org", displayName: "Grace", passwordHash: HASH });
+
+		await users.updatePasswordHash(ada.id, "$argon2id$new");
+
+		expect((await users.findCredentialsByEmail("ada@example.org"))?.passwordHash).toBe("$argon2id$new");
+		expect((await users.findCredentialsByEmail(grace.email))?.passwordHash).toBe(HASH);
 	});
 
 	it("returns undefined for a malformed or unknown id", async () => {

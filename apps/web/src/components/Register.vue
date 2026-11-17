@@ -125,7 +125,9 @@ async function registerUser() {
         class="ma-4"
         required
     ></v-text-field>
-    <p id="password-requirements" class="text-body-2 mx-4 mb-2">{{ PASSWORD_HINT }}</p>
+    <!-- The hint sits in the field's messages, which the input's aria-describedby
+         points at, so it is read with the field before anything is typed. When
+         the rule fails, the error (the same requirement) takes its place. -->
     <v-text-field
         id="password"
         v-model="password"
@@ -133,7 +135,9 @@ async function registerUser() {
         type="password"
         autocomplete="new-password"
         :rules="passwordRules"
-        class="ma-4 mt-0"
+        :hint="PASSWORD_HINT"
+        persistent-hint
+        class="ma-4"
         required
     ></v-text-field>
     <v-text-field

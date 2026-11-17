@@ -167,7 +167,7 @@ describe('Login and Register Form Interaction Tests', () => {
 		expect(wrapper.find("#login").exists()).toBe(true)
 		const toast = document.body.querySelector('.v-snackbar')
 		expect(toast).not.toBeNull()
-		expect(toast.textContent).toBe("You have successfully registered, please login.")
+		expect(toast!.textContent).toBe("You have successfully registered, please login.")
 	});
 })
 
@@ -197,12 +197,12 @@ describe("Session check messages", () => {
 
 	test("shows why the session check failed, and retrying succeeds into the educator home", async () => {
 		// @ts-ignore
-		axios.get.mockRejectedValueOnce(httpError(503, {error: "The service is temporarily unavailable."}, "/api/auth/me"));
+		axios.get.mockRejectedValueOnce(httpError(503, {error: "Service temporarily unavailable. Try again shortly."}, "/api/auth/me"));
 		await expect(loadCurrentUser()).rejects.toBeTruthy();
 
 		const wrapper = mountHome();
 		const alert = wrapper.get("#session-check-error");
-		expect(alert.text()).toContain("The service is temporarily unavailable.");
+		expect(alert.text()).toContain("Service temporarily unavailable. Try again shortly.");
 		expect(alert.attributes("role")).toBe("alert");
 
 		const replace = vi.spyOn(router, "replace").mockResolvedValue(undefined);

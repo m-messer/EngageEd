@@ -72,3 +72,49 @@ export function createPostgres(
 		},
 	};
 }
+
+/** Socket and DNS errors that mean the server could not be reached. */
+const UNREACHABLE_CODES = new Set([
+	"ECONNREFUSED",
+	"ECONNRESET",
+	"ENOTFOUND",
+	"EAI_AGAIN",
+	"ETIMEDOUT",
+	"EHOSTUNREACH",
+	"ENETUNREACH",
+	"EPIPE",
+]);
+
+/** Errors pg and pg-pool raise themselves, without a code, when the server is unreachable or stuck. */
+const UNREACHABLE_MESSAGES = [
+	"timeout exceeded when trying to connect", // pg-pool: connectionTimeoutMillis
+	"Connection terminated due to connection timeout",
+	"Connection terminated unexpectedly",
+	"Query read timeout", // query_timeout
+];
+
+/**
+ * Whether a query failed because Postgres is unavailable, as opposed to a
+ * problem with the query: a refused or timed-out connection, a lost
+ * connection, SQLSTATE class 08 (connection exception), or 57P01-57P03
+ * (the server is shutting down, crashed or still starting). Looks through
+ * Drizzle's wrapper and any `cause` chain.
+ */
+export function isPostgresUnavailable(error: unknown): boolean {
+	for (let current = error, depth = 0; typeof current === "object" && current !== null && depth < 5; depth++) {
+		const { code, message } = current as { code?: unknown; message?: unknown };
+		if (typeof code === "string" && (UNREACHABLE_CODES.has(code) || code.startsWith("08") || /^57P0[1-3]$/.test(code))) {
+			return true;
+		}
+		if (typeof message === "string" && UNREACHABLE_MESSAGES.some((known) => message.startsWith(known))) {
+			return true;
+		}
+		// Node's happy-eyeballs connect fails with an AggregateError of one error per address.
+		const errors = (current as { errors?: unknown }).errors;
+		if (Array.isArray(errors) && errors.some((inner) => isPostgresUnavailable(inner))) {
+			return true;
+		}
+		current = (current as { cause?: unknown }).cause;
+	}
+	return false;
+}

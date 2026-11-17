@@ -1,0 +1,199 @@
+import { describe, expect, it } from "vitest";
+import { Router } from "express";
+import request from "supertest";
+import { MOUNT_PATH, createApp } from "../../src/app";
+import { instructorHandler, PUBLIC_API_ROUTES } from "../../src/middleware/auth";
+import { createTestApp, TEST_COOKIE, unusedAuth } from "../support/auth";
+
+/**
+ * The /api routes anyone may call without signing in. Changing this list is a
+ * security decision: it must match PUBLIC_API_ROUTES in middleware/auth.ts.
+ */
+const ALLOWED_PUBLIC = ["POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/logout"];
+
+type Layer = {
+	name: string;
+	handle: { stack?: Layer[]; [MOUNT_PATH]?: string };
+	route?: { path: string; methods: Record<string, boolean> };
+	match(path: string): boolean;
+};
+
+/** A later feature's router, as F4 onwards will pass them to createApp. */
+function thingsRouter() {
+	const router = Router();
+	router.get(
+		"/",
+		instructorHandler((req, res) => {
+			res.json({ ownerId: req.instructor.id });
+		}),
+	);
+	router.post(
+		"/:id/archive",
+		instructorHandler((req, res) => {
+			res.json({ ownerId: req.instructor.id, id: req.params.id });
+		}),
+	);
+	return router;
+}
+
+const app = createApp({
+	health: async () => ({ healthy: true, body: { status: "ok", checks: { postgres: "ok", redis: "ok" } } }),
+	auth: unusedAuth,
+	cookie: TEST_COOKIE,
+	routers: [{ path: "/api/things", router: thingsRouter() }],
+	errors: { log: () => undefined },
+});
+const stack = (app as unknown as { router: { stack: Layer[] } }).router.stack;
+
+/** Every route in the app as "METHOD /full/path", with the index of its top-level layer. */
+function routes(): { route: string; index: number }[] {
+	const found: { route: string; index: number }[] = [];
+	stack.forEach((layer, index) => {
+		const add = (prefix: string, route: NonNullable<Layer["route"]>) => {
+			for (const method of Object.keys(route.methods)) {
+				found.push({ route: `${method.toUpperCase()} ${prefix}${route.path}`, index });
+			}
+		};
+		if (layer.route) {
+			add("", layer.route);
+		} else if (layer.handle.stack) {
+			const prefix = layer.handle[MOUNT_PATH];
+			expect(prefix, `a router at layer ${index} was mounted without createApp's mount()`).toBeDefined();
+			for (const inner of layer.handle.stack) {
+				expect(inner.handle.stack, "nested routers are not audited; mount them through createApp").toBeUndefined();
+				if (inner.route) {
+					add(prefix ?? "", inner.route);
+				}
+			}
+		}
+	});
+	return found;
+}
+
+describe("the /api route audit", () => {
+	const guardIndex = stack.findIndex((layer) => layer.name === "apiGuard");
+	const jsonIndex = stack.findIndex((layer) => layer.name === "requireJsonContentType");
+
+	it("has the guard and the JSON check mounted on all of /api, the check first", () => {
+		expect(guardIndex).toBeGreaterThan(-1);
+		expect(jsonIndex).toBeGreaterThan(-1);
+		expect(jsonIndex).toBeLessThan(guardIndex);
+		for (const index of [jsonIndex, guardIndex]) {
+			expect(stack[index].match("/api/anything/at/all")).toBe(true);
+			expect(stack[index].match("/api")).toBe(true);
+			expect(stack[index].match("/apix")).toBe(false);
+		}
+	});
+
+	it("has no /api route or router ahead of the guard", () => {
+		for (const layer of stack.slice(0, guardIndex)) {
+			expect(layer.handle.stack, `router ${layer.name} is ahead of the guard`).toBeUndefined();
+			if (layer.route) {
+				expect(layer.route.path.toLowerCase().startsWith("/api"), layer.route.path).toBe(false);
+			}
+		}
+	});
+
+	it("allows exactly the agreed public routes through the guard", () => {
+		expect([...PUBLIC_API_ROUTES].sort()).toEqual([...ALLOWED_PUBLIC].sort());
+	});
+
+	it("finds the routes it is meant to audit", () => {
+		expect(routes().map(({ route }) => route)).toEqual(
+			expect.arrayContaining([
+				"POST /api/auth/register",
+				"POST /api/auth/login",
+				"POST /api/auth/logout",
+				"GET /api/auth/me",
+				"GET /api/things/",
+				"POST /api/things/:id/archive",
+			]),
+		);
+	});
+
+	it("answers 401 for every /api route outside the allow-list when no one is signed in", async () => {
+		const apiRoutes = routes().filter(({ route }) => route.split(" ")[1].startsWith("/api"));
+		expect(apiRoutes.length).toBeGreaterThan(4);
+
+		for (const { route, index } of apiRoutes) {
+			expect(index, `${route} is mounted ahead of the guard`).toBeGreaterThan(guardIndex);
+			if (ALLOWED_PUBLIC.includes(route)) {
+				continue;
+			}
+			const [method, path] = route.split(" ");
+			const res = await request(app)
+				[method.toLowerCase() as "get" | "post" | "put" | "patch" | "delete"](path.replace(/:\w+/g, "x"))
+				.set("Content-Type", "application/json")
+				.send(method === "GET" || method === "HEAD" ? undefined : "{}");
+			expect(res.status, route).toBe(401);
+			expect(res.body, route).toEqual({ error: "Not signed in." });
+		}
+	});
+
+	it("also guards an /api path no route matches, and variant spellings of public paths", async () => {
+		for (const path of ["/api/nope", "/api/auth/nope", "/api/auth/login/", "/API/AUTH/LOGIN"]) {
+			await request(app).post(path).send({}).expect(401);
+		}
+		await request(app).get("/api/auth/login").expect(401);
+	});
+
+	it("refuses to mount a router outside /api", () => {
+		expect(() =>
+			createApp({
+				health: async () => ({ healthy: true, body: { status: "ok", checks: { postgres: "ok", redis: "ok" } } }),
+				auth: unusedAuth,
+				cookie: TEST_COOKIE,
+				routers: [{ path: "/things" as `/api/${string}`, router: Router() }],
+			}),
+		).toThrow(/not under \/api/);
+	});
+});
+
+describe("a router added later under /api", () => {
+	async function signedInApp() {
+		const { app: withThings } = createTestApp({ routers: [{ path: "/api/things", router: thingsRouter() }] });
+		const credentials = { email: "ada@example.org", password: "Correct-h0rse" };
+		await request(withThings).post("/api/auth/register").send({ ...credentials, displayName: "Ada" }).expect(201);
+		const login = await request(withThings).post("/api/auth/login").send(credentials).expect(200);
+		const cookie = (login.headers["set-cookie"] as unknown as string[])[0].split(";")[0];
+		return { app: withThings, cookie, userId: login.body.user.id as string };
+	}
+
+	it("inherits the JSON Content-Type check on state-changing methods", async () => {
+		const { app: withThings, cookie } = await signedInApp();
+
+		for (const send of [
+			(req: request.Test) => req.type("form").send({ a: "1" }),
+			(req: request.Test) => req.set("Content-Type", "text/plain").send("{}"),
+			(req: request.Test) => req,
+		]) {
+			const res = await send(request(withThings).post("/api/things/1/archive").set("Cookie", cookie));
+			expect(res.status).toBe(415);
+			expect(res.body).toEqual({ error: "Requests must be sent as application/json." });
+		}
+		await request(withThings).post("/api/things/1/archive").set("Cookie", cookie).send({}).expect(200);
+	});
+
+	it("leaves GET alone and checks other state-changing methods too", async () => {
+		const { app: withThings, cookie } = await signedInApp();
+
+		await request(withThings).get("/api/things").set("Cookie", cookie).expect(200);
+		for (const method of ["put", "patch", "delete"] as const) {
+			await request(withThings)[method]("/api/things/1").set("Cookie", cookie).expect(415);
+		}
+	});
+
+	it("checks the Content-Type even on a path no route matches", async () => {
+		const { app: withThings } = await signedInApp();
+
+		await request(withThings).post("/api/x").type("form").send({ a: "1" }).expect(415);
+	});
+
+	it("inherits the sign-in, with req.instructor set", async () => {
+		const { app: withThings, cookie, userId } = await signedInApp();
+
+		await request(withThings).get("/api/things").expect(401);
+		const res = await request(withThings).get("/api/things").set("Cookie", cookie).expect(200);
+		expect(res.body).toEqual({ ownerId: userId });
+	});
+});

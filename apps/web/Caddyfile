@@ -1,11 +1,48 @@
 # Serves the built SPA and proxies the API, so the browser sees one origin and
-# the session cookie stays first-party. API_UPSTREAM is the API's base URL
-# (compose sets http://api:3000). Caddy resolves it per request, so the web
-# container starts even while the API is down, and answers 502 for /api then.
+# the session cookie stays first-party.
+#
+# Environment:
+#   API_UPSTREAM     The API's base URL (compose sets http://api:3000). Caddy
+#                    resolves it per request, so Caddy itself starts while the
+#                    API is down and answers 502 for /api until it is back.
+#                    (The compose stack still starts `web` only once `api` is
+#                    healthy, through depends_on.)
+#   TRUSTED_PROXIES  Space-separated addresses or CIDRs of reverse proxies in
+#                    front of this container, e.g. a TLS terminator:
+#                    "10.0.0.5" or "10.0.0.0/24 192.168.1.10". Unset or empty
+#                    (the default) trusts nobody: any X-Forwarded-For a client
+#                    sends is discarded and replaced with the address of
+#                    whatever connected to Caddy, so a browser cannot claim to
+#                    be someone else. From a listed proxy, Caddy keeps its
+#                    X-Forwarded-For and appends the proxy's address, so the
+#                    API can see the real client. Do not list ranges that
+#                    browsers can connect from (in the compose stack browsers
+#                    arrive from the Docker gateway, a private address). Set
+#                    the API's TRUST_PROXY to the number of proxies, Caddy
+#                    included (2 with one proxy in front). An invalid entry
+#                    stops Caddy at start-up.
 {
 	admin off
 	auto_https off
 	persist_config off
+
+	servers {
+		trusted_proxies static {$TRUSTED_PROXIES}
+	}
+}
+
+# Content-Security-Policy for the SPA and its assets.
+#   style-src 'unsafe-inline': Vuetify injects its theme <style> at runtime.
+#   font-src/img-src data:: the Roboto CSS embeds some woff/woff2 faces and an
+#     SVG as data: URIs.
+#   connect-src 'self': CSP Level 3 browsers count same-origin ws:/wss: as
+#     'self', which covers Socket.IO's WebSocket. Older browsers that do not
+#     (Safari before 15.4) fall back to Socket.IO's HTTP long-polling, which
+#     'self' allows. A bare ws:/wss: would allow every host, so it is not listed.
+#   No 'unsafe-eval': zod probes for eval inside try/catch and uses its
+#     non-JIT parser when blocked (the browser logs one CSP report).
+(spa_security_headers) {
+	header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 }
 
 :8080 {
@@ -19,9 +56,9 @@
 	}
 
 	# API and Socket.IO (WebSocket upgrades are proxied automatically). Caddy
-	# keeps the client's Host and sets X-Forwarded-For/-Proto/-Host. If the
-	# upstream is unreachable this answers 502 itself; it never falls through
-	# to index.html.
+	# keeps the client's Host and sets X-Forwarded-For/-Proto/-Host (see
+	# TRUSTED_PROXIES above). If the upstream is unreachable this answers 502
+	# itself; it never falls through to index.html.
 	@api path /api /api/* /socket.io /socket.io/*
 	handle @api {
 		reverse_proxy {$API_UPSTREAM:http://api:3000}
@@ -32,6 +69,7 @@
 	# (Caddy runs `respond` before `file_server` whatever the order here, hence
 	# the explicit @missing matcher.)
 	handle /assets/* {
+		import spa_security_headers
 		root * /srv
 		@exists file
 		@missing not file
@@ -43,6 +81,7 @@
 	# Everything else: real files, else the SPA shell so deep links and refreshes
 	# work. Always revalidated, so a deploy is picked up on the next load.
 	handle {
+		import spa_security_headers
 		root * /srv
 		header Cache-Control "no-cache"
 		try_files {path} /index.html
