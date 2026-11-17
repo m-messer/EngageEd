@@ -1,0 +1,209 @@
+import type { Server as HttpServer } from "node:http";
+import { createAdapter } from "@socket.io/redis-adapter";
+import type { Redis } from "ioredis";
+import { Server } from "socket.io";
+import {
+	watchSessionRequestSchema,
+	type SessionClientToServerEvents,
+	type SessionServerToClientEvents,
+	type SessionState,
+	type WatchSessionAck,
+} from "@engageed/shared";
+import { NOT_SIGNED_IN, sessionIdFromCookieHeader, type SessionCookieOptions } from "./middleware/auth";
+import { SESSION_NOT_FOUND, type SessionEvents } from "./routes/sessions";
+import type { AuthService } from "./services/auth";
+import type { LiveSessionStore } from "./services/live-sessions";
+import { createRedisConnection } from "./services/redis";
+
+export type RealtimeOptions = {
+	/** Signs connections in exactly as the HTTP guard signs requests in. */
+	auth: AuthService;
+	/** Names the session cookie, and says (Secure) whether the site is served over https. */
+	cookie: SessionCookieOptions;
+	sessions: LiveSessionStore;
+	/** With it, the Redis adapter on Valkey, so every replica shares rooms; without, one process. */
+	redisUrl?: string;
+	log?: (message: string) => void;
+};
+
+/** Socket.IO for live sessions: `sessionChanged` tells everyone watching, on any replica. */
+export type Realtime = SessionEvents & {
+	attach(server: HttpServer): void;
+	/** Disconnects this replica's clients and closes its Valkey connections. Leaves the http server to its owner. */
+	close(): Promise<void>;
+};
+
+const SERVICE_UNAVAILABLE = "The service is unavailable. Try again shortly.";
+const VALKEY_CLOSE_TIMEOUT_MS = 1000;
+
+type SocketData = { instructorId: string };
+
+const room = (sessionId: string) => `session:${sessionId.toLowerCase()}`;
+
+/**
+ * Whether a handshake's Origin header is the request's own origin: the
+ * scheme (https when the session cookie is Secure, since it is only sent
+ * then) and the Host header. No Origin is allowed: browsers send one with
+ * every WebSocket and cross-origin request, and leave it off same-origin
+ * long-polling GETs. Refusing every other Origin stops another site's page
+ * from opening a socket with the instructor's cookie.
+ */
+export function isSameOrigin(origin: string | undefined, host: string | undefined, secure: boolean): boolean {
+	if (origin === undefined) {
+		return true;
+	}
+	if (!host) {
+		return false;
+	}
+	// Both name the port only when it is not the scheme's default, so the
+	// serialised origin compares as a string; "null", paths and user info never match.
+	return origin.toLowerCase() === `${secure ? "https" : "http"}://${host.toLowerCase()}`;
+}
+
+/**
+ * Wraps `client`'s commands that the Redis adapter sends without handling
+ * their failure, so a Valkey outage loses a broadcast (watchers rewatch on
+ * reconnect) instead of crashing the process with an unhandled rejection.
+ */
+export function catchRejections(client: Redis, name: string, log: (message: string) => void): Redis {
+	for (const method of ["publish", "subscribe", "psubscribe", "unsubscribe", "punsubscribe"] as const) {
+		const original = (client[method] as (...args: unknown[]) => Promise<unknown>).bind(client);
+		(client as unknown as Record<string, unknown>)[method] = (...args: unknown[]) =>
+			original(...args).catch((error: unknown) => {
+				log(`socket.io (${name}): ${method} failed: ${error instanceof Error ? error.message : "unknown error"}`);
+				return undefined;
+			});
+	}
+	return client;
+}
+
+/** Resolves when `promise` settles or after `ms`, whichever is first; never rejects. */
+function settledWithin(promise: Promise<unknown> | void, ms: number): Promise<void> {
+	return new Promise((resolve) => {
+		const timer = setTimeout(resolve, ms);
+		timer.unref();
+		Promise.resolve(promise)
+			.catch(() => undefined)
+			.finally(() => {
+				clearTimeout(timer);
+				resolve();
+			});
+	});
+}
+
+export function createRealtime({ auth, cookie, sessions, redisUrl, log = console.error }: RealtimeOptions): Realtime {
+	let closing: Promise<void> | undefined;
+	const io = new Server<SessionClientToServerEvents, SessionServerToClientEvents, Record<string, never>, SocketData>({
+		path: "/socket.io",
+		serveClient: false,
+		// Every handshake request (each long-poll and the WebSocket upgrade),
+		// before anything else: the Origin must be this host. Never CORS.
+		allowRequest: (req, callback) => {
+			callback(null, closing === undefined && isSameOrigin(req.headers.origin, req.headers.host, cookie.secure));
+		},
+	});
+
+	const valkey: Redis[] = [];
+	if (redisUrl !== undefined) {
+		// Not request connections: the subscriber must wait out an outage and
+		// resubscribe, and a publish is fire-and-forget.
+		const pub = catchRejections(createRedisConnection(redisUrl, { name: "socket.io-pub" }), "pub", log);
+		const sub = catchRejections(
+			createRedisConnection(redisUrl, { name: "socket.io-sub", maxRetriesPerRequest: null }),
+			"sub",
+			log,
+		);
+		valkey.push(pub, sub);
+		io.adapter(createAdapter(pub, sub));
+		io.of("/").adapter.on("error", (error: unknown) => {
+			log(`socket.io adapter: ${error instanceof Error ? error.message : "error"}`);
+		});
+	}
+
+	// Once per connection: the same session cookie and AuthService as the HTTP
+	// guard. The cookie's value is never logged.
+	io.use((socket, next) => {
+		const sessionId = sessionIdFromCookieHeader(socket.request.headers.cookie, cookie);
+		if (sessionId === undefined) {
+			next(new Error(NOT_SIGNED_IN));
+			return;
+		}
+		auth.authenticate(sessionId).then(
+			(session) => {
+				if (!session) {
+					next(new Error(NOT_SIGNED_IN));
+					return;
+				}
+				socket.data.instructorId = session.user.id;
+				next();
+			},
+			() => next(new Error(SERVICE_UNAVAILABLE)),
+		);
+	});
+
+	io.on("connection", (socket) => {
+		// The payload is not typed on the wire: anything may arrive, with or without an ack.
+		socket.on("session:watch", ((...args: unknown[]) => {
+			const last = args[args.length - 1];
+			const ack = typeof last === "function" ? (last as (result: WatchSessionAck) => void) : () => undefined;
+			const payload = args.length > 0 && args[0] !== last ? args[0] : undefined;
+			watch(socket.data.instructorId, payload, (sessionId) => socket.join(room(sessionId))).then(ack, () =>
+				ack({ ok: false, error: SERVICE_UNAVAILABLE }),
+			);
+		}) as SessionClientToServerEvents["session:watch"]);
+	});
+
+	/**
+	 * Joins the session's room if it is the instructor's, and answers its
+	 * state as read after joining, so no change between the read and the join
+	 * is missed.
+	 */
+	async function watch(
+		instructorId: string,
+		payload: unknown,
+		join: (sessionId: string) => void | Promise<void>,
+	): Promise<WatchSessionAck> {
+		const parsed = watchSessionRequestSchema.safeParse(payload);
+		if (!parsed.success) {
+			return { ok: false, error: SESSION_NOT_FOUND };
+		}
+		const sessionId = parsed.data.sessionId.toLowerCase();
+		const before = await sessions.state(instructorId, sessionId);
+		if (!before) {
+			return { ok: false, error: SESSION_NOT_FOUND };
+		}
+		await join(sessionId);
+		const state = (await sessions.state(instructorId, sessionId)) ?? before;
+		return { ok: true, state };
+	}
+
+	return {
+		attach(server) {
+			io.attach(server);
+		},
+
+		sessionChanged(state: SessionState) {
+			// Exactly the contract's three fields, whatever the caller passed.
+			const { sessionId, status, currentQuestionId } = state;
+			io.to(room(sessionId)).emit("session:state", { sessionId, status, currentQuestionId });
+		},
+
+		close() {
+			closing ??= (async () => {
+				// This replica's clients only: io.disconnectSockets would go through
+				// the adapter and disconnect the other replicas' too. io.close() is
+				// not used because it also waits for the http server to close.
+				io.local.disconnectSockets(true);
+				io.engine?.close();
+				await settledWithin(io.of("/").adapter.close(), VALKEY_CLOSE_TIMEOUT_MS);
+				await Promise.all(
+					valkey.map(async (client) => {
+						await settledWithin(client.quit(), VALKEY_CLOSE_TIMEOUT_MS);
+						client.disconnect();
+					}),
+				);
+			})();
+			return closing;
+		},
+	};
+}

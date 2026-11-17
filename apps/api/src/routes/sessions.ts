@@ -125,8 +125,9 @@ export function createSessionsRouter({ sessions, events }: { sessions: LiveSessi
 			} catch (error) {
 				throw toSessionApiError(error);
 			}
-			events.sessionChanged(toSessionState(session));
 			res.status(200).json({ session } satisfies SessionResponse);
+			// After the answer is on its way, so the caller hears it first.
+			events.sessionChanged(toSessionState(session));
 		}),
 	);
 
@@ -141,8 +142,9 @@ export function createSessionsRouter({ sessions, events }: { sessions: LiveSessi
 			} catch (error) {
 				throw toSessionApiError(error);
 			}
-			events.sessionChanged(toSessionState(session));
 			res.status(200).json({ session } satisfies SessionResponse);
+			// After the answer is on its way, so the caller hears it first.
+			events.sessionChanged(toSessionState(session));
 		}),
 	);
 
