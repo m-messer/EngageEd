@@ -1,0 +1,207 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+// A minimal stand-in for socket.io-client's Socket: tests drive its events by hand.
+const fake = vi.hoisted(() => {
+	type Handler = (...args: any[]) => void;
+	class FakeSocket {
+		handlers = new Map<string, Handler[]>();
+		emitted: { event: string, args: unknown[], timeout?: number }[] = [];
+		connected = false;
+		active = true;
+		connectCalls = 0;
+		disconnected = false;
+		constructor(public options: Record<string, unknown> | undefined) {}
+		on(event: string, handler: Handler) {
+			this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);
+			return this;
+		}
+		off() {
+			this.handlers.clear();
+			return this;
+		}
+		fire(event: string, ...args: unknown[]) {
+			for (const handler of this.handlers.get(event) ?? []) handler(...args);
+		}
+		connect() {
+			this.connectCalls++;
+			return this;
+		}
+		disconnect() {
+			this.disconnected = true;
+			return this;
+		}
+		timeout(ms: number) {
+			return { emit: (event: string, ...args: unknown[]) => this.emitted.push({ event, args, timeout: ms }) };
+		}
+		emit(event: string, ...args: unknown[]) {
+			this.emitted.push({ event, args });
+			return this;
+		}
+		/** Answers the latest session:watch's ack. */
+		ack(error: Error | null, reply?: unknown) {
+			const watch = this.emitted.filter((e) => e.event === "session:watch").at(-1);
+			(watch?.args.at(-1) as Handler)(error, reply);
+		}
+		/** The server accepts the connection. */
+		accept() {
+			this.connected = true;
+			this.fire("connect");
+		}
+	}
+	const sockets: FakeSocket[] = [];
+	return { FakeSocket, sockets };
+});
+
+vi.mock("socket.io-client", () => ({
+	io: (options?: Record<string, unknown>) => {
+		const socket = new fake.FakeSocket(options);
+		fake.sockets.push(socket);
+		return socket;
+	},
+}));
+
+const { watchSession, WATCH_FAILED_MESSAGE, LIVE_UPDATES_UNAVAILABLE_MESSAGE } = await import("../../../src/realtime/sessionSocket");
+
+const SESSION_ID = "5d9c1b2e-7a3f-4e61-9b0c-2f4a6d8e1c35";
+const OTHER_ID = "6e0d2c3f-8b4a-4f72-8c1d-3a5b7e9f2d46";
+const QUESTION_ID = "00000000-0000-4000-8000-000000000001";
+const state = { sessionId: SESSION_ID, status: "live", currentQuestionId: QUESTION_ID };
+
+function handlers() {
+	return { onState: vi.fn(), onConnectionChange: vi.fn(), onReconnect: vi.fn(), onError: vi.fn() };
+}
+
+function watches(socket: InstanceType<typeof fake.FakeSocket>) {
+	return socket.emitted.filter((e) => e.event === "session:watch");
+}
+
+beforeEach(() => {
+	fake.sockets.length = 0;
+});
+
+describe("watchSession", () => {
+	test("connects to the same origin on /socket.io and watches the session once connected", () => {
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+
+		expect(socket.options).toMatchObject({ path: "/socket.io", autoConnect: false });
+		expect(socket.connectCalls).toBe(1);
+		expect(watches(socket)).toHaveLength(0);
+
+		socket.accept();
+		expect(h.onConnectionChange).toHaveBeenLastCalledWith(true);
+		expect(watches(socket)).toHaveLength(1);
+		expect(watches(socket)[0].args[0]).toEqual({ sessionId: SESSION_ID });
+		expect(watches(socket)[0].timeout).toBeGreaterThan(0);
+		expect(h.onReconnect).not.toHaveBeenCalled();
+	});
+
+	test("passes on the state the watch acks with", () => {
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+		socket.accept();
+
+		socket.ack(null, { ok: true, state });
+
+		expect(h.onState).toHaveBeenCalledWith(state);
+		expect(h.onError).not.toHaveBeenCalled();
+	});
+
+	test("a refused watch reports the server's sentence", () => {
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+		socket.accept();
+
+		socket.ack(null, { ok: false, error: "Session not found." });
+
+		expect(h.onError).toHaveBeenCalledWith("Session not found.");
+		expect(h.onState).not.toHaveBeenCalled();
+	});
+
+	test("an ack that times out or is not the contract's shape reports that live updates failed", () => {
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+		socket.accept();
+
+		socket.ack(new Error("operation has timed out"));
+		expect(h.onError).toHaveBeenLastCalledWith(WATCH_FAILED_MESSAGE);
+
+		socket.fire("connect");
+		socket.ack(null, { ok: "yes" });
+		expect(h.onError).toHaveBeenCalledTimes(2);
+		expect(h.onState).not.toHaveBeenCalled();
+	});
+
+	test("passes on pushed states for this session only, and ignores malformed ones", () => {
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+		socket.accept();
+
+		socket.fire("session:state", { ...state, sessionId: OTHER_ID });
+		socket.fire("session:state", { ...state, status: "draft" });
+		socket.fire("session:state", null);
+		expect(h.onState).not.toHaveBeenCalled();
+
+		socket.fire("session:state", state);
+		expect(h.onState).toHaveBeenCalledWith(state);
+	});
+
+	test("a dropped connection is reported, and on reconnect it rewatches and asks for a refresh", () => {
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+		socket.accept();
+
+		socket.fire("disconnect", "transport close");
+		expect(h.onConnectionChange).toHaveBeenLastCalledWith(false);
+		expect(socket.connectCalls).toBe(1);
+
+		socket.accept();
+		expect(h.onConnectionChange).toHaveBeenLastCalledWith(true);
+		expect(h.onReconnect).toHaveBeenCalledTimes(1);
+		expect(watches(socket)).toHaveLength(2);
+	});
+
+	test("reconnects by hand when the server closed the connection, which socket.io-client does not retry", () => {
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+		socket.accept();
+
+		socket.fire("disconnect", "io server disconnect");
+
+		expect(socket.connectCalls).toBe(2);
+	});
+
+	test("a failed connection is reported as lost; one that will not be retried says live updates are unavailable", () => {
+		const h = handlers();
+		watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+
+		socket.fire("connect_error", new Error("xhr poll error"));
+		expect(h.onConnectionChange).toHaveBeenLastCalledWith(false);
+		expect(h.onError).not.toHaveBeenCalled();
+
+		socket.active = false;
+		socket.fire("connect_error", new Error("Not signed in."));
+		expect(h.onError).toHaveBeenCalledWith(LIVE_UPDATES_UNAVAILABLE_MESSAGE);
+	});
+
+	test("stopping disconnects and nothing more is passed on", () => {
+		const h = handlers();
+		const stop = watchSession(SESSION_ID, h);
+		const [socket] = fake.sockets;
+		socket.accept();
+
+		stop();
+		socket.ack(null, { ok: true, state });
+
+		expect(socket.disconnected).toBe(true);
+		expect(h.onState).not.toHaveBeenCalled();
+	});
+});
