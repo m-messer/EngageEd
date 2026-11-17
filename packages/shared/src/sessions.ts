@@ -133,6 +133,22 @@ export const watchSessionAckSchema = z.discriminatedUnion("ok", [
 export type WatchSessionAck = z.infer<typeof watchSessionAckSchema>;
 
 /**
+ * The sentences a refused handshake (`connect_error`) or a `session:watch` ack
+ * can carry. Clients act on them: `serviceUnavailable` is worth retrying,
+ * the others are not.
+ */
+export const SESSION_SOCKET_ERRORS = {
+	/** A Postgres or Valkey outage. */
+	serviceUnavailable: "The service is unavailable. Try again shortly.",
+	/** The session cookie signs nobody in, or no longer does. */
+	notSignedIn: "Not signed in.",
+	/** Another instructor's session, a missing one or a malformed id. */
+	sessionNotFound: "Session not found.",
+	/** Anything else that should not have failed. */
+	unexpected: "Something went wrong.",
+} as const;
+
+/**
  * Socket.IO events the server sends, for `Socket<SessionServerToClientEvents, ...>`.
  * `session:state` goes to everyone watching the session, from whichever API
  * replica made the change.

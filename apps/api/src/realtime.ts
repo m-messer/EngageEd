@@ -4,6 +4,7 @@ import { createAdapter } from "@socket.io/redis-adapter";
 import type { Redis, RedisOptions } from "ioredis";
 import { Server } from "socket.io";
 import {
+	SESSION_SOCKET_ERRORS,
 	watchSessionRequestSchema,
 	type SessionClientToServerEvents,
 	type SessionServerToClientEvents,
@@ -44,9 +45,9 @@ export type Realtime = SessionEvents & {
 };
 
 /** For an outage: the client retries on this sentence. */
-export const SERVICE_UNAVAILABLE = "The service is unavailable. Try again shortly.";
+export const SERVICE_UNAVAILABLE = SESSION_SOCKET_ERRORS.serviceUnavailable;
 /** For anything else that should not have failed. */
-export const SOMETHING_WENT_WRONG = "Something went wrong.";
+export const SOMETHING_WENT_WRONG = SESSION_SOCKET_ERRORS.unexpected;
 const VALKEY_CLOSE_TIMEOUT_MS = 1000;
 
 type SocketData = { instructorId: string; authRoom: string };

@@ -16,6 +16,7 @@
  */
 
 import {
+	SESSION_SOCKET_ERRORS,
 	type SessionClientToServerEvents,
 	type SessionServerToClientEvents,
 	type SessionState,
@@ -34,18 +35,11 @@ export const WATCH_ACK_TIMEOUT_MS = 10_000;
 export const WATCH_FAILED_MESSAGE = "Live updates could not start. Reload the page to try again.";
 export const LIVE_UPDATES_UNAVAILABLE_MESSAGE = "Live updates are unavailable. Reload the page to try again.";
 
-/**
- * The sentence the API refuses a handshake or a watch with during a Postgres
- * or Valkey outage. Not part of the shared contract: it mirrors
- * `SERVICE_UNAVAILABLE` in apps/api/src/realtime.ts, so keep the two in step.
- */
-export const SERVICE_UNAVAILABLE = "The service is unavailable. Try again shortly.";
+/** The sentence the API refuses a handshake or a watch with during an outage. */
+export const SERVICE_UNAVAILABLE = SESSION_SOCKET_ERRORS.serviceUnavailable;
 
-/**
- * The sentence the API refuses a handshake with when the session cookie does
- * not sign anyone in. Mirrors `NOT_SIGNED_IN` in apps/api/src/middleware/auth.ts.
- */
-export const NOT_SIGNED_IN = "Not signed in.";
+/** The sentence the API refuses a handshake with when the cookie signs nobody in. */
+export const NOT_SIGNED_IN = SESSION_SOCKET_ERRORS.notSignedIn;
 
 /** Why live updates stopped for good: they are not retried after this. */
 export type LiveUpdatesStop =

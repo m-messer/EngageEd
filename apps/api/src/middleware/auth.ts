@@ -1,5 +1,5 @@
 import type { CookieOptions, NextFunction, Request, RequestHandler, Response } from "express";
-import type { AuthUser } from "@engageed/shared";
+import { type AuthUser, SESSION_SOCKET_ERRORS } from "@engageed/shared";
 import type { AuthService } from "../services/auth";
 import { ApiError } from "./errors";
 
@@ -125,7 +125,8 @@ export function clearSessionCookie(res: Response, options: SessionCookieOptions)
 	res.clearCookie(sessionCookieName(options), baseCookieOptions(options));
 }
 
-export const NOT_SIGNED_IN = "Not signed in.";
+/** The 401 sentence; live updates refuse with the same one. */
+export const NOT_SIGNED_IN = SESSION_SOCKET_ERRORS.notSignedIn;
 
 /**
  * Builds the middleware that signs a request in. It loads the session from

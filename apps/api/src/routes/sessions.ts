@@ -1,6 +1,7 @@
 import { Router, type RequestHandler } from "express";
 import {
 	endSessionRequestSchema,
+	SESSION_SOCKET_ERRORS,
 	setCurrentQuestionRequestSchema,
 	startSessionRequestSchema,
 	type SessionResponse,
@@ -20,7 +21,7 @@ import {
 import { collectionIdParam, toCollectionApiError } from "./collections";
 import { QUESTION_NOT_FOUND } from "./questions";
 
-export const SESSION_NOT_FOUND = "Session not found.";
+export const SESSION_NOT_FOUND = SESSION_SOCKET_ERRORS.sessionNotFound;
 export const SESSION_ENDED = "This session has ended.";
 export const COLLECTION_HAS_NO_QUESTIONS = "Add a question before starting a session.";
 
