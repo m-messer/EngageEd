@@ -10,11 +10,11 @@ TypeScript end to end. The reasons are in `docs/adr/`.
 - **api**: Express 5 + Socket.IO (Redis adapter), zod validation, Drizzle ORM on Postgres 16, openid-client for OpenID Connect sign-in.
 - **worker**: BullMQ consumers on Valkey (Redis-compatible).
 - **shared**: zod schemas and types for questions, responses and socket events.
-- Tests: Vitest everywhere, supertest for the API, Vue Test Utils for components, Playwright for end-to-end.
+- Tests: Vitest everywhere, supertest for the API, Vue Test Utils for components, Playwright with axe for end-to-end.
 
 ## Layout
 
-npm workspaces. Paths marked *planned* do not exist yet.
+npm workspaces.
 
 ```
 apps/web/          Vue app
@@ -23,7 +23,7 @@ apps/worker/       BullMQ consumers (@engageed/worker)
 packages/shared/   zod schemas, types, question-type registry (@engageed/shared)
 deploy/compose/    docker-compose.yml: dev stack and single-box install; keycloak/realm.json: the dev identity provider's realm
 docs/adr/          decision records
-e2e/               Playwright tests (planned)
+e2e/               Playwright end-to-end suite against the running stack (@engageed/e2e); see e2e/README.md
 ```
 
 ## Commands
@@ -40,6 +40,7 @@ Run from the repo root.
 - `npm run db:generate` — write a new migration to `apps/api/drizzle/` after changing `apps/api/src/db/schema.ts`
 - `npm run db:migrate` — apply pending migrations to `DATABASE_URL` (default: the compose Postgres on localhost)
 - `npm run test:integration` — the database and probe tests against live Postgres and Valkey, failing instead of skipping when either is unreachable
+- `npm run e2e` — build `@engageed/shared`, then run the Playwright suite in Chromium against the stack that is already up (the compose stack with `--profile dev-idp`; it never starts one). The first time, run `npx playwright install chromium -w @engageed/e2e`. `E2E_BASE_URL` (default `http://localhost:8080`; keep `localhost`, and match `WEB_PORT`) and `E2E_IDP_URL` point it elsewhere
 
 Host ports, database credentials and the identity provider are overridable (`WEB_PORT`, `API_PORT`, `POSTGRES_PORT`, `VALKEY_PORT`, `IDP_PORT`, `POSTGRES_PASSWORD`, `OIDC_*`, ...): see `deploy/compose/.env.example`, which also shows how to point sign-in at Entra ID. For two API replicas give a port range: `API_PORT=3000-3001 docker compose -f deploy/compose/docker-compose.yml up -d --scale api=2`.
 
@@ -76,6 +77,7 @@ The apps import `@engageed/shared` from its `dist/`, so rebuild it (`npm run bui
 All work is test-first.
 
 - A feature's acceptance tests are written from its acceptance criteria and shared contract before any implementation. They must run red: each test fails because the behaviour is missing (a 404, an absent control), not because of a typo or a broken import. They are committed on their own, ahead of the implementation.
+- When a feature changes what someone does in the browser, its acceptance tests include a Playwright spec in `e2e/specs/` that walks the flow and calls `expectAccessible` on each page it reaches. A flow with an instructor and a student uses a second browser context.
 - Implementation goes red, green, refactor. Write one failing unit or component test and watch it fail. Write the least code that makes it pass, then tidy up with the suite green. No production code without a failing test that needs it.
 - A bug fix, including a review finding, starts with a test that reproduces the bug and fails.
 - Never edit an acceptance test to make it pass. If one is wrong, say why, and change it in its own commit.
