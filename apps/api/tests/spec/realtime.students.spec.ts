@@ -286,7 +286,7 @@ describe("rule 10: a socket carrying only a participant cookie", () => {
 		const sam = participantOf();
 		const server = await serve({ participants: memoryParticipants(sam).store });
 		const w = await watching(server, cookieFor(sam));
-		const emit = w.socket.emit as (event: string, ...args: unknown[]) => void;
+		const emit = w.socket.emit.bind(w.socket) as (event: string, ...args: unknown[]) => void;
 
 		emit("student:watch");
 		emit("student:watch", { sessionId: randomUUID() });
