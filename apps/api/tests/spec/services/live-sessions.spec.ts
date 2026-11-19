@@ -212,12 +212,13 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			try {
 				await deleting.query("begin");
 				await deleting.query("delete from collections where id = $1", [id]);
-				const starting = store.start(ada, id);
+				// Expect at once: it can reject before the commit below resolves.
+				const starting = expect(store.start(ada, id)).rejects.toBeInstanceOf(CollectionNotFoundError);
 				// Let the start reach the collection row the delete holds.
 				await new Promise((resolve) => setTimeout(resolve, 200));
 				await deleting.query("commit");
 
-				await expect(starting).rejects.toBeInstanceOf(CollectionNotFoundError);
+				await starting;
 			} finally {
 				deleting.release();
 			}
@@ -249,12 +250,13 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			try {
 				await deleting.query("begin");
 				await deleting.query("delete from questions where id = $1", [q1]);
-				const opening = store.setCurrentQuestion(ada, session.id, q1);
+				// Expect at once: it can reject before the commit below resolves.
+				const opening = expect(store.setCurrentQuestion(ada, session.id, q1)).rejects.toBeInstanceOf(QuestionNotFoundError);
 				// Let the update reach the question row the delete holds.
 				await new Promise((resolve) => setTimeout(resolve, 200));
 				await deleting.query("commit");
 
-				await expect(opening).rejects.toBeInstanceOf(QuestionNotFoundError);
+				await opening;
 				expect(await query("select current_question_id from sessions where id = $1", [session.id])).toEqual([
 					{ current_question_id: null },
 				]);
