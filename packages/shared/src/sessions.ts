@@ -161,7 +161,11 @@ export interface SessionServerToClientEvents {
  * Socket.IO events a client sends. `session:watch` joins the session's room;
  * an instructor may watch only their own sessions. Validate the payload with
  * `watchSessionRequestSchema`: the types are not checked on the wire.
+ * `student:watch` joins the room of the session the socket's participant
+ * token is for, and acks like `session:watch` (see `studentWatchAckSchema`).
+ * A participant token never lets a socket `session:watch`.
  */
 export interface SessionClientToServerEvents {
 	"session:watch": (request: WatchSessionRequest, ack: (result: WatchSessionAck) => void) => void;
+	"student:watch": (ack: (result: WatchSessionAck) => void) => void;
 }
