@@ -63,15 +63,14 @@ onMounted(async () => {
 
 <style scoped>
 /*
- * The page's one primary action gets a ring beyond Vuetify's faint focus
- * overlay, as does the error alert focus moves to. The global ring skips
- * buttons and would use currentColor, the button's on-primary label colour,
- * which can vanish against the page; on-surface contrasts in both themes.
- * No Vuetify utility sets an outline.
+ * The global rules in main.scss give the sign-in link and the error alert
+ * focus moves to a 2px on-surface ring. The page's one primary action, and
+ * the error that stops it, get a heavier one. No Vuetify utility sets an
+ * outline.
  */
 #sign-in-link:focus-visible,
 #sign-in-error:focus {
-  outline: 3px solid rgb(var(--v-theme-on-surface));
+  outline-width: 3px;
   outline-offset: 3px;
 }
 </style>
