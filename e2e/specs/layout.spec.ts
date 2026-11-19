@@ -89,6 +89,85 @@ async function expectFocusRing(locator: Locator) {
 	expect(ring.color, "outline-color").not.toMatch(/^(transparent|rgba\(.*,\s*0\))$/);
 }
 
+type Rgba = [number, number, number, number];
+
+/** Parses a computed `rgb()` / `rgba()` colour, in either the comma or the space syntax. */
+function parseColour(value: string): Rgba {
+	const match = /^rgba?\(([^)]+)\)$/.exec(value.trim());
+	if (!match) {
+		throw new Error(`Cannot parse the colour ${value}`);
+	}
+	const parts = match[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+	return [parts[0], parts[1], parts[2], parts[3] ?? 1];
+}
+
+/** Paints `top` over the opaque `bottom` (source-over). */
+function blend(top: Rgba, bottom: Rgba): Rgba {
+	const alpha = top[3];
+	return [0, 1, 2].map((i) => top[i] * alpha + bottom[i] * (1 - alpha)).concat(1) as Rgba;
+}
+
+/** WCAG 2.2 relative luminance of an opaque sRGB colour. */
+function luminance([r, g, b]: Rgba): number {
+	const [lr, lg, lb] = [r, g, b].map((channel) => {
+		const c = channel / 255;
+		return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+	});
+	return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+}
+
+/** WCAG 2.2 contrast ratio of two opaque colours. */
+function contrast(a: Rgba, b: Rgba): number {
+	const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+	return (light + 0.05) / (dark + 0.05);
+}
+
+/**
+ * The element has keyboard focus and draws an outline of at least 2px whose
+ * colour contrasts 3:1 or more (WCAG 1.4.11) with what lies just outside the
+ * element, where an offset ring is drawn: the background colours of its
+ * ancestors, from its parent up to the first opaque one, painted in order.
+ * Returns the measured ratio.
+ */
+async function expectContrastingFocusRing(locator: Locator, { focusVisible = true } = {}): Promise<number> {
+	await expect(locator).toBeFocused();
+	const ring = await locator.evaluate((element) => {
+		const view = element.ownerDocument.defaultView!;
+		const style = view.getComputedStyle(element);
+		const backgrounds: string[] = [];
+		for (let node = element.parentElement; node; node = node.parentElement) {
+			const background = view.getComputedStyle(node).backgroundColor;
+			backgrounds.push(background);
+			if (/^rgb\(/.test(background) || /^rgba\(.*[,/]\s*1\)$/.test(background)) {
+				break;
+			}
+		}
+		return {
+			focusVisible: element.matches(":focus-visible"),
+			style: style.outlineStyle,
+			width: Number.parseFloat(style.outlineWidth),
+			color: style.outlineColor,
+			backgrounds,
+		};
+	});
+	if (focusVisible) {
+		expect(ring.focusVisible, "matches :focus-visible").toBe(true);
+	}
+	expect(ring.style, "outline-style").not.toBe("none");
+	expect(ring.width, "outline-width in px").toBeGreaterThanOrEqual(2);
+	// The page canvas is white when no ancestor paints a background.
+	let behind: Rgba = [255, 255, 255, 1];
+	for (const layer of ring.backgrounds.reverse()) {
+		behind = blend(parseColour(layer), behind);
+	}
+	const ratio = contrast(blend(parseColour(ring.color), behind), behind);
+	expect(
+		ratio,
+		`contrast of the outline ${ring.color} with the background behind it (${ring.backgrounds.join(" over ")})`,
+	).toBeGreaterThanOrEqual(3);
+	return ratio;
+}
+
 test.describe("at 360px wide", () => {
 	test("the sign-in page does not scroll sideways and passes axe", async ({ browser }) => {
 		const context = await browser.newContext({ viewport: PHONE });
@@ -217,7 +296,90 @@ test.describe("keyboard focus", () => {
 	});
 });
 
-test("a question prompt keeps its line breaks in the question list", async ({ alice }, testInfo) => {
+// A button's focus ring must contrast 3:1 or more with the page, dialog or
+// toolbar behind it in both themes (criterion 6, WCAG 1.4.11). A ring in a
+// filled button's label colour (on-primary, on-error: white in the light theme,
+// black in the dark one) would vanish against the page or dialog.
+for (const scheme of ["light", "dark"] as const) {
+	test.describe(`keyboard focus with a ${scheme} colour scheme`, () => {
+		test("the question editor's save button shows a contrasting outline", async ({ alice }, testInfo) => {
+			const { page } = alice;
+			await page.emulateMedia({ colorScheme: scheme });
+			const collection = await alice.createCollection(unbreakableTitle(testInfo));
+			const question = await alice.createQuestion(collection.id, mcq("Which planet is largest?", ["Jupiter", "Mars"]));
+
+			await page.goto(`/collections/${collection.id}/questions/${question.id}`);
+			await expect(page.getByRole("heading", { level: 1, name: "Edit question 1" })).toBeVisible();
+			const save = page.getByRole("button", { name: "Save changes" });
+			await tabTo(page, save);
+			await expectContrastingFocusRing(save);
+		});
+
+		test("the delete dialog's Delete button shows a contrasting outline", async ({ alice }, testInfo) => {
+			const { page } = alice;
+			await page.emulateMedia({ colorScheme: scheme });
+			const title = unbreakableTitle(testInfo);
+			const collection = await alice.createCollection(title);
+			await alice.createQuestion(collection.id, mcq("First question?"));
+
+			await page.goto(`/collections/${collection.id}`);
+			await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+			await expect(page.getByText("Loading the questions…")).toHaveCount(0);
+			await tabTo(page, page.getByRole("button", { name: "Delete question 1", exact: true }));
+			await page.keyboard.press("Enter");
+			const dialog = page.getByRole("dialog");
+			await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+			await page.keyboard.press("Tab");
+			await expectContrastingFocusRing(dialog.getByRole("button", { name: "Delete", exact: true }));
+		});
+
+		test("the toolbar's outlined Log out button shows a contrasting outline", async ({ alice }) => {
+			const { page } = alice;
+			await page.emulateMedia({ colorScheme: scheme });
+			await page.goto("/EducatorHome");
+			await expect(page.getByRole("heading", { level: 1, name: "Educator Home" })).toBeVisible();
+			const logOut = page.getByRole("button", { name: "Log out" });
+			await tabTo(page, logOut);
+			await expectContrastingFocusRing(logOut);
+		});
+
+		test("the question editor's form error that focus moves to shows a contrasting outline", async ({
+			alice,
+		}, testInfo) => {
+			const { page } = alice;
+			await page.emulateMedia({ colorScheme: scheme });
+			const collection = await alice.createCollection(unbreakableTitle(testInfo));
+			const question = await alice.createQuestion(collection.id, mcq("Which planet is largest?", ["Jupiter", "Mars"]));
+
+			// The field rules catch every mistake the editor's fields can make, so
+			// the form-level error only appears when the whole input fails the
+			// shared schema. Serve the stored question with both options under one
+			// id: saving it then fails "Each option can appear only once." before
+			// anything is sent.
+			await page.route(`**/api/collections/${collection.id}/questions/${question.id}`, async (route) => {
+				if (route.request().method() !== "GET") {
+					return route.fallback();
+				}
+				const response = await route.fetch();
+				const body = await response.json();
+				const [first, second] = body.question.content.options;
+				second.id = first.id;
+				await route.fulfill({ response, json: body });
+			});
+
+			await page.goto(`/collections/${collection.id}/questions/${question.id}`);
+			await expect(page.getByRole("heading", { level: 1, name: "Edit question 1" })).toBeVisible();
+			await tabTo(page, page.getByRole("button", { name: "Save changes" }));
+			await page.keyboard.press("Enter");
+			const alert = page.locator("#question-form-error");
+			await expect(alert).toHaveText(/Each option can appear only once\./);
+			// Focus moves there by script, so as on the sign-in error :focus-visible is not required.
+			await expectContrastingFocusRing(alert, { focusVisible: false });
+		});
+	});
+}
+
+test("a question prompt keeps its line breaks in the question list",async ({ alice }, testInfo) => {
 	const { page } = alice;
 	const title = unbreakableTitle(testInfo);
 	const collection = await alice.createCollection(title);
