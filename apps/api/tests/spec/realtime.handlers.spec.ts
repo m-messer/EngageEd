@@ -131,6 +131,53 @@ describe("when a dependency is unavailable", () => {
 		}
 	});
 
+	describe("signing in fails that way on a socket that also holds a participant token", () => {
+		const PARTICIPANT_TOKEN = { secret: "handlers-outage-participant-token-secret-0123", ttlSeconds: 3600 };
+		const claims = { participantId: randomUUID(), sessionId: randomUUID() };
+		const participants: ParticipantStore = {
+			join: () => Promise.reject(new Error("not used")),
+			current: async () => ({
+				participant: { id: claims.participantId, displayName: "Sam" },
+				session: { ...liveState(claims.sessionId), joinCode: "ABC234", collectionTitle: "Week 7" },
+			}),
+		};
+		const outage = new DependencyUnavailableError("redis");
+
+		it("admits it as a participant only, logs the failure scrubbed, and keeps student updates", async () => {
+			const logged: string[] = [];
+			const server = await serve({
+				auth: { ...unusedAuth, authenticate: () => Promise.reject(outage) },
+				participants,
+				participantToken: PARTICIPANT_TOKEN,
+				log: (message) => logged.push(message),
+			});
+			const token = signParticipantToken(claims, PARTICIPANT_TOKEN);
+			const w = await watching(server, `${COOKIE}; engageed_participant=${token}`);
+
+			expect(await w.studentWatch()).toEqual({ ok: true, state: liveState(claims.sessionId) });
+			expect(await w.watch(randomUUID()), "not signed in as the instructor").toEqual({ ok: false, error: NOT_SIGNED_IN });
+			const next = w.nextState();
+			server.realtime.sessionChanged(liveState(claims.sessionId, "2026-11-17T20:00:09.000Z"));
+			expect((await next).updatedAt).toBe("2026-11-17T20:00:09.000Z");
+			expect(logged).toEqual([`socket.io handshake: ${describeErrorForLog(outage)}`]);
+			expect(logged.join("\n")).not.toContain(token);
+		});
+
+		it("still refuses it when the participant token does not verify", async () => {
+			const server = await serve({
+				auth: { ...unusedAuth, authenticate: () => Promise.reject(outage) },
+				participants,
+				participantToken: PARTICIPANT_TOKEN,
+			});
+			const socket = client(server.url, { cookie: `${COOKIE}; engageed_participant=abc` });
+			try {
+				expect(await connectResult(socket)).toEqual({ connected: false, error: SERVICE_UNAVAILABLE });
+			} finally {
+				socket.close();
+			}
+		});
+	});
+
 	it("acks session:watch with the service-unavailable sentence when reading the state fails that way", async () => {
 		const server = await serve({
 			sessions: storeAnswering(() => Promise.reject(new DependencyUnavailableError("postgres"))),

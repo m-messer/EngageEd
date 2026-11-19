@@ -243,7 +243,16 @@ export function createRealtime({
 				}
 				next(session || claims ? undefined : new Error(NOT_SIGNED_IN));
 			},
-			(error: unknown) => next(new Error(failure("handshake", error))),
+			(error: unknown) => {
+				// An outage need not cost a student their updates: a token that
+				// verified admits the socket as its participant alone.
+				if (claims && error instanceof DependencyUnavailableError) {
+					log(`socket.io handshake: ${describeErrorForLog(error)}`);
+					next();
+					return;
+				}
+				next(new Error(failure("handshake", error)));
+			},
 		);
 	});
 
