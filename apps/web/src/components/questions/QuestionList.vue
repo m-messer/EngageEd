@@ -338,7 +338,7 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
 </script>
 
 <template>
-  <div class="question-list-region">
+  <div>
     <div class="d-flex flex-wrap align-center ga-3 mb-4">
       <h2 id="questions-heading" ref="listHeading" tabindex="-1" class="text-h5 me-auto">Questions</h2>
       <AddQuestionButton
@@ -354,7 +354,7 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
 
     <div id="questions-status" role="status" aria-live="polite" aria-atomic="true">
       <p v-if="loading" class="text-body-1">Loading the questions…</p>
-      <p v-else-if="notice" class="notice text-body-1 mb-4">
+      <p v-else-if="notice" class="text-body-1 text-break mb-4">
         <v-icon icon="mdi-check-circle" size="small" class="me-1" aria-hidden="true"></v-icon>{{ notice }}
       </p>
     </div>
@@ -373,19 +373,18 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
     </div>
 
     <!-- role="list": Safari drops list semantics from a list with list-style: none. -->
-    <ol v-else-if="isPopulated" id="questions-list" class="question-list" role="list">
+    <ol v-else-if="isPopulated" id="questions-list" class="list-unstyled d-flex flex-column ga-3" role="list">
       <li
         v-for="(question, index) in questions"
         :key="question.id"
-        class="question-item"
         :aria-busy="busyIds.has(question.id) ? 'true' : undefined"
       >
         <v-sheet border rounded class="pa-3">
-          <h3 :id="headingId(question)" tabindex="-1" class="question-heading text-subtitle-1 font-weight-bold">
+          <h3 :id="headingId(question)" tabindex="-1" class="text-subtitle-1 font-weight-bold">
             Question {{ index + 1 }}
           </h3>
           <p class="text-body-2 text-medium-emphasis mb-2">{{ questionType(question.type)?.label ?? "Unknown question type" }}</p>
-          <p class="question-prompt text-body-1 mb-3">{{ question.prompt }}</p>
+          <p class="question-prompt text-pre-wrap text-break text-body-1 mb-3">{{ question.prompt }}</p>
 
           <component
             :is="questionType(question.type)?.summary"
@@ -395,12 +394,12 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
           ></component>
           <p v-else class="text-body-2">This app cannot show this type of question.</p>
 
-          <p v-if="question.hasResponses" :id="lockedNoteId(question)" class="locked-note text-body-2 mt-3">
+          <p v-if="question.hasResponses" :id="lockedNoteId(question)" class="text-body-2 text-break mt-3">
             <v-icon icon="mdi-lock" size="small" class="me-1" aria-hidden="true"></v-icon>
             Students have answered this question, so it can no longer be edited or deleted. You can still move it.
           </p>
 
-          <div class="question-actions d-flex flex-wrap align-center ga-1 mt-3">
+          <div class="d-flex flex-wrap align-center ga-1 mt-3">
             <v-btn
               :id="moveId(question, 'up')"
               icon="mdi-arrow-up"
@@ -444,7 +443,7 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
 
     <v-dialog v-model="deleteOpen" max-width="560" aria-labelledby="delete-question-heading">
       <v-card>
-        <v-card-title id="delete-question-heading" tag="h2" class="text-h6 text-wrap">
+        <v-card-title id="delete-question-heading" tag="h2" class="text-h6 text-wrap text-break">
           Delete question {{ deleting?.number }}, “{{ deleting ? shortPrompt(deleting.question.prompt) : "" }}”?
         </v-card-title>
         <v-card-text>
@@ -458,32 +457,3 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
     </v-dialog>
   </div>
 </template>
-
-<style scoped>
-.question-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-/* Line breaks in the prompt are kept; long words wrap at 360px. */
-.question-prompt {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.v-card-title,
-.notice,
-.locked-note {
-  overflow-wrap: anywhere;
-}
-
-#questions-heading:focus-visible,
-.question-heading:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-</style>

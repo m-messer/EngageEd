@@ -53,34 +53,24 @@ onMounted(async () => {
       color="primary"
       size="x-large"
       prepend-icon="mdi-login"
-      class="text-none"
+      class="text-none py-3"
+      height="auto"
+      min-height="56"
       block
-    >Sign in with your institution account</v-btn>
+    ><span class="text-wrap">Sign in with your institution account</span></v-btn>
   </div>
 </template>
 
 <style scoped>
-/* The label is long; let it wrap on a 360px screen rather than overflow. */
-#sign-in-link {
-  height: auto;
-  min-height: 56px;
-  padding-block: 12px;
-  white-space: normal;
-}
-
-/* A clear focus ring for keyboard users, beyond Vuetify's subtle overlay. */
-#sign-in-link:focus-visible {
-  outline: 3px solid rgb(var(--v-theme-on-surface));
-  outline-offset: 3px;
-}
-
-#sign-in-error:focus-visible,
+/*
+ * The global rules in main.scss give the sign-in link and the error alert
+ * focus moves to a 2px on-surface ring. The page's one primary action, and
+ * the error that stops it, get a heavier one. No Vuetify utility sets an
+ * outline.
+ */
+#sign-in-link:focus-visible,
 #sign-in-error:focus {
-  outline: 3px solid rgb(var(--v-theme-on-surface));
+  outline-width: 3px;
   outline-offset: 3px;
-}
-
-#sign-in-link :deep(.v-btn__content) {
-  white-space: normal;
 }
 </style>

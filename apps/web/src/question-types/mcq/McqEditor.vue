@@ -72,13 +72,14 @@ function removeOption(index: number) {
 </script>
 
 <template>
-  <fieldset class="mcq-options" :aria-describedby="hintId">
+  <fieldset class="mcq-options border-0" :aria-describedby="hintId">
     <legend class="text-subtitle-1 font-weight-medium mb-1">Options</legend>
     <p :id="hintId" class="text-body-2 mb-3">
       Tick every correct option. No option has to be correct: leave them all unticked to ask a poll.
     </p>
 
-    <ol class="option-rows" role="list">
+    <!-- role="list": Safari drops list semantics from a list with list-style: none. -->
+    <ol class="list-unstyled d-flex flex-column ga-3" role="list">
       <li v-for="(option, index) in draft.options" :key="option.key" class="option-row">
         <v-sheet border rounded class="pa-3">
           <v-textarea
@@ -131,26 +132,3 @@ function removeOption(index: number) {
     <div :id="`${idPrefix}-options-status`" class="d-sr-only" role="status" aria-live="polite">{{ announcement }}</div>
   </fieldset>
 </template>
-
-<style scoped>
-.mcq-options {
-  border: 0;
-  padding: 0;
-  margin: 0;
-  min-width: 0;
-}
-
-.option-rows {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-/* Long option text wraps inside the field at 360px instead of widening the page. */
-.option-row :deep(textarea) {
-  overflow-wrap: anywhere;
-}
-</style>

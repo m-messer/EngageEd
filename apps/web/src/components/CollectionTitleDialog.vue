@@ -105,7 +105,7 @@ function cancel() {
   >
     <v-card>
       <v-form @submit.prevent="submit">
-        <v-card-title :id="headingId" tag="h2" class="text-h6 text-wrap">{{ heading }}</v-card-title>
+        <v-card-title :id="headingId" tag="h2" class="text-h6 text-wrap text-break">{{ heading }}</v-card-title>
         <v-card-text>
           <v-text-field
             :id="fieldId"
@@ -134,9 +134,3 @@ function cancel() {
     </v-card>
   </v-dialog>
 </template>
-
-<style scoped>
-.v-card-title {
-  overflow-wrap: anywhere;
-}
-</style>

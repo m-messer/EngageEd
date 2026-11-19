@@ -207,7 +207,7 @@ const isPopulated = computed(() => !loading.value && !loadError.value && collect
 
 <template>
   <InstructorLayout>
-    <h1 tabindex="-1" class="page-heading text-h4 mb-4">Educator Home</h1>
+    <h1 tabindex="-1" class="text-h4 mb-4">Educator Home</h1>
 
     <section aria-labelledby="collections-heading">
       <div class="d-flex flex-wrap align-center ga-3 mb-4">
@@ -223,7 +223,7 @@ const isPopulated = computed(() => !loading.value && !loadError.value && collect
 
       <div id="collections-status" role="status" aria-live="polite" aria-atomic="true">
         <p v-if="loading" class="text-body-1">Loading your collections…</p>
-        <p v-else-if="notice" class="notice text-body-1 mb-4">
+        <p v-else-if="notice" class="text-body-1 text-break mb-4">
           <v-icon icon="mdi-check-circle" size="small" class="me-1" aria-hidden="true"></v-icon>{{ notice }}
         </p>
       </div>
@@ -248,16 +248,15 @@ const isPopulated = computed(() => !loading.value && !loadError.value && collect
       </div>
 
       <!-- role="list": Safari drops list semantics from a list with list-style: none. -->
-      <ul v-else-if="isPopulated" id="collections-list" class="collection-list" role="list">
+      <ul v-else-if="isPopulated" id="collections-list" class="list-unstyled d-flex flex-column ga-3" role="list">
         <li
           v-for="collection in collections"
           :key="collection.id"
-          class="collection-row"
           :aria-busy="busyIds.has(collection.id) ? 'true' : undefined"
         >
           <v-sheet border rounded class="d-flex align-center ga-2 pa-3">
-            <div class="collection-text">
-              <router-link :id="linkId(collection)" :to="`/collections/${collection.id}`" class="collection-link text-body-1">
+            <div class="flex-1-1">
+              <router-link :id="linkId(collection)" :to="`/collections/${collection.id}`" class="text-inherit text-decoration-underline font-weight-medium text-break text-body-1">
                 {{ collection.title }}
               </router-link>
               <div class="text-body-2 text-medium-emphasis">
@@ -307,7 +306,7 @@ const isPopulated = computed(() => !loading.value && !loadError.value && collect
 
     <v-dialog v-model="deleteOpen" max-width="560" aria-labelledby="delete-collection-heading">
       <v-card>
-        <v-card-title id="delete-collection-heading" tag="h2" class="text-h6 text-wrap">
+        <v-card-title id="delete-collection-heading" tag="h2" class="text-h6 text-wrap text-break">
           Delete “{{ deleting?.title }}”?
         </v-card-title>
         <v-card-text>
@@ -321,46 +320,3 @@ const isPopulated = computed(() => !loading.value && !loadError.value && collect
     </v-dialog>
   </InstructorLayout>
 </template>
-
-<style scoped>
-.collection-list {
-  list-style: none;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.collection-text {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-/* Long titles wrap instead of overflowing at 360px; the whole title stays visible. */
-.collection-link,
-.v-card-title {
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-
-.collection-link {
-  color: inherit;
-  font-weight: 500;
-  text-decoration: underline;
-}
-
-.collection-link:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-
-#collections-heading:focus-visible,
-.page-heading:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-
-.notice {
-  overflow-wrap: anywhere;
-}
-</style>
