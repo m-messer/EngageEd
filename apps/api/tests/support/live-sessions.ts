@@ -15,7 +15,7 @@ import {
 	type SessionState,
 	type WatchSessionAck,
 } from "@engageed/shared";
-import { createApp } from "../../src/app";
+import { type ApiRouter, createApp } from "../../src/app";
 import type * as schema from "../../src/db/schema";
 import type { SessionCookieOptions } from "../../src/middleware/auth";
 import { createCollectionsRouter } from "../../src/routes/collections";
@@ -30,6 +30,7 @@ import { createRedisSessionStore } from "../../src/services/sessions";
 import { createRedisSignInFlowStore } from "../../src/services/sign-in-flows";
 import { createUserStore } from "../../src/services/users";
 import { DEFAULT_LIMITS, type FakeOidc, TEST_COOKIE } from "./auth";
+import { type ParticipantSeams, type ParticipantStore, TEST_PARTICIPANT_TOKEN } from "./participants";
 
 /*
  * F6 "live sessions": the seams the acceptance tests build the API from.
@@ -73,6 +74,16 @@ import { DEFAULT_LIMITS, type FakeOidc, TEST_COOKIE } from "./auth";
  * `LiveSessionStore` is the implementer's to design: the tests only pass it
  * from createLiveSessionStore to the routers and createRealtime.
  *
+ * F7 "student join", realtime slice: createRealtime also takes
+ *
+ *     participants: ParticipantStore;                       // createParticipantStore(db), as the router gets it
+ *     participantToken: { secret: string; ttlSeconds: number };  // config.participantToken, as the router gets it
+ *
+ * and names the participant cookie from `cookie.secure` (__Host-engageed_participant
+ * when Secure, else engageed_participant). A socket that carries only a valid
+ * participant cookie connects; `student:watch` looks its participant up with
+ * `participants.current(claims)` and joins that session's room.
+ *
  * The modules are loaded dynamically so that, before they exist, each test
  * fails on the behaviour it checks (a 404, a refused connection) rather than
  * the whole file failing to import. `seamLoadErrors` keeps why a module did
@@ -94,6 +105,10 @@ export type RealtimeOptions = {
 	cookie: SessionCookieOptions;
 	sessions: LiveSessionStore;
 	redisUrl?: string;
+	/** F7: looks up the participant a socket's participant token names. */
+	participants?: ParticipantStore;
+	/** F7: verifies participant tokens (only `secret` is needed to verify). */
+	participantToken?: { secret: string; ttlSeconds: number };
 };
 
 export type LiveSessionStoreOptions = { newJoinCode?: () => string };
@@ -172,6 +187,16 @@ export type ReplicaOptions = {
 	store?: LiveSessionStoreOptions;
 	/** Give Socket.IO the Redis adapter (true) or the in-memory one (false). */
 	realtimeRedis?: boolean;
+	/** Later features' routers, mounted after the session routers. */
+	routers?: ApiRouter[];
+	/** Passed to createApp; default false. */
+	trustProxy?: number | false;
+	/**
+	 * F7: with them, the replica mounts the participants router at
+	 * /api/participants and gives createRealtime the same participant store
+	 * and TEST_PARTICIPANT_TOKEN.
+	 */
+	participants?: ParticipantSeams;
 };
 
 export type Replica = {
@@ -202,12 +227,30 @@ export async function startReplica(options: ReplicaOptions): Promise<Replica> {
 		keyPrefix,
 	});
 	const sessions = seams.createLiveSessionStore(postgres.db, options.store);
+	const participants = options.participants?.createParticipantStore(postgres.db);
 	const realtime = seams.createRealtime({
 		auth,
 		cookie: TEST_COOKIE,
 		sessions,
 		redisUrl: options.realtimeRedis ? redisUrl : undefined,
+		...(participants ? { participants, participantToken: TEST_PARTICIPANT_TOKEN } : {}),
 	});
+	const participantRouters: ApiRouter[] =
+		options.participants && participants
+			? [
+					{
+						path: "/api/participants",
+						router: options.participants.createParticipantsRouter({
+							participants,
+							limiter: createRedisRateLimiter(redis),
+							limits: { joinMaxPerIp: 1000, joinWindowSeconds: 300 },
+							participantToken: TEST_PARTICIPANT_TOKEN,
+							cookie: { secure: false },
+							keyPrefix,
+						}),
+					},
+				]
+			: [];
 	const app = createApp({
 		health: async () => ({ healthy: true, body: { status: "ok", checks: { postgres: "ok", redis: "ok" } } }),
 		auth,
@@ -223,7 +266,10 @@ export async function startReplica(options: ReplicaOptions): Promise<Replica> {
 				router: seams.createCollectionSessionsRouter({ sessions }),
 			},
 			{ path: "/api/sessions", router: seams.createSessionsRouter({ sessions, events: realtime }) },
+			...participantRouters,
+			...(options.routers ?? []),
 		],
+		trustProxy: options.trustProxy ?? false,
 		errors: { log: () => undefined },
 	});
 	return listen(app, realtime);
@@ -257,6 +303,8 @@ export type Watcher = {
 	/** Resolves with the next session:state (or rejects after `ms`). */
 	nextState(ms?: number): Promise<SessionState>;
 	watch(sessionId: unknown, ms?: number): Promise<WatchSessionAck>;
+	/** F7: `student:watch`, which has no payload; the participant token names the session. */
+	studentWatch(ms?: number): Promise<WatchSessionAck>;
 	close(): void;
 };
 
@@ -349,6 +397,9 @@ export async function watcher(url: string, options: ConnectOptions = {}): Promis
 		},
 		watch(sessionId, ms = 4000) {
 			return socket.timeout(ms).emitWithAck("session:watch", { sessionId } as never) as Promise<WatchSessionAck>;
+		},
+		studentWatch(ms = 4000) {
+			return socket.timeout(ms).emitWithAck("student:watch") as Promise<WatchSessionAck>;
 		},
 		close: () => {
 			socket.close();

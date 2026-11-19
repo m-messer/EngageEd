@@ -16,7 +16,8 @@
 #     loopback interface (for example WEB_PORT=127.0.0.1:8080) or to an
 #     address only that proxy can reach;
 #   - set COOKIE_SECURE=true once it is served over HTTPS, or the session
-#     cookie travels over plain HTTP too;
+#     cookie travels over plain HTTP too, and with it a real
+#     PARTICIPANT_TOKEN_SECRET (the API refuses the dev default);
 #   - set TRUSTED_PROXIES to that TLS proxy's address (as the web container
 #     sees it) and TRUST_PROXY=2, so the API sees each browser's address
 #     rather than the proxy's. Without them every client shares one sign-in
@@ -91,6 +92,12 @@ services:
       SESSION_MAX_AGE_SECONDS: ${SESSION_MAX_AGE_SECONDS:-}
       SIGN_IN_MAX_PER_IP: ${SIGN_IN_MAX_PER_IP:-}
       SIGN_IN_WINDOW_SECONDS: ${SIGN_IN_WINDOW_SECONDS:-}
+      # Students' participant tokens. Empty means the dev default, which the
+      # API refuses with COOKIE_SECURE=true; see .env.example.
+      PARTICIPANT_TOKEN_SECRET: ${PARTICIPANT_TOKEN_SECRET:-}
+      PARTICIPANT_TOKEN_TTL_SECONDS: ${PARTICIPANT_TOKEN_TTL_SECONDS:-}
+      JOIN_MAX_PER_IP: ${JOIN_MAX_PER_IP:-}
+      JOIN_WINDOW_SECONDS: ${JOIN_WINDOW_SECONDS:-}
       # Single sign-on. The defaults use the dev `idp` service below (profile
       # dev-idp): browsers reach it at localhost:IDP_PORT, which is also the
       # issuer in its tokens, while the API fetches its metadata over the
