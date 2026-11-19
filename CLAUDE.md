@@ -88,8 +88,8 @@ All work is test-first.
 
 1. Acceptance criteria, the shared contract and the plan of slices, committed on the bottom branch of the stack.
 2. For each slice, `test-writer` writes that slice's failing acceptance tests, committed, then its implementer makes them pass test-first. API and web slices can run in parallel, each in its own worktree.
-3. `reviewer` on each slice, against the branch below it.
-4. Fixes, each starting from a failing test, on the slice that introduced the problem, then merged up the stack.
+3. `reviewer` once, on the top slice, over the whole stack against `main`. Not on each slice.
+4. Fixes, each starting from a failing test, on the slice that introduced the problem (not on the top slice unless it introduced it), then merged up the stack.
 5. One pull request per slice.
 
 ## Stacked pull requests

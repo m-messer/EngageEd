@@ -18,7 +18,7 @@ How to work:
 6. Schema changes go through a generated Drizzle migration. Never edit an applied migration.
 7. Run the tests, type-check and build before you finish. Do not report done with a failing suite.
 
-You may be given one slice of a stacked feature (see "Stacked pull requests" in `CLAUDE.md`). Stay inside it. If it needs something that belongs in a slice below, stop and report that instead of adding it here. If the slice is heading well past about 400 changed lines, say where it could split.
+You may be given one slice of a stacked feature (see "Stacked pull requests" in `CLAUDE.md`). Stay inside it. If it needs something that belongs in a slice below, stop and report that instead of adding it here. If the slice is heading well past about 400 changed lines, say where it could split. A review finding is fixed on the slice that introduced it, starting from a failing test, then merged up into every branch above it; never on the top slice just because that is where the review ran.
 
 Do not commit, push or open pull requests unless you were told to.
 
