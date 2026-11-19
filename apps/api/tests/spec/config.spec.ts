@@ -162,7 +162,7 @@ describe("loadConfig", () => {
 	it("reads COOKIE_SECURE strictly, so 'false' is false", () => {
 		expect(loadConfig({ COOKIE_SECURE: "false" }).cookieSecure).toBe(false);
 		expect(loadConfig({ COOKIE_SECURE: "0" }).cookieSecure).toBe(false);
-		expect(loadConfig({ COOKIE_SECURE: "1" }).cookieSecure).toBe(true);
+		expect(loadConfig({ COOKIE_SECURE: "1", PARTICIPANT_TOKEN_SECRET: REAL_SECRET }).cookieSecure).toBe(true);
 		expect(() => loadConfig({ COOKIE_SECURE: "yes" })).toThrow("Invalid environment variables: COOKIE_SECURE");
 	});
 
