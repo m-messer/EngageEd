@@ -161,6 +161,9 @@ export function followSession(
 			const ack = watchSessionAckSchema.safeParse(reply);
 			if (!ack.success) {
 				stopFor({ reason: "error", message: WATCH_FAILED_MESSAGE });
+			} else if (ack.data.ok && ack.data.state.sessionId !== sessionId) {
+				// Not the session being followed (a student's cookie now names another): this socket is in the wrong room.
+				stopFor({ reason: "error", message: WATCH_FAILED_MESSAGE });
 			} else if (ack.data.ok) {
 				attempt = 0;
 				passOn(ack.data.state);

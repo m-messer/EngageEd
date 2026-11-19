@@ -3,10 +3,11 @@
  * The student's join form: the join code (unless the page's link already
  * gives it, as `code`) and a display name, then Join. Emits `joined` with the
  * participant and session once the API accepts. A failure keeps what was
- * typed: on /join the API's error is shown at the code field, which is what
- * it is almost always about; with a fixed code it is shown in an alert.
+ * typed. On /join a refusal of the code (404 or 400) is shown at the code
+ * field; anything else (429, 503, no connection), and every failure with a
+ * fixed code, is shown in an alert.
  */
-import {errorMessage as toErrorMessage} from "@/api/client";
+import {errorStatus, errorMessage as toErrorMessage} from "@/api/client";
 import {joinSession} from "@/api/participants";
 import {displayNameRule, joinCodeRule} from "@/validators/JoinValidator";
 import {joinSessionRequestSchema, type ParticipantSessionResponse} from "@engageed/shared";
@@ -23,14 +24,23 @@ const emit = defineEmits<{
 
 const joinCode = ref("");
 const displayName = ref("");
+/** A failure about the code typed, shown at its field. */
+const codeError = ref("");
+/** Any other failure, shown in the alert. */
 const error = ref("");
 const busy = ref(false);
 const form = ref<{ validate: () => Promise<{ valid: boolean }> } | null>(null);
 
 // The API's error was about the code typed before: a new code clears it.
 watch(joinCode, () => {
-  error.value = "";
+  codeError.value = "";
 });
+
+/** Shows a failure at the code field when it is about the code typed there, otherwise in the alert. */
+function fail(message: string, aboutCode: boolean) {
+  if (aboutCode && !props.code) codeError.value = message;
+  else error.value = message;
+}
 
 async function submit() {
   if (busy.value || !form.value) {
@@ -41,16 +51,18 @@ async function submit() {
     if (!(await form.value.validate()).valid) {
       return;
     }
+    codeError.value = "";
     error.value = "";
     // A code from the link is not checked by a field, so the contract's message for a bad one shows here.
     const request = joinSessionRequestSchema.safeParse({ joinCode: props.code ?? joinCode.value, displayName: displayName.value });
     if (!request.success) {
-      error.value = request.error.issues[0]?.message ?? "This join code is not valid.";
+      fail(request.error.issues[0]?.message ?? "This join code is not valid.", true);
       return;
     }
     emit("joined", await joinSession(request.data));
   } catch (failure) {
-    error.value = toErrorMessage(failure);
+    const status = errorStatus(failure);
+    fail(toErrorMessage(failure), status === 404 || status === 400);
   } finally {
     busy.value = false;
   }
@@ -69,7 +81,7 @@ async function submit() {
       v-model="joinCode"
       label="Join code"
       :rules="[joinCodeRule]"
-      :error-messages="error"
+      :error-messages="codeError"
       autocapitalize="characters"
       autocomplete="off"
       spellcheck="false"
@@ -83,7 +95,7 @@ async function submit() {
       autocomplete="nickname"
       class="mb-2"
     ></v-text-field>
-    <v-alert v-if="code && error" id="join-error" type="error" class="mb-4">{{ error }}</v-alert>
+    <v-alert v-if="error" id="join-error" type="error" class="mb-4">{{ error }}</v-alert>
     <v-btn
       type="submit"
       color="primary"

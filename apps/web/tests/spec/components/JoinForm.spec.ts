@@ -99,6 +99,40 @@ describe("JoinForm without a code", () => {
 		expect(described(code.element)).not.toContain("No live session has that join code.");
 		wrapper.unmount();
 	});
+
+	test("shows a 400 from the API at the code field", async () => {
+		mockedAxios.post.mockRejectedValueOnce(httpError(400, { error: "A join code is 6 letters and digits." }, "/api/participants"));
+		const wrapper = mountForm();
+
+		await wrapper.get("#join-code-field").setValue("K7PX3M");
+		await wrapper.get("#join-name-field").setValue("Sam");
+		await submit(wrapper);
+
+		expect(described(wrapper.get("#join-code-field").element)).toContain("A join code is 6 letters and digits.");
+		expect(wrapper.find("#join-error").exists()).toBe(false);
+		wrapper.unmount();
+	});
+
+	test.each([
+		["too many joins (429)", () => httpError(429, { error: "Too many attempts to join. Try again in a few minutes." }, "/api/participants"), "Too many attempts to join."],
+		["an outage (503)", () => httpError(503, { error: "The service is unavailable. Try again shortly." }, "/api/participants"), "The service is unavailable."],
+		["no connection", () => networkError("/api/participants"), "Cannot connect to server"],
+	])("shows %s in an alert, not at the code field, keeping what was typed", async (_what, failure, message) => {
+		mockedAxios.post.mockRejectedValueOnce(failure());
+		const wrapper = mountForm();
+
+		await wrapper.get("#join-code-field").setValue("K7PX3M");
+		await wrapper.get("#join-name-field").setValue("Sam");
+		await submit(wrapper);
+
+		const alert = wrapper.get("#join-error");
+		expect(alert.attributes("role")).toBe("alert");
+		expect(alert.text()).toContain(message);
+		expect(described(wrapper.get("#join-code-field").element)).not.toContain(message);
+		expect((wrapper.get("#join-code-field").element as HTMLInputElement).value).toBe("K7PX3M");
+		expect((wrapper.get("#join-name-field").element as HTMLInputElement).value).toBe("Sam");
+		wrapper.unmount();
+	});
 });
 
 describe("JoinForm with a code", () => {
