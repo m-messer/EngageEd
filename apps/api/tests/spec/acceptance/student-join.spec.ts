@@ -89,7 +89,7 @@ describe("rule 2: joining with a body that fails the contract", () => {
 		["a blank display name", { joinCode: "ABC234", displayName: "   " }],
 		["a display name too long", { joinCode: "ABC234", displayName: "x".repeat(DISPLAY_NAME_MAX_LENGTH + 1) }],
 		["a display name with a line break", { joinCode: "ABC234", displayName: "Sam\nSmith" }],
-		["a display name with a text-direction control", { joinCode: "ABC234", displayName: "Sam‮" }],
+		["a display name with a text-direction control", { joinCode: "ABC234", displayName: "Sam\u202E" }],
 		["an unknown field", { ...VALID_JOIN, sessionId: randomUUID() }],
 	];
 

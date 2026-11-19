@@ -108,6 +108,22 @@ describe.skipIf(!reachable && !servicesRequired)("createParticipantStore against
 			expect(await query("select id from participants")).toEqual([]);
 		});
 
+		it("binds the name and code as values, so SQL in them is stored or matched as text", async () => {
+			const store = createParticipantStore(postgres.db);
+			const live = await session("ABC234");
+			const name = "Robert'); drop table participants; --";
+
+			const joined = await store.join("ABC234", name);
+			const renamed = await store.join("ABC234", `${name} "again"`, {
+				participantId: joined?.body.participant.id ?? "",
+				sessionId: live.id,
+			});
+
+			expect(renamed?.body.participant.displayName).toBe(`${name} "again"`);
+			expect(await store.join("' or '1'='1", name)).toBeUndefined();
+			expect(await query("select display_name from participants")).toEqual([{ display_name: `${name} "again"` }]);
+		});
+
 		it("renames the participant the claims name when they are of that session", async () => {
 			const store = createParticipantStore(postgres.db);
 			const live = await session("ABC234");

@@ -1,8 +1,8 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import type { ParticipantSessionResponse } from "@engageed/shared";
+import { type ParticipantSessionResponse, sessionStatusSchema } from "@engageed/shared";
 import * as schema from "../db/schema";
-import { collections, participants, sessions } from "../db/schema";
+import { collections, participants, sessionStatus, sessions } from "../db/schema";
 import type { ParticipantClaims } from "./participant-tokens";
 import { queryFailure } from "./pg-errors";
 
@@ -36,21 +36,23 @@ type Row = {
 	display_name: string;
 	session_id: string;
 	join_code: string;
-	status: string;
+	status: (typeof sessionStatus.enumValues)[number];
 	current_question_id: string | null;
 	updated_at: Date | string;
 	collection_title: string;
 };
 
 function toResponse(row: Row): ParticipantSessionResponse {
-	if (row.status !== "live" && row.status !== "ended") {
+	// The database's enum also has `draft`, which students never see.
+	const status = sessionStatusSchema.safeParse(row.status);
+	if (!status.success) {
 		throw new Error(`${STORE}: session has status ${row.status}`);
 	}
 	return {
 		participant: { id: row.participant_id, displayName: row.display_name },
 		session: {
 			sessionId: row.session_id,
-			status: row.status,
+			status: status.data,
 			currentQuestionId: row.current_question_id,
 			updatedAt: new Date(row.updated_at).toISOString(),
 			joinCode: row.join_code,
@@ -60,14 +62,16 @@ function toResponse(row: Row): ParticipantSessionResponse {
 }
 
 /**
- * The live session with `joinCode` and its collection's title, its row
- * locked FOR SHARE: a concurrent end makes this wait for its commit, and
- * Postgres then re-checks `status = 'live'` against the ended row.
+ * The live session with `joinCode` (and `sessionId`, when given) and its
+ * collection's title, its row locked FOR SHARE: a concurrent end makes this
+ * wait for its commit, and Postgres then re-checks `status = 'live'` against
+ * the ended row. Every interpolated value is a bound parameter.
  */
-function liveSession(joinCode: string, extra: SQL = sql``): SQL {
+function liveSession(joinCode: string, sessionId?: string): SQL {
+	const ofSession = sessionId === undefined ? sql`` : sql`and s.id = ${sessionId}`;
 	return sql`select s.id, s.join_code, s.status, s.current_question_id, s.updated_at, c.title as collection_title
 		from ${sessions} s join ${collections} c on c.id = s.collection_id
-		where s.join_code = ${joinCode} and s.status = 'live' ${extra}
+		where s.join_code = ${joinCode} and s.status = 'live' ${ofSession}
 		for share of s`;
 }
 
@@ -90,7 +94,7 @@ export function createParticipantStore(db: Db): ParticipantStore {
 	function rename(joinCode: string, displayName: string, { participantId, sessionId }: ParticipantClaims) {
 		return first(
 			"rename",
-			sql`with live as (${liveSession(joinCode, sql`and s.id = ${sessionId}`)}),
+			sql`with live as (${liveSession(joinCode, sessionId)}),
 				renamed as (update ${participants} p set display_name = ${displayName} from live
 					where p.id = ${participantId} and p.session_id = live.id returning p.id, p.display_name)
 				${withSession(sql`select * from renamed`)}`,

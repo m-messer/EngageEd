@@ -7,38 +7,6 @@ import type * as schema from "../../src/db/schema";
 import type { RateLimiter } from "../../src/services/rate-limit";
 import { setCookies } from "./auth";
 
-/*
- * F7 "student join", API slice: the seams the acceptance tests build the API
- * from. The implementation must export exactly these (names and shapes),
- * because the tests wire the app the way src/index.ts will:
- *
- *   // apps/api/src/services/participants.ts
- *   export function createParticipantStore(db: NodePgDatabase<typeof schema>): ParticipantStore;
- *
- *   // apps/api/src/routes/participants.ts
- *   // POST / and GET /me, mounted at /api/participants.
- *   export function createParticipantsRouter(options: {
- *     participants: ParticipantStore;
- *     limiter: RateLimiter;                 // services/rate-limit.ts
- *     // From config.rateLimits: JOIN_MAX_PER_IP joins per JOIN_WINDOW_SECONDS.
- *     limits: { joinMaxPerIp: number; joinWindowSeconds: number };
- *     // From config.participantToken: PARTICIPANT_TOKEN_SECRET and _TTL_SECONDS.
- *     participantToken: { secret: string; ttlSeconds: number };
- *     // Only `secure` matters: it picks __Host-engageed_participant and Secure.
- *     cookie: { secure: boolean };
- *     // Prepended to the limiter's `join:ip:<address>` keys; default "".
- *     keyPrefix?: string;
- *   }): Router;
- *
- * `ParticipantStore` is the implementer's to design: the tests only pass it
- * from createParticipantStore to the router.
- *
- * The modules are loaded dynamically so that, before they exist, each test
- * fails on the behaviour it checks (a 404, no cookie) rather than the whole
- * file failing to import. `participantSeamProblems` says why a module did not
- * load, and every spec has a test that fails with it.
- */
-
 /** Opaque to the tests. */
 export type ParticipantStore = { readonly __participantStore?: never } | object;
 
