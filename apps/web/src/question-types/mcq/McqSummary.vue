@@ -15,67 +15,23 @@ const correctCount = computed(() => props.question.content.options.filter((optio
 </script>
 
 <template>
-  <div class="mcq-summary">
+  <div>
     <p :id="`${idPrefix}-options-label`" class="d-sr-only">Options</p>
-    <ul class="option-list" role="list" :aria-labelledby="`${idPrefix}-options-label`">
-      <li
-        v-for="option in question.content.options"
-        :key="option.id"
-        class="option-item"
-        :class="{ 'option-item--correct': option.correct }"
-      >
+    <!-- role="list": Safari drops list semantics from a list with list-style: none. -->
+    <ul class="list-unstyled d-flex flex-column ga-2" role="list" :aria-labelledby="`${idPrefix}-options-label`">
+      <li v-for="option in question.content.options" :key="option.id" class="d-flex align-start ga-2">
         <v-icon
           :icon="option.correct ? 'mdi-check-circle' : 'mdi-circle-outline'"
           size="small"
-          class="option-icon"
+          class="flex-0-0 mt-1"
           aria-hidden="true"
         ></v-icon>
-        <span class="option-body">
-          <strong v-if="option.correct" class="correct-tag">Correct<span class="d-sr-only">:</span></strong>
-          <span class="option-text">{{ option.text }}</span>
+        <span>
+          <v-chip v-if="option.correct" size="x-small" variant="outlined" label class="text-caption font-weight-bold me-2">Correct<span class="d-sr-only">:</span></v-chip>
+          <span class="text-pre-wrap text-break">{{ option.text }}</span>
         </span>
       </li>
     </ul>
     <p v-if="correctCount === 0" class="text-body-2 text-medium-emphasis mt-1">No option is marked correct, so this works as a poll.</p>
   </div>
 </template>
-
-<style scoped>
-.option-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.option-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.option-icon {
-  flex: 0 0 auto;
-  margin-top: 2px;
-}
-
-.option-body {
-  min-width: 0;
-}
-
-.option-text {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.correct-tag {
-  display: inline-block;
-  margin-inline-end: 6px;
-  padding: 0 6px;
-  border: 1px solid currentColor;
-  border-radius: 4px;
-  font-size: 0.8125rem;
-}
-</style>
