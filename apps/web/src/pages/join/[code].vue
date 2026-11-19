@@ -4,7 +4,8 @@
  * that session (`GET /api/participants/me`), the student sees the waiting
  * view straight away, so a reload keeps their name; otherwise they give a
  * name and join here. While live, the waiting view follows the session over
- * the socket and says when it ends.
+ * the socket and says when it ends. A participant of an earlier, ended
+ * session with the same code gets the form, with a note that it has ended.
  */
 import {fetchParticipant} from "@/api/participants";
 import JoinForm from "@/components/JoinForm.vue";
@@ -31,6 +32,8 @@ const code = computed(() => {
 const loading = ref(true);
 const joined = ref<ParticipantSessionResponse | null>(null);
 const liveUpdatesError = ref("");
+/** This browser's participant is of an earlier session with this code, which has ended. */
+const earlierEnded = ref(false);
 /** The join view's heading, which the router focuses while `me` loads. */
 const joinHeading = ref<HTMLElement | null>(null);
 
@@ -53,6 +56,7 @@ function applyState(state: SessionState) {
 function show(participant: ParticipantSessionResponse) {
   stopLiveUpdates();
   joined.value = participant;
+  earlierEnded.value = false;
   liveUpdatesError.value = "";
   if (participant.session.status !== "live") return;
   stopWatching = watchAsStudent(participant.session.sessionId, {
@@ -67,11 +71,17 @@ async function load() {
   const thisLoad = ++latestLoad;
   stopLiveUpdates();
   joined.value = null;
+  earlierEnded.value = false;
   loading.value = true;
   try {
     const participant = await fetchParticipant();
     if (thisLoad !== latestLoad) return;
-    if (participant?.session.joinCode === code.value) {
+    if (participant?.session.joinCode !== code.value) return;
+    if (participant.session.status === "ended") {
+      // Codes are unique only among sessions that have not ended, so this code may
+      // now be another live session's: offer the form rather than the old session.
+      earlierEnded.value = true;
+    } else {
       // The heading the router focused is about to go: put focus on the one that replaces it.
       const hadFocus = joinHeading.value !== null && document.activeElement === joinHeading.value;
       show(participant);
@@ -118,6 +128,9 @@ onBeforeUnmount(() => {
         <v-progress-linear indeterminate aria-hidden="true"></v-progress-linear>
       </div>
       <template v-else>
+        <v-alert v-if="earlierEnded" id="join-earlier-ended" type="info" variant="tonal" class="mb-4">
+          The session you joined before has ended. You can join this one below.
+        </v-alert>
         <p class="text-body-1 mb-6">Enter the name to show as.</p>
         <JoinForm :code="code" @joined="joinedHere" />
       </template>

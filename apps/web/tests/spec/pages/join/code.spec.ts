@@ -102,3 +102,39 @@ describe("joining from /join", () => {
 		expect(document.activeElement).toBe(heading());
 	});
 });
+
+describe("what GET /api/participants/me shows", () => {
+	test("a participant of this code's live session sees the waiting view", async () => {
+		meReply = async () => ({ status: 200, data: participant() });
+
+		wrapper = await mountRoute(`/join/${CODE}`);
+
+		expect(heading()?.textContent).toMatch(/You[’']re in as Sam/);
+		expect(document.getElementById("join-name-field")).toBeNull();
+	});
+
+	test("a participant of an ended session with this code sees the form and a note that it has ended", async () => {
+		// Codes are unique only among sessions that have not ended: this one may now be another live session's.
+		meReply = async () => ({ status: 200, data: participant({ status: "ended" }) });
+
+		wrapper = await mountRoute(`/join/${CODE}`);
+
+		expect(text()).not.toMatch(/You[’']re in as/);
+		expect(document.getElementById("join-name-field")).not.toBeNull();
+		expect(byId("join-earlier-ended").textContent).toMatch(/session you joined before has ended/i);
+	});
+
+	test("the note goes once the student joins again", async () => {
+		meReply = async () => ({ status: 200, data: participant({ status: "ended" }) });
+		wrapper = await mountRoute(`/join/${CODE}`);
+		mockedAxios.post.mockResolvedValueOnce({ status: 201, data: participant({ displayName: "Sam" }) });
+
+		await type("join-name-field", "Sam");
+		byId("join-name-field").closest("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+		await settle();
+
+		expect(heading()?.textContent).toMatch(/You[’']re in as Sam/);
+		expect(document.getElementById("join-earlier-ended")).toBeNull();
+		expect(text()).toMatch(/wait/i);
+	});
+});
