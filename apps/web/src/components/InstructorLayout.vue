@@ -36,7 +36,7 @@ async function logOut() {
   <v-toolbar tag="header" color="primary" density="comfortable">
     <v-toolbar-title tag="span" class="flex-0-0">EngageEd</v-toolbar-title>
     <v-spacer></v-spacer>
-    <span id="educator-name" class="educator-name text-body-1 text-truncate me-3">{{ user?.displayName }}</span>
+    <span id="educator-name" class="text-body-1 text-truncate me-3">{{ user?.displayName }}</span>
     <v-btn
       id="logout-btn"
       class="me-2"
@@ -50,9 +50,3 @@ async function logOut() {
     <slot></slot>
   </v-container>
 </template>
-
-<style scoped>
-.educator-name {
-  min-width: 0;
-}
-</style>
