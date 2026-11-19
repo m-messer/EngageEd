@@ -306,13 +306,13 @@ async function confirmEnd() {
     <router-link
       id="back-link"
       :to="session ? collectionPath(session.collectionId) : INSTRUCTOR_HOME_PATH"
-      class="back-link d-inline-flex align-center mb-4 text-body-1"
+      class="text-inherit d-inline-flex align-center mb-4 text-body-1"
     >
       <v-icon icon="mdi-arrow-left" size="small" class="me-1" aria-hidden="true"></v-icon>
       {{ session ? "Back to the collection" : "Back to your collections" }}
     </router-link>
 
-    <h1 id="session-title" ref="pageHeading" tabindex="-1" class="session-title text-h4 mb-4">{{ heading }}</h1>
+    <h1 id="session-title" ref="pageHeading" tabindex="-1" class="text-h4 text-break mb-4">{{ heading }}</h1>
 
     <div v-if="loading" id="session-loading" role="status">
       <p class="d-sr-only">Loading the session…</p>
@@ -332,8 +332,8 @@ async function confirmEnd() {
     </div>
 
     <template v-else-if="session">
-      <dl class="session-facts mb-4">
-        <div class="session-fact">
+      <dl class="d-flex flex-wrap gr-2 gc-8 mb-4">
+        <div>
           <dt class="text-body-1">Status</dt>
           <dd id="session-status" class="text-h6">
             <v-icon :icon="isLive ? 'mdi-access-point' : 'mdi-stop-circle-outline'" size="small" class="me-1" aria-hidden="true"></v-icon>
@@ -341,18 +341,18 @@ async function confirmEnd() {
             {{ isLive ? "Live " : "Ended " }}
           </dd>
         </div>
-        <div v-if="isLive" class="session-fact">
+        <div v-if="isLive">
           <dt class="text-body-1">Join code</dt>
-          <dd id="join-code" class="join-code">{{ session.joinCode }}</dd>
+          <dd id="join-code" class="join-code font-weight-bold">{{ session.joinCode }}</dd>
         </div>
       </dl>
 
       <div id="session-announcements" role="status" aria-live="polite" aria-atomic="true">
         <p v-if="!isLive" id="session-ended" class="text-body-1 mb-4">This session has ended.</p>
-        <p v-else-if="connection === 'lost'" id="connection-lost" class="connection-lost text-body-1 mb-4">
+        <p v-else-if="connection === 'lost'" id="connection-lost" class="text-body-1 text-break mb-4">
           <v-icon icon="mdi-wifi-off" size="small" class="me-1" aria-hidden="true"></v-icon>Connection lost. Changes made elsewhere will show once it is back. Reconnecting…
         </p>
-        <p v-else-if="connection === 'unreachable'" id="connection-lost" class="connection-lost text-body-1 mb-4">
+        <p v-else-if="connection === 'unreachable'" id="connection-lost" class="text-body-1 text-break mb-4">
           <v-icon icon="mdi-wifi-off" size="small" class="me-1" aria-hidden="true"></v-icon>Not connected for live updates yet. Changes made elsewhere will show once it connects. Trying again…
         </p>
         <!-- Says what the alert below says first, so the two never disagree. -->
@@ -364,7 +364,7 @@ async function confirmEnd() {
       <v-alert v-if="isLive && liveStop" id="live-updates-stopped" type="error" class="mb-4">
         <template v-if="liveStop.reason === 'signed-out'">
           Live updates have stopped because you are signed out.
-          <a :href="signInUrl(route.fullPath)" class="alert-link">Sign in again</a> to see changes made elsewhere.
+          <a :href="signInUrl(route.fullPath)" class="text-inherit font-weight-bold text-decoration-underline">Sign in again</a> to see changes made elsewhere.
         </template>
         <template v-else>Live updates have stopped. {{ liveStop.message }}</template>
       </v-alert>
@@ -394,18 +394,15 @@ async function confirmEnd() {
         <p v-else-if="questions.length === 0" class="text-body-1">This collection has no questions.</p>
 
         <!-- role="list": Safari drops list semantics from a list with list-style: none. -->
-        <ol v-else id="session-questions-list" class="question-list" role="list">
-          <li
-            v-for="(question, index) in questions"
-            :key="question.id"
-            class="question-item"
-          >
-            <v-sheet border rounded class="pa-3" :class="{ 'question-open': session.currentQuestionId === question.id }">
+        <ol v-else id="session-questions-list" class="list-unstyled d-flex flex-column ga-3" role="list">
+          <li v-for="(question, index) in questions" :key="question.id">
+            <!-- The mark is the "Open now" text; the thicker primary border only repeats it. -->
+            <v-sheet :border="session.currentQuestionId === question.id ? 'primary opacity-100 lg' : true" rounded class="pa-3">
               <h3 class="text-subtitle-1 font-weight-bold">Question {{ index + 1 }}</h3>
-              <p class="question-prompt text-body-1 mb-2">{{ question.prompt }}</p>
+              <p class="text-pre-wrap text-break text-body-1 mb-2">{{ question.prompt }}</p>
 
               <template v-if="isLive && session.currentQuestionId === question.id">
-                <p class="open-now text-body-1 font-weight-bold mb-2">
+                <p class="text-body-1 font-weight-bold mb-2">
                   <v-icon icon="mdi-access-point" size="small" class="me-1" aria-hidden="true"></v-icon>Open now
                 </p>
                 <v-btn
@@ -448,68 +445,15 @@ async function confirmEnd() {
 </template>
 
 <style scoped>
-.session-title,
-.question-prompt,
-.connection-lost {
-  overflow-wrap: anywhere;
-}
-
-/* Line breaks in the prompt are kept. */
-.question-prompt {
-  white-space: pre-wrap;
-}
-
-.session-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 32px;
-}
-
-.session-fact dd {
-  margin: 0;
-}
-
-/* Large enough to read from the back of a room, and still fits 360px. */
+/*
+ * Large enough to read from the back of a room, and still fits 360px.
+ * Vuetify has no utility for a monospace font, a viewport-relative size,
+ * letter spacing or this line height.
+ */
 .join-code {
   font-family: "Roboto Mono", ui-monospace, monospace;
   font-size: clamp(2.5rem, 12vw, 4rem);
-  font-weight: 700;
   letter-spacing: 0.12em;
   line-height: 1.1;
-}
-
-.question-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-/* The mark is the "Open now" text; the thicker border only repeats it. */
-.question-open {
-  border-width: 3px !important;
-  border-color: rgb(var(--v-theme-primary)) !important;
-}
-
-.session-title:focus-visible,
-#session-questions-heading:focus-visible,
-.back-link:focus-visible,
-.alert-link:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-
-/* The alert's own text colour keeps its contrast; the underline marks it as a link. */
-.alert-link {
-  color: inherit;
-  font-weight: 700;
-  text-decoration: underline;
-}
-
-.back-link {
-  color: inherit;
-  min-height: 24px;
 }
 </style>
