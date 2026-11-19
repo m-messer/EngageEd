@@ -63,6 +63,22 @@ async function retrySessionCheck() {
           <Login id="login"/>
         </v-col>
       </v-row>
+      <v-row>
+        <v-col col="12">
+          <h2 class="text-h6 mb-2">Students</h2>
+          <p class="text-body-1 mb-4">There is no sign-in: join with the code your instructor shows.</p>
+          <!-- A plain link, like the sign-in one: it needs no router and works without JavaScript. -->
+          <v-btn
+            id="join-link"
+            href="/join"
+            variant="outlined"
+            size="x-large"
+            class="text-none"
+            min-height="56"
+            block
+          >Join a session</v-btn>
+        </v-col>
+      </v-row>
     </div>
   </v-container>
 </template>
