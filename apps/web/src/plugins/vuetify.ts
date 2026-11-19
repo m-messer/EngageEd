@@ -24,12 +24,18 @@ export default createVuetify({
 			// and 8.9:1. White on primary #1867c0 (5.6:1), white on error #b00020
 			// (7.3:1) and #b00020 text on the white background and surface (7.3:1)
 			// already pass, so they keep Vuetify's defaults.
+			// A text field's resting label is drawn at high × medium emphasis
+			// opacity: Vuetify's 0.6 gives #7a7a7a on the filled field (3.9:1, and
+			// less while hovered). 0.68 gives #686868, 4.7:1 even while hovered.
 			light: {
 				colors: {
 					"on-info": "#000000",
 					"on-secondary": "#000000",
 					"on-success": "#000000",
 					"on-warning": "#000000",
+				},
+				variables: {
+					"medium-emphasis-opacity": 0.68,
 				},
 			},
 			// WCAG 2.2 AA wants 4.5:1 for text. Vuetify's dark defaults put white

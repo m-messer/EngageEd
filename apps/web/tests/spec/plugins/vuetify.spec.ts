@@ -16,6 +16,15 @@ function luminance(hex: string): number {
 	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+/** The #rrggbb seen when `top` is drawn at `opacity` over `bottom`. */
+function blend(top: string, bottom: string, opacity: number): string {
+	const channels = (hex: string) => [1, 3, 5].map((start) => Number.parseInt(longHex(hex).slice(start, start + 2), 16));
+	const [over, under] = [channels(top), channels(bottom)];
+	return `#${over
+		.map((channel, index) => Math.round(channel * opacity + under[index] * (1 - opacity)).toString(16).padStart(2, "0"))
+		.join("")}`;
+}
+
 function contrast(a: string, b: string): number {
 	const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
 	return (light + 0.05) / (dark + 0.05);
@@ -44,6 +53,21 @@ describe.each(["light", "dark"])("the %s theme", (themeName) => {
 		const { error, background, surface } = colors();
 		for (const behind of [background, surface]) {
 			expect(contrast(error, behind), `${error} on ${behind}`).toBeGreaterThanOrEqual(4.5);
+		}
+	});
+
+	// A text field's resting label is on-surface at high × medium emphasis
+	// opacity, over a filled field: on-surface at 0.04 on the surface, or
+	// 0.04 + the hover opacity while the pointer is over it. axe found the
+	// light default (#7a7a7a on #f6f6f6, 3.97:1) in the question editor.
+	it("shows a text field's label over the filled field at 4.5:1 or more", () => {
+		const { surface, "on-surface": onSurface } = colors();
+		const variables = vuetify.theme.computedThemes.value[themeName].variables;
+		const labelOpacity = Number(variables["high-emphasis-opacity"]) * Number(variables["medium-emphasis-opacity"]);
+		const label = blend(onSurface, surface, labelOpacity);
+		for (const fill of [0.04, 0.04 + Number(variables["hover-opacity"])]) {
+			const field = blend(onSurface, surface, fill);
+			expect(contrast(label, field), `${label} on ${field}`).toBeGreaterThanOrEqual(4.5);
 		}
 	});
 });
