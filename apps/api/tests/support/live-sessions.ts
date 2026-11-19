@@ -15,7 +15,7 @@ import {
 	type SessionState,
 	type WatchSessionAck,
 } from "@engageed/shared";
-import { createApp } from "../../src/app";
+import { type ApiRouter, createApp } from "../../src/app";
 import type * as schema from "../../src/db/schema";
 import type { SessionCookieOptions } from "../../src/middleware/auth";
 import { createCollectionsRouter } from "../../src/routes/collections";
@@ -172,6 +172,10 @@ export type ReplicaOptions = {
 	store?: LiveSessionStoreOptions;
 	/** Give Socket.IO the Redis adapter (true) or the in-memory one (false). */
 	realtimeRedis?: boolean;
+	/** Later features' routers, mounted after the session routers. */
+	routers?: ApiRouter[];
+	/** Passed to createApp; default false. */
+	trustProxy?: number | false;
 };
 
 export type Replica = {
@@ -223,7 +227,9 @@ export async function startReplica(options: ReplicaOptions): Promise<Replica> {
 				router: seams.createCollectionSessionsRouter({ sessions }),
 			},
 			{ path: "/api/sessions", router: seams.createSessionsRouter({ sessions, events: realtime }) },
+			...(options.routers ?? []),
 		],
+		trustProxy: options.trustProxy ?? false,
 		errors: { log: () => undefined },
 	});
 	return listen(app, realtime);
