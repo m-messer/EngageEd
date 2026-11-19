@@ -44,8 +44,16 @@ const auth = createAuthService({
 	onSessionEnded: (sessionId) => realtime.sessionEnded(sessionId),
 });
 const liveSessions = createLiveSessionStore(postgres.db);
+const participants = createParticipantStore(postgres.db);
 // Socket.IO on /socket.io, with the Redis adapter so every replica shares rooms.
-const realtime = createRealtime({ auth, cookie, sessions: liveSessions, redisUrl: config.redisUrl });
+const realtime = createRealtime({
+	auth,
+	cookie,
+	sessions: liveSessions,
+	participants,
+	participantToken: config.participantToken,
+	redisUrl: config.redisUrl,
+});
 
 const app = createApp({
 	health: createHealthCheck({
@@ -68,7 +76,7 @@ const app = createApp({
 		{
 			path: "/api/participants",
 			router: createParticipantsRouter({
-				participants: createParticipantStore(postgres.db),
+				participants,
 				limiter,
 				limits: config.rateLimits,
 				participantToken: config.participantToken,
