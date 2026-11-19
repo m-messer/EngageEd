@@ -12,10 +12,13 @@ declare module 'vue' {
     CollectionTitleDialog: typeof import('./components/CollectionTitleDialog.vue')['default']
     Home: typeof import('./components/Home.vue')['default']
     InstructorLayout: typeof import('./components/InstructorLayout.vue')['default']
+    JoinForm: typeof import('./components/JoinForm.vue')['default']
     Login: typeof import('./components/Login.vue')['default']
     QuestionEditor: typeof import('./components/questions/QuestionEditor.vue')['default']
     QuestionList: typeof import('./components/questions/QuestionList.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    StudentLayout: typeof import('./components/StudentLayout.vue')['default']
+    StudentWaiting: typeof import('./components/StudentWaiting.vue')['default']
   }
 }

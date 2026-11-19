@@ -1,0 +1,139 @@
+<script setup lang="ts">
+/**
+ * A session's join link (and QR code). If this browser has already joined
+ * that session (`GET /api/participants/me`), the student sees the waiting
+ * view straight away, so a reload keeps their name; otherwise they give a
+ * name and join here. While live, the waiting view follows the session over
+ * the socket and says when it ends. A participant of an earlier, ended
+ * session with the same code gets the form, with a note that it has ended.
+ */
+import {fetchParticipant} from "@/api/participants";
+import JoinForm from "@/components/JoinForm.vue";
+import StudentLayout from "@/components/StudentLayout.vue";
+import StudentWaiting from "@/components/StudentWaiting.vue";
+import {LIVE_UPDATES_UNAVAILABLE_MESSAGE} from "@/realtime/sessionSocket";
+import {watchAsStudent} from "@/realtime/studentSocket";
+import {focusPageHeading} from "@/router/navigation";
+import {joinCodeSchema, type ParticipantSessionResponse, type SessionState} from "@engageed/shared";
+import {computed, nextTick, onBeforeUnmount, ref, watch} from "vue";
+import {useRoute} from "vue-router";
+
+// Neither requiresAuth nor guestOnly: students never sign in, so the guard skips this page.
+definePage({ meta: { title: "Join" } });
+
+const route = useRoute("/join/[code]");
+
+/** The code as stored (upper case), or as given when it is not a code: joining then says why. */
+const code = computed(() => {
+  const parsed = joinCodeSchema.safeParse(route.params.code);
+  return parsed.success ? parsed.data : route.params.code;
+});
+
+const loading = ref(true);
+const joined = ref<ParticipantSessionResponse | null>(null);
+const liveUpdatesError = ref("");
+/** This browser's participant is of an earlier session with this code, which has ended. */
+const earlierEnded = ref(false);
+/** The join view's heading, which the router focuses while `me` loads. */
+const joinHeading = ref<HTMLElement | null>(null);
+
+let latestLoad = 0;
+let stopWatching: (() => void) | null = null;
+
+function stopLiveUpdates() {
+  stopWatching?.();
+  stopWatching = null;
+}
+
+/** Takes a state from the socket. Ended is final, and the watch only passes on newer states. */
+function applyState(state: SessionState) {
+  const current = joined.value;
+  if (!current || current.session.sessionId !== state.sessionId || current.session.status === "ended") return;
+  joined.value = { ...current, session: { ...current.session, ...state } };
+  if (state.status === "ended") stopLiveUpdates();
+}
+
+function show(participant: ParticipantSessionResponse) {
+  stopLiveUpdates();
+  joined.value = participant;
+  earlierEnded.value = false;
+  liveUpdatesError.value = "";
+  if (participant.session.status !== "live") return;
+  stopWatching = watchAsStudent(participant.session.sessionId, {
+    onState: applyState,
+    onStopped: (stop) => {
+      liveUpdatesError.value = stop.reason === "error" ? stop.message : LIVE_UPDATES_UNAVAILABLE_MESSAGE;
+    },
+  });
+}
+
+async function load() {
+  const thisLoad = ++latestLoad;
+  stopLiveUpdates();
+  joined.value = null;
+  earlierEnded.value = false;
+  loading.value = true;
+  try {
+    const participant = await fetchParticipant();
+    if (thisLoad !== latestLoad) return;
+    if (participant?.session.joinCode !== code.value) return;
+    if (participant.session.status === "ended") {
+      // Codes are unique only among sessions that have not ended, so this code may
+      // now be another live session's: offer the form rather than the old session.
+      earlierEnded.value = true;
+    } else {
+      // The heading the router focused is about to go: put focus on the one that replaces it.
+      const hadFocus = joinHeading.value !== null && document.activeElement === joinHeading.value;
+      show(participant);
+      if (hadFocus) {
+        await nextTick();
+        if (thisLoad === latestLoad) focusPageHeading();
+      }
+    }
+  } catch {
+    // Who this browser is could not be read: offer the form, and joining says what is wrong.
+  } finally {
+    if (thisLoad === latestLoad) loading.value = false;
+  }
+}
+
+/** Joined from the form on this page: the form, and the focused button, are gone. */
+async function joinedHere(participant: ParticipantSessionResponse) {
+  show(participant);
+  await nextTick();
+  focusPageHeading();
+}
+
+watch(() => route.params.code, load, { immediate: true });
+
+onBeforeUnmount(() => {
+  latestLoad++;
+  stopLiveUpdates();
+});
+</script>
+
+<template>
+  <StudentLayout>
+    <StudentWaiting
+      v-if="joined"
+      :name="joined.participant.displayName"
+      :title="joined.session.collectionTitle"
+      :ended="joined.session.status === 'ended'"
+      :live-updates-error="liveUpdatesError"
+    />
+    <template v-else>
+      <h1 ref="joinHeading" class="text-h4 mb-2">Join a session</h1>
+      <div v-if="loading" id="join-loading" role="status">
+        <p class="d-sr-only">Loading…</p>
+        <v-progress-linear indeterminate aria-hidden="true"></v-progress-linear>
+      </div>
+      <template v-else>
+        <v-alert v-if="earlierEnded" id="join-earlier-ended" type="info" variant="tonal" class="mb-4">
+          The session you joined before has ended. You can join this one below.
+        </v-alert>
+        <p class="text-body-1 mb-6">Enter the name to show as.</p>
+        <JoinForm :code="code" @joined="joinedHere" />
+      </template>
+    </template>
+  </StudentLayout>
+</template>

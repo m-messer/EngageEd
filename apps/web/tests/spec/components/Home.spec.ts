@@ -53,6 +53,20 @@ describe("Sign-in page", () => {
 		expect(wrapper.text()).not.toMatch(/regist/i);
 		expect(wrapper.findAll("input")).toHaveLength(0);
 	});
+
+	test("links students to /join", () => {
+		const wrapper = mount(Home, {
+			global: {
+				components: { Login },
+				plugins: [vuetify],
+			},
+		});
+
+		const link = wrapper.get("#join-link");
+		expect(link.element.tagName).toBe("A");
+		expect(link.attributes("href")).toBe("/join");
+		expect(link.text()).toBe("Join a session");
+	});
 })
 
 describe("Session check messages", () => {

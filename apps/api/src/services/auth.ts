@@ -154,7 +154,8 @@ export function rateLimitAddress(ip: string | undefined): string {
 
 const random = () => randomBytes(32).toString("base64url");
 
-function retryAfterSeconds(ms: number): number {
+/** A Retry-After value: whole seconds, at least 1. */
+export function retryAfterSeconds(ms: number): number {
 	return Math.max(1, Math.ceil(ms / 1000));
 }
 

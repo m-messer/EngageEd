@@ -4,6 +4,7 @@ import { createAdapter } from "@socket.io/redis-adapter";
 import type { Redis, RedisOptions } from "ioredis";
 import { Server } from "socket.io";
 import {
+	PARTICIPANT_SOCKET_ERRORS,
 	SESSION_SOCKET_ERRORS,
 	watchSessionRequestSchema,
 	type SessionClientToServerEvents,
@@ -11,12 +12,20 @@ import {
 	type SessionState,
 	type WatchSessionAck,
 } from "@engageed/shared";
-import { NOT_SIGNED_IN, sessionIdFromCookieHeader, type SessionCookieOptions } from "./middleware/auth";
+import {
+	cookieFromHeader,
+	NOT_SIGNED_IN,
+	sessionIdFromCookieHeader,
+	type SessionCookieOptions,
+} from "./middleware/auth";
 import { describeErrorForLog } from "./middleware/errors";
+import { participantCookieName } from "./routes/participants";
 import { SESSION_NOT_FOUND, type SessionEvents } from "./routes/sessions";
 import type { AuthService } from "./services/auth";
 import { DependencyUnavailableError } from "./services/errors";
 import type { LiveSessionStore } from "./services/live-sessions";
+import { verifyParticipantToken, type ParticipantClaims, type ParticipantTokenOptions } from "./services/participant-tokens";
+import type { ParticipantStore } from "./services/participants";
 import { createRedisConnection } from "./services/redis";
 
 export type RealtimeOptions = {
@@ -25,6 +34,14 @@ export type RealtimeOptions = {
 	/** Names the session cookie, and says (Secure) whether the site is served over https. */
 	cookie: SessionCookieOptions;
 	sessions: LiveSessionStore;
+	/**
+	 * Looks up the participant a socket's participant token names, on every
+	 * `student:watch`. Without it and `participantToken`, the participant
+	 * cookie is ignored and only instructors connect.
+	 */
+	participants?: ParticipantStore;
+	/** Verifies participant tokens (ADR-008); only `secret` is used here. */
+	participantToken?: ParticipantTokenOptions;
 	/** With it, the Redis adapter on Valkey, so every replica shares rooms; without, one process. */
 	redisUrl?: string;
 	/** Opens the adapter's Valkey connections; defaults to `createRedisConnection`. Tests watch them through it. */
@@ -40,6 +57,15 @@ export type Realtime = SessionEvents & {
 	 * replica: give it as the auth service's `onSessionEnded`. Never throws.
 	 */
 	sessionEnded(authSessionId: string): void;
+	/**
+	 * Sends an event to the instructors watching a session, on every replica,
+	 * and never to its students: for what students may not see.
+	 */
+	toInstructors<E extends keyof SessionServerToClientEvents>(
+		sessionId: string,
+		event: E,
+		...args: Parameters<SessionServerToClientEvents[E]>
+	): void;
 	/** Disconnects this replica's clients and closes its Valkey connections. Leaves the http server to its owner. */
 	close(): Promise<void>;
 };
@@ -49,10 +75,33 @@ export const SERVICE_UNAVAILABLE = SESSION_SOCKET_ERRORS.serviceUnavailable;
 /** For anything else that should not have failed. */
 export const SOMETHING_WENT_WRONG = SESSION_SOCKET_ERRORS.unexpected;
 const VALKEY_CLOSE_TIMEOUT_MS = 1000;
+/**
+ * Each socket may send this many `student:watch` in a row, then one more per
+ * interval: a token bucket, so a holder of an anonymous participant token
+ * cannot loop the event into Postgres. A burst rather than a bare interval,
+ * so a client's quick re-watch is still answered.
+ */
+export const STUDENT_WATCH_BURST = 5;
+export const STUDENT_WATCH_INTERVAL_MS = 1000;
 
-type SocketData = { instructorId: string; authRoom: string };
+/**
+ * Who a socket is: a signed-in instructor (`instructorId`, `authRoom`), a
+ * participant whose token verified (`participant`), or both, when one browser
+ * holds both cookies.
+ */
+type SocketData = {
+	instructorId?: string;
+	authRoom?: string;
+	participant?: { id: string; sessionId: string };
+};
 
+/** Not worth retrying: no valid participant token, or its participant is gone. */
+const NOT_JOINED = PARTICIPANT_SOCKET_ERRORS.notJoined;
+
+/** Instructors and students: only what students may see (`session:state`). */
 const room = (sessionId: string) => `session:${sessionId.toLowerCase()}`;
+/** Instructors only: joined by `session:watch` after its ownership check, never by a participant token. */
+const instructorRoom = (sessionId: string) => `session:${sessionId.toLowerCase()}:instructor`;
 
 /**
  * The room of every socket signed in with one sign-in session. Named by the
@@ -116,11 +165,20 @@ export function createRealtime({
 	auth,
 	cookie,
 	sessions,
+	participants,
+	participantToken,
 	redisUrl,
 	openValkey = createRedisConnection,
 	log = console.error,
 }: RealtimeOptions): Realtime {
 	let closing: Promise<void> | undefined;
+	const participantCookie = participantCookieName(cookie);
+
+	/** The claims of a Cookie header's participant token, if it verifies now (signature and expiry). */
+	function participantClaims(header: string | undefined): ParticipantClaims | undefined {
+		const token = participantToken && cookieFromHeader(header, participantCookie);
+		return token ? verifyParticipantToken(token, participantToken.secret) : undefined;
+	}
 
 	/** The sentence a client is told for `error`; an unexpected one is logged, scrubbed. */
 	function failure(where: string, error: unknown): string {
@@ -139,13 +197,15 @@ export function createRealtime({
 		// anything else: the Origin must be this host (never CORS), and a
 		// session cookie must be there, so a client that cannot be signed in
 		// never holds an engine connection. Whether it signs in is decided by
-		// the middleware below, which can answer with a reason.
+		// the middleware below, which can answer with a reason. A participant
+		// token needs no lookup to verify, so one that does not is refused here.
 		allowRequest: (req, callback) => {
 			callback(
 				null,
 				closing === undefined &&
 					isSameOrigin(req.headers.origin, req.headers.host, cookie.secure) &&
-					sessionIdFromCookieHeader(req.headers.cookie, cookie) !== undefined,
+					(sessionIdFromCookieHeader(req.headers.cookie, cookie) !== undefined ||
+						participantClaims(req.headers.cookie) !== undefined),
 			);
 		},
 	});
@@ -173,36 +233,58 @@ export function createRealtime({
 	}
 
 	// Once per connection: the same session cookie and AuthService as the HTTP
-	// guard. The cookie's value is never logged.
+	// guard, and the participant token, verified without a lookup (student:watch
+	// looks its participant up). Either identity admits the socket; both are
+	// kept. Neither cookie's value is ever logged.
 	io.use((socket, next) => {
-		const sessionId = sessionIdFromCookieHeader(socket.request.headers.cookie, cookie);
+		const header = socket.request.headers.cookie;
+		const claims = participantClaims(header);
+		if (claims) {
+			socket.data.participant = { id: claims.participantId, sessionId: claims.sessionId };
+		}
+		const sessionId = sessionIdFromCookieHeader(header, cookie);
 		if (sessionId === undefined) {
-			next(new Error(NOT_SIGNED_IN));
+			next(claims ? undefined : new Error(NOT_JOINED));
 			return;
 		}
 		auth.authenticate(sessionId).then(
 			(session) => {
-				if (!session) {
-					next(new Error(NOT_SIGNED_IN));
+				if (session) {
+					socket.data.instructorId = session.user.id;
+					socket.data.authRoom = authRoom(sessionId);
+				}
+				next(session || claims ? undefined : new Error(NOT_SIGNED_IN));
+			},
+			(error: unknown) => {
+				// An outage need not cost a student their updates: a token that
+				// verified admits the socket as its participant alone.
+				if (claims && error instanceof DependencyUnavailableError) {
+					log(`socket.io handshake: ${describeErrorForLog(error)}`);
+					next();
 					return;
 				}
-				socket.data.instructorId = session.user.id;
-				socket.data.authRoom = authRoom(sessionId);
-				next();
+				next(new Error(failure("handshake", error)));
 			},
-			(error: unknown) => next(new Error(failure("handshake", error))),
 		);
 	});
 
 	io.on("connection", (socket) => {
 		// So signing out (on any replica) disconnects it: see sessionEnded.
-		void socket.join(socket.data.authRoom);
+		if (socket.data.authRoom !== undefined) {
+			void socket.join(socket.data.authRoom);
+		}
 
 		// The payload is not typed on the wire: anything may arrive, with or without an ack.
 		socket.on("session:watch", ((...args: unknown[]) => {
 			const last = args[args.length - 1];
 			const ack = typeof last === "function" ? (last as (result: WatchSessionAck) => void) : () => undefined;
 			const payload = args.length > 0 && args[0] !== last ? args[0] : undefined;
+			const instructorId = socket.data.instructorId;
+			// A participant token never lets a socket watch this way.
+			if (instructorId === undefined) {
+				ack({ ok: false, error: NOT_SIGNED_IN });
+				return;
+			}
 			// Signed in again on every watch, from the handshake's cookie: a
 			// sign-in session that expired or ended since the handshake (and
 			// whose disconnect this socket missed) cannot watch anything new.
@@ -216,22 +298,102 @@ export function createRealtime({
 						return;
 					}
 					ack(
-						await watch(socket.data.instructorId, payload, {
-							join: (sessionId) => socket.join(room(sessionId)),
-							leave: (sessionId) => socket.leave(room(sessionId)),
+						await watch(instructorId, payload, {
+							join: (sessionId) => socket.join([room(sessionId), instructorRoom(sessionId)]),
+							leave: async (sessionId) => {
+								await socket.leave(room(sessionId));
+								await socket.leave(instructorRoom(sessionId));
+							},
 						}),
 					);
 				})
 				.catch((error: unknown) => ack({ ok: false, error: failure("session:watch", error) }));
 		}) as SessionClientToServerEvents["session:watch"]);
+
+		// Per socket, so a reconnect starts with fresh limits.
+		let studentWatchInFlight = false;
+		let studentWatchTokens = STUDENT_WATCH_BURST;
+		let studentWatchRefilledAt = Date.now();
+		/** Takes a watch from the bucket, unless one is in flight or the bucket is empty. */
+		function studentWatchAllowed(): boolean {
+			const now = Date.now();
+			const refills = Math.floor((now - studentWatchRefilledAt) / STUDENT_WATCH_INTERVAL_MS);
+			if (refills > 0) {
+				studentWatchTokens = Math.min(STUDENT_WATCH_BURST, studentWatchTokens + refills);
+				studentWatchRefilledAt += refills * STUDENT_WATCH_INTERVAL_MS;
+			}
+			if (studentWatchInFlight || studentWatchTokens < 1) {
+				return false;
+			}
+			studentWatchTokens -= 1;
+			return true;
+		}
+
+		// No payload: the token names the session, whatever arrives.
+		socket.on("student:watch", ((...args: unknown[]) => {
+			const last = args[args.length - 1];
+			const ack = typeof last === "function" ? (last as (result: WatchSessionAck) => void) : () => undefined;
+			// Verified again from the handshake's cookie: a token that expired
+			// since the handshake cannot watch anything new.
+			const claims = socket.data.participant && participants && participantClaims(socket.request.headers.cookie);
+			if (!claims) {
+				ack({ ok: false, error: NOT_JOINED });
+				return;
+			}
+			// Answered as an outage, which the client retries with backoff.
+			if (!studentWatchAllowed()) {
+				ack({ ok: false, error: SERVICE_UNAVAILABLE });
+				return;
+			}
+			studentWatchInFlight = true;
+			const sessionId = claims.sessionId.toLowerCase();
+			joinAndRead(
+				async () => (await participants.current(claims))?.session,
+				{ join: () => socket.join(room(sessionId)), leave: () => socket.leave(room(sessionId)) },
+			)
+				// Before the ack, so a client that watches again on it is not turned away.
+				.finally(() => {
+					studentWatchInFlight = false;
+				})
+				.then((session) => {
+					if (!session) {
+						ack({ ok: false, error: NOT_JOINED });
+						return;
+					}
+					// Exactly the contract's state: no join code or title.
+					const { status, currentQuestionId, updatedAt } = session;
+					ack({ ok: true, state: { sessionId: session.sessionId, status, currentQuestionId, updatedAt } });
+				})
+				.catch((error: unknown) => ack({ ok: false, error: failure("student:watch", error) }));
+		}) as unknown as SessionClientToServerEvents["student:watch"]);
 	});
 
 	/**
-	 * Joins the session's room if it is the instructor's, and answers its
-	 * state as read after joining, so no change between the read and the join
-	 * is missed. If that second read finds nothing (the session was deleted
-	 * with its collection) or fails, it leaves the room again.
+	 * Joins a room only if `read` finds what it guards, and answers what
+	 * `read` finds after joining, so no change between the read and the join
+	 * is missed. If that second read finds nothing (the session or participant
+	 * was deleted) or fails, it leaves the room again.
 	 */
+	async function joinAndRead<T>(
+		read: () => Promise<T | undefined>,
+		membership: { join(): void | Promise<void>; leave(): void | Promise<void> },
+	): Promise<T | undefined> {
+		if (!(await read())) {
+			return undefined;
+		}
+		await membership.join();
+		let found: T | undefined;
+		try {
+			found = await read();
+		} finally {
+			if (!found) {
+				await membership.leave();
+			}
+		}
+		return found;
+	}
+
+	/** Joins the session's room if it is the instructor's, and answers its state (see joinAndRead). */
 	async function watch(
 		instructorId: string,
 		payload: unknown,
@@ -242,18 +404,10 @@ export function createRealtime({
 			return { ok: false, error: SESSION_NOT_FOUND };
 		}
 		const sessionId = parsed.data.sessionId.toLowerCase();
-		if (!(await sessions.state(instructorId, sessionId))) {
-			return { ok: false, error: SESSION_NOT_FOUND };
-		}
-		await membership.join(sessionId);
-		let state: SessionState | undefined;
-		try {
-			state = await sessions.state(instructorId, sessionId);
-		} finally {
-			if (!state) {
-				await membership.leave(sessionId);
-			}
-		}
+		const state = await joinAndRead(() => sessions.state(instructorId, sessionId), {
+			join: () => membership.join(sessionId),
+			leave: () => membership.leave(sessionId),
+		});
 		return state ? { ok: true, state } : { ok: false, error: SESSION_NOT_FOUND };
 	}
 
@@ -266,6 +420,10 @@ export function createRealtime({
 			// Exactly the contract's fields, whatever the caller passed.
 			const { sessionId, status, currentQuestionId, updatedAt } = state;
 			io.to(room(sessionId)).emit("session:state", { sessionId, status, currentQuestionId, updatedAt });
+		},
+
+		toInstructors(sessionId, event, ...args) {
+			io.to(instructorRoom(sessionId)).emit(event, ...args);
 		},
 
 		sessionEnded(authSessionId) {

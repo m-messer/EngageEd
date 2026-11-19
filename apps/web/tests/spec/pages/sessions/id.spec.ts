@@ -25,6 +25,17 @@ vi.mock("../../../../src/realtime/sessionSocket", () => ({
 	},
 }));
 
+const qr = vi.hoisted(() => ({ calls: [] as unknown[][] }));
+
+vi.mock("qrcode", () => ({
+	default: {
+		toString: async (...args: unknown[]) => {
+			qr.calls.push(args);
+			return "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>";
+		},
+	},
+}));
+
 const mockedAxios = axios as unknown as MockedAxios;
 
 const SESSION_ID = uuid(900);
@@ -149,6 +160,29 @@ describe("session page: states", () => {
 		expect(live.watches).toHaveLength(0);
 		expect(document.getElementById("join-code")).toBeNull();
 		expect(byId("session-status").textContent).toContain("Ended");
+	});
+});
+
+describe("session page: join link and QR code", () => {
+	test("while live, shows a QR code of the absolute join link as an SVG image, and the link as text", async () => {
+		qr.calls.length = 0;
+		await openPage();
+
+		const url = `${window.location.origin}/join/K7PX3M`;
+		expect(qr.calls.at(-1)).toEqual([url, expect.objectContaining({ type: "svg", margin: 4 })]);
+		const image = byId("join-qr") as HTMLImageElement;
+		expect(image.alt).toBe("QR code for the join link");
+		expect(image.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
+		expect(byId("join-url").textContent?.trim()).toBe(url);
+	});
+
+	test("once the session ends, the QR code and the link go", async () => {
+		await openPage();
+		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "ended", currentQuestionId: null, updatedAt: "2026-11-17T10:02:00.000Z" });
+		await settle();
+
+		expect(document.getElementById("join-qr")).toBeNull();
+		expect(document.getElementById("join-url")).toBeNull();
 	});
 });
 

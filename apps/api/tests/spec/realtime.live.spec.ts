@@ -3,12 +3,16 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Redis } from "ioredis";
 import {
 	collectionResponseSchema,
+	PARTICIPANT_SOCKET_ERRORS,
+	participantSessionResponseSchema,
 	type Question,
+	SESSION_SOCKET_ERRORS,
 	sessionResponseSchema,
 	sessionStateSchema,
 	type SessionState,
 	watchSessionAckSchema,
 } from "@engageed/shared";
+import type { Realtime as SourceRealtime } from "../../src/realtime";
 import { createPostgres, type Postgres } from "../../src/services/postgres";
 import { createFakeOidc } from "../support/auth";
 import { signIn, type SignedInInstructor } from "../support/collections";
@@ -25,6 +29,15 @@ import {
 	watcher,
 	type Watcher,
 } from "../support/live-sessions";
+import {
+	loadParticipantSeams,
+	mintToken,
+	PARTICIPANT_COOKIE_NAME,
+	participantSeamProblems,
+	participantToken,
+	type ParticipantSeams,
+	TEST_PARTICIPANT_TOKEN,
+} from "../support/participants";
 import { createQuestion, mcqInput } from "../support/questions";
 import {
 	createMigratedTestDatabase,
@@ -44,7 +57,13 @@ import {
 // real http server serving the app with Socket.IO attached, and clients are
 // socket.io-client over long-polling then WebSocket, as browsers connect.
 // Rule 20's two-replica proof gives both replicas the Redis adapter on live
-// Valkey. Skipped when Postgres or Valkey does not answer, unless
+// Valkey.
+//
+// F7 rules 10-11 (students watching a session) use the same replicas, which
+// also mount the participants router and give createRealtime the participant
+// store and TEST_PARTICIPANT_TOKEN (`participants`, `participantToken`; see
+// tests/support/live-sessions.ts). Students join through POST
+// /api/participants and connect with only the cookie it sets. Skipped when Postgres or Valkey does not answer, unless
 // REQUIRE_TEST_SERVICES=1.
 const resolved = resolveTestDatabaseUrl();
 const redisUrl = resolveTestRedisUrl();
@@ -68,6 +87,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 	let database: { url: string; drop: () => Promise<void> };
 	let postgres: Postgres;
 	let seams: LiveSessionSeams;
+	let participantSeams: ParticipantSeams;
 	/** In-memory adapter: one process. */
 	let single: Replica;
 	/** Two replicas sharing Valkey through the Redis adapter. */
@@ -75,7 +95,16 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 	let right: Replica;
 
 	const replica = async (realtimeRedis: boolean, track = true) => {
-		const started = await startReplica({ postgres, redisUrl, keyPrefix, oidc, seams, connections, realtimeRedis });
+		const started = await startReplica({
+			postgres,
+			redisUrl,
+			keyPrefix,
+			oidc,
+			seams,
+			connections,
+			realtimeRedis,
+			participants: participantSeams,
+		});
 		if (track) {
 			replicas.push(started);
 		}
@@ -84,6 +113,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 
 	beforeAll(async () => {
 		seams = await loadLiveSessionSeams();
+		participantSeams = await loadParticipantSeams();
 		database = await createMigratedTestDatabase(resolved.url ?? "");
 		postgres = createPostgres(database.url);
 		single = await replica(false);
@@ -367,5 +397,235 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 			expect((await connectResult(late, 1500)).connected).toBe(false);
 			late.close();
 		}
+	});
+	describe("F7 rules 10-11: students watching a session", () => {
+		const NOT_JOINED = PARTICIPANT_SOCKET_ERRORS.notJoined;
+		const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+		/** Joins `session` through `r` as a browser with no cookie; the participant and the `name=value` cookie to send back. */
+		async function join(r: Replica, joinCode: string, displayName = "Sam") {
+			const res = await http(r).post("/api/participants").send({ joinCode, displayName });
+			expect(res.status, res.text).toBe(201);
+			const token = participantToken(res);
+			expect(token, "no participant cookie").toBeDefined();
+			return { ...participantSessionResponseSchema.parse(res.body), cookie: `${PARTICIPANT_COOKIE_NAME}=${token}` };
+		}
+
+		async function student(r: Replica, cookie: string) {
+			const w = await watcher(r.url, { cookie });
+			watchers.push(w);
+			return w;
+		}
+
+		/** A connected socket's student:watch ack, or "refused" if the handshake was: the two ways a socket can be turned away. */
+		async function studentWatchOrRefusal(r: Replica, cookie: string): Promise<string> {
+			const socket = client(r.url, { cookie });
+			try {
+				const result = await connectResult(socket);
+				if (!result.connected) {
+					return "refused";
+				}
+				const ack = watchSessionAckSchema.parse(await socket.timeout(3000).emitWithAck("student:watch"));
+				return ack.ok ? "watching" : ack.error;
+			} finally {
+				socket.close();
+			}
+		}
+
+		it("loads the F7 seams", () => {
+			expect(participantSeamProblems()).toEqual([]);
+		});
+
+		it("rule 10: a student connects with only the cookie joining set, and student:watch acks the session's current state", async () => {
+			const ada = await signIn(single.app, oidc, "Ada");
+			const { questions: [q1], session } = await liveSession(single, ada);
+			const opened = changed(await setCurrent(single, session.id, ada, q1.id));
+			const sam = await join(single, session.joinCode);
+
+			const bare = client(single.url, { cookie: sam.cookie, transports: ["websocket"] });
+			try {
+				expect(await connectResult(bare), "over WebSocket alone").toEqual({ connected: true });
+			} finally {
+				bare.close();
+			}
+			const w = await student(single, sam.cookie);
+			const ack = watchSessionAckSchema.parse(await w.studentWatch());
+			expect(ack.ok).toBe(true);
+			expectExactState((ack as { state: unknown }).state, {
+				sessionId: session.id,
+				status: "live",
+				currentQuestionId: q1.id,
+				updatedAt: opened.updatedAt,
+			});
+		});
+
+		it("rule 10: the student hears opening, closing and ending made through the REST routes", async () => {
+			const ada = await signIn(single.app, oidc, "Ada");
+			const { questions: [q1, q2], session } = await liveSession(single, ada);
+			const sam = await join(single, session.joinCode);
+			const w = await student(single, sam.cookie);
+			expect((await w.studentWatch()).ok).toBe(true);
+
+			const steps: [() => ReturnType<typeof end>, Omit<SessionState, "updatedAt">][] = [
+				[() => setCurrent(single, session.id, ada, q1.id), { sessionId: session.id, status: "live", currentQuestionId: q1.id }],
+				[() => setCurrent(single, session.id, ada, q2.id), { sessionId: session.id, status: "live", currentQuestionId: q2.id }],
+				[() => setCurrent(single, session.id, ada, null), { sessionId: session.id, status: "live", currentQuestionId: null }],
+				[() => end(single, session.id, ada), { sessionId: session.id, status: "ended", currentQuestionId: null }],
+			];
+			for (const [change, expected] of steps) {
+				const next = w.nextState();
+				const after = changed(await change());
+				expectExactState(await next, { ...expected, updatedAt: after.updatedAt });
+			}
+		});
+
+		it("rule 10: a student on one replica hears changes made through the other, through Valkey, alongside the instructor", async () => {
+			const ada = await signIn(left.app, oidc, "Ada");
+			const { questions: [q1], session } = await liveSession(left, ada);
+			const sam = await join(left, session.joinCode);
+			const onRight = await student(right, sam.cookie);
+			const onLeft = await student(left, sam.cookie);
+			const instructor = await watching(left, ada);
+			expect((await onRight.studentWatch()).ok).toBe(true);
+			expect((await onLeft.studentWatch()).ok).toBe(true);
+			expect((await instructor.watch(session.id)).ok).toBe(true);
+
+			let pending = [onRight.nextState(), onLeft.nextState(), instructor.nextState()];
+			const opened = changed(await setCurrent(left, session.id, ada, q1.id));
+			for (const received of await Promise.all(pending)) {
+				expectExactState(received, { sessionId: session.id, status: "live", currentQuestionId: q1.id, updatedAt: opened.updatedAt });
+			}
+
+			pending = [onRight.nextState(), onLeft.nextState(), instructor.nextState()];
+			const ended = changed(await end(right, session.id, ada));
+			for (const received of await Promise.all(pending)) {
+				expectExactState(received, { sessionId: session.id, status: "ended", currentQuestionId: null, updatedAt: ended.updatedAt });
+			}
+		});
+
+		it("rule 10: a student hears only their own session", async () => {
+			const ada = await signIn(left.app, oidc, "Ada");
+			const mine = await liveSession(left, ada);
+			const other = await liveSession(left, ada);
+			const sam = await join(left, mine.session.joinCode);
+			const kim = await join(right, other.session.joinCode);
+			const samWatching = await student(right, sam.cookie);
+			const kimWatching = await student(right, kim.cookie);
+			expect((await samWatching.studentWatch()).ok).toBe(true);
+			expect((await kimWatching.studentWatch()).ok).toBe(true);
+
+			const next = samWatching.nextState();
+			expect((await setCurrent(left, mine.session.id, ada, mine.questions[0].id)).status).toBe(200);
+			await next;
+			await quietPeriod();
+			expect(kimWatching.states).toEqual([]);
+		});
+
+		it("rule 10: after a reconnect, and once the session has ended, student:watch acks the state then", async () => {
+			const ada = await signIn(single.app, oidc, "Ada");
+			const { questions: [q1], session } = await liveSession(single, ada);
+			const sam = await join(single, session.joinCode);
+			const first = await student(single, sam.cookie);
+			expect((await first.studentWatch()).ok).toBe(true);
+			first.close();
+
+			const opened = changed(await setCurrent(single, session.id, ada, q1.id));
+			const again = await student(single, sam.cookie);
+			expect(await again.studentWatch()).toEqual({
+				ok: true,
+				state: { sessionId: session.id, status: "live", currentQuestionId: q1.id, updatedAt: opened.updatedAt },
+			});
+
+			const ended = changed(await end(single, session.id, ada));
+			const afterEnd = await student(right, sam.cookie);
+			expect(await afterEnd.studentWatch()).toEqual({
+				ok: true,
+				state: { sessionId: session.id, status: "ended", currentQuestionId: null, updatedAt: ended.updatedAt },
+			});
+		});
+
+		it("rule 11: a student's session:watch acks NOT_SIGNED_IN, even for their own session, and joins no room by it", async () => {
+			const ada = await signIn(single.app, oidc, "Ada");
+			const { questions: [q1], session } = await liveSession(single, ada);
+			const sam = await join(single, session.joinCode);
+			const w = await student(single, sam.cookie);
+
+			expect(await w.watch(session.id)).toEqual({ ok: false, error: SESSION_SOCKET_ERRORS.notSignedIn });
+			expect((await setCurrent(single, session.id, ada, q1.id)).status).toBe(200);
+			await quietPeriod();
+			expect(w.states, "session:watch joined no room").toEqual([]);
+		});
+
+		it("rule 11: student:watch acks notJoined on an instructor's socket without a participant cookie", async () => {
+			const ada = await signIn(single.app, oidc, "Ada");
+			const { session } = await liveSession(single, ada);
+			const w = await watching(single, ada);
+
+			expect(await w.studentWatch()).toEqual({ ok: false, error: NOT_JOINED });
+			expect((await w.watch(session.id)).ok).toBe(true);
+		});
+
+		it("rule 11: once the participant is deleted, a connected student is acked notJoined and a new socket is turned away", async () => {
+			const ada = await signIn(single.app, oidc, "Ada");
+			const { session } = await liveSession(single, ada);
+			const sam = await join(single, session.joinCode);
+			const kim = await join(single, session.joinCode, "Kim");
+			const w = await student(single, sam.cookie);
+			expect((await w.studentWatch()).ok).toBe(true);
+
+			await postgres.db.$client.query("delete from participants where id = $1", [sam.participant.id]);
+
+			expect(await w.studentWatch()).toEqual({ ok: false, error: NOT_JOINED });
+			expect(["refused", NOT_JOINED]).toContain(await studentWatchOrRefusal(single, sam.cookie));
+			expect(await studentWatchOrRefusal(single, kim.cookie), "another participant is unaffected").toBe("watching");
+		});
+
+		it("rule 11: a signed token pairing a real participant with another real session is turned away", async () => {
+			const ada = await signIn(single.app, oidc, "Ada");
+			const mine = await liveSession(single, ada);
+			const other = await liveSession(single, ada);
+			const sam = await join(single, mine.session.joinCode);
+			const crossed = mintToken({ p: sam.participant.id, s: other.session.id, e: nowSeconds() + 3600 }, TEST_PARTICIPANT_TOKEN.secret);
+
+			expect(await studentWatchOrRefusal(single, sam.cookie)).toBe("watching");
+			expect(["refused", NOT_JOINED]).toContain(await studentWatchOrRefusal(single, `${PARTICIPANT_COOKIE_NAME}=${crossed}`));
+		});
+
+		it("an instructor whose browser also holds a participant cookie keeps session:watch, and hears changes", async () => {
+			const ada = await signIn(single.app, oidc, "Ada");
+			const { questions: [q1], session } = await liveSession(single, ada);
+			const sam = await join(single, session.joinCode);
+			const both = await watcher(single.url, { cookie: `${ada.cookie}; ${sam.cookie}` });
+			watchers.push(both);
+
+			expect(await both.watch(session.id)).toEqual({
+				ok: true,
+				state: { sessionId: session.id, status: "live", currentQuestionId: null, updatedAt: session.updatedAt },
+			});
+			expect((await both.studentWatch()).ok, "and may student:watch the session the token is for").toBe(true);
+			const next = both.nextState();
+			const opened = changed(await setCurrent(single, session.id, ada, q1.id));
+			expectExactState(await next, { sessionId: session.id, status: "live", currentQuestionId: q1.id, updatedAt: opened.updatedAt });
+		});
+
+		it("a message to the instructor room reaches the instructor on the other replica and no student, through Valkey", async () => {
+			const ada = await signIn(left.app, oidc, "Ada");
+			const { session } = await liveSession(left, ada);
+			const sam = await join(left, session.joinCode);
+			const instructor = await watching(left, ada);
+			const studentOnLeft = await student(left, sam.cookie);
+			const studentOnRight = await student(right, sam.cookie);
+			expect((await instructor.watch(session.id)).ok).toBe(true);
+			expect((await studentOnLeft.studentWatch()).ok).toBe(true);
+			expect((await studentOnRight.studentWatch()).ok).toBe(true);
+
+			const forInstructors = { sessionId: session.id, status: "live", currentQuestionId: null, updatedAt: "2026-11-19T21:00:00.000Z" } as const;
+			const next = instructor.nextState();
+			(right.realtime as unknown as SourceRealtime).toInstructors(session.id, "session:state", forInstructors);
+			expect(await next).toEqual(forInstructors);
+			await quietPeriod();
+			expect(studentOnLeft.states).toEqual([]);
+			expect(studentOnRight.states).toEqual([]);
+		});
 	});
 });

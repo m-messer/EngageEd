@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../../src/config";
 
+/** PARTICIPANT_TOKEN_SECRET's default: fine for the compose stack and tests, refused with COOKIE_SECURE. */
+const DEV_PARTICIPANT_TOKEN_SECRET = "dev-only-participant-token-secret-not-for-production";
+/** As `openssl rand -base64 48` would make one. */
+const REAL_SECRET = "q3V0YW5vdGhlci1yZWFsLXNlY3JldC1mb3ItdGVzdHMtb25seS0xMjM0NTY3OA==";
+
 describe("loadConfig", () => {
 	it("defaults to the compose stack as seen from the host", () => {
 		expect(loadConfig({})).toEqual({
@@ -14,6 +19,12 @@ describe("loadConfig", () => {
 			rateLimits: {
 				signInMaxPerIp: 300,
 				signInWindowSeconds: 900,
+				joinMaxPerIp: 1000,
+				joinWindowSeconds: 300,
+			},
+			participantToken: {
+				secret: DEV_PARTICIPANT_TOKEN_SECRET,
+				ttlSeconds: 43_200,
 			},
 			oidc: {
 				issuer: "http://localhost:8180/realms/engageed",
@@ -31,6 +42,8 @@ describe("loadConfig", () => {
 		const config = loadConfig({
 			TRUST_PROXY: "1",
 			COOKIE_SECURE: "true",
+			// COOKIE_SECURE refuses the dev default (F7 rule 9).
+			PARTICIPANT_TOKEN_SECRET: REAL_SECRET,
 			SESSION_TTL_SECONDS: "3600",
 			SESSION_MAX_AGE_SECONDS: "86400",
 			SIGN_IN_MAX_PER_IP: "30",
@@ -149,7 +162,7 @@ describe("loadConfig", () => {
 	it("reads COOKIE_SECURE strictly, so 'false' is false", () => {
 		expect(loadConfig({ COOKIE_SECURE: "false" }).cookieSecure).toBe(false);
 		expect(loadConfig({ COOKIE_SECURE: "0" }).cookieSecure).toBe(false);
-		expect(loadConfig({ COOKIE_SECURE: "1" }).cookieSecure).toBe(true);
+		expect(loadConfig({ COOKIE_SECURE: "1", PARTICIPANT_TOKEN_SECRET: REAL_SECRET }).cookieSecure).toBe(true);
 		expect(() => loadConfig({ COOKIE_SECURE: "yes" })).toThrow("Invalid environment variables: COOKIE_SECURE");
 	});
 
@@ -193,5 +206,65 @@ describe("loadConfig", () => {
 
 		expect(attempt).toThrow("Invalid environment variables: DATABASE_URL");
 		expect(attempt).not.toThrow(/hunter2/);
+	});
+
+	describe("participant tokens and joins (F7)", () => {
+		it("reads the participant token and join limit settings from the environment", () => {
+			const config = loadConfig({
+				PARTICIPANT_TOKEN_SECRET: REAL_SECRET,
+				PARTICIPANT_TOKEN_TTL_SECONDS: "3600",
+				JOIN_MAX_PER_IP: "50",
+				JOIN_WINDOW_SECONDS: "60",
+			});
+
+			expect(config).toMatchObject({
+				participantToken: { secret: REAL_SECRET, ttlSeconds: 3600 },
+				rateLimits: { joinMaxPerIp: 50, joinWindowSeconds: 60 },
+			});
+		});
+
+		it("refuses a PARTICIPANT_TOKEN_SECRET shorter than 32 characters, without repeating it", () => {
+			const short = "s3cret-but-only-31-characters!!";
+			expect(short).toHaveLength(31);
+			const attempt = () => loadConfig({ PARTICIPANT_TOKEN_SECRET: short });
+
+			expect(attempt).toThrow("Invalid environment variables: PARTICIPANT_TOKEN_SECRET");
+			expect(attempt).not.toThrow(/s3cret/);
+		});
+
+		it("accepts a secret of exactly 32 characters", () => {
+			const secret = "x".repeat(32);
+
+			expect(loadConfig({ PARTICIPANT_TOKEN_SECRET: secret })).toMatchObject({ participantToken: { secret } });
+		});
+
+		it("refuses the dev default secret when COOKIE_SECURE=true, given or by default", () => {
+			for (const env of [
+				{ COOKIE_SECURE: "true" },
+				{ COOKIE_SECURE: "1" },
+				{ COOKIE_SECURE: "true", PARTICIPANT_TOKEN_SECRET: DEV_PARTICIPANT_TOKEN_SECRET },
+				{ COOKIE_SECURE: "true", PARTICIPANT_TOKEN_SECRET: "" },
+			]) {
+				expect(() => loadConfig(env), JSON.stringify(env)).toThrow(/PARTICIPANT_TOKEN_SECRET/);
+			}
+		});
+
+		it("accepts a real secret with COOKIE_SECURE=true, and the default without it", () => {
+			expect(loadConfig({ COOKIE_SECURE: "true", PARTICIPANT_TOKEN_SECRET: REAL_SECRET })).toMatchObject({
+				cookieSecure: true,
+				participantToken: { secret: REAL_SECRET },
+			});
+			expect(loadConfig({ COOKIE_SECURE: "false" })).toMatchObject({
+				participantToken: { secret: DEV_PARTICIPANT_TOKEN_SECRET },
+			});
+		});
+
+		it("refuses a token lifetime or join limit of zero", () => {
+			expect(() => loadConfig({ PARTICIPANT_TOKEN_TTL_SECONDS: "0" })).toThrow(
+				"Invalid environment variables: PARTICIPANT_TOKEN_TTL_SECONDS",
+			);
+			expect(() => loadConfig({ JOIN_MAX_PER_IP: "0" })).toThrow("Invalid environment variables: JOIN_MAX_PER_IP");
+			expect(() => loadConfig({ JOIN_WINDOW_SECONDS: "0" })).toThrow("Invalid environment variables: JOIN_WINDOW_SECONDS");
+		});
 	});
 });

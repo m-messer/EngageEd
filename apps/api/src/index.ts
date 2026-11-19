@@ -3,6 +3,7 @@ import { createApp } from "./app";
 import { loadConfig } from "./config";
 import { createRealtime } from "./realtime";
 import { createCollectionsRouter } from "./routes/collections";
+import { createParticipantsRouter } from "./routes/participants";
 import { createQuestionsRouter } from "./routes/questions";
 import { createCollectionSessionsRouter, createSessionsRouter } from "./routes/sessions";
 import { createAuthService } from "./services/auth";
@@ -10,6 +11,7 @@ import { createCollectionStore } from "./services/collections";
 import { createHealthCheck } from "./services/health";
 import { createLiveSessionStore } from "./services/live-sessions";
 import { createOpenIdClient } from "./services/oidc";
+import { createParticipantStore } from "./services/participants";
 import { createPostgres } from "./services/postgres";
 import { createQuestionStore } from "./services/questions";
 import { createRedisRateLimiter } from "./services/rate-limit";
@@ -24,6 +26,7 @@ const postgres = createPostgres(config.databaseUrl);
 const redisProbe = createRedisProbe(config.redisUrl);
 const authRedis = createRequestRedisConnection(config.redisUrl, "auth");
 const cookie = { secure: config.cookieSecure, maxAgeSeconds: config.sessionTtlSeconds };
+const limiter = createRedisRateLimiter(authRedis);
 
 const auth = createAuthService({
 	users: createUserStore(postgres.db),
@@ -34,15 +37,23 @@ const auth = createAuthService({
 	flows: createRedisSignInFlowStore(authRedis),
 	// Discovers the provider on the first sign-in, not here.
 	oidc: createOpenIdClient(config.oidc),
-	limiter: createRedisRateLimiter(authRedis),
+	limiter,
 	limits: config.rateLimits,
 	// A sign-in session that ends drops its sockets on every replica. Called
 	// only after start-up, once `realtime` below exists.
 	onSessionEnded: (sessionId) => realtime.sessionEnded(sessionId),
 });
 const liveSessions = createLiveSessionStore(postgres.db);
+const participants = createParticipantStore(postgres.db);
 // Socket.IO on /socket.io, with the Redis adapter so every replica shares rooms.
-const realtime = createRealtime({ auth, cookie, sessions: liveSessions, redisUrl: config.redisUrl });
+const realtime = createRealtime({
+	auth,
+	cookie,
+	sessions: liveSessions,
+	participants,
+	participantToken: config.participantToken,
+	redisUrl: config.redisUrl,
+});
 
 const app = createApp({
 	health: createHealthCheck({
@@ -62,6 +73,18 @@ const app = createApp({
 			router: createCollectionSessionsRouter({ sessions: liveSessions }),
 		},
 		{ path: "/api/sessions", router: createSessionsRouter({ sessions: liveSessions, events: realtime }) },
+		{
+			path: "/api/participants",
+			router: createParticipantsRouter({
+				participants,
+				limiter,
+				limits: config.rateLimits,
+				participantToken: config.participantToken,
+				cookie,
+				// Beside the sign-in limit's keys (engageed:ratelimit:signin:ip:...).
+				keyPrefix: "engageed:ratelimit:",
+			}),
+		},
 	],
 	trustProxy: config.trustProxy,
 });

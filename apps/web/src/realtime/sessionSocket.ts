@@ -6,7 +6,8 @@
  * on the same origin at `/socket.io` and signs the connection in with the
  * session cookie, so there is nothing to configure.
  *
- * `watchSession` follows one session: it watches it on every connect
+ * `watchSession` follows one session (`followSession` does the work, which
+ * the student's watch shares): it watches it on every connect
  * (rooms are lost when the connection drops), passes on the state the watch
  * acks with and every `session:state` push (only ever a newer state than
  * the last one passed on), and says when the connection
@@ -68,6 +69,58 @@ export interface SessionWatchHandlers {
 
 /** Watches the session until the returned function is called. */
 export function watchSession(sessionId: string, handlers: SessionWatchHandlers): () => void {
+	let checkingSignIn = false;
+
+	/**
+	 * A handshake without a session cookie (after logging out in this browser)
+	 * can be refused before Socket.IO reads it, which looks like any failed
+	 * transport. `/api/auth/me` tells them apart: signed out stops; signed in,
+	 * or no answer, leaves socket.io-client retrying.
+	 */
+	function checkSignedIn(stopSignedOut: () => void) {
+		if (checkingSignIn) return;
+		checkingSignIn = true;
+		fetchCurrentUser().then(
+			(user) => {
+				checkingSignIn = false;
+				if (!user) stopSignedOut();
+			},
+			() => {
+				checkingSignIn = false;
+			},
+		);
+	}
+
+	return followSession(
+		sessionId,
+		(socket, ack) => socket.timeout(WATCH_ACK_TIMEOUT_MS).emit("session:watch", { sessionId }, ack),
+		handlers,
+		{ onTransportFailure: checkSignedIn },
+	);
+}
+
+/** Sends the watch on `socket`, with `ack` as its acknowledgement (null error, reply) or timeout (error). */
+export type SendWatch = (socket: SessionSocket, ack: (error: Error | null, reply: unknown) => void) => void;
+
+export interface FollowOptions {
+	/**
+	 * The transport failed and socket.io-client is retrying by itself. Call
+	 * `stopSignedOut` to give up as signed out (ignored once stopped).
+	 */
+	onTransportFailure?: (stopSignedOut: () => void) => void
+}
+
+/**
+ * Follows one session over a new connection, sending the watch with
+ * `sendWatch` on every connect, until the returned function is called. What
+ * `watchSession` and the student's watch share.
+ */
+export function followSession(
+	sessionId: string,
+	sendWatch: SendWatch,
+	handlers: SessionWatchHandlers,
+	options: FollowOptions = {},
+): () => void {
 	const socket = createSessionSocket();
 	let stopped = false;
 	let connectedBefore = false;
@@ -94,30 +147,8 @@ export function watchSession(sessionId: string, handlers: SessionWatchHandlers):
 		}, delay);
 	}
 
-	let checkingSignIn = false;
-
-	/**
-	 * A handshake without a session cookie (after logging out in this browser)
-	 * can be refused before Socket.IO reads it, which looks like any failed
-	 * transport. `/api/auth/me` tells them apart: signed out stops; signed in,
-	 * or no answer, leaves socket.io-client retrying.
-	 */
-	function checkSignedIn() {
-		if (checkingSignIn) return;
-		checkingSignIn = true;
-		fetchCurrentUser().then(
-			(user) => {
-				checkingSignIn = false;
-				if (!user && !stopped) stopFor({ reason: "signed-out" });
-			},
-			() => {
-				checkingSignIn = false;
-			},
-		);
-	}
-
 	function watch() {
-		socket.timeout(WATCH_ACK_TIMEOUT_MS).emit("session:watch", { sessionId }, (error: Error | null, reply: unknown) => {
+		sendWatch(socket, (error, reply) => {
 			if (stopped) return;
 			// No answer in time, or the service is down: the session may well be fine, so ask again.
 			// Disconnected meanwhile: the connect handler watches again instead.
@@ -129,6 +160,9 @@ export function watchSession(sessionId: string, handlers: SessionWatchHandlers):
 			}
 			const ack = watchSessionAckSchema.safeParse(reply);
 			if (!ack.success) {
+				stopFor({ reason: "error", message: WATCH_FAILED_MESSAGE });
+			} else if (ack.data.ok && ack.data.state.sessionId !== sessionId) {
+				// Not the session being followed (a student's cookie now names another): this socket is in the wrong room.
 				stopFor({ reason: "error", message: WATCH_FAILED_MESSAGE });
 			} else if (ack.data.ok) {
 				attempt = 0;
@@ -159,7 +193,9 @@ export function watchSession(sessionId: string, handlers: SessionWatchHandlers):
 		handlers.onConnectionChange(false);
 		// socket.active: the transport failed and socket.io-client retries by itself.
 		if (socket.active) {
-			checkSignedIn();
+			options.onTransportFailure?.(() => {
+				if (!stopped) stopFor({ reason: "signed-out" });
+			});
 			return;
 		}
 		// The server refused the handshake, which socket.io-client never retries.
