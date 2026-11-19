@@ -20,7 +20,7 @@ How to work:
 8. Handle loading, empty and error states for every request. Show the server's error message when it sends one.
 9. Run the tests and type-check before you finish. Do not run `npm run lint -w @engageed/web`: it runs `eslint --fix` and rewrites most files (see `CLAUDE.md`). Do not report done with a failing suite.
 
-You may be given one slice of a stacked feature (see "Stacked pull requests" in `CLAUDE.md`). Stay inside it. If it needs something that belongs in a slice below, stop and report that instead of adding it here. If the slice is heading well past about 400 changed lines, say where it could split.
+You may be given one slice of a stacked feature (see "Stacked pull requests" in `CLAUDE.md`). Stay inside it. If it needs something that belongs in a slice below, stop and report that instead of adding it here. If the slice is heading well past about 400 changed lines, say where it could split. A review finding is fixed on the slice that introduced it, starting from a failing test, then merged up into every branch above it; never on the top slice just because that is where the review ran.
 
 Do not commit, push or open pull requests unless you were told to.
 
