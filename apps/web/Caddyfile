@@ -2,11 +2,34 @@
 # the session cookie stays first-party.
 #
 # Environment:
-#   API_UPSTREAM     The API's base URL (compose sets http://api:3000). Caddy
-#                    resolves it per request, so Caddy itself starts while the
-#                    API is down and answers 502 for /api until it is back.
-#                    (The compose stack still starts `web` only once `api` is
-#                    healthy, through depends_on.)
+#   API_UPSTREAM     Unset or empty (the default): Caddy load-balances over
+#                    every replica of the API. It looks up the A records of
+#                    API_DNS_NAME (default api) every five seconds and proxies
+#                    to each address on API_DNS_PORT (default 3000), so
+#                    compose's `--scale api=N` needs no change here; with one
+#                    replica that is one upstream. Set, it is the API's base
+#                    URL (e.g. http://api.internal:3000) and the one upstream
+#                    used, with no balancing and no sticky cookie, whatever
+#                    the URL. Either way Caddy starts while the API is down
+#                    and answers 502 for /api until it is back. (The compose
+#                    stack still starts `web` only once `api` is healthy,
+#                    through depends_on.)
+#                    Balancing is sticky: Socket.IO's long-polling fallback
+#                    (ADR-002) sends a connection's requests one after another
+#                    and only the replica that made its handshake knows it,
+#                    so the first answer sets a cookie (engageed_api, a hash
+#                    of the upstream address with no secret key, so it does
+#                    not show the address but anyone who can guess the
+#                    address can compute it) and later requests from that
+#                    browser go to the same replica. If that replica goes
+#                    away the browser is moved to another and Socket.IO
+#                    reconnects. Rooms and broadcasts are shared between
+#                    replicas by the API's Redis adapter, not here.
+#                    On Kubernetes a Service name resolves to one virtual IP,
+#                    so the lookup above sees one upstream and cannot keep a
+#                    browser on one pod: give the Service sessionAffinity:
+#                    ClientIP (or point API_DNS_NAME at a headless Service,
+#                    whose A records are the pods).
 #   TRUSTED_PROXIES  Space-separated addresses or CIDRs of reverse proxies in
 #                    front of this container, e.g. a TLS terminator:
 #                    "10.0.0.5" or "10.0.0.0/24 192.168.1.10". Unset or empty
@@ -59,9 +82,21 @@
 	# keeps the client's Host and sets X-Forwarded-For/-Proto/-Host (see
 	# TRUSTED_PROXIES above). If the upstream is unreachable this answers 502
 	# itself; it never falls through to index.html.
+	# See API_UPSTREAM above for how the upstream is chosen.
 	@api path /api /api/* /socket.io /socket.io/*
 	handle @api {
-		reverse_proxy {$API_UPSTREAM:http://api:3000}
+		@pinned expression `{env.API_UPSTREAM} != ""`
+		handle @pinned {
+			reverse_proxy {$API_UPSTREAM}
+		}
+		handle {
+			reverse_proxy {
+				dynamic a {$API_DNS_NAME:api} {$API_DNS_PORT:3000} {
+					refresh 5s
+				}
+				lb_policy cookie engageed_api
+			}
+		}
 	}
 
 	# Vite's content-hashed build output: cache for a year. A missing file is a

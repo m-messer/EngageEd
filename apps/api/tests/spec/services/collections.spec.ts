@@ -70,7 +70,12 @@ describe("createCollectionStore without an owner", () => {
 describe("createCollectionStore.delete on a foreign key violation", () => {
 	function failingDelete(constraint: string) {
 		const failure = Object.assign(new Error("violates foreign key constraint"), { code: "23503", constraint });
-		const db = { delete: () => ({ where: () => ({ returning: () => Promise.reject(failure) }) }) };
+		// The delete of the collection itself fails, whether or not it runs in a
+		// transaction after other statements (which this fake lets succeed).
+		const db = {
+			delete: () => ({ where: () => ({ returning: () => Promise.reject(failure) }) }),
+			transaction: (run: (tx: unknown) => Promise<unknown>) => run(db),
+		};
 		return createCollectionStore(db as never);
 	}
 
@@ -228,13 +233,54 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 		expect(await store.delete(ada, created.id)).toBe(false);
 	});
 
-	it("refuses to delete a collection a session references, and keeps it and its questions", async () => {
+	it("deletes a collection whose sessions have all ended, with those sessions, their participants and responses", async () => {
 		const created = await store.create(ada, { title: "Used" });
+		const kept = await store.create(ada, { title: "Kept" });
+		const { rows: [question] } = await query(
+			"insert into questions (collection_id, type, position, prompt, content) values ($1, 'mcq', 0, 'Q', '{}') returning id",
+			[created.id],
+		);
+		const { rows: [session] } = await query(
+			"insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, 'ABCD12', 'ended') returning id",
+			[ada, created.id],
+		);
+		await query("insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, 'ABCD13', 'ended')", [
+			ada,
+			created.id,
+		]);
+		await query("insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, 'KEPT12', 'ended')", [
+			ada,
+			kept.id,
+		]);
+		const { rows: [participant] } = await query(
+			"insert into participants (session_id, display_name) values ($1, 'Sam') returning id",
+			[session.id],
+		);
+		await query(
+			"insert into responses (session_id, collection_id, participant_id, question_id, answer) values ($1, $2, $3, $4, '{}')",
+			[session.id, created.id, participant.id, question.id],
+		);
+
+		expect(await store.delete(ada, created.id)).toBe(true);
+
+		expect(await store.get(ada, created.id)).toBeUndefined();
+		expect((await query("select count(*)::int as n from questions")).rows).toEqual([{ n: 0 }]);
+		expect((await query("select collection_id from sessions")).rows).toEqual([{ collection_id: kept.id }]);
+		expect((await query("select count(*)::int as n from participants")).rows).toEqual([{ n: 0 }]);
+		expect((await query("select count(*)::int as n from responses")).rows).toEqual([{ n: 0 }]);
+	});
+
+	it("refuses to delete a collection with a live session, and keeps it, its questions and its ended sessions", async () => {
+		const created = await store.create(ada, { title: "Running" });
 		await query(
 			"insert into questions (collection_id, type, position, prompt, content) values ($1, 'mcq', 0, 'Q', '{}')",
 			[created.id],
 		);
-		await query("insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, 'ABCD12', 'ended')", [
+		await query("insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, 'ENDED1', 'ended')", [
+			ada,
+			created.id,
+		]);
+		await query("insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, 'LIVE12', 'live')", [
 			ada,
 			created.id,
 		]);
@@ -243,6 +289,23 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 
 		expect(await store.get(ada, created.id)).toEqual(created);
 		expect((await query("select count(*)::int as n from questions")).rows).toEqual([{ n: 1 }]);
+		expect((await query("select join_code from sessions order by join_code")).rows).toEqual([
+			{ join_code: "ENDED1" },
+			{ join_code: "LIVE12" },
+		]);
+	});
+
+	it("refuses to delete a collection with a draft session, and keeps both", async () => {
+		const created = await store.create(ada, { title: "Drafted" });
+		await query("insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, 'DRAFT1', 'draft')", [
+			ada,
+			created.id,
+		]);
+
+		await expect(store.delete(ada, created.id)).rejects.toBeInstanceOf(CollectionInUseError);
+
+		expect(await store.get(ada, created.id)).toEqual(created);
+		expect((await query("select join_code, status from sessions")).rows).toEqual([{ join_code: "DRAFT1", status: "draft" }]);
 	});
 
 	it("refuses to delete a collection whose session has an open question and responses", async () => {

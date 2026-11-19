@@ -36,7 +36,7 @@ npx playwright show-report                      # the last HTML report
 ## How it fits together
 
 - `auth.setup.ts` runs first, as the `setup` project. It signs alice and bob in once each through the real single sign-on round trip (`support/signIn.ts` fills in Keycloak's form) and saves each session in `.auth/`, which is git-ignored.
-- `fixtures.ts` extends Playwright's `test` with `alice` and `bob`. Each is a browser context of its own built from the saved session, with `createCollection` and `createQuestion` helpers that seed data through the API. Every collection a test creates is deleted afterwards. For one created through the UI, call `deleteAfterTest(id)`. Tests share one database, so use `uniqueTitle(testInfo)` and assert only on your own rows.
+- `fixtures.ts` extends Playwright's `test` with `alice` and `bob`. Each is a browser context of its own built from the saved session, with `createCollection`, `createQuestion` and `startSession` helpers that seed data through the API. Every collection a test creates is deleted afterwards, after ending its live session if it has one. For one created through the UI, call `deleteAfterTest(id)`. Tests share one database, so use `uniqueTitle(testInfo)` and assert only on your own rows.
 - `expectAccessible(page)` runs axe with the WCAG 2.2 AA rules and fails on any violation. Call it once a page or dialog has settled.
 - Find elements by role and accessible name (`getByRole`, `getByLabel`), never by CSS class or test id. A control a test cannot find by name is usually a control a screen reader cannot name.
 - A test with two people in it, such as a second instructor now or a student later, uses a second context, never a second tab in the same one.

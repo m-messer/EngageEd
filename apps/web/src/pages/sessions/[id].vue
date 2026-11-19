@@ -1,0 +1,515 @@
+<script setup lang="ts">
+/**
+ * A live session, as its instructor runs it: the join code, the status, the
+ * collection's questions with Open / Close question, and End session.
+ *
+ * Changes made through this page come back in the REST response. Changes
+ * made elsewhere (another tab or browser) arrive over Socket.IO as
+ * `session:state`; when the connection drops the page says so, and on
+ * reconnect it rewatches (the ack carries the state) and refetches.
+ *
+ * Stale responses: every load bumps `latestLoad` (as does unmounting), and a
+ * load's results are applied only if no newer load has started. Pushes, acks
+ * and responses can arrive out of order, so the page keeps whichever session
+ * state has the latest `updatedAt` and drops older ones (equal is a no-op).
+ */
+import {signInUrl} from "@/api/auth";
+import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
+import {listQuestions} from "@/api/questions";
+import {endSession, getSession, isNewer, setCurrentQuestion} from "@/api/sessions";
+import InstructorLayout from "@/components/InstructorLayout.vue";
+import {type LiveUpdatesStop, watchSession} from "@/realtime/sessionSocket";
+import {setPageTitle} from "@/router/navigation";
+import {collectionPath} from "@/router/questionPaths";
+import {DEFAULT_RETURN_TO as INSTRUCTOR_HOME_PATH, type Question, type Session, type SessionState} from "@engageed/shared";
+import {computed, nextTick, onBeforeUnmount, ref, watch} from "vue";
+import {useRoute} from "vue-router";
+
+definePage({ meta: { requiresAuth: true, title: "Session" } });
+
+const NOT_FOUND_MESSAGE = "Session not found.";
+
+const route = useRoute("/sessions/[id]");
+
+const session = ref<Session | null>(null);
+const questions = ref<Question[]>([]);
+const loading = ref(true);
+const notFound = ref(false);
+const loadError = ref("");
+const questionsError = ref("");
+/** An action that failed; announced assertively. */
+const actionError = ref("");
+/** An open, close or end request in flight. */
+const busy = ref(false);
+/**
+ * "connecting" until the first connect, or "unreachable" if that fails;
+ * "lost" whenever the connection is down after that. Both are being retried.
+ * "stopped" once live updates gave up for good, with the reason in `liveStop`.
+ */
+const connection = ref<"connecting" | "unreachable" | "connected" | "lost" | "stopped">("connecting");
+/** Why live updates stopped; shown in its own alert, so an action's error never replaces it. */
+const liveStop = ref<LiveUpdatesStop | null>(null);
+
+const pageHeading = ref<HTMLElement | null>(null);
+const questionsHeading = ref<HTMLElement | null>(null);
+
+let latestLoad = 0;
+let stopWatching: (() => void) | null = null;
+
+function stopLiveUpdates() {
+  stopWatching?.();
+  stopWatching = null;
+}
+
+async function load() {
+  const thisLoad = ++latestLoad;
+  const id = route.params.id;
+  stopLiveUpdates();
+  loading.value = true;
+  notFound.value = false;
+  loadError.value = "";
+  questionsError.value = "";
+  actionError.value = "";
+  session.value = null;
+  questions.value = [];
+  try {
+    const loaded = await getSession(id);
+    if (thisLoad !== latestLoad) return;
+    session.value = loaded;
+    setPageTitle(`Session: ${loaded.collectionTitle}`);
+    await loadQuestions(thisLoad);
+    if (thisLoad !== latestLoad) return;
+    if (loaded.status === "live") startLiveUpdates(loaded.id, thisLoad);
+  } catch (error) {
+    if (thisLoad !== latestLoad) return;
+    if (errorStatus(error) === 404) {
+      notFound.value = true;
+      setPageTitle("Session not found");
+    } else {
+      loadError.value = toErrorMessage(error);
+    }
+  } finally {
+    if (thisLoad === latestLoad) {
+      loading.value = false;
+    }
+  }
+}
+
+async function loadQuestions(thisLoad = latestLoad) {
+  const current = session.value;
+  if (!current) return;
+  questionsError.value = "";
+  try {
+    const loaded = await listQuestions(current.collectionId);
+    if (thisLoad !== latestLoad) return;
+    questions.value = loaded;
+  } catch (error) {
+    if (thisLoad !== latestLoad) return;
+    questionsError.value = toErrorMessage(error);
+  }
+}
+
+/** Whether a state stamped `updatedAt` may replace the one held. Ended is final: a "live" never undoes it. */
+function supersedes(current: Session, status: SessionState["status"], updatedAt: string): boolean {
+  if (current.status === "ended" && status === "live") return false;
+  return isNewer(updatedAt, current.updatedAt);
+}
+
+/** Takes a state from a push or an ack, if it is newer than the one held. */
+function applyState(state: SessionState) {
+  const current = session.value;
+  if (!current || state.sessionId !== current.id) return;
+  if (!supersedes(current, state.status, state.updatedAt)) return;
+  session.value = { ...current, status: state.status, currentQuestionId: state.currentQuestionId, updatedAt: state.updatedAt };
+}
+
+/**
+ * Takes a session from a response. An older one keeps the state held, but its
+ * collection title is still the title as of that response: titles are not
+ * ordered by the session's `updatedAt`.
+ */
+function applySession(updated: Session) {
+  const current = session.value;
+  if (!current || current.id !== updated.id || supersedes(current, updated.status, updated.updatedAt)) {
+    session.value = updated;
+  } else if (current.collectionTitle !== updated.collectionTitle) {
+    session.value = { ...current, collectionTitle: updated.collectionTitle };
+  }
+}
+
+/** After a reconnect: catch up on anything missed while disconnected. */
+async function refresh(thisLoad: number) {
+  const current = session.value;
+  if (!current) return;
+  try {
+    const loaded = await getSession(current.id);
+    if (thisLoad !== latestLoad || !session.value) return;
+    applySession(loaded);
+  } catch (error) {
+    if (thisLoad !== latestLoad) return;
+    actionError.value = toErrorMessage(error);
+  }
+}
+
+function startLiveUpdates(sessionId: string, thisLoad: number) {
+  connection.value = "connecting";
+  liveStop.value = null;
+  stopWatching = watchSession(sessionId, {
+    onState: applyState,
+    onConnectionChange: (connected) => {
+      if (connection.value === "stopped") return;
+      if (connected) connection.value = "connected";
+      else if (connection.value === "connected") connection.value = "lost";
+      else if (connection.value === "connecting") connection.value = "unreachable";
+    },
+    onReconnect: () => void refresh(thisLoad),
+    onStopped: (stop) => {
+      connection.value = "stopped";
+      liveStop.value = stop;
+    },
+  });
+}
+
+watch(() => route.params.id, load, { immediate: true });
+
+onBeforeUnmount(() => {
+  latestLoad++;
+  stopLiveUpdates();
+});
+
+const isLive = computed(() => session.value?.status === "live");
+
+// Once ended there is nothing more to hear.
+watch(isLive, (live, wasLive) => {
+  if (wasLive && !live) {
+    stopLiveUpdates();
+    connection.value = "connecting";
+  }
+});
+
+/** One h1 in every state, so the router's focus-on-navigation lands on it straight away. */
+const heading = computed(() => {
+  if (session.value) return session.value.collectionTitle;
+  if (notFound.value) return NOT_FOUND_MESSAGE;
+  if (loading.value) return "Loading the session…";
+  return "Session";
+});
+
+// Focus
+
+function focusLost(): boolean {
+  return !document.activeElement || document.activeElement === document.body;
+}
+
+async function focusById(id: string) {
+  await nextTick();
+  await nextTick();
+  const element = document.getElementById(id);
+  if (element && !(element as HTMLButtonElement).disabled) element.focus();
+  else questionsHeading.value?.focus();
+}
+
+// A change from elsewhere can remove the control that had focus: keep focus on the page.
+watch(() => [session.value?.status, session.value?.currentQuestionId], async () => {
+  await nextTick();
+  await nextTick();
+  if (focusLost() && !endOpen.value) (questionsHeading.value ?? pageHeading.value)?.focus();
+});
+
+// Open and close
+
+function openId(question: Question) {
+  return `open-question-${question.id}`;
+}
+
+async function changeCurrent(questionId: string | null, focusAfter: string) {
+  const current = session.value;
+  if (!current || busy.value) return;
+  const thisLoad = latestLoad;
+  busy.value = true;
+  actionError.value = "";
+  let changed = false;
+  try {
+    const updated = await setCurrentQuestion(current.id, questionId);
+    if (thisLoad !== latestLoad) return;
+    applySession(updated);
+    changed = true;
+  } catch (error) {
+    if (thisLoad !== latestLoad) return;
+    actionError.value = toErrorMessage(error);
+    // 409: it ended elsewhere. Catch up so the controls go.
+    if (errorStatus(error) === 409) await refresh(thisLoad);
+  } finally {
+    busy.value = false;
+  }
+  // Only now: the target is disabled while the request is in flight.
+  if (changed) await focusById(focusAfter);
+}
+
+function open(question: Question) {
+  void changeCurrent(question.id, "close-question");
+}
+
+function close(question: Question) {
+  void changeCurrent(null, openId(question));
+}
+
+// End
+
+const endOpen = ref(false);
+/** Set when the end was confirmed, so closing the dialog does not send focus back to the End button. */
+let confirming = false;
+
+function askToEnd() {
+  if (busy.value) return;
+  confirming = false;
+  endOpen.value = true;
+}
+
+watch(endOpen, async (isOpen) => {
+  await nextTick();
+  await nextTick();
+  if (isOpen) {
+    // Start on Cancel: the safe choice in a destructive confirmation.
+    document.getElementById("end-session-cancel")?.focus();
+  } else if (!confirming) {
+    (document.getElementById("end-session") ?? pageHeading.value)?.focus();
+  }
+});
+
+async function confirmEnd() {
+  const current = session.value;
+  confirming = true;
+  endOpen.value = false;
+  if (!current || busy.value) return;
+  const thisLoad = latestLoad;
+  busy.value = true;
+  actionError.value = "";
+  try {
+    const ended = await endSession(current.id);
+    if (thisLoad !== latestLoad) return;
+    applySession(ended);
+  } catch (error) {
+    if (thisLoad !== latestLoad) return;
+    actionError.value = toErrorMessage(error);
+  } finally {
+    busy.value = false;
+  }
+  await nextTick();
+  await nextTick();
+  (document.getElementById("end-session") ?? pageHeading.value)?.focus();
+}
+</script>
+
+<template>
+  <InstructorLayout>
+    <router-link
+      id="back-link"
+      :to="session ? collectionPath(session.collectionId) : INSTRUCTOR_HOME_PATH"
+      class="back-link d-inline-flex align-center mb-4 text-body-1"
+    >
+      <v-icon icon="mdi-arrow-left" size="small" class="me-1" aria-hidden="true"></v-icon>
+      {{ session ? "Back to the collection" : "Back to your collections" }}
+    </router-link>
+
+    <h1 id="session-title" ref="pageHeading" tabindex="-1" class="session-title text-h4 mb-4">{{ heading }}</h1>
+
+    <div v-if="loading" id="session-loading" role="status">
+      <p class="d-sr-only">Loading the session…</p>
+      <v-progress-linear indeterminate aria-hidden="true"></v-progress-linear>
+    </div>
+
+    <div v-else-if="notFound" id="session-not-found">
+      <p class="text-body-1">
+        It may have been deleted, or the link may be wrong.
+        <router-link :to="INSTRUCTOR_HOME_PATH">Go to your collections</router-link>.
+      </p>
+    </div>
+
+    <div v-else-if="loadError" id="session-load-error">
+      <v-alert type="error" class="mb-4">{{ loadError }}</v-alert>
+      <v-btn id="session-retry" variant="outlined" @click="load">Try again</v-btn>
+    </div>
+
+    <template v-else-if="session">
+      <dl class="session-facts mb-4">
+        <div class="session-fact">
+          <dt class="text-body-1">Status</dt>
+          <dd id="session-status" class="text-h6">
+            <v-icon :icon="isLive ? 'mdi-access-point' : 'mdi-stop-circle-outline'" size="small" class="me-1" aria-hidden="true"></v-icon>
+            <!-- The trailing space keeps the word apart from the next fact in the page's text. -->
+            {{ isLive ? "Live " : "Ended " }}
+          </dd>
+        </div>
+        <div v-if="isLive" class="session-fact">
+          <dt class="text-body-1">Join code</dt>
+          <dd id="join-code" class="join-code">{{ session.joinCode }}</dd>
+        </div>
+      </dl>
+
+      <div id="session-announcements" role="status" aria-live="polite" aria-atomic="true">
+        <p v-if="!isLive" id="session-ended" class="text-body-1 mb-4">This session has ended.</p>
+        <p v-else-if="connection === 'lost'" id="connection-lost" class="connection-lost text-body-1 mb-4">
+          <v-icon icon="mdi-wifi-off" size="small" class="me-1" aria-hidden="true"></v-icon>Connection lost. Changes made elsewhere will show once it is back. Reconnecting…
+        </p>
+        <p v-else-if="connection === 'unreachable'" id="connection-lost" class="connection-lost text-body-1 mb-4">
+          <v-icon icon="mdi-wifi-off" size="small" class="me-1" aria-hidden="true"></v-icon>Not connected for live updates yet. Changes made elsewhere will show once it connects. Trying again…
+        </p>
+        <!-- Says what the alert below says first, so the two never disagree. -->
+        <p v-else-if="connection === 'stopped'" id="live-updates-stopped-status" class="text-body-1 mb-4">
+          <v-icon icon="mdi-wifi-off" size="small" class="me-1" aria-hidden="true"></v-icon>Live updates have stopped.
+        </p>
+      </div>
+
+      <v-alert v-if="isLive && liveStop" id="live-updates-stopped" type="error" class="mb-4">
+        <template v-if="liveStop.reason === 'signed-out'">
+          Live updates have stopped because you are signed out.
+          <a :href="signInUrl(route.fullPath)" class="alert-link">Sign in again</a> to see changes made elsewhere.
+        </template>
+        <template v-else>Live updates have stopped. {{ liveStop.message }}</template>
+      </v-alert>
+
+      <v-alert v-if="actionError" id="session-action-error" type="error" class="mb-4">{{ actionError }}</v-alert>
+
+      <div v-if="isLive" class="mb-6">
+        <v-btn
+          id="end-session"
+          color="error"
+          variant="outlined"
+          size="large"
+          prepend-icon="mdi-stop"
+          :disabled="busy"
+          @click="askToEnd"
+        >End session</v-btn>
+      </div>
+
+      <section id="session-questions" aria-labelledby="session-questions-heading">
+        <h2 id="session-questions-heading" ref="questionsHeading" tabindex="-1" class="text-h5 mb-4">Questions</h2>
+
+        <div v-if="questionsError" id="session-questions-error">
+          <v-alert type="error" class="mb-4">{{ questionsError }}</v-alert>
+          <v-btn id="session-questions-retry" variant="outlined" @click="loadQuestions()">Try again</v-btn>
+        </div>
+
+        <p v-else-if="questions.length === 0" class="text-body-1">This collection has no questions.</p>
+
+        <!-- role="list": Safari drops list semantics from a list with list-style: none. -->
+        <ol v-else id="session-questions-list" class="question-list" role="list">
+          <li
+            v-for="(question, index) in questions"
+            :key="question.id"
+            class="question-item"
+          >
+            <v-sheet border rounded class="pa-3" :class="{ 'question-open': session.currentQuestionId === question.id }">
+              <h3 class="text-subtitle-1 font-weight-bold">Question {{ index + 1 }}</h3>
+              <p class="question-prompt text-body-1 mb-2">{{ question.prompt }}</p>
+
+              <template v-if="isLive && session.currentQuestionId === question.id">
+                <p class="open-now text-body-1 font-weight-bold mb-2">
+                  <v-icon icon="mdi-access-point" size="small" class="me-1" aria-hidden="true"></v-icon>Open now
+                </p>
+                <v-btn
+                  id="close-question"
+                  variant="outlined"
+                  prepend-icon="mdi-close"
+                  :disabled="busy"
+                  @click="close(question)"
+                >Close question</v-btn>
+              </template>
+              <v-btn
+                v-else-if="isLive"
+                :id="openId(question)"
+                color="primary"
+                variant="flat"
+                prepend-icon="mdi-play"
+                :aria-label="`Open question ${index + 1}`"
+                :disabled="busy"
+                @click="open(question)"
+              >Open</v-btn>
+            </v-sheet>
+          </li>
+        </ol>
+      </section>
+    </template>
+
+    <v-dialog v-model="endOpen" max-width="560" aria-labelledby="end-session-heading">
+      <v-card>
+        <v-card-title id="end-session-heading" tag="h2" class="text-h6 text-wrap">End this session?</v-card-title>
+        <v-card-text>
+          Students will no longer be able to answer, and it cannot be started again.
+        </v-card-text>
+        <v-card-actions class="flex-wrap justify-end">
+          <v-btn id="end-session-cancel" @click="endOpen = false">Cancel</v-btn>
+          <v-btn id="end-session-confirm" color="error" variant="flat" @click="confirmEnd">End session</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+  </InstructorLayout>
+</template>
+
+<style scoped>
+.session-title,
+.question-prompt,
+.connection-lost {
+  overflow-wrap: anywhere;
+}
+
+/* Line breaks in the prompt are kept. */
+.question-prompt {
+  white-space: pre-wrap;
+}
+
+.session-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+}
+
+.session-fact dd {
+  margin: 0;
+}
+
+/* Large enough to read from the back of a room, and still fits 360px. */
+.join-code {
+  font-family: "Roboto Mono", ui-monospace, monospace;
+  font-size: clamp(2.5rem, 12vw, 4rem);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1.1;
+}
+
+.question-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* The mark is the "Open now" text; the thicker border only repeats it. */
+.question-open {
+  border-width: 3px !important;
+  border-color: rgb(var(--v-theme-primary)) !important;
+}
+
+.session-title:focus-visible,
+#session-questions-heading:focus-visible,
+.back-link:focus-visible,
+.alert-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+/* The alert's own text colour keeps its contrast; the underline marks it as a link. */
+.alert-link {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.back-link {
+  color: inherit;
+  min-height: 24px;
+}
+</style>

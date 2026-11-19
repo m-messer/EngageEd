@@ -1,0 +1,413 @@
+import type { VueWrapper } from "@vue/test-utils";
+import axios from "axios";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { SessionWatchHandlers } from "../../../../src/realtime/sessionSocket";
+import { resetAuth, setUser } from "../../../../src/stores/auth";
+import { byId, click, mcqQuestion, type MockedAxios, mountRoute, openDialog, router, settle, stubVisualViewport, uuid, week3 } from "../../../questions";
+import { deferred, httpError, instructor, networkError } from "../../../utils";
+
+// Component tests for the session page beyond the acceptance spec: focus,
+// loading and error states, and how live updates are merged. The Socket.IO
+// module is replaced by a fake that hands the page's handlers to the test.
+
+global.ResizeObserver = require("resize-observer-polyfill");
+stubVisualViewport();
+
+const live = vi.hoisted(() => ({
+	watches: [] as { sessionId: string, handlers: SessionWatchHandlers, stop: ReturnType<typeof vi.fn> }[],
+}));
+
+vi.mock("../../../../src/realtime/sessionSocket", () => ({
+	watchSession: (sessionId: string, handlers: SessionWatchHandlers) => {
+		const stop = vi.fn();
+		live.watches.push({ sessionId, handlers, stop });
+		return stop;
+	},
+}));
+
+const mockedAxios = axios as unknown as MockedAxios;
+
+const SESSION_ID = uuid(900);
+const OTHER_SESSION_ID = uuid(901);
+const PAGE = `/sessions/${SESSION_ID}`;
+const q1 = mcqQuestion(1, { prompt: "What is 2 + 2?" });
+const q2 = mcqQuestion(2, { prompt: "Which are prime?" });
+
+function sessionOf(overrides: Record<string, unknown> = {}) {
+	return {
+		id: SESSION_ID,
+		collectionId: week3.id,
+		collectionTitle: week3.title,
+		joinCode: "K7PX3M",
+		status: "live",
+		currentQuestionId: null,
+		startedAt: "2026-11-17T10:00:00.000Z",
+		endedAt: null,
+		updatedAt: "2026-11-17T10:00:00.000Z",
+		...overrides,
+	};
+}
+
+type Reply = () => Promise<unknown>;
+let sessionReply: Reply;
+let questionsReply: Reply;
+
+function serve() {
+	mockedAxios.get.mockImplementation(async (url: string) => {
+		if (url === `/api/sessions/${SESSION_ID}`) return sessionReply();
+		if (url === `/api/sessions/${OTHER_SESSION_ID}`) return { status: 200, data: { session: sessionOf({ id: OTHER_SESSION_ID, collectionTitle: "Other" }) } };
+		if (url === `/api/collections/${week3.id}/questions`) return questionsReply();
+		throw httpError(404, { error: "Not found." }, url);
+	});
+}
+
+let wrapper: VueWrapper | undefined;
+
+async function openPage(path = PAGE) {
+	wrapper = await mountRoute(path);
+	return wrapper;
+}
+
+function activeId(): string {
+	return (document.activeElement as HTMLElement | null)?.id ?? "";
+}
+
+function text(): string {
+	return document.body.textContent?.replace(/\s+/g, " ") ?? "";
+}
+
+const lastWatch = () => live.watches.at(-1)!;
+
+beforeEach(() => {
+	document.body.innerHTML = "";
+	resetAuth();
+	setUser(instructor);
+	live.watches.length = 0;
+	sessionReply = async () => ({ status: 200, data: { session: sessionOf() } });
+	questionsReply = async () => ({ status: 200, data: { questions: [q1, q2] } });
+	serve();
+});
+
+afterEach(() => {
+	wrapper?.unmount();
+	wrapper = undefined;
+});
+
+describe("session page: states", () => {
+	test("announces loading while the session is in flight", async () => {
+		const pending = deferred();
+		sessionReply = () => pending.promise;
+		await openPage();
+
+		expect(byId("session-loading").getAttribute("role")).toBe("status");
+		expect(byId("session-title").textContent).toContain("Loading the session");
+
+		pending.resolve({ status: 200, data: { session: sessionOf() } });
+		await settle();
+		expect(document.getElementById("session-loading")).toBeNull();
+		expect(byId("session-title").textContent?.trim()).toBe(week3.title);
+	});
+
+	test("titles the document after the collection", async () => {
+		await openPage();
+
+		expect(document.title).toBe(`Session: ${week3.title} – EngageEd`);
+	});
+
+	test("a failed load shows the server's message, and Try again reloads", async () => {
+		sessionReply = () => Promise.reject(httpError(503, { error: "The service is temporarily unavailable." }));
+		await openPage();
+		expect(text()).toContain("The service is temporarily unavailable.");
+		expect(live.watches).toHaveLength(0);
+
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf() } });
+		await click("session-retry");
+		expect(byId("join-code").textContent).toBe("K7PX3M");
+	});
+
+	test("questions that fail to load say so with Try again, and End session still works", async () => {
+		questionsReply = () => Promise.reject(networkError());
+		await openPage();
+		expect(byId("session-questions-error").textContent).toContain("Cannot connect to server");
+		expect(byId("end-session")).toBeTruthy();
+
+		questionsReply = async () => ({ status: 200, data: { questions: [q1] } });
+		await click("session-questions-retry");
+		expect(byId(`open-question-${q1.id}`)).toBeTruthy();
+	});
+
+	test("the back link goes to the session's collection", async () => {
+		await openPage();
+
+		expect(byId("back-link").getAttribute("href")).toBe(`/collections/${week3.id}`);
+	});
+
+	test("an ended session does not open a live connection or show the join code", async () => {
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ status: "ended", endedAt: "2026-11-17T11:00:00.000Z", updatedAt: "2026-11-17T11:00:00.000Z" }) } });
+		await openPage();
+
+		expect(live.watches).toHaveLength(0);
+		expect(document.getElementById("join-code")).toBeNull();
+		expect(byId("session-status").textContent).toContain("Ended");
+	});
+});
+
+describe("session page: focus", () => {
+	test("Open moves focus to Close question, and Close question back to that question's Open", async () => {
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ currentQuestionId: q2.id, updatedAt: "2026-11-17T10:01:00.000Z" }) } });
+		await openPage();
+
+		await click(`open-question-${q2.id}`);
+		expect(activeId()).toBe("close-question");
+
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ updatedAt: "2026-11-17T10:02:00.000Z" }) } });
+		await click("close-question");
+		expect(activeId()).toBe(`open-question-${q2.id}`);
+	});
+
+	test("controls are disabled while a change is in flight", async () => {
+		const pending = deferred();
+		mockedAxios.put.mockImplementationOnce(() => pending.promise);
+		await openPage();
+
+		await click(`open-question-${q1.id}`);
+		expect(byId<HTMLButtonElement>(`open-question-${q2.id}`).disabled).toBe(true);
+		expect(byId<HTMLButtonElement>("end-session").disabled).toBe(true);
+
+		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, updatedAt: "2026-11-17T10:01:00.000Z" }) } });
+		await settle();
+		expect(byId<HTMLButtonElement>(`open-question-${q2.id}`).disabled).toBe(false);
+	});
+
+	test("cancelling the end dialog returns focus to End session", async () => {
+		await openPage();
+
+		await click("end-session");
+		expect(openDialog("end-session-heading")).not.toBeNull();
+		expect(activeId()).toBe("end-session-cancel");
+		await click("end-session-cancel");
+
+		expect(openDialog("end-session-heading")).toBeNull();
+		expect(activeId()).toBe("end-session");
+	});
+
+	test("after ending, focus goes to the heading and the ending is announced", async () => {
+		mockedAxios.post.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ status: "ended", endedAt: "2026-11-17T11:00:00.000Z", updatedAt: "2026-11-17T11:00:00.000Z" }) } });
+		await openPage();
+
+		await click("end-session");
+		await click("end-session-confirm");
+
+		expect(activeId()).toBe("session-title");
+		expect(byId("session-ended").closest("[role=status]")).not.toBeNull();
+		expect(lastWatch().stop).toHaveBeenCalled();
+	});
+
+	test("a failed end keeps the controls and shows the message", async () => {
+		mockedAxios.post.mockRejectedValueOnce(httpError(503, { error: "The service is temporarily unavailable." }));
+		await openPage();
+
+		await click("end-session");
+		await click("end-session-confirm");
+
+		expect(byId("session-action-error").textContent).toContain("The service is temporarily unavailable.");
+		expect(activeId()).toBe("end-session");
+	});
+
+	test("when a change from elsewhere removes the focused control, focus goes to the Questions heading", async () => {
+		await openPage();
+		byId(`open-question-${q1.id}`).focus();
+
+		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:01:00.000Z" });
+		await settle();
+
+		expect(activeId()).toBe("session-questions-heading");
+	});
+});
+
+describe("session page: live updates", () => {
+	test("watches its own session once loaded, and stops watching when it leaves", async () => {
+		await openPage();
+		expect(live.watches).toHaveLength(1);
+		expect(lastWatch().sessionId).toBe(SESSION_ID);
+
+		wrapper?.unmount();
+		wrapper = undefined;
+		expect(lastWatch().stop).toHaveBeenCalled();
+	});
+
+	test("going to another session stops watching the first", async () => {
+		await openPage();
+		const first = lastWatch();
+
+		await router.push(`/sessions/${OTHER_SESSION_ID}`);
+		await settle();
+
+		expect(first.stop).toHaveBeenCalled();
+		expect(lastWatch().sessionId).toBe(OTHER_SESSION_ID);
+	});
+
+	test("a state for another session is ignored, and a late live state never undoes the end", async () => {
+		await openPage();
+		const { handlers } = lastWatch();
+
+		handlers.onState({ sessionId: OTHER_SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:01:00.000Z" });
+		await settle();
+		expect(text()).not.toContain("Open now");
+
+		handlers.onState({ sessionId: SESSION_ID, status: "ended", currentQuestionId: null, updatedAt: "2026-11-17T10:02:00.000Z" });
+		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:03:00.000Z" });
+		await settle();
+		expect(text()).toContain("This session has ended.");
+		expect(document.getElementById("end-session")).toBeNull();
+	});
+
+	test("a first connection that fails says so too, and the message goes once connected", async () => {
+		await openPage();
+		const { handlers } = lastWatch();
+		expect(document.getElementById("connection-lost")).toBeNull();
+
+		handlers.onConnectionChange(false);
+		await settle();
+		const status = byId("connection-lost");
+		expect(status.closest("[role=status]")).not.toBeNull();
+		expect(status.textContent).toMatch(/not connected/i);
+		expect(status.textContent).toMatch(/trying again/i);
+
+		handlers.onConnectionChange(true);
+		await settle();
+		expect(document.getElementById("connection-lost")).toBeNull();
+	});
+
+	test("the connection-lost message appears when a connection drops, and goes on reconnect", async () => {
+		await openPage();
+		const { handlers } = lastWatch();
+
+		handlers.onConnectionChange(true);
+		handlers.onConnectionChange(false);
+		await settle();
+		expect(byId("connection-lost").closest("[role=status]")).not.toBeNull();
+
+		handlers.onConnectionChange(true);
+		await settle();
+		expect(document.getElementById("connection-lost")).toBeNull();
+	});
+
+	test("a refetch after reconnecting does not overwrite a state pushed while it was in flight", async () => {
+		await openPage();
+		const { handlers } = lastWatch();
+		const pending = deferred();
+		sessionReply = () => pending.promise;
+
+		handlers.onReconnect();
+		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q2.id, updatedAt: "2026-11-17T10:05:00.000Z" });
+		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, collectionTitle: "Renamed", updatedAt: "2026-11-17T10:04:00.000Z" }) } });
+		await settle();
+
+		expect(byId("close-question").closest("li")?.textContent).toContain(q2.prompt);
+		expect(byId("session-title").textContent?.trim()).toBe("Renamed");
+	});
+
+	test("states delivered out of order: an older one is dropped", async () => {
+		await openPage();
+		const { handlers } = lastWatch();
+
+		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q2.id, updatedAt: "2026-11-17T10:05:00.000Z" });
+		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:04:00.000Z" });
+		await settle();
+
+		expect(byId("close-question").closest("li")?.textContent).toContain(q2.prompt);
+	});
+
+	test("a state older than the loaded session is dropped", async () => {
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: q2.id, updatedAt: "2026-11-17T10:05:00.000Z" }) } });
+		await openPage();
+
+		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:04:00.000Z" });
+		await settle();
+
+		expect(byId("close-question").closest("li")?.textContent).toContain(q2.prompt);
+	});
+
+	test("a response older than a state pushed while it was in flight does not overwrite it", async () => {
+		const pending = deferred();
+		mockedAxios.put.mockImplementationOnce(() => pending.promise);
+		await openPage();
+
+		await click(`open-question-${q1.id}`);
+		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q2.id, updatedAt: "2026-11-17T10:05:00.000Z" });
+		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, updatedAt: "2026-11-17T10:04:00.000Z" }) } });
+		await settle();
+
+		expect(byId("close-question").closest("li")?.textContent).toContain(q2.prompt);
+	});
+
+	test("a refetch newer than a state pushed while it was in flight wins", async () => {
+		await openPage();
+		const { handlers } = lastWatch();
+		const pending = deferred();
+		sessionReply = () => pending.promise;
+
+		handlers.onReconnect();
+		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q2.id, updatedAt: "2026-11-17T10:05:00.000Z" });
+		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, updatedAt: "2026-11-17T10:06:00.000Z" }) } });
+		await settle();
+
+		expect(byId("close-question").closest("li")?.textContent).toContain(q1.prompt);
+	});
+
+	test("live updates that stop are shown in an alert, and the status says stopped, not reconnecting", async () => {
+		await openPage();
+		const { handlers } = lastWatch();
+		handlers.onConnectionChange(true);
+		handlers.onConnectionChange(false);
+		await settle();
+		expect(byId("session-announcements").textContent).toContain("Reconnecting");
+
+		handlers.onStopped({ reason: "error", message: "Session not found." });
+		await settle();
+
+		const alert = byId("live-updates-stopped");
+		expect(alert.textContent).toContain("Session not found.");
+		expect(alert.textContent).toContain("Live updates have stopped.");
+		expect(alert.getAttribute("role")).toBe("alert");
+		const status = byId("session-announcements").textContent ?? "";
+		expect(status).not.toMatch(/reconnecting|connection lost/i);
+		expect(status).toContain("Live updates have stopped.");
+	});
+
+	test("signed out elsewhere: the alert says so and links to signing in again, back to this page", async () => {
+		await openPage();
+
+		lastWatch().handlers.onStopped({ reason: "signed-out" });
+		await settle();
+
+		const alert = byId("live-updates-stopped");
+		expect(alert.textContent).toMatch(/signed out/i);
+		const link = [...alert.querySelectorAll("a")].find((a) => /sign in again/i.test(a.textContent ?? ""));
+		expect(link?.getAttribute("href")).toBe(`/api/auth/login?returnTo=${encodeURIComponent(PAGE)}`);
+		expect(byId("session-announcements").textContent).not.toMatch(/reconnecting/i);
+	});
+
+	test("the stopped alert stays when a later action clears its own error", async () => {
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, updatedAt: "2026-11-17T10:01:00.000Z" }) } });
+		await openPage();
+		lastWatch().handlers.onStopped({ reason: "signed-out" });
+		await settle();
+
+		await click(`open-question-${q1.id}`);
+
+		expect(byId("live-updates-stopped")).toBeTruthy();
+	});
+
+	test("a 409 on opening refetches, so an end made elsewhere removes the controls", async () => {
+		mockedAxios.put.mockRejectedValueOnce(httpError(409, { error: "This session has ended." }));
+		await openPage();
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ status: "ended", endedAt: "2026-11-17T11:00:00.000Z", updatedAt: "2026-11-17T11:00:00.000Z" }) } });
+
+		await click(`open-question-${q1.id}`);
+
+		expect(byId("session-action-error").textContent).toContain("This session has ended.");
+		expect(document.getElementById("end-session")).toBeNull();
+	});
+});

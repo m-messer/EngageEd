@@ -1,0 +1,74 @@
+import axios from "axios";
+import { describe, expect, test } from "vitest";
+import { endSession, getSession, setCurrentQuestion, startSession } from "../../../src/api/sessions";
+import { type MockedAxios, uuid, week3 } from "../../questionFixtures";
+import { httpError } from "../../utils";
+
+const mockedAxios = axios as unknown as MockedAxios;
+
+const session = {
+	id: uuid(900),
+	collectionId: week3.id,
+	collectionTitle: week3.title,
+	joinCode: "K7PX3M",
+	status: "live",
+	currentQuestionId: null,
+	startedAt: "2026-11-17T10:00:00.000Z",
+	endedAt: null,
+	updatedAt: "2026-11-17T10:00:00.000Z",
+};
+
+const json = expect.objectContaining({
+	headers: expect.objectContaining({ "Content-Type": "application/json" }),
+});
+
+describe("sessions API client", () => {
+	test("startSession posts {} to the collection's sessions and returns the parsed session", async () => {
+		mockedAxios.post.mockResolvedValueOnce({ status: 201, data: { session } });
+
+		await expect(startSession(week3.id)).resolves.toEqual(session);
+		expect(mockedAxios.post).toHaveBeenCalledWith(`/api/collections/${week3.id}/sessions`, {}, json);
+	});
+
+	test("getSession reads one session and encodes its id", async () => {
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { session } });
+
+		await expect(getSession(session.id)).resolves.toEqual(session);
+		expect(mockedAxios.get).toHaveBeenCalledWith(`/api/sessions/${session.id}`, expect.objectContaining({ headers: { Accept: "application/json" } }));
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { session } });
+		await getSession("a/b");
+		expect(mockedAxios.get).toHaveBeenLastCalledWith("/api/sessions/a%2Fb", expect.anything());
+	});
+
+	test("setCurrentQuestion puts the question id, or null to close", async () => {
+		const opened = { ...session, currentQuestionId: uuid(1) };
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: opened } });
+		await expect(setCurrentQuestion(session.id, uuid(1))).resolves.toEqual(opened);
+		expect(mockedAxios.put).toHaveBeenLastCalledWith(`/api/sessions/${session.id}/current-question`, { questionId: uuid(1) }, json);
+
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session } });
+		await setCurrentQuestion(session.id, null);
+		expect(mockedAxios.put).toHaveBeenLastCalledWith(`/api/sessions/${session.id}/current-question`, { questionId: null }, json);
+	});
+
+	test("endSession posts {} and returns the ended session", async () => {
+		const ended = { ...session, status: "ended", endedAt: "2026-11-17T11:00:00.000Z" };
+		mockedAxios.post.mockResolvedValueOnce({ status: 200, data: { session: ended } });
+
+		await expect(endSession(session.id)).resolves.toEqual(ended);
+		expect(mockedAxios.post).toHaveBeenCalledWith(`/api/sessions/${session.id}/end`, {}, json);
+	});
+
+	test("a body that is not the contract's shape rejects", async () => {
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { session: { ...session, status: "draft" } } });
+
+		await expect(getSession(session.id)).rejects.toThrow();
+	});
+
+	test("failures reject with the axios error", async () => {
+		const error = httpError(404, { error: "Session not found." });
+		mockedAxios.get.mockRejectedValueOnce(error);
+
+		await expect(getSession(session.id)).rejects.toBe(error);
+	});
+});

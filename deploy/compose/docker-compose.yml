@@ -49,8 +49,10 @@ services:
       context: ../..
       dockerfile: apps/web/Containerfile
     environment:
-      # The web server serves the SPA and reverse-proxies /api/* here.
-      API_UPSTREAM: http://api:3000
+      # The web server serves the SPA and reverse-proxies /api/* and
+      # /socket.io/* to every replica of `api`, with sticky balancing for
+      # Socket.IO's long-polling. Set API_UPSTREAM to a URL for one upstream
+      # instead. See apps/web/Caddyfile.
       # Space-separated addresses or CIDRs of proxies in front of this
       # container whose X-Forwarded-For it keeps. Empty trusts nobody, which
       # is right when browsers connect directly: they arrive from the Docker

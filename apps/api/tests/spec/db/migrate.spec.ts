@@ -268,6 +268,20 @@ describe.skipIf(!reachable)("migrations", () => {
 		expect(await count("sessions")).toBe(2);
 	});
 
+	it("rejects a second session of a collection while the first has not ended", async () => {
+		const { userId, collectionId, sessionId } = await addClassroom("a");
+		await expect(addSession(userId, collectionId, "CODEB")).rejects.toMatchObject({
+			code: UNIQUE_VIOLATION,
+			constraint: "sessions_collection_id_not_ended_unique",
+		});
+
+		await endSession(sessionId);
+		const next = await addSession(userId, collectionId, "CODEB");
+		await endSession(next);
+		await addSession(userId, collectionId, "CODEC");
+		expect(await count("sessions")).toBe(3);
+	});
+
 	it("refuses a join code that is not upper-case", async () => {
 		const { userId, collectionId } = await addClassroom("a");
 
@@ -290,8 +304,9 @@ describe.skipIf(!reachable)("migrations", () => {
 				constraint: "sessions_join_code_length",
 			});
 		}
-		await addSession(userId, collectionId, "ABCD");
-		await addSession(userId, collectionId, "ABCDEFGHIJKL");
+		// Each in a collection of its own: a collection has one session that has not ended.
+		await addSession(userId, await addCollection(userId), "ABCD");
+		await addSession(userId, await addCollection(userId), "ABCDEFGHIJKL");
 	});
 
 	it("bounds the length of emails, subjects, names and titles", async () => {
@@ -485,7 +500,10 @@ describe.skipIf(!reachable)("migrations", () => {
 		const a = await addClassroom("a");
 		const b = await addClassroom("b");
 
-		await expect(addSession(a.userId, b.collectionId, "CODEX")).rejects.toMatchObject({
+		// A collection of b's without a session, so the one-session-per-collection index cannot answer first.
+		const bsOther = await addCollection(b.userId, "Week 2");
+
+		await expect(addSession(a.userId, bsOther, "CODEX")).rejects.toMatchObject({
 			code: FOREIGN_KEY_VIOLATION,
 			constraint: "sessions_collection_id_owner_id_collections_fk",
 		});

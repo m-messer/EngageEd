@@ -16,7 +16,8 @@ type StoredCollection = { id: string; ownerId: string; title: string; createdAt:
  * Collections in a Map with the Postgres store's semantics: owner-scoped
  * matching, newest `updatedAt` first, renames that move `updatedAt` forward by
  * at least a millisecond, and a delete refused while `sessionsFor` holds the
- * collection's id (the foreign key from sessions). `now` is the test's clock.
+ * collection's id (it has a live session; ended sessions are deleted with it).
+ * `now` is the test's clock.
  */
 export function createMemoryCollectionStore(now: () => number = Date.now) {
 	const rows = new Map<string, StoredCollection>();
@@ -34,7 +35,7 @@ export function createMemoryCollectionStore(now: () => number = Date.now) {
 	const store: CollectionStore & {
 		/** Every row with its owner, for checking nothing changed. */
 		all(): (Collection & { ownerId: string })[];
-		/** Marks a collection as having a session, as a sessions row would. */
+		/** Marks a collection as having a live session, which refuses its delete. */
 		addSession(collectionId: string): void;
 		/** Moves a collection's `updatedAt` forward as `touchUpdatedAt` does (a change to its questions). */
 		touch(collectionId: string): void;

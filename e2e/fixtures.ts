@@ -5,6 +5,8 @@ import {
 	type CreateQuestionRequest,
 	type Question,
 	questionResponseSchema,
+	type Session,
+	sessionResponseSchema,
 } from "@engageed/shared";
 import { type APIRequestContext, test as base, type Browser, expect, type Page, type TestInfo } from "@playwright/test";
 import { ALICE, BOB, type Instructor } from "./env.js";
@@ -40,6 +42,8 @@ export interface SignedIn {
 	createQuestion(collectionId: string, question: CreateQuestionRequest): Promise<Question>;
 	/** Deletes a collection the test created some other way (through the UI) after the test. */
 	deleteAfterTest(collectionId: string): void;
+	/** Starts a session of one of this instructor's collections through the API (or returns its live one). */
+	startSession(collectionId: string): Promise<Session>;
 }
 
 /** The request body for a two-option MCQ with the first option correct. */
@@ -79,15 +83,40 @@ async function signedIn(
 		deleteAfterTest(collectionId) {
 			created.push(collectionId);
 		},
+		async startSession(collectionId) {
+			const response = await request.post(`/api/collections/${collectionId}/sessions`, { data: {} });
+			expect([200, 201], await response.text()).toContain(response.status());
+			return sessionResponseSchema.parse(await response.json()).session;
+		},
 	});
+
+	/**
+	 * Deletes a collection. A collection with a live session answers 409, so
+	 * end that session first: starting a session of a collection that has a
+	 * live one answers 200 with it (and creates nothing), which is how its id
+	 * is found. Ended sessions are deleted with the collection.
+	 */
+	async function deleteCollection(id: string): Promise<number> {
+		const first = (await request.delete(`/api/collections/${id}`, { data: {} })).status();
+		if (first !== 409) {
+			return first;
+		}
+		const live = await request.post(`/api/collections/${id}/sessions`, { data: {} });
+		if (live.status() === 200) {
+			const { session } = sessionResponseSchema.parse(await live.json());
+			await request.post(`/api/sessions/${session.id}/end`, { data: {} });
+		}
+		return (await request.delete(`/api/collections/${id}`, { data: {} })).status();
+	}
 
 	// Leave the shared database as we found it. A collection the test already
 	// deleted answers 404, which is fine. The API wants a JSON body on DELETE.
-	// Try every one before failing, so one bad answer leaks nothing else.
+	// A live session is ended first (see deleteCollection). Try every one
+	// before failing, so one bad answer leaks nothing else.
 	try {
 		const statuses: Record<string, number> = {};
 		for (const id of created) {
-			statuses[id] = (await request.delete(`/api/collections/${id}`, { data: {} })).status();
+			statuses[id] = await deleteCollection(id);
 		}
 		const failed = Object.entries(statuses).filter(([, status]) => status !== 204 && status !== 404);
 		expect(failed, "collections that could not be deleted").toEqual([]);

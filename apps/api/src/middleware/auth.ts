@@ -1,5 +1,5 @@
 import type { CookieOptions, NextFunction, Request, RequestHandler, Response } from "express";
-import type { AuthUser } from "@engageed/shared";
+import { type AuthUser, SESSION_SOCKET_ERRORS } from "@engageed/shared";
 import type { AuthService } from "../services/auth";
 import { ApiError } from "./errors";
 
@@ -79,7 +79,19 @@ function baseCookieOptions({ secure }: SessionCookieOptions): CookieOptions {
 
 /** The value of the cookie `name` in the request, if any. */
 export function readCookie(req: Request, name: string): string | undefined {
-	const header = req.headers.cookie;
+	return cookieFromHeader(req.headers.cookie, name);
+}
+
+/**
+ * The session id from a Cookie header, as `readSessionId` reads it from a
+ * request; for Socket.IO's handshake, which is not an Express request.
+ */
+export function sessionIdFromCookieHeader(header: string | undefined, options: SessionCookieOptions): string | undefined {
+	return cookieFromHeader(header, sessionCookieName(options)) || undefined;
+}
+
+/** The value of the cookie `name` in a Cookie header, if any. */
+function cookieFromHeader(header: string | undefined, name: string): string | undefined {
 	if (!header) {
 		return undefined;
 	}
@@ -113,7 +125,8 @@ export function clearSessionCookie(res: Response, options: SessionCookieOptions)
 	res.clearCookie(sessionCookieName(options), baseCookieOptions(options));
 }
 
-export const NOT_SIGNED_IN = "Not signed in.";
+/** The 401 sentence; live updates refuse with the same one. */
+export const NOT_SIGNED_IN = SESSION_SOCKET_ERRORS.notSignedIn;
 
 /**
  * Builds the middleware that signs a request in. It loads the session from

@@ -7,7 +7,7 @@
 		"serve": "node dist/index.js",
 		"test": "vitest run",
 		"type-check": "tsc --noEmit && tsc -p tsconfig.test.json",
-		"test:integration": "REQUIRE_TEST_SERVICES=1 vitest run tests/spec/db tests/spec/services tests/spec/routes tests/spec/acceptance",
+		"test:integration": "REQUIRE_TEST_SERVICES=1 vitest run tests/spec/db tests/spec/services tests/spec/routes tests/spec/acceptance tests/spec/realtime.live.spec.ts",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "ts-node src/migrate.ts"
 	},
@@ -16,11 +16,13 @@
 	"description": "",
 	"dependencies": {
 		"@engageed/shared": "*",
+		"@socket.io/redis-adapter": "^8.3.0",
 		"drizzle-orm": "^0.45.4",
 		"express": "^5.3.0",
 		"ioredis": "^6.0.0",
 		"openid-client": "^6.9.0",
 		"pg": "^8.23.1",
+		"socket.io": "^4.8.4",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
@@ -29,6 +31,7 @@
 		"@types/pg": "^8.23.1",
 		"@types/supertest": "^7.2.1",
 		"drizzle-kit": "^0.31.11",
+		"socket.io-client": "^4.8.4",
 		"supertest": "^7.3.2",
 		"ts-node": "^10.9.2",
 		"typescript": "^5.9.3",

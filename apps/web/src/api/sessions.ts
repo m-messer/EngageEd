@@ -1,0 +1,60 @@
+/**
+ * api/sessions.ts
+ *
+ * Live sessions of the instructor's collections. Like the other API modules,
+ * each call needs the session cookie, sends JSON (`{}` when there is nothing
+ * to say) and parses the response with the shared schemas. Failures reject
+ * with the axios error; use `errorStatus` and `errorMessage` from `./client`.
+ * Live updates come over Socket.IO instead: see `@/realtime/sessionSocket`.
+ */
+
+import { type Session, sessionResponseSchema, type SetCurrentQuestionRequest } from "@engageed/shared";
+import axios from "axios";
+import { JSON_READ, JSON_REQUEST } from "./client";
+import { collectionUrl } from "./collections";
+
+/** `/api/sessions/:sessionId`. */
+export function sessionUrl(sessionId: string): string {
+	return `/api/sessions/${encodeURIComponent(sessionId)}`;
+}
+
+/**
+ * `POST /api/collections/:collectionId/sessions`: the new session (201), or
+ * the collection's live one (200). 409 when the collection has no questions.
+ */
+export async function startSession(collectionId: string): Promise<Session> {
+	const response = await axios.post(`${collectionUrl(collectionId)}/sessions`, {}, JSON_REQUEST);
+	return sessionResponseSchema.parse(response.data).session;
+}
+
+/** `GET /api/sessions/:sessionId`. 404 for a session that does not exist or is not the instructor's. */
+export async function getSession(sessionId: string): Promise<Session> {
+	const response = await axios.get(sessionUrl(sessionId), JSON_READ);
+	return sessionResponseSchema.parse(response.data).session;
+}
+
+/**
+ * `PUT …/current-question`: opens the question (closing whichever was open),
+ * or closes the open one with null. 409 once the session has ended.
+ */
+export async function setCurrentQuestion(sessionId: string, questionId: string | null): Promise<Session> {
+	const body: SetCurrentQuestionRequest = { questionId };
+	const response = await axios.put(`${sessionUrl(sessionId)}/current-question`, body, JSON_REQUEST);
+	return sessionResponseSchema.parse(response.data).session;
+}
+
+/** `POST …/end`: ends the session and closes its open question. Ending it again changes nothing. */
+export async function endSession(sessionId: string): Promise<Session> {
+	const response = await axios.post(`${sessionUrl(sessionId)}/end`, {}, JSON_REQUEST);
+	return sessionResponseSchema.parse(response.data).session;
+}
+
+/**
+ * Whether a session or state stamped `updatedAt` is newer than one stamped
+ * `than` (null: nothing held yet). Every change moves `updatedAt` forward, so
+ * a client keeps the newest and drops anything older; an equal stamp is the
+ * same change again. Compared as instants: the strings need not sort.
+ */
+export function isNewer(updatedAt: string, than: string | null): boolean {
+	return than === null || Date.parse(updatedAt) > Date.parse(than);
+}

@@ -231,7 +231,7 @@ describe("AC3: an instructor cannot read, rename or delete another's collection,
 		expectJsonError(await read(t.app, theirs.id, owner.cookie), 404);
 	});
 
-	it("a collection with a session gives another instructor 404 on DELETE, never 409", async () => {
+	it("a collection with a live session gives another instructor 404 on DELETE, never 409", async () => {
 		const t = await twoInstructors();
 		const bobs = await created(t.app, t.bob.cookie, "Has a session");
 		t.collections.addSession(bobs.id);
@@ -561,7 +561,7 @@ describe("AC8: state-changing requests that are not application/json are rejecte
 	});
 });
 
-describe("AC9: a collection that has a session cannot be deleted", () => {
+describe("AC9: a collection that has a live session cannot be deleted", () => {
 	it("answers 409 { error }, and the collection stays readable, listed and renamable", async () => {
 		const { app, ada, collections } = await twoInstructors();
 		const mine = await created(app, ada.cookie, "In use");
