@@ -5,15 +5,23 @@ import { MOUNT_PATH, createApp } from "../../src/app";
 import { instructorHandler, PUBLIC_API_ROUTES } from "../../src/middleware/auth";
 import { createCollectionsRouter } from "../../src/routes/collections";
 import { createQuestionsRouter } from "../../src/routes/questions";
-import { createTestApp, signIn, TEST_COOKIE, unusedAuth } from "../support/auth";
+import { createMemoryRateLimiter, createTestApp, signIn, TEST_COOKIE, unusedAuth } from "../support/auth";
 import { unusedCollections } from "../support/collections";
+import { loadParticipantSeams, TEST_PARTICIPANT_TOKEN } from "../support/participants";
 import { unusedQuestions } from "../support/questions";
 
 /**
  * The /api routes anyone may call without signing in. Changing this list is a
  * security decision: it must match PUBLIC_API_ROUTES in middleware/auth.ts.
  */
-const ALLOWED_PUBLIC = ["GET /api/auth/login", "GET /api/auth/callback", "POST /api/auth/logout"];
+const ALLOWED_PUBLIC = [
+	"GET /api/auth/login",
+	"GET /api/auth/callback",
+	"POST /api/auth/logout",
+	// F7: students join a session and read who they are with a participant token, never a sign-in.
+	"POST /api/participants",
+	"GET /api/participants/me",
+];
 
 type Layer = {
 	name: string;
@@ -40,6 +48,9 @@ function thingsRouter() {
 	return router;
 }
 
+// Loaded dynamically so that, before it exists, the audit fails on the missing routes, not on an import.
+const participantSeams = await loadParticipantSeams();
+
 const app = createApp({
 	health: async () => ({ healthy: true, body: { status: "ok", checks: { postgres: "ok", redis: "ok" } } }),
 	auth: unusedAuth,
@@ -48,6 +59,16 @@ const app = createApp({
 		{ path: "/api/things", router: thingsRouter() },
 		{ path: "/api/collections", router: createCollectionsRouter({ collections: unusedCollections }) },
 		{ path: "/api/collections/:collectionId/questions", router: createQuestionsRouter({ questions: unusedQuestions }) },
+		{
+			path: "/api/participants",
+			router: participantSeams.createParticipantsRouter({
+				participants: {},
+				limiter: createMemoryRateLimiter(),
+				limits: { joinMaxPerIp: 1000, joinWindowSeconds: 300 },
+				participantToken: TEST_PARTICIPANT_TOKEN,
+				cookie: TEST_COOKIE,
+			}),
+		},
 	],
 	errors: { log: () => undefined },
 });
@@ -128,6 +149,8 @@ describe("the /api route audit", () => {
 				"GET /api/collections/:collectionId/questions/:questionId",
 				"PUT /api/collections/:collectionId/questions/:questionId",
 				"DELETE /api/collections/:collectionId/questions/:questionId",
+				"POST /api/participants/",
+				"GET /api/participants/me",
 			]),
 		);
 	});
@@ -159,6 +182,29 @@ describe("the /api route audit", () => {
 			await request(app).get(path).expect(401);
 		}
 		await request(app).head("/api/auth/login").expect(401);
+	});
+
+	it("matches the participant routes exactly too, so other spellings and methods need a session", async () => {
+		for (const path of ["/api/participants/", "/API/PARTICIPANTS", "/api/Participants"]) {
+			await request(app).post(path).send({}).expect(401);
+		}
+		for (const path of ["/api/participants/me/", "/API/PARTICIPANTS/ME", "/api/participants/Me"]) {
+			await request(app).get(path).expect(401);
+		}
+		await request(app).get("/api/participants").expect(401);
+		await request(app).post("/api/participants/me").send({}).expect(401);
+		await request(app).delete("/api/participants/me").send({}).expect(401);
+	});
+
+	it("lets the participant routes through the guard without a session", async () => {
+		// The router answers: a body that fails the contract is its 400, not the guard's 401.
+		const join = await request(app).post("/api/participants").send({});
+		expect(join.status, join.text).toBe(400);
+		expect(join.body.error).not.toBe("Not signed in.");
+		// A cookie that is not a token is refused, and cleared, by the router.
+		const me = await request(app).get("/api/participants/me").set("Cookie", "engageed_participant=garbage");
+		expect(me.status).toBe(401);
+		expect(String(me.headers["set-cookie"] ?? "")).toMatch(/engageed_participant=;/);
 	});
 
 	it("refuses to mount a router outside /api", () => {

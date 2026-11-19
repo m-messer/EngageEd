@@ -73,7 +73,8 @@ export function sessionCookieName({ secure }: SessionCookieOptions): string {
 	return secure ? SECURE_SESSION_COOKIE_NAME : SESSION_COOKIE_NAME;
 }
 
-function baseCookieOptions({ secure }: SessionCookieOptions): CookieOptions {
+/** httpOnly, SameSite=Lax, Path=/ and no Domain; Secure when asked. Shared by every cookie the API sets. */
+export function baseCookieOptions({ secure }: { secure: boolean }): CookieOptions {
 	return { httpOnly: true, sameSite: "lax", path: "/", secure };
 }
 
@@ -91,7 +92,7 @@ export function sessionIdFromCookieHeader(header: string | undefined, options: S
 }
 
 /** The value of the cookie `name` in a Cookie header, if any. */
-function cookieFromHeader(header: string | undefined, name: string): string | undefined {
+export function cookieFromHeader(header: string | undefined, name: string): string | undefined {
 	if (!header) {
 		return undefined;
 	}
@@ -163,6 +164,9 @@ export const PUBLIC_API_ROUTES: readonly string[] = [
 	"GET /api/auth/login",
 	"GET /api/auth/callback",
 	"POST /api/auth/logout",
+	// Students join and read who they are with a participant token (ADR-008), never a sign-in.
+	"POST /api/participants",
+	"GET /api/participants/me",
 ];
 
 /**

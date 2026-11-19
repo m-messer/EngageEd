@@ -8,6 +8,9 @@ const booleanFlag = z
 
 const positiveInt = z.coerce.number().int().min(1);
 
+/** PARTICIPANT_TOKEN_SECRET's default: for the compose stack and tests only, refused with COOKIE_SECURE. */
+export const DEV_PARTICIPANT_TOKEN_SECRET = "dev-only-participant-token-secret-not-for-production";
+
 /**
  * Express's `trust proxy` setting: "false" (the default) ignores
  * X-Forwarded-For, a number trusts that many proxy hops in front of the API,
@@ -42,6 +45,14 @@ const envSchema = z.object({
 	// one campus NAT address.
 	SIGN_IN_MAX_PER_IP: positiveInt.default(300),
 	SIGN_IN_WINDOW_SECONDS: positiveInt.default(15 * 60),
+	// Students' participant tokens (ADR-008). Every replica must share the
+	// secret; the default is refused with COOKIE_SECURE (see loadConfig).
+	PARTICIPANT_TOKEN_SECRET: z.string().min(32).default(DEV_PARTICIPANT_TOKEN_SECRET),
+	PARTICIPANT_TOKEN_TTL_SECONDS: positiveInt.default(12 * 60 * 60),
+	// Joins allowed per client IP in each window. Loose, because a lecture
+	// theatre shares one campus NAT address.
+	JOIN_MAX_PER_IP: positiveInt.default(1000),
+	JOIN_WINDOW_SECONDS: positiveInt.default(5 * 60),
 	// OpenID Connect. The defaults are the compose stack's Keycloak realm as
 	// seen from the host; docker-compose.yml sets OIDC_DISCOVERY_URL to reach
 	// it by its service name instead. See deploy/compose/.env.example.
@@ -65,6 +76,9 @@ export type RateLimitConfig = {
 	/** Sign-in starts (`GET /api/auth/login`) allowed per client IP in one window. */
 	signInMaxPerIp: number;
 	signInWindowSeconds: number;
+	/** Joins (`POST /api/participants`) allowed per client IP in one window. */
+	joinMaxPerIp: number;
+	joinWindowSeconds: number;
 };
 
 export type OidcConfig = {
@@ -130,6 +144,8 @@ export type Config = {
 	/** Absolute lifetime of a session from sign-in, however active it is. */
 	sessionMaxAgeSeconds: number;
 	rateLimits: RateLimitConfig;
+	/** Signs students' participant tokens (ADR-008). */
+	participantToken: { secret: string; ttlSeconds: number };
 	oidc: OidcConfig;
 };
 
@@ -149,6 +165,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 	if (transport.invalid.length > 0) {
 		throw new Error(`Invalid environment variables: ${transport.invalid.join(", ")} (plain HTTP not allowed)`);
 	}
+	if (data.COOKIE_SECURE && data.PARTICIPANT_TOKEN_SECRET === DEV_PARTICIPANT_TOKEN_SECRET) {
+		throw new Error("Invalid environment variables: PARTICIPANT_TOKEN_SECRET (the dev default is refused with COOKIE_SECURE)");
+	}
 	return {
 		port: data.PORT,
 		databaseUrl: data.DATABASE_URL,
@@ -160,6 +179,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		rateLimits: {
 			signInMaxPerIp: data.SIGN_IN_MAX_PER_IP,
 			signInWindowSeconds: data.SIGN_IN_WINDOW_SECONDS,
+			joinMaxPerIp: data.JOIN_MAX_PER_IP,
+			joinWindowSeconds: data.JOIN_WINDOW_SECONDS,
+		},
+		participantToken: {
+			secret: data.PARTICIPANT_TOKEN_SECRET,
+			ttlSeconds: data.PARTICIPANT_TOKEN_TTL_SECONDS,
 		},
 		oidc: {
 			issuer: data.OIDC_ISSUER,
