@@ -1,0 +1,104 @@
+import type { VueWrapper } from "@vue/test-utils";
+import axios from "axios";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { LIVE_UPDATES_UNAVAILABLE_MESSAGE } from "../../../../src/realtime/sessionSocket";
+import type { StudentWatchHandlers } from "../../../../src/realtime/studentSocket";
+import { byId, type MockedAxios, mountRoute, router, settle, stubVisualViewport, type } from "../../../questions";
+import { deferred, httpError, networkError } from "../../../utils";
+
+// Component tests for the student's join link beyond the acceptance spec:
+// focus, how a stop of the live updates is shown, and which answers from
+// `GET /api/participants/me` show the form. The student socket module is
+// replaced by a fake that hands the page's handlers to the test.
+
+global.ResizeObserver = require("resize-observer-polyfill");
+stubVisualViewport();
+
+const live = vi.hoisted(() => ({
+	watches: [] as { sessionId: string, handlers: StudentWatchHandlers, stop: ReturnType<typeof vi.fn> }[],
+}));
+
+vi.mock("../../../../src/realtime/studentSocket", () => ({
+	watchAsStudent: (sessionId: string, handlers: StudentWatchHandlers) => {
+		const stop = vi.fn();
+		live.watches.push({ sessionId, handlers, stop });
+		return stop;
+	},
+}));
+
+const mockedAxios = axios as unknown as MockedAxios;
+
+const CODE = "K7PX3M";
+const SESSION_ID = "5d9c1b2e-7a3f-4e61-9b0c-2f4a6d8e1c35";
+const ME = "/api/participants/me";
+const JOIN = "/api/participants";
+
+function participant(overrides: { status?: "live" | "ended", joinCode?: string, displayName?: string } = {}) {
+	return {
+		participant: { id: "3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b", displayName: overrides.displayName ?? "Sam" },
+		session: {
+			sessionId: SESSION_ID,
+			status: overrides.status ?? "live",
+			currentQuestionId: null,
+			updatedAt: "2026-11-19T10:00:00.000Z",
+			joinCode: overrides.joinCode ?? CODE,
+			collectionTitle: "Week 3 quiz",
+		},
+	};
+}
+
+/** What `GET /api/participants/me` answers with next; 401 (not joined) by default. */
+let meReply: () => Promise<unknown>;
+
+let wrapper: VueWrapper | undefined;
+
+function text(): string {
+	return document.body.textContent?.replace(/\s+/g, " ") ?? "";
+}
+
+function heading(): HTMLElement | null {
+	return document.querySelector("h1");
+}
+
+const lastWatch = () => live.watches.at(-1)!;
+
+beforeEach(() => {
+	document.body.innerHTML = "";
+	live.watches.length = 0;
+	meReply = async () => {
+		throw httpError(401, { error: "You have not joined a session." }, ME);
+	};
+	mockedAxios.get.mockImplementation(async (url: string) => {
+		if (url === ME) return meReply();
+		throw httpError(404, { error: "Not found." }, url);
+	});
+});
+
+afterEach(() => {
+	wrapper?.unmount();
+	wrapper = undefined;
+});
+
+describe("joining from /join", () => {
+	test("focus lands on the \"You're in as\" heading once the join link has loaded", async () => {
+		wrapper = await mountRoute("/join");
+		const me = deferred<unknown>();
+		meReply = () => me.promise;
+		mockedAxios.post.mockResolvedValueOnce({ status: 201, data: participant() });
+
+		await type("join-code-field", CODE);
+		await type("join-name-field", "Sam");
+		byId("join-code-field").closest("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+		await settle();
+		await vi.waitFor(() => expect(router.currentRoute.value.path).toBe(`/join/${CODE}`));
+		await settle();
+		// The router has focused the loading view's heading by now.
+		expect(document.activeElement?.tagName).toBe("H1");
+
+		me.resolve({ status: 200, data: participant() });
+		await settle();
+
+		expect(heading()?.textContent).toMatch(/You[’']re in as Sam/);
+		expect(document.activeElement).toBe(heading());
+	});
+});

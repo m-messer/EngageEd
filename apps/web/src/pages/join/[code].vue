@@ -31,6 +31,8 @@ const code = computed(() => {
 const loading = ref(true);
 const joined = ref<ParticipantSessionResponse | null>(null);
 const liveUpdatesError = ref("");
+/** The join view's heading, which the router focuses while `me` loads. */
+const joinHeading = ref<HTMLElement | null>(null);
 
 let latestLoad = 0;
 let stopWatching: (() => void) | null = null;
@@ -69,7 +71,15 @@ async function load() {
   try {
     const participant = await fetchParticipant();
     if (thisLoad !== latestLoad) return;
-    if (participant?.session.joinCode === code.value) show(participant);
+    if (participant?.session.joinCode === code.value) {
+      // The heading the router focused is about to go: put focus on the one that replaces it.
+      const hadFocus = joinHeading.value !== null && document.activeElement === joinHeading.value;
+      show(participant);
+      if (hadFocus) {
+        await nextTick();
+        if (thisLoad === latestLoad) focusPageHeading();
+      }
+    }
   } catch {
     // Who this browser is could not be read: offer the form, and joining says what is wrong.
   } finally {
@@ -102,7 +112,7 @@ onBeforeUnmount(() => {
       :live-updates-error="liveUpdatesError"
     />
     <template v-else>
-      <h1 class="text-h4 mb-2">Join a session</h1>
+      <h1 ref="joinHeading" class="text-h4 mb-2">Join a session</h1>
       <div v-if="loading" id="join-loading" role="status">
         <p class="d-sr-only">Loading…</p>
         <v-progress-linear indeterminate aria-hidden="true"></v-progress-linear>
