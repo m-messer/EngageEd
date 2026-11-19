@@ -36,7 +36,7 @@ function mountForm(props: { code?: string } = {}) {
 }
 
 /** The text of what the field's aria-describedby points at. */
-function described(input: HTMLElement) {
+function described(input: Element) {
 	return (input.getAttribute("aria-describedby") ?? "").split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
 }
 
@@ -51,8 +51,8 @@ describe("JoinForm without a code", () => {
 	test("has a labelled join code field and name field, and a Join button", () => {
 		const wrapper = mountForm();
 
-		expect(wrapper.get("#join-code-field").element.labels?.[0]?.textContent).toMatch(/join code/i);
-		expect(wrapper.get("#join-name-field").element.labels?.[0]?.textContent).toMatch(/name/i);
+		expect(wrapper.get<HTMLInputElement>("#join-code-field").element.labels?.[0]?.textContent).toMatch(/join code/i);
+		expect(wrapper.get<HTMLInputElement>("#join-name-field").element.labels?.[0]?.textContent).toMatch(/name/i);
 		expect(wrapper.get("button[type=submit]").text()).toMatch(/^Join\b/);
 		wrapper.unmount();
 	});
