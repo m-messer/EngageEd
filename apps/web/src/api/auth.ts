@@ -16,6 +16,7 @@ import {
 } from "@engageed/shared";
 import axios from "axios";
 import { type ErrorLike, errorStatus, JSON_REQUEST } from "./client";
+import { PARTICIPANTS_URL } from "./participants";
 
 // Re-exported so existing imports keep working; the definitions live in ./client.
 export { CONNECTION_ERROR_MESSAGE, errorMessage, errorStatus } from "./client";
@@ -62,15 +63,20 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
 /** Calls whose 401 means "not signed in", not "session ended". */
 const SESSION_CHECK_EXEMPT: readonly string[] = Object.values(AUTH_ENDPOINTS);
 
+/** The student calls too: their 401 means "not joined", and says nothing about an instructor's sign-in. */
+function isSessionCheckExempt(url: string): boolean {
+	return SESSION_CHECK_EXEMPT.includes(url) || url === PARTICIPANTS_URL || url.startsWith(`${PARTICIPANTS_URL}/`);
+}
+
 /**
  * Builds the rejected-response handler that reports a 401 from any API call
- * other than the auth endpoints themselves. It always re-rejects, so callers
+ * other than the auth and participant endpoints. It always re-rejects, so callers
  * still see the error.
  */
 export function createUnauthorizedHandler(onUnauthorized: () => void) {
 	return (error: unknown) => {
 		const url = (error as ErrorLike | null | undefined)?.config?.url ?? "";
-		if (errorStatus(error) === 401 && !SESSION_CHECK_EXEMPT.includes(url)) {
+		if (errorStatus(error) === 401 && !isSessionCheckExempt(url)) {
 			onUnauthorized();
 		}
 		return Promise.reject(error);

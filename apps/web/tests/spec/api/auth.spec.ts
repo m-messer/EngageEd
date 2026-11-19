@@ -125,6 +125,16 @@ describe("createUnauthorizedHandler", () => {
 		expect(onUnauthorized).not.toHaveBeenCalled();
 	});
 
+	test("ignores 401s from the participant endpoints: a student is not signed in, and an instructor stays signed in", async () => {
+		const onUnauthorized = vi.fn();
+		const handler = createUnauthorizedHandler(onUnauthorized);
+
+		for (const url of ["/api/participants", "/api/participants/me"]) {
+			await expect(handler(httpError(401, { error: "x" }, url))).rejects.toBeTruthy();
+		}
+		expect(onUnauthorized).not.toHaveBeenCalled();
+	});
+
 	test("ignores other statuses and network errors", async () => {
 		const onUnauthorized = vi.fn();
 		const handler = createUnauthorizedHandler(onUnauthorized);
