@@ -310,11 +310,11 @@ const promptRules = [questionPromptRule];
 
 <template>
   <InstructorLayout>
-    <router-link id="editor-back" :to="backPath" class="back-link d-inline-flex align-center mb-4 text-body-1">
+    <router-link id="editor-back" :to="backPath" class="text-inherit text-break d-inline-flex align-center mb-4 text-body-1">
       <v-icon icon="mdi-arrow-left" size="small" class="me-1" aria-hidden="true"></v-icon>{{ backLabel }}
     </router-link>
 
-    <h1 id="question-editor-title" tabindex="-1" class="editor-title text-h4 mb-4">{{ heading }}</h1>
+    <h1 id="question-editor-title" tabindex="-1" class="text-h4 text-break mb-4">{{ heading }}</h1>
 
     <div v-if="loading" id="question-editor-loading" role="status">
       <p class="d-sr-only">Loading the question…</p>
@@ -370,7 +370,7 @@ const promptRules = [questionPromptRule];
       <v-alert v-if="formError" id="question-form-error" type="error" tabindex="-1" class="mt-4">{{ formError }}</v-alert>
       <v-alert v-if="serverError" id="question-server-error" type="error" class="mt-4">{{ serverError }}</v-alert>
 
-      <div class="editor-actions d-flex flex-wrap justify-end ga-2 mt-6">
+      <div class="d-flex flex-wrap justify-end ga-2 mt-6">
         <v-btn id="question-cancel" variant="text" :disabled="saving" @click="cancel">Cancel</v-btn>
         <v-btn id="question-save" type="submit" color="primary" variant="flat" :loading="saving">
           {{ isEditing ? "Save changes" : "Add question" }}
@@ -380,7 +380,7 @@ const promptRules = [questionPromptRule];
 
     <v-dialog v-model="confirmOpen" max-width="480" aria-labelledby="question-discard-heading">
       <v-card>
-        <v-card-title id="question-discard-heading" tag="h2" class="text-h6 text-wrap">Discard your changes?</v-card-title>
+        <v-card-title id="question-discard-heading" tag="h2" class="text-h6 text-wrap text-break">Discard your changes?</v-card-title>
         <v-card-text>You have changed this question and not saved it. If you leave now, your changes will be lost.</v-card-text>
         <v-card-actions class="flex-wrap justify-end">
           <v-btn id="question-discard-cancel" @click="answer(false)">Keep editing</v-btn>
@@ -390,22 +390,3 @@ const promptRules = [questionPromptRule];
     </v-dialog>
   </InstructorLayout>
 </template>
-
-<style scoped>
-.editor-title,
-.back-link,
-.v-card-title {
-  overflow-wrap: anywhere;
-}
-
-.editor-title:focus-visible,
-.back-link:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-
-.back-link {
-  color: inherit;
-  min-height: 24px;
-}
-</style>
