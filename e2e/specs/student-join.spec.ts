@@ -1,9 +1,9 @@
 import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, joinPath } from "@engageed/shared";
-import type { Browser, BrowserContext, Page } from "@playwright/test";
+import type { Browser, BrowserContext, Locator, Page } from "@playwright/test";
 import { expect, expectAccessible, mcq, test, uniqueTitle } from "../fixtures.js";
 
-// F7 "student join" end to end (web criteria 12-15 and 17; the QR code of
-// criterion 16 is in join-qr.spec.ts): students on phones, in
+// F7 "student join" end to end (web criteria 12-17): an instructor's live
+// session page shows a QR code and the join link; students on phones, in
 // browser contexts of their own with no sign-in, join through /join with the
 // code or straight through the link, keep their identity across a reload,
 // and see the session end live. A bad code shows the API's error.
@@ -31,6 +31,39 @@ async function expectPhoneReady(page: Page, what: string) {
 	await expectAccessible(page);
 }
 
+/**
+ * The lightest and darkest relative luminance in a screenshot of the element,
+ * and the luminance of its top-left pixel, decoded in the page.
+ */
+async function luminance(page: Page, element: Locator): Promise<{ min: number; max: number; corner: number }> {
+	const png = (await element.screenshot()).toString("base64");
+	// A string, as the other specs pass to evaluate: this workspace has no DOM types.
+	return page.evaluate<{ min: number; max: number; corner: number }>(`(async () => {
+		const image = new Image();
+		image.src = "data:image/png;base64,${png}";
+		await image.decode();
+		const canvas = document.createElement("canvas");
+		canvas.width = image.naturalWidth;
+		canvas.height = image.naturalHeight;
+		const context = canvas.getContext("2d");
+		context.drawImage(image, 0, 0);
+		const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+		const channel = (value) => {
+			const c = value / 255;
+			return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+		};
+		const at = (i) => 0.2126 * channel(pixels[i]) + 0.7152 * channel(pixels[i + 1]) + 0.0722 * channel(pixels[i + 2]);
+		let min = 1;
+		let max = 0;
+		for (let i = 0; i < pixels.length; i += 4) {
+			const l = at(i);
+			if (l < min) min = l;
+			if (l > max) max = l;
+		}
+		return { min, max, corner: at(0) };
+	})()`);
+}
+
 test("students join a live session by code and by link, keep their name on reload, and see it end", async ({
 	alice,
 	browser,
@@ -43,10 +76,13 @@ test("students join a live session by code and by link, keep their name on reloa
 	expect(session.joinCode).toMatch(JOIN_CODE);
 	const link = joinPath(session.joinCode);
 
-	// The instructor's page shows the join code.
+	// The instructor's page: the join code, a QR code for the link and the link as text.
 	await page.goto(`/sessions/${session.id}`);
 	await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
 	await expect(page.getByText(session.joinCode, { exact: true })).toBeVisible();
+	const absoluteJoinUrl = new URL(link, page.url()).href;
+	await expect(page.getByRole("img", { name: /QR code.*join|join.*QR code/i })).toBeVisible();
+	await expect(page.getByText(absoluteJoinUrl)).toBeVisible();
 	await expectAccessible(page);
 
 	const first = await phone(browser);
@@ -104,6 +140,8 @@ test("students join a live session by code and by link, keep their name on reloa
 		await page.getByRole("button", { name: "End session" }).click();
 		await page.getByRole("dialog").getByRole("button", { name: "End session" }).click();
 		await expect(page.getByText("This session has ended.")).toBeVisible();
+		await expect(page.getByRole("img", { name: /QR code/i })).toHaveCount(0);
+		await expect(page.getByText(absoluteJoinUrl)).toHaveCount(0);
 
 		for (const phonePage of [student, other]) {
 			const ended = phonePage.getByText(/has ended/i).first();
@@ -133,10 +171,21 @@ test("students join a live session by code and by link, keep their name on reloa
 	}
 });
 
-test("in a dark colour scheme the join pages pass axe", async ({ alice, browser }, testInfo) => {
+test("in a dark colour scheme the join pages pass axe and the QR code stays dark on light", async ({ alice, browser }, testInfo) => {
 	const collection = await alice.createCollection(uniqueTitle(testInfo, "Join dark"));
 	await alice.createQuestion(collection.id, mcq("Which planet is largest?", ["Jupiter", "Mars"]));
 	const session = await alice.startSession(collection.id);
+
+	for (const scheme of ["light", "dark"] as const) {
+		await alice.page.emulateMedia({ colorScheme: scheme });
+		await alice.page.goto(`/sessions/${session.id}`);
+		const qr = alice.page.getByRole("img", { name: /QR code/i });
+		await expect(qr).toBeVisible();
+		const { min, max, corner } = await luminance(alice.page, qr);
+		expect(corner, `${scheme}: the quiet zone is light`).toBeGreaterThan(0.8);
+		expect(max, `${scheme}: light modules`).toBeGreaterThan(0.8);
+		expect(min, `${scheme}: dark modules`).toBeLessThan(0.05);
+	}
 
 	const context = await phone(browser, "dark");
 	try {

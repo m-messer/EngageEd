@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { mcqQuestion, week3 } from "../../questionFixtures";
 import { deferred, httpError, instructor } from "../../utils";
 
-// Acceptance tests for F7 "student join" (web, criteria 12-15 and 17; 16 is the QR slice's), written from
+// Acceptance tests for F7 "student join" (web, criteria 12-17), written from
 // the acceptance criteria and packages/shared/src/participants.ts before any
 // implementation. Each test boots the whole app (App.vue, the real router
 // with its guard, the real pages) on fresh modules. Only the two network
@@ -802,6 +802,31 @@ describe("criterion 15: a bad or ended code", () => {
 		expect(shown).not.toBeNull();
 		expect(inLiveRegion(shown, ["alert", "status"])).toBe(true);
 		expect(field(NAME_FIELD).value).toBe("Sam");
+	});
+});
+
+describe("criterion 16: the instructor's session page shows a QR code", () => {
+	const sessionPath = `/sessions/${SESSION_ID}`;
+
+	test("while live: a QR code image named for the join link, and the absolute link as visible text", async () => {
+		await boot(sessionPath, { signedIn: true });
+
+		const url = `${window.location.origin}/join/${CODE}`;
+		const images = [...document.querySelectorAll<HTMLElement>("img, [role=img]")].filter((el) => !isHidden(el));
+		const qr = images.find((el) => /QR/i.test(accessibleName(el)) && /join/i.test(accessibleName(el)));
+		expect(qr, `a QR code image named for the join link; have: ${images.map((el) => JSON.stringify(accessibleName(el))).join(", ")}`).toBeDefined();
+		if (qr instanceof HTMLImageElement) expect(qr.getAttribute("src")).toBeTruthy();
+		expect(mainText()).toContain(url);
+		expect(mainText()).toContain(CODE);
+	});
+
+	test("once ended: no QR code and no join link", async () => {
+		await boot(sessionPath, { signedIn: true, sessions: [liveSession({ status: "ended", updatedAt: later(STARTED) })] });
+
+		expect(mainText()).toContain("This session has ended.");
+		const images = [...document.querySelectorAll<HTMLElement>("img, [role=img]")].filter((el) => !isHidden(el));
+		expect(images.filter((el) => /QR/i.test(accessibleName(el)))).toEqual([]);
+		expect(mainText()).not.toContain(`/join/${CODE}`);
 	});
 });
 
