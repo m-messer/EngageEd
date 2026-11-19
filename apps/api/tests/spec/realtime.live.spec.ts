@@ -12,6 +12,7 @@ import {
 	type SessionState,
 	watchSessionAckSchema,
 } from "@engageed/shared";
+import type { Realtime as SourceRealtime } from "../../src/realtime";
 import { createPostgres, type Postgres } from "../../src/services/postgres";
 import { createFakeOidc } from "../support/auth";
 import { signIn, type SignedInInstructor } from "../support/collections";
@@ -605,6 +606,26 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 			const next = both.nextState();
 			const opened = changed(await setCurrent(single, session.id, ada, q1.id));
 			expectExactState(await next, { sessionId: session.id, status: "live", currentQuestionId: q1.id, updatedAt: opened.updatedAt });
+		});
+
+		it("a message to the instructor room reaches the instructor on the other replica and no student, through Valkey", async () => {
+			const ada = await signIn(left.app, oidc, "Ada");
+			const { session } = await liveSession(left, ada);
+			const sam = await join(left, session.joinCode);
+			const instructor = await watching(left, ada);
+			const studentOnLeft = await student(left, sam.cookie);
+			const studentOnRight = await student(right, sam.cookie);
+			expect((await instructor.watch(session.id)).ok).toBe(true);
+			expect((await studentOnLeft.studentWatch()).ok).toBe(true);
+			expect((await studentOnRight.studentWatch()).ok).toBe(true);
+
+			const forInstructors = { sessionId: session.id, status: "live", currentQuestionId: null, updatedAt: "2026-11-19T21:00:00.000Z" } as const;
+			const next = instructor.nextState();
+			(right.realtime as unknown as SourceRealtime).toInstructors(session.id, "session:state", forInstructors);
+			expect(await next).toEqual(forInstructors);
+			await quietPeriod();
+			expect(studentOnLeft.states).toEqual([]);
+			expect(studentOnRight.states).toEqual([]);
 		});
 	});
 });
