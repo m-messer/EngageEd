@@ -478,3 +478,71 @@ describe("student:watch", () => {
 		expect(logged.join("\n")).not.toContain(cookie.split("=")[1]);
 	});
 });
+
+describe("the instructor room", () => {
+	const PARTICIPANT_TOKEN = { secret: "handlers-instructor-room-token-secret-01234", ttlSeconds: 3600 };
+	const sessionId = randomUUID();
+	const claims = { participantId: randomUUID(), sessionId };
+	const participants: ParticipantStore = {
+		join: () => Promise.reject(new Error("not used")),
+		current: async () => ({
+			participant: { id: claims.participantId, displayName: "Sam" },
+			session: { ...liveState(sessionId), joinCode: "ABC234", collectionTitle: "Week 7" },
+		}),
+	};
+	const PARTICIPANT_COOKIE = `engageed_participant=${signParticipantToken(claims, PARTICIPANT_TOKEN)}`;
+	/** What a test sends to the instructor room: told apart from session:state pushes by its updatedAt. */
+	const FOR_INSTRUCTORS = liveState(sessionId, "2026-11-17T21:00:00.000Z");
+
+	const serveWithStudents = (options: Partial<RealtimeOptions> = {}) =>
+		serve({ participants, participantToken: PARTICIPANT_TOKEN, ...options });
+
+	/** Sends FOR_INSTRUCTORS, then a shared session:state, and resolves once the latter arrives at `w`. */
+	async function sendBoth(server: Awaited<ReturnType<typeof serve>>, w: Watcher) {
+		const next = w.nextState();
+		server.realtime.toInstructors(sessionId.toUpperCase(), "session:state", FOR_INSTRUCTORS);
+		server.realtime.sessionChanged(liveState(sessionId, "2026-11-17T21:00:01.000Z"));
+		await next;
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		return w.states.map((state) => state.updatedAt);
+	}
+
+	it("is joined by an instructor's session:watch, which hears toInstructors", async () => {
+		const server = await serveWithStudents();
+		const w = await watching(server);
+		expect((await w.watch(sessionId)).ok).toBe(true);
+
+		expect(await sendBoth(server, w)).toEqual(["2026-11-17T21:00:00.000Z", "2026-11-17T21:00:01.000Z"]);
+	});
+
+	it("is never joined by student:watch, even on a socket that also holds the instructor's cookie", async () => {
+		const server = await serveWithStudents();
+		for (const cookie of [PARTICIPANT_COOKIE, `${COOKIE}; ${PARTICIPANT_COOKIE}`]) {
+			const w = await watching(server, cookie);
+			expect((await w.studentWatch()).ok, cookie).toBe(true);
+			w.states.splice(0);
+
+			expect(await sendBoth(server, w), cookie).toEqual(["2026-11-17T21:00:01.000Z"]);
+		}
+	});
+
+	it("is joined by session:watch on a socket that also holds a participant cookie", async () => {
+		const server = await serveWithStudents();
+		const w = await watching(server, `${COOKIE}; ${PARTICIPANT_COOKIE}`);
+		expect((await w.studentWatch()).ok).toBe(true);
+		expect((await w.watch(sessionId)).ok).toBe(true);
+
+		expect(await sendBoth(server, w)).toEqual(["2026-11-17T21:00:00.000Z", "2026-11-17T21:00:01.000Z"]);
+	});
+
+	it("is left again, with the shared room, when the session is gone by the second read", async () => {
+		const reads: (SessionState | undefined)[] = [liveState(sessionId), undefined];
+		const server = await serveWithStudents({ sessions: storeAnswering(async () => reads.shift()) });
+		const w = await watching(server);
+		expect((await w.watch(sessionId)).ok).toBe(false);
+
+		server.realtime.toInstructors(sessionId, "session:state", FOR_INSTRUCTORS);
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(w.states).toEqual([]);
+	});
+});
