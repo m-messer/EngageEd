@@ -1,0 +1,33 @@
+/**
+ * src/styles/main.scss
+ *
+ * The few global rules Vuetify has no utility class for. Style with Vuetify's
+ * components and utility classes first; a rule goes here only when more than
+ * one component needs it.
+ */
+
+// Vuetify draws no outline on a focused link, and a heading that focus is
+// moved to (tabindex="-1", after navigation or a delete) has none either.
+// currentColor keeps the ring at the text's contrast in both themes. Buttons
+// rendered as links (.v-btn) keep Vuetify's own focus overlay.
+a:not(.v-btn):focus-visible,
+:is(h1, h2, h3, h4, h5, h6)[tabindex="-1"]:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+// A native list without bullets or indent. Vuetify has no list-style utility,
+// and v-list would change the roles that assistive technology and the tests
+// rely on. Add role="list" too: Safari drops list semantics without bullets.
+.list-unstyled {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+// A link in running text that takes the surrounding text colour rather than
+// the browser's blue, which fails contrast on the dark theme. Vuetify has no
+// colour-inherit utility.
+.text-inherit {
+  color: inherit;
+}
