@@ -379,7 +379,7 @@ describe("student:watch", () => {
 
 	describe("is limited per socket, so a flood cannot hammer Postgres", () => {
 		/** A store that counts `current` calls and holds each until `release`. */
-		function countingParticipants(claims: ParticipantClaims, hold = false) {
+		function countingParticipants(claims: ParticipantClaims & { participantId: ReturnType<typeof randomUUID> }, hold = false) {
 			const calls = { count: 0 };
 			let release: () => void = () => undefined;
 			const held = new Promise<void>((resolve) => {
