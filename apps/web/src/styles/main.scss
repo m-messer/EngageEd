@@ -8,11 +8,35 @@
 
 // Vuetify draws no outline on a focused link, and a heading that focus is
 // moved to (tabindex="-1", after navigation or a delete) has none either.
-// currentColor keeps the ring at the text's contrast in both themes. Buttons
-// rendered as links (.v-btn) keep Vuetify's own focus overlay.
-a:not(.v-btn):focus-visible,
+// Nor does a button: .v-btn sets outline: none and shows only a faint overlay,
+// drawing an outline under forced colours alone. currentColor keeps the ring
+// at the text's contrast in both themes, which holds for a text, outlined or
+// tonal button too: its label sits on the same background as the ring.
+a:focus-visible,
+.v-btn:focus-visible,
 :is(h1, h2, h3, h4, h5, h6)[tabindex="-1"]:focus-visible {
   outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+// A filled button's currentColor is its label colour (on-primary, on-error:
+// white in the light theme, black in the dark one), and the offset ring sits
+// on the page or dialog behind it, where that colour vanishes. on-surface
+// contrasts with the page and dialog in both themes. Only filled variants:
+// an outlined button on the primary toolbar keeps currentColor, which
+// contrasts there where on-surface would not in the dark theme.
+.v-btn--variant-flat:focus-visible,
+.v-btn--variant-elevated:focus-visible {
+  outline-color: rgb(var(--v-theme-on-surface));
+}
+
+// An alert that focus is moved to (tabindex="-1", so a screen reader reads the
+// error out) shows only the browser's faint ring. :focus, not :focus-visible:
+// focus arrives by script, and Chrome does not count that as keyboard focus
+// after a click. Not currentColor: on an error alert that is on-error, white
+// in the light theme, against the page behind the ring.
+.v-alert[tabindex="-1"]:focus {
+  outline: 2px solid rgb(var(--v-theme-on-surface));
   outline-offset: 2px;
 }
 
