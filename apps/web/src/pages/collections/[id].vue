@@ -103,11 +103,11 @@ const heading = computed(() => {
 
 <template>
   <InstructorLayout>
-    <router-link id="back-home" :to="INSTRUCTOR_HOME_PATH" class="back-link d-inline-flex align-center mb-4 text-body-1">
+    <router-link id="back-home" :to="INSTRUCTOR_HOME_PATH" class="text-inherit d-inline-flex align-center mb-4 text-body-1">
       <v-icon icon="mdi-arrow-left" size="small" class="me-1" aria-hidden="true"></v-icon>Back to your collections
     </router-link>
 
-    <h1 id="collection-title" tabindex="-1" class="collection-title text-h4 mb-4">{{ heading }}</h1>
+    <h1 id="collection-title" tabindex="-1" class="text-h4 text-break mb-4">{{ heading }}</h1>
 
     <div v-if="loading" id="collection-loading" role="status">
       <p class="d-sr-only">Loading the collection…</p>
@@ -151,24 +151,3 @@ const heading = computed(() => {
     </template>
   </InstructorLayout>
 </template>
-
-<style scoped>
-.collection-title {
-  overflow-wrap: anywhere;
-}
-
-.collection-title:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-
-.back-link {
-  color: inherit;
-  min-height: 24px;
-}
-
-.back-link:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-</style>
