@@ -395,6 +395,9 @@ async function reload(path: string, server: Server) {
 	wrapper?.unmount();
 	wrapper = undefined;
 	document.body.innerHTML = "";
+	// A real reload starts with no requests made; the mocked axios survives
+	// vi.resetModules() with its call history, so forget the posts before it.
+	((await import("axios")).default as unknown as Axios).post.mockClear();
 	return boot(path, server);
 }
 
