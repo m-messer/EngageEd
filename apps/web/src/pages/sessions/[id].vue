@@ -21,7 +21,8 @@ import InstructorLayout from "@/components/InstructorLayout.vue";
 import {type LiveUpdatesStop, watchSession} from "@/realtime/sessionSocket";
 import {setPageTitle} from "@/router/navigation";
 import {collectionPath} from "@/router/questionPaths";
-import {DEFAULT_RETURN_TO as INSTRUCTOR_HOME_PATH, type Question, type Session, type SessionState} from "@engageed/shared";
+import {DEFAULT_RETURN_TO as INSTRUCTOR_HOME_PATH, joinPath, type Question, type Session, type SessionState} from "@engageed/shared";
+import QRCode from "qrcode";
 import {computed, nextTick, onBeforeUnmount, ref, watch} from "vue";
 import {useRoute} from "vue-router";
 
@@ -178,6 +179,22 @@ onBeforeUnmount(() => {
 });
 
 const isLive = computed(() => session.value?.status === "live");
+
+/** The absolute join link students open, while live. */
+const joinUrl = computed(() => (session.value && isLive.value ? `${window.location.origin}${joinPath(session.value.joinCode)}` : ""));
+/** The join link's QR code as an SVG data URL. Its quiet zone and light modules are white, so it reads in both themes. */
+const qrSrc = ref("");
+
+watch(joinUrl, async (url) => {
+  qrSrc.value = "";
+  if (!url) return;
+  try {
+    const svg = await QRCode.toString(url, { type: "svg", margin: 4 });
+    if (joinUrl.value === url) qrSrc.value = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  } catch {
+    // No QR code: the join code and the link still show.
+  }
+}, { immediate: true });
 
 // Once ended there is nothing more to hear.
 watch(isLive, (live, wasLive) => {
@@ -346,6 +363,13 @@ async function confirmEnd() {
           <dd id="join-code" class="join-code font-weight-bold">{{ session.joinCode }}</dd>
         </div>
       </dl>
+
+      <div v-if="isLive" class="d-flex flex-wrap align-center ga-4 mb-4">
+        <img v-if="qrSrc" id="join-qr" :src="qrSrc" alt="QR code for the join link" width="200" height="200">
+        <p class="text-body-1 text-break flex-1-1">
+          Students scan the code or open <span id="join-url" class="font-weight-bold">{{ joinUrl }}</span>
+        </p>
+      </div>
 
       <div id="session-announcements" role="status" aria-live="polite" aria-atomic="true">
         <p v-if="!isLive" id="session-ended" class="text-body-1 mb-4">This session has ended.</p>
