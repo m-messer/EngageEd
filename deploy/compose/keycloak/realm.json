@@ -29,6 +29,7 @@
 	],
 	"users": [
 		{
+			"id": "3f820aea-ca40-45b9-ab11-38646c5ccb55",
 			"username": "alice",
 			"email": "alice@example.org",
 			"emailVerified": true,
@@ -38,6 +39,7 @@
 			"credentials": [{ "type": "password", "value": "alice-dev-only", "temporary": false }]
 		},
 		{
+			"id": "980dd704-0caa-4692-b8a5-223798462075",
 			"username": "bob",
 			"email": "bob@example.org",
 			"emailVerified": true,
