@@ -2,13 +2,15 @@ import { randomUUID } from "node:crypto";
 import express, { type Express } from "express";
 import request from "supertest";
 import { afterEach, describe, expect, it } from "vitest";
-import type { SessionState } from "@engageed/shared";
+import type { ParticipantSessionResponse, SessionState } from "@engageed/shared";
 import { createRealtime, type Realtime, type RealtimeOptions } from "../../src/realtime";
 import { NOT_SIGNED_IN } from "../../src/middleware/auth";
 import { createAuthService, type AuthService } from "../../src/services/auth";
 import { describeErrorForLog } from "../../src/middleware/errors";
 import { DependencyUnavailableError } from "../../src/services/errors";
 import type { LiveSessionStore } from "../../src/services/live-sessions";
+import { signParticipantToken, type ParticipantClaims } from "../../src/services/participant-tokens";
+import type { ParticipantStore } from "../../src/services/participants";
 import {
 	createFakeOidc,
 	createMemoryRateLimiter,
@@ -269,5 +271,73 @@ describe("session:watch reads the state again after joining", () => {
 		server.realtime.sessionChanged(liveState(sessionId, "2026-11-17T20:00:05.000Z"));
 		await new Promise((resolve) => setTimeout(resolve, 200));
 		expect(w.states).toEqual([]);
+	});
+});
+
+describe("student:watch", () => {
+	const PARTICIPANT_TOKEN = { secret: "handlers-participant-token-secret-0123456789", ttlSeconds: 3600 };
+	const NOT_JOINED = "You have not joined this session.";
+
+	function joined(sessionId: string, participantId = randomUUID()): ParticipantSessionResponse {
+		return {
+			participant: { id: participantId, displayName: "Sam" },
+			session: { ...liveState(sessionId), joinCode: "ABC234", collectionTitle: "Week 7" },
+		};
+	}
+
+	/** A participant store whose `current` is `current`. */
+	function participantsAnswering(current: ParticipantStore["current"]): ParticipantStore {
+		return { join: () => Promise.reject(new Error("not used")), current };
+	}
+
+	function participantCookie(claims: ParticipantClaims, now?: number) {
+		return `engageed_participant=${signParticipantToken(claims, PARTICIPANT_TOKEN, now)}`;
+	}
+
+	it("reads the participant again after joining, and is told nothing when they are gone by then", async () => {
+		const claims = { participantId: randomUUID(), sessionId: randomUUID() };
+		const reads = [joined(claims.sessionId, claims.participantId), undefined];
+		const server = await serve({
+			participants: participantsAnswering(async () => reads.shift()),
+			participantToken: PARTICIPANT_TOKEN,
+		});
+		const w = await watching(server, participantCookie(claims));
+
+		expect(await w.studentWatch()).toEqual({ ok: false, error: NOT_JOINED });
+		expect(reads).toEqual([]);
+		server.realtime.sessionChanged(liveState(claims.sessionId, "2026-11-17T20:00:05.000Z"));
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(w.states).toEqual([]);
+	});
+
+	it("checks the token's expiry again, so a socket that outlives its token cannot watch", async () => {
+		const claims = { participantId: randomUUID(), sessionId: randomUUID() };
+		// Valid for at least one more second, and expired within about two.
+		const issued = Math.floor(Date.now() / 1000) - PARTICIPANT_TOKEN.ttlSeconds + 2;
+		const server = await serve({
+			participants: participantsAnswering(async () => joined(claims.sessionId, claims.participantId)),
+			participantToken: PARTICIPANT_TOKEN,
+		});
+		const w = await watching(server, participantCookie(claims, issued));
+
+		await new Promise((resolve) => setTimeout(resolve, 2100));
+		expect(await w.studentWatch()).toEqual({ ok: false, error: NOT_JOINED });
+	});
+
+	it("acks a generic sentence and logs the error scrubbed, never the token", async () => {
+		const error = Object.assign(new Error("Failed query: select secret"), { params: ["sam"] });
+		const logged: string[] = [];
+		const claims = { participantId: randomUUID(), sessionId: randomUUID() };
+		const cookie = participantCookie(claims);
+		const server = await serve({
+			participants: participantsAnswering(() => Promise.reject(error)),
+			participantToken: PARTICIPANT_TOKEN,
+			log: (message) => logged.push(message),
+		});
+		const w = await watching(server, cookie);
+
+		expect(await w.studentWatch()).toEqual({ ok: false, error: SOMETHING_WENT_WRONG });
+		expect(logged).toEqual([`socket.io student:watch: ${describeErrorForLog(error)}`]);
+		expect(logged.join("\n")).not.toContain(cookie.split("=")[1]);
 	});
 });

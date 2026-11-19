@@ -92,7 +92,7 @@ export function sessionIdFromCookieHeader(header: string | undefined, options: S
 }
 
 /** The value of the cookie `name` in a Cookie header, if any. */
-function cookieFromHeader(header: string | undefined, name: string): string | undefined {
+export function cookieFromHeader(header: string | undefined, name: string): string | undefined {
 	if (!header) {
 		return undefined;
 	}
