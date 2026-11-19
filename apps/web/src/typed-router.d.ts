@@ -23,6 +23,8 @@ declare module 'vue-router/auto-routes' {
     '/collections/[id].questions.[questionId]': RouteRecordInfo<'/collections/[id].questions.[questionId]', '/collections/:id/questions/:questionId', { id: ParamValue<true>, questionId: ParamValue<true> }, { id: ParamValue<false>, questionId: ParamValue<false> }>,
     '/collections/[id].questions.new': RouteRecordInfo<'/collections/[id].questions.new', '/collections/:id/questions/new', { id: ParamValue<true> }, { id: ParamValue<false> }>,
     '/EducatorHome': RouteRecordInfo<'/EducatorHome', '/EducatorHome', Record<never, never>, Record<never, never>>,
+    '/join/': RouteRecordInfo<'/join/', '/join', Record<never, never>, Record<never, never>>,
+    '/join/[code]': RouteRecordInfo<'/join/[code]', '/join/:code', { code: ParamValue<true> }, { code: ParamValue<false> }>,
     '/sessions/[id]': RouteRecordInfo<'/sessions/[id]', '/sessions/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
   }
 }

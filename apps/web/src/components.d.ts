@@ -18,5 +18,7 @@ declare module 'vue' {
     QuestionList: typeof import('./components/questions/QuestionList.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    StudentLayout: typeof import('./components/StudentLayout.vue')['default']
+    StudentWaiting: typeof import('./components/StudentWaiting.vue')['default']
   }
 }
