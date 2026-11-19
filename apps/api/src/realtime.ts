@@ -66,6 +66,14 @@ export const SERVICE_UNAVAILABLE = SESSION_SOCKET_ERRORS.serviceUnavailable;
 /** For anything else that should not have failed. */
 export const SOMETHING_WENT_WRONG = SESSION_SOCKET_ERRORS.unexpected;
 const VALKEY_CLOSE_TIMEOUT_MS = 1000;
+/**
+ * Each socket may send this many `student:watch` in a row, then one more per
+ * interval: a token bucket, so a holder of an anonymous participant token
+ * cannot loop the event into Postgres. A burst rather than a bare interval,
+ * so a client's quick re-watch is still answered.
+ */
+export const STUDENT_WATCH_BURST = 5;
+export const STUDENT_WATCH_INTERVAL_MS = 1000;
 
 /**
  * Who a socket is: a signed-in instructor (`instructorId`, `authRoom`), a
@@ -278,6 +286,25 @@ export function createRealtime({
 				.catch((error: unknown) => ack({ ok: false, error: failure("session:watch", error) }));
 		}) as SessionClientToServerEvents["session:watch"]);
 
+		// Per socket, so a reconnect starts with fresh limits.
+		let studentWatchInFlight = false;
+		let studentWatchTokens = STUDENT_WATCH_BURST;
+		let studentWatchRefilledAt = Date.now();
+		/** Takes a watch from the bucket, unless one is in flight or the bucket is empty. */
+		function studentWatchAllowed(): boolean {
+			const now = Date.now();
+			const refills = Math.floor((now - studentWatchRefilledAt) / STUDENT_WATCH_INTERVAL_MS);
+			if (refills > 0) {
+				studentWatchTokens = Math.min(STUDENT_WATCH_BURST, studentWatchTokens + refills);
+				studentWatchRefilledAt += refills * STUDENT_WATCH_INTERVAL_MS;
+			}
+			if (studentWatchInFlight || studentWatchTokens < 1) {
+				return false;
+			}
+			studentWatchTokens -= 1;
+			return true;
+		}
+
 		// No payload: the token names the session, whatever arrives.
 		socket.on("student:watch", ((...args: unknown[]) => {
 			const last = args[args.length - 1];
@@ -289,11 +316,21 @@ export function createRealtime({
 				ack({ ok: false, error: NOT_JOINED });
 				return;
 			}
+			// Answered as an outage, which the client retries with backoff.
+			if (!studentWatchAllowed()) {
+				ack({ ok: false, error: SERVICE_UNAVAILABLE });
+				return;
+			}
+			studentWatchInFlight = true;
 			const sessionId = claims.sessionId.toLowerCase();
 			joinAndRead(
 				async () => (await participants.current(claims))?.session,
 				{ join: () => socket.join(room(sessionId)), leave: () => socket.leave(room(sessionId)) },
 			)
+				// Before the ack, so a client that watches again on it is not turned away.
+				.finally(() => {
+					studentWatchInFlight = false;
+				})
 				.then((session) => {
 					if (!session) {
 						ack({ ok: false, error: NOT_JOINED });
