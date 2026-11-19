@@ -167,6 +167,9 @@ export function seamProblems(): string[] {
 	return Object.entries(seamLoadErrors).map(([where, why]) => `${where}: ${why}`);
 }
 
+/** How long a test socket waits to connect, for an ack or for a push. */
+const SOCKET_WAIT_MS = 4000;
+
 export const JOIN_CODE_PATTERN = new RegExp(`^[${JOIN_CODE_ALPHABET}]{${JOIN_CODE_LENGTH}}$`);
 
 /** A random join code in the contract's alphabet, for seeding rows. */
@@ -339,7 +342,7 @@ export function client(url: string, options: ConnectOptions = {}): SessionSocket
 }
 
 /** Connects; resolves "connected" or the connect_error's message. */
-export function connectResult(socket: SessionSocket, ms = 4000): Promise<{ connected: true } | { connected: false; error: string }> {
+export function connectResult(socket: SessionSocket, ms = SOCKET_WAIT_MS): Promise<{ connected: true } | { connected: false; error: string }> {
 	return new Promise((resolve) => {
 		const timer = setTimeout(() => {
 			cleanup();
@@ -381,7 +384,7 @@ export async function watcher(url: string, options: ConnectOptions = {}): Promis
 	return {
 		socket,
 		states,
-		nextState(ms = 4000) {
+		nextState(ms = SOCKET_WAIT_MS) {
 			return new Promise((resolve, reject) => {
 				const timer = setTimeout(() => {
 					const index = waiting.indexOf(done);
@@ -395,10 +398,10 @@ export async function watcher(url: string, options: ConnectOptions = {}): Promis
 				waiting.push(done);
 			});
 		},
-		watch(sessionId, ms = 4000) {
+		watch(sessionId, ms = SOCKET_WAIT_MS) {
 			return socket.timeout(ms).emitWithAck("session:watch", { sessionId } as never) as Promise<WatchSessionAck>;
 		},
-		studentWatch(ms = 4000) {
+		studentWatch(ms = SOCKET_WAIT_MS) {
 			return socket.timeout(ms).emitWithAck("student:watch") as Promise<WatchSessionAck>;
 		},
 		close: () => {
