@@ -53,7 +53,7 @@ const responses = computed(() => {
     </div>
 
     <template v-else-if="results">
-      <p id="question-results-count" class="text-h6 mb-3">{{ responses }}</p>
+      <p id="question-results-count" class="text-h6 mb-3">{{ responses }}</p><span class="d-sr-only">.</span>
       <component
         :is="definition.results"
         v-if="definition"
