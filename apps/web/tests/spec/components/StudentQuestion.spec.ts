@@ -28,8 +28,12 @@ const question: Question = {
 
 let wrapper: VueWrapper | undefined;
 
-async function mountQuestion(openQuestionId: string | null = question.id) {
-	wrapper = mount(StudentQuestion, { props: { openQuestionId, title: "Week 3 quiz" }, global: { plugins: [vuetify] }, attachTo: document.body });
+async function mountQuestion(openQuestionId: string | null = question.id, focusPrompt = false) {
+	wrapper = mount(StudentQuestion, {
+		props: { openQuestionId, title: "Week 3 quiz", name: "Sam", focusPrompt },
+		global: { plugins: [vuetify] },
+		attachTo: document.body,
+	});
 	await settle();
 	return wrapper;
 }
@@ -56,6 +60,39 @@ afterEach(() => {
 });
 
 describe("StudentQuestion", () => {
+	test("says who the student is in as, above the prompt, which stays the only h1", async () => {
+		await mountQuestion();
+
+		const identity = [...document.querySelectorAll("p")].find((p) => /You[’']re in as Sam/.test(p.textContent ?? ""));
+		expect(identity).toBeDefined();
+		expect(document.querySelectorAll("h1")).toHaveLength(1);
+		expect(identity!.compareDocumentPosition(document.querySelector("h1")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	});
+
+	test("with focusPrompt, focuses the prompt once the question has loaded", async () => {
+		await mountQuestion(question.id, true);
+
+		expect(document.activeElement).toBe(document.querySelector("h1"));
+	});
+
+	test("without focusPrompt, leaves focus where it is", async () => {
+		await mountQuestion();
+
+		expect(document.activeElement).toBe(document.body);
+	});
+
+	test("focusPrompt focuses only the first question, not one opened later", async () => {
+		await mountQuestion(question.id, true);
+		radio(0).focus();
+		const next: Question = { ...question, id: uuid(2), prompt: "Next?" };
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: next, answer: null } });
+		await wrapper!.setProps({ openQuestionId: next.id });
+		await settle();
+
+		expect(document.querySelector("h1")?.textContent).toBe("Next?");
+		expect(document.activeElement).not.toBe(document.querySelector("h1"));
+	});
+
 	test("says it is loading the question until it arrives", async () => {
 		const pending = deferred<unknown>();
 		mockedAxios.get.mockReturnValueOnce(pending.promise);
