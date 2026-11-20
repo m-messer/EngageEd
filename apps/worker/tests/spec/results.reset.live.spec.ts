@@ -210,6 +210,13 @@ describe.skipIf(!reachable)("the results worker after the counters were reset", 
 		await answer(cookies[0], 0);
 		await answer(cookies[1], 1);
 		await eventually(() => redis.get(doneKey), (done) => done === "2", "done did not reach 2");
+		// The first job's tally may cover both answers while the second job still
+		// waits; let it finish, or it could see the reset first and push version 0.
+		await eventually(
+			async () => Object.values(await jobs.getJobCounts("waiting", "delayed", "active", "prioritized")),
+			(counts) => counts.every((count) => count === 0),
+			"the queue did not drain",
+		);
 
 		// The counters go back: seq is lost while done survives.
 		await redis.del(seqKey);
