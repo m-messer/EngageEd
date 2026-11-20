@@ -770,6 +770,101 @@ describe("AC11: accessibility", () => {
 	});
 });
 
+describe("F8 AC11: students can choose more than one option", () => {
+	const ALLOW_MULTIPLE = "Students can choose more than one option";
+
+	/** The editor's labelled switch for `allowMultiple`, found by its accessible name. */
+	function allowMultipleSwitch(): HTMLInputElement {
+		const found = fields().find((el) => accessibleName(el) === ALLOW_MULTIPLE);
+		if (!found) throw new Error(`no field named "${ALLOW_MULTIPLE}"; have: ${fields().map((el) => JSON.stringify(accessibleName(el))).join(", ")}`);
+		return found as HTMLInputElement;
+	}
+
+	async function fillNew(prompt: string) {
+		await type(field(/^question$/i), prompt);
+		await type(optionTexts()[0], "A");
+		await type(optionTexts()[1], "B");
+	}
+
+	test("a new question has the switch, off, as a labelled control in the tab order", async () => {
+		await boot(newPath);
+		await editorReady();
+
+		const toggle = allowMultipleSwitch();
+		expect(toggle.type).toBe("checkbox");
+		expect(toggle.checked).toBe(false);
+		expect(toggle.disabled).toBe(false);
+		expect(toggle.tabIndex).toBeGreaterThanOrEqual(0);
+	});
+
+	test("left off, the new question is sent with allowMultiple false", async () => {
+		const { axios } = await boot(newPath);
+		await editorReady();
+		await fillNew("One answer");
+		axios.post.mockResolvedValueOnce({ status: 201, data: { question: mcqQuestion(4, { prompt: "One answer" }) } });
+
+		await submit();
+
+		expect(axios.post).toHaveBeenCalledTimes(1);
+		expect(axios.post.mock.calls[0][1].content.allowMultiple).toBe(false);
+	});
+
+	test("switched on, the new question is sent with allowMultiple true", async () => {
+		const { axios } = await boot(newPath);
+		await editorReady();
+		await fillNew("Select all");
+		allowMultipleSwitch().click();
+		await settle();
+		expect(allowMultipleSwitch().checked).toBe(true);
+		const created = mcqQuestion(4, { prompt: "Select all", content: { allowMultiple: true, options: mcqQuestion(4).content.options } });
+		axios.post.mockResolvedValueOnce({ status: 201, data: { question: created } });
+
+		await submit();
+
+		expect(axios.post).toHaveBeenCalledTimes(1);
+		const [url, body] = axios.post.mock.calls[0];
+		expect(url).toBe(QUESTIONS);
+		expect(body).toEqual({
+			type: "mcq",
+			prompt: "Select all",
+			content: { allowMultiple: true, options: [{ text: "A", correct: false }, { text: "B", correct: false }] },
+		});
+	});
+
+	test("an existing single-choice question loads with the switch off, and switching it on PUTs allowMultiple true", async () => {
+		const { axios } = await boot(editPath(q2.id));
+		await editorReady();
+		expect(allowMultipleSwitch().checked).toBe(false);
+
+		allowMultipleSwitch().click();
+		await settle();
+		axios.put.mockResolvedValueOnce({ status: 200, data: { question: { ...q2, content: { ...q2.content, allowMultiple: true } } } });
+		await submit();
+
+		expect(axios.put).toHaveBeenCalledTimes(1);
+		const [url, body] = axios.put.mock.calls[0];
+		expect(url).toBe(questionUrl(q2.id));
+		expect(body.content.allowMultiple).toBe(true);
+		expect(body.content.options).toEqual(q2.content.options.map(({ id, text, correct }) => ({ id, text, correct })));
+	});
+
+	test("a stored select-all-that-apply question loads with the switch on, and switching it off PUTs allowMultiple false", async () => {
+		const multi = mcqQuestion(4, { prompt: "Which are even?", content: { allowMultiple: true, options: mcqQuestion(4).content.options } });
+		extra = [multi];
+		const { axios } = await boot(editPath(multi.id), { questions: [q1, q2, q3, multi] });
+		await editorReady();
+		expect(allowMultipleSwitch().checked).toBe(true);
+
+		allowMultipleSwitch().click();
+		await settle();
+		axios.put.mockResolvedValueOnce({ status: 200, data: { question: mcqQuestion(4, { prompt: "Which are even?" }) } });
+		await submit();
+
+		expect(axios.put).toHaveBeenCalledTimes(1);
+		expect(axios.put.mock.calls[0][1].content.allowMultiple).toBe(false);
+	});
+});
+
 describe("AC11: a signed-out visitor to a question page is sent to sign in and comes back afterwards", () => {
 	async function signInAndReturn(state: Server, expectedReturnTo: string) {
 		const link = document.querySelector<HTMLAnchorElement>("a[href^='/api/auth/login']");
