@@ -98,6 +98,9 @@ services:
       PARTICIPANT_TOKEN_TTL_SECONDS: ${PARTICIPANT_TOKEN_TTL_SECONDS:-}
       JOIN_MAX_PER_IP: ${JOIN_MAX_PER_IP:-}
       JOIN_WINDOW_SECONDS: ${JOIN_WINDOW_SECONDS:-}
+      RESPONSE_MAX_PER_PARTICIPANT: ${RESPONSE_MAX_PER_PARTICIPANT:-}
+      RESPONSE_WINDOW_SECONDS: ${RESPONSE_WINDOW_SECONDS:-}
+      RESULTS_BATCH_MS: ${RESULTS_BATCH_MS:-}
       # Single sign-on. The defaults use the dev `idp` service below (profile
       # dev-idp): browsers reach it at localhost:IDP_PORT, which is also the
       # issuer in its tokens, while the API fetches its metadata over the
@@ -157,13 +160,17 @@ services:
     build:
       context: ../..
       dockerfile: apps/worker/Containerfile
-    # Valkey only for now; add DATABASE_URL and a postgres dependency with
-    # the first job that needs the database.
     environment:
-      REDIS_URL: redis://valkey:6379
+      <<: *backend-environment
+      # The worker refuses an empty value, so the default is repeated here.
+      RESULTS_CONCURRENCY: ${RESULTS_CONCURRENCY:-4}
     depends_on:
+      postgres:
+        condition: service_healthy
       valkey:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   postgres:

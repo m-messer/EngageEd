@@ -9,14 +9,21 @@
 		"build": "tsc",
 		"serve": "node dist/index.js",
 		"test": "vitest run",
+		"test:integration": "REQUIRE_TEST_SERVICES=1 vitest run tests/spec/results.live.spec.ts",
 		"type-check": "tsc --noEmit && tsc -p tsconfig.test.json"
 	},
 	"dependencies": {
+		"@engageed/shared": "*",
+		"@socket.io/redis-emitter": "^5.1.0",
+		"bullmq": "^6.7.8",
 		"ioredis": "^6.0.0",
+		"pg": "^8.23.1",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
 		"@types/node": "^22.20.5",
+		"@types/pg": "^8.23.1",
+		"socket.io-client": "^4.8.4",
 		"ts-node": "^10.9.2",
 		"typescript": "^5.9.3",
 		"vitest": "^5.1.0"

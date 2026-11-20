@@ -1,10 +1,15 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import type { ParticipantSessionResponse } from "@engageed/shared";
+import { type Answer, type ParticipantSessionResponse, QUESTION_CLOSED, TOO_MANY_RESPONSES } from "@engageed/shared";
+import { AnswerError } from "../../../src/question-types";
 import { createParticipantsRouter } from "../../../src/routes/participants";
+import { DependencyUnavailableError } from "../../../src/services/errors";
 import { signParticipantToken, type ParticipantClaims } from "../../../src/services/participant-tokens";
 import type { ParticipantStore } from "../../../src/services/participants";
+import type { RateLimiter } from "../../../src/services/rate-limit";
+import { ParticipantNotFoundError, QuestionClosedError, type ResponseStore } from "../../../src/services/responses";
+import type { ResultsQueue } from "../../../src/services/results-queue";
 import { createMemoryRateLimiter, createTestApp } from "../../support/auth";
 
 // What the acceptance tests do not show about the participant routes without
@@ -43,13 +48,62 @@ function fakeStore() {
 	return { store, calls };
 }
 
-function app(options: { store?: ParticipantStore; joinMaxPerIp?: number } = {}) {
+/** Records each answer; `failWith` makes `submit` throw it instead. */
+function fakeResponses() {
+	const submitted: { claims: ParticipantClaims; questionId: string; answer: Answer }[] = [];
+	const state = { failWith: undefined as Error | undefined };
+	const responses: ResponseStore = {
+		async current() {
+			return { question: null, answer: null };
+		},
+		async submit(claims, questionId, answer) {
+			if (state.failWith) throw state.failWith;
+			submitted.push({ claims, questionId, answer });
+			return { answer, updatedAt: "2026-11-20T20:00:00.000Z" };
+		},
+		question: async () => undefined,
+		answers: async () => [],
+	};
+	return { responses, submitted, state };
+}
+
+/** Records each notify; `failing` makes it reject as an outage would. */
+function fakeResultsQueue() {
+	const notified: [string, string][] = [];
+	const state = { failing: false };
+	const resultsQueue: ResultsQueue = {
+		async notify(session, question) {
+			if (state.failing) throw new DependencyUnavailableError("valkey");
+			notified.push([session, question]);
+		},
+		version: async () => 0,
+	};
+	return { resultsQueue, notified, state };
+}
+
+function app(
+	options: {
+		store?: ParticipantStore;
+		joinMaxPerIp?: number;
+		responses?: ResponseStore;
+		resultsQueue?: ResultsQueue;
+		limiter?: RateLimiter;
+		responseMaxPerParticipant?: number;
+	} = {},
+) {
 	const router = createParticipantsRouter({
 		participants: options.store ?? fakeStore().store,
-		limiter: createMemoryRateLimiter(),
-		limits: { joinMaxPerIp: options.joinMaxPerIp ?? 100, joinWindowSeconds: 60 },
+		limiter: options.limiter ?? createMemoryRateLimiter(),
+		limits: {
+			joinMaxPerIp: options.joinMaxPerIp ?? 100,
+			joinWindowSeconds: 60,
+			responseMaxPerParticipant: options.responseMaxPerParticipant ?? 100,
+			responseWindowSeconds: 60,
+		},
 		participantToken: TOKEN,
 		cookie: { secure: false },
+		responses: options.responses ?? fakeResponses().responses,
+		resultsQueue: options.resultsQueue ?? fakeResultsQueue().resultsQueue,
 	});
 	return createTestApp({ routers: [{ path: "/api/participants", router }] }).app;
 }
@@ -133,5 +187,111 @@ describe("GET /api/participants/me", () => {
 
 		expect(res.status).toBe(401);
 		expect(String(res.headers["set-cookie"])).toMatch(/^engageed_participant=;/);
+	});
+});
+
+describe("GET /api/participants/me/question", () => {
+	it("answers 200 with the store's view for the token's claims, with Cache-Control: no-store", async () => {
+		const res = await request(app()).get("/api/participants/me/question").set("Cookie", validCookie());
+
+		expect(res.status).toBe(200);
+		expect(res.body).toEqual({ question: null, answer: null });
+		expect(res.headers["cache-control"]).toBe("no-store");
+	});
+
+	it("answers 401 and clears the cookie when the store no longer has the participant", async () => {
+		const { responses } = fakeResponses();
+		responses.current = async () => undefined;
+
+		const res = await request(app({ responses })).get("/api/participants/me/question").set("Cookie", validCookie());
+
+		expect(res.status).toBe(401);
+		expect(String(res.headers["set-cookie"])).toMatch(/^engageed_participant=;/);
+	});
+});
+
+describe("PUT /api/participants/me/response", () => {
+	const questionId = randomUUID();
+	const optionId = randomUUID();
+	const sent = { questionId: questionId.toUpperCase(), answer: { type: "mcq", optionIds: [optionId.toUpperCase()] } };
+	const put = (test: ReturnType<typeof app>, body: object = sent, cookie = validCookie()) =>
+		request(test).put("/api/participants/me/response").set("Cookie", cookie).send(body);
+
+	it("stores the parsed answer for the token's claims, then tells the results queue, and answers 200 with what was stored", async () => {
+		const { responses, submitted } = fakeResponses();
+		const { resultsQueue, notified } = fakeResultsQueue();
+
+		const res = await put(app({ responses, resultsQueue }));
+
+		expect(res.status, res.text).toBe(200);
+		expect(res.body).toEqual({ answer: { type: "mcq", optionIds: [optionId] }, updatedAt: "2026-11-20T20:00:00.000Z" });
+		expect(submitted).toEqual([{ claims: { participantId, sessionId }, questionId, answer: { type: "mcq", optionIds: [optionId] } }]);
+		expect(notified).toEqual([[sessionId, questionId]]);
+		expect(res.headers["cache-control"]).toBe("no-store");
+	});
+
+	it("answers 401 before parsing the body when there is no token that verifies", async () => {
+		const { responses, submitted } = fakeResponses();
+
+		const missing = await request(app({ responses })).put("/api/participants/me/response").send({});
+		const bad = await put(app({ responses }), {}, "engageed_participant=v1.forged.token");
+
+		expect(missing.status).toBe(401);
+		expect(bad.status).toBe(401);
+		expect(String(bad.headers["set-cookie"])).toMatch(/^engageed_participant=;/);
+		expect(submitted).toEqual([]);
+	});
+
+	it("answers 400 to a body that is not an answer without counting it against the limit", async () => {
+		const limiter = createMemoryRateLimiter();
+		const test = app({ limiter, responseMaxPerParticipant: 1 });
+
+		expect((await put(test, { questionId })).status).toBe(400);
+		expect((await put(test)).status).toBe(200);
+	});
+
+	it("answers 429 TOO_MANY_RESPONSES with Retry-After past the participant's limit, storing and queueing nothing", async () => {
+		const { responses, submitted } = fakeResponses();
+		const { resultsQueue, notified } = fakeResultsQueue();
+		const test = app({ responses, resultsQueue, responseMaxPerParticipant: 1 });
+
+		await put(test).expect(200);
+		const refused = await put(test);
+
+		expect(refused.status).toBe(429);
+		expect(refused.body).toEqual({ error: TOO_MANY_RESPONSES });
+		expect(Number(refused.headers["retry-after"])).toBeGreaterThanOrEqual(1);
+		expect(submitted).toHaveLength(1);
+		expect(notified).toHaveLength(1);
+	});
+
+	it("maps the store's refusals: closed 409, an answer that does not fit 400 with its message, a gone participant 401", async () => {
+		const { responses, state } = fakeResponses();
+		const { resultsQueue, notified } = fakeResultsQueue();
+		const test = app({ responses, resultsQueue });
+
+		state.failWith = new QuestionClosedError();
+		const closed = await put(test);
+		state.failWith = new AnswerError("You can choose only one option.");
+		const unfit = await put(test);
+		state.failWith = new ParticipantNotFoundError();
+		const gone = await put(test);
+
+		expect([closed.status, closed.body]).toEqual([409, { error: QUESTION_CLOSED }]);
+		expect([unfit.status, unfit.body]).toEqual([400, { error: "You can choose only one option." }]);
+		expect(gone.status).toBe(401);
+		expect(String(gone.headers["set-cookie"])).toMatch(/^engageed_participant=;/);
+		expect(notified).toEqual([]);
+	});
+
+	it("answers 503 when the results queue is down, after the answer was stored", async () => {
+		const { responses, submitted } = fakeResponses();
+		const { resultsQueue, state } = fakeResultsQueue();
+		state.failing = true;
+
+		const res = await put(app({ responses, resultsQueue }));
+
+		expect(res.status).toBe(503);
+		expect(submitted).toHaveLength(1);
 	});
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { startWorker, type WorkerConnection } from "../../src/worker";
+import { type ResultsConsumerFactory, startWorker, type WorkerConnection, type WorkerResults } from "../../src/worker";
 
 function fakeConnection(ping: () => Promise<unknown> = async () => "PONG") {
 	return {
@@ -72,5 +72,76 @@ describe("startWorker", () => {
 		await Promise.all([worker.stop(), worker.stop()]);
 
 		expect(connection.quit).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("startWorker with results", () => {
+	function fakes(consumerReady: () => Promise<unknown> = async () => undefined) {
+		const order: string[] = [];
+		const connection = fakeConnection();
+		connection.quit.mockImplementation(async () => {
+			order.push("connection.quit");
+			return "OK";
+		});
+		const pool = { end: vi.fn(async () => void order.push("pool.end")) };
+		const redis = { quit: vi.fn(async () => void order.push("redis.quit")), disconnect: vi.fn() };
+		const consumer = {
+			waitUntilReady: vi.fn(consumerReady),
+			close: vi.fn(async () => void order.push("consumer.close")),
+		};
+		const createConsumer = vi.fn((_options: { concurrency: number; process: (data: unknown) => Promise<void> }) => consumer);
+		const start = () =>
+			startWorker({
+				connection,
+				log: vi.fn(),
+				results: { pool, redis, concurrency: 3 } as unknown as WorkerResults,
+				createConsumer: createConsumer as unknown as ResultsConsumerFactory,
+			});
+		return { order, connection, pool, redis, consumer, createConsumer, start };
+	}
+
+	it("starts the results consumer with the concurrency, over a processor that checks the job", async () => {
+		const { createConsumer, start } = fakes();
+
+		await start().ready;
+
+		expect(createConsumer).toHaveBeenCalledTimes(1);
+		const [options] = createConsumer.mock.calls[0];
+		expect(options.concurrency).toBe(3);
+		await expect(options.process({ seq: 1 })).rejects.toBeDefined();
+	});
+
+	it("is not ready until the consumer is", async () => {
+		const { start } = fakes(() => new Promise(() => undefined));
+		let ready = false;
+
+		void start().ready.then(() => {
+			ready = true;
+		});
+		await new Promise((resolve) => setTimeout(resolve, 10));
+
+		expect(ready).toBe(false);
+	});
+
+	it("closes the consumer, then the pool, then both connections, once", async () => {
+		const { order, start } = fakes();
+		const worker = start();
+		await worker.ready;
+
+		await Promise.all([worker.stop(), worker.stop()]);
+
+		expect(order).toEqual(["consumer.close", "pool.end", "redis.quit", "connection.quit"]);
+	});
+
+	it("drops both connections, without waiting for jobs, when stopped before it was ready", async () => {
+		const { connection, consumer, pool, redis, start } = fakes(() => new Promise(() => undefined));
+
+		await start().stop();
+
+		expect(consumer.close).toHaveBeenCalledWith(true);
+		expect(pool.end).toHaveBeenCalledTimes(1);
+		expect(redis.quit).not.toHaveBeenCalled();
+		expect(redis.disconnect).toHaveBeenCalledTimes(1);
+		expect(connection.disconnect).toHaveBeenCalledTimes(1);
 	});
 });
