@@ -2,9 +2,11 @@
 /**
  * The question a student answers on their phone. It fetches the open question
  * (and any answer already sent) whenever `openQuestionId` names a new one,
- * says who the student is in as, shows the prompt as the page heading (focused
- * once loaded when `focusPrompt` is set) and the type's answer component below,
- * and sends with one button. When `openQuestionId` goes back to null the
+ * says who the student is in as, shows the prompt as the page heading and the
+ * type's answer component below, and sends with one button. Once a question
+ * has loaded, the polite status region says a new question is open, and its
+ * prompt takes focus when `focusPrompt` is set or focus has nowhere to be (the
+ * view it was in has gone); focus on a control still on the page stays put. When `openQuestionId` goes back to null the
  * question stays on screen, closed: its controls are disabled and a polite
  * status region says so, as it says when an answer was sent. Errors, the
  * API's or the contract's, are shown in an alert. It never names a type.
@@ -31,6 +33,7 @@ const props = defineProps<{
 
 const SENT = "Answer sent. You can change it until the question closes.";
 const CLOSED = `${QUESTION_CLOSED} Please wait for the next one.`;
+const NEW_QUESTION = "A new question is open.";
 
 const loaded = ref<CurrentQuestionResponse | null>(null);
 const loading = ref(false);
@@ -39,6 +42,8 @@ const loadFailed = ref(false);
 const draft = ref<unknown>(null);
 const sending = ref(false);
 const sent = ref(false);
+/** A question has just loaded and the student has not acted on it yet. */
+const fresh = ref(false);
 const error = ref("");
 const promptHeading = ref<HTMLElement | null>(null);
 // Deliberately not reactive: only the question the student arrived at is focused.
@@ -52,10 +57,17 @@ const closed = computed(() => props.openQuestionId === null || (loaded.value !==
 const statusText = computed(() => {
   if (loading.value) return "Loading the question…";
   if (closed.value) return CLOSED;
-  return sent.value ? SENT : "";
+  if (sent.value) return SENT;
+  return fresh.value ? NEW_QUESTION : "";
 });
 
 let latestLoad = 0;
+
+/** Focus has fallen to the body, as it does when the element holding it is removed. */
+function focusIsNowhere(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body || !active.isConnected;
+}
 
 async function load() {
   const thisLoad = ++latestLoad;
@@ -63,6 +75,7 @@ async function load() {
   loading.value = true;
   loadFailed.value = false;
   sent.value = false;
+  fresh.value = false;
   error.value = "";
   try {
     const current = await currentQuestion();
@@ -70,11 +83,11 @@ async function load() {
     loaded.value = current;
     const q = current.question;
     draft.value = current.answer ?? (q ? questionType(q.type)?.emptyAnswer(q) : null);
-    if (focusPending) {
-      focusPending = false;
-      await nextTick();
-      if (thisLoad === latestLoad) promptHeading.value?.focus();
-    }
+    fresh.value = q !== null;
+    const takeFocus = focusPending;
+    focusPending = false;
+    await nextTick();
+    if (thisLoad === latestLoad && (takeFocus || focusIsNowhere())) promptHeading.value?.focus();
   } catch (failure) {
     if (thisLoad !== latestLoad) return;
     loadFailed.value = true;
@@ -100,12 +113,14 @@ function retry() {
 function choose(value: unknown) {
   draft.value = value;
   sent.value = false;
+  fresh.value = false;
   error.value = "";
 }
 
 async function send() {
   const q = question.value;
   if (!q || closed.value || sending.value) return;
+  fresh.value = false;
   const request = submitResponseRequestSchema.safeParse({ questionId: q.id, answer: draft.value });
   if (!request.success) {
     error.value = request.error.issues[0]?.message ?? "";
