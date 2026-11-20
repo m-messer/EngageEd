@@ -1,8 +1,18 @@
 import { Router, type Request, type RequestHandler, type Response } from "express";
-import { joinSessionRequestSchema, PARTICIPANT_SOCKET_ERRORS, type ParticipantSessionResponse } from "@engageed/shared";
+import {
+	type CurrentQuestionResponse,
+	joinSessionRequestSchema,
+	PARTICIPANT_SOCKET_ERRORS,
+	type ParticipantSessionResponse,
+	QUESTION_CLOSED,
+	submitResponseRequestSchema,
+	type SubmitResponseResponse,
+	TOO_MANY_RESPONSES,
+} from "@engageed/shared";
 import { baseCookieOptions, readCookie } from "../middleware/auth";
 import { ApiError } from "../middleware/errors";
 import { parseBody } from "../middleware/validation";
+import { AnswerError } from "../question-types";
 import { rateLimitAddress, retryAfterSeconds } from "../services/auth";
 import {
 	signParticipantToken,
@@ -12,6 +22,8 @@ import {
 } from "../services/participant-tokens";
 import type { ParticipantStore } from "../services/participants";
 import type { RateLimiter } from "../services/rate-limit";
+import { ParticipantNotFoundError, QuestionClosedError, type ResponseStore } from "../services/responses";
+import type { ResultsQueue } from "../services/results-queue";
 
 export const PARTICIPANT_COOKIE_NAME = "engageed_participant";
 /** With Secure, the __Host- prefix also pins the cookie to this host and Path=/. */
@@ -30,12 +42,24 @@ export function participantCookieName({ secure }: ParticipantCookieOptions): str
 export type ParticipantsRouterOptions = {
 	participants: ParticipantStore;
 	limiter: RateLimiter;
-	/** JOIN_MAX_PER_IP joins per JOIN_WINDOW_SECONDS. */
-	limits: { joinMaxPerIp: number; joinWindowSeconds: number };
+	/**
+	 * JOIN_MAX_PER_IP joins per JOIN_WINDOW_SECONDS, and
+	 * RESPONSE_MAX_PER_PARTICIPANT answers per RESPONSE_WINDOW_SECONDS.
+	 */
+	limits: {
+		joinMaxPerIp: number;
+		joinWindowSeconds: number;
+		responseMaxPerParticipant: number;
+		responseWindowSeconds: number;
+	};
 	participantToken: ParticipantTokenOptions;
 	cookie: ParticipantCookieOptions;
 	/** Prepended to the limiter's keys. */
 	keyPrefix?: string;
+	/** The open question and the participants' answers to it (ADR-009). */
+	responses: ResponseStore;
+	/** Told about every stored answer, after it is committed. */
+	resultsQueue: ResultsQueue;
 };
 
 /** Answers name one participant; no shared cache may keep them. */
@@ -45,9 +69,10 @@ const noStore: RequestHandler = (_req, res, next) => {
 };
 
 /**
- * `/api/participants`: students join a live session by its code (`POST /`)
- * and read who they are (`GET /me`) with the participant token in their
- * cookie (ADR-008). Both are in `PUBLIC_API_ROUTES`: nobody signs in.
+ * `/api/participants`: students join a live session by its code (`POST /`),
+ * read who they are (`GET /me`), read the open question (`GET /me/question`)
+ * and answer it (`PUT /me/response`) with the participant token in their
+ * cookie (ADR-008, ADR-009). All are in `PUBLIC_API_ROUTES`: nobody signs in.
  */
 export function createParticipantsRouter({
 	participants,
@@ -56,6 +81,8 @@ export function createParticipantsRouter({
 	participantToken,
 	cookie,
 	keyPrefix = "",
+	responses,
+	resultsQueue,
 }: ParticipantsRouterOptions): Router {
 	const router = Router();
 	router.use(noStore);
@@ -101,20 +128,66 @@ export function createParticipantsRouter({
 		res.status(joined.created ? 201 : 200).json(joined.body satisfies ParticipantSessionResponse);
 	});
 
-	router.get("/me", async (req, res) => {
+	/**
+	 * The claims of the cookie's token, or the 401 to throw. Verified before
+	 * any lookup: a bad token never reaches the database.
+	 */
+	function requireClaims(req: Request, res: Response): ParticipantClaims {
 		const token = readToken(req);
 		if (!token.present) {
 			throw new ApiError(401, NOT_JOINED);
 		}
-		// Verified before any lookup: a bad token never reaches the database.
 		if (!token.claims) {
 			throw notJoined(res);
 		}
-		const current = await participants.current(token.claims);
+		return token.claims;
+	}
+
+	router.get("/me", async (req, res) => {
+		const current = await participants.current(requireClaims(req, res));
 		if (!current) {
 			throw notJoined(res);
 		}
 		res.status(200).json(current satisfies ParticipantSessionResponse);
+	});
+
+	router.get("/me/question", async (req, res) => {
+		const current = await responses.current(requireClaims(req, res));
+		if (!current) {
+			throw notJoined(res);
+		}
+		res.status(200).json(current satisfies CurrentQuestionResponse);
+	});
+
+	router.put("/me/response", async (req, res) => {
+		const claims = requireClaims(req, res);
+		const { questionId, answer } = parseBody(submitResponseRequestSchema, req);
+		const decision = await limiter.attempt(
+			[{ key: `${keyPrefix}respond:participant:${claims.participantId}`, limit: limits.responseMaxPerParticipant }],
+			limits.responseWindowSeconds * 1000,
+		);
+		if (!decision.allowed) {
+			throw new ApiError(429, TOO_MANY_RESPONSES, { "Retry-After": String(retryAfterSeconds(decision.retryAfterMs)) });
+		}
+		let stored;
+		try {
+			stored = await responses.submit(claims, questionId, answer);
+		} catch (error) {
+			if (error instanceof ParticipantNotFoundError) {
+				throw notJoined(res);
+			}
+			if (error instanceof QuestionClosedError) {
+				throw new ApiError(409, QUESTION_CLOSED);
+			}
+			if (error instanceof AnswerError) {
+				throw new ApiError(400, error.message);
+			}
+			throw error;
+		}
+		// After the commit (ADR-009). If this fails the answer is still stored:
+		// a 503, and the student's retry is the same upsert and queues it again.
+		await resultsQueue.notify(claims.sessionId, questionId);
+		res.status(200).json(stored satisfies SubmitResponseResponse);
 	});
 
 	return router;
