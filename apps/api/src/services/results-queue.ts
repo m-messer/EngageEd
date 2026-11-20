@@ -8,6 +8,12 @@ export const RESULTS_JOB_NAME = "tally";
 /** RESULTS_BATCH_MS's default: how long a job waits, so a burst of answers is tallied a few times rather than once each. */
 export const DEFAULT_RESULTS_BATCH_MS = 150;
 
+/**
+ * How long adding a job may take. BullMQ waits for its connection to become
+ * ready for as long as that takes, which would hold the request open.
+ */
+export const DEFAULT_ADD_TIMEOUT_MS = 2000;
+
 /** The part of a BullMQ Queue (on RESULTS_QUEUE_NAME) the producer uses. */
 export type ResultsJobQueue = {
 	add(name: string, data: ResultsJob, options?: { delay?: number }): Promise<unknown>;
@@ -36,8 +42,21 @@ export type ResultsQueue = {
 export function createResultsQueue(
 	redis: Redis,
 	queue: ResultsJobQueue,
-	{ batchMs = DEFAULT_RESULTS_BATCH_MS }: { batchMs?: number } = {},
+	{ batchMs = DEFAULT_RESULTS_BATCH_MS, addTimeoutMs = DEFAULT_ADD_TIMEOUT_MS }: { batchMs?: number; addTimeoutMs?: number } = {},
 ): ResultsQueue {
+	/** `queue.add`, or a rejection after `addTimeoutMs`. A late add still lands, and a second tally is harmless. */
+	async function add(job: ResultsJob): Promise<void> {
+		let timer: NodeJS.Timeout | undefined;
+		const timeout = new Promise<never>((_, reject) => {
+			timer = setTimeout(() => reject(new Error(`adding the job took over ${addTimeoutMs}ms`)), addTimeoutMs);
+		});
+		try {
+			await Promise.race([queue.add(RESULTS_JOB_NAME, job, { delay: batchMs }), timeout]);
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
 	async function increment(key: string): Promise<number> {
 		// One transaction, so the counter never outlives its TTL's reset.
 		const replies = await redis.multi().incr(key).expire(key, RESULTS_KEY_TTL_SECONDS).exec();
@@ -53,7 +72,7 @@ export function createResultsQueue(
 		async notify(sessionId, questionId) {
 			try {
 				const seq = await increment(resultsSeqKey(sessionId, questionId));
-				await queue.add(RESULTS_JOB_NAME, { sessionId, questionId, seq }, { delay: batchMs });
+				await add({ sessionId, questionId, seq });
 			} catch (error) {
 				throw new DependencyUnavailableError("valkey", error);
 			}

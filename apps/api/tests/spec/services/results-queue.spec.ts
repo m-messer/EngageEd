@@ -115,6 +115,18 @@ describe("createResultsQueue", () => {
 		await expect(createResultsQueue(redis, jobs).notify(sessionId, questionId)).rejects.toBeInstanceOf(DependencyUnavailableError);
 	});
 
+	it("rejects with DependencyUnavailableError when adding the job does not settle in time", async () => {
+		const { redis } = fakeRedis();
+		// BullMQ waits for ever for a connection that never became ready.
+		const hanging = { add: () => new Promise<never>(() => undefined) };
+
+		const started = Date.now();
+		await expect(createResultsQueue(redis, hanging, { addTimeoutMs: 20 }).notify(sessionId, questionId)).rejects.toBeInstanceOf(
+			DependencyUnavailableError,
+		);
+		expect(Date.now() - started).toBeLessThan(1000);
+	});
+
 	it("uses a short default delay when none is given", async () => {
 		const { redis } = fakeRedis();
 		const jobs = createRecordingJobQueue();
