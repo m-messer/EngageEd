@@ -12,12 +12,20 @@
  * load's results are applied only if no newer load has started. Pushes, acks
  * and responses can arrive out of order, so the page keeps whichever session
  * state has the latest `updatedAt` and drops older ones (equal is a no-op).
+ *
+ * Results: when a question opens (here, elsewhere, or already open at load)
+ * its results are fetched and shown, and the instructor room's
+ * `session:results` pushes keep them current; every successful watch
+ * refetches them, since pushes sent before it were missed. They stay after
+ * the question closes, until another opens (see `useLiveResults`).
  */
 import {signInUrl} from "@/api/auth";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import {listQuestions} from "@/api/questions";
 import {endSession, getSession, isNewer, setCurrentQuestion} from "@/api/sessions";
 import InstructorLayout from "@/components/InstructorLayout.vue";
+import QuestionResults from "@/components/QuestionResults.vue";
+import {useLiveResults} from "@/realtime/liveResults";
 import {type LiveUpdatesStop, watchSession} from "@/realtime/sessionSocket";
 import {setPageTitle} from "@/router/navigation";
 import {collectionPath} from "@/router/questionPaths";
@@ -54,6 +62,9 @@ const liveStop = ref<LiveUpdatesStop | null>(null);
 const pageHeading = ref<HTMLElement | null>(null);
 const questionsHeading = ref<HTMLElement | null>(null);
 
+const liveResults = useLiveResults(() => session.value?.id ?? null);
+const {results: shownResults, loading: resultsLoading, error: resultsError} = liveResults;
+
 let latestLoad = 0;
 let stopWatching: (() => void) | null = null;
 
@@ -73,6 +84,7 @@ async function load() {
   actionError.value = "";
   session.value = null;
   questions.value = [];
+  liveResults.reset();
   try {
     const loaded = await getSession(id);
     if (thisLoad !== latestLoad) return;
@@ -164,6 +176,8 @@ function startLiveUpdates(sessionId: string, thisLoad: number) {
       else if (connection.value === "connecting") connection.value = "unreachable";
     },
     onReconnect: () => void refresh(thisLoad),
+    onWatched: () => void liveResults.refetch(),
+    onResults: liveResults.take,
     onStopped: (stop) => {
       connection.value = "stopped";
       liveStop.value = stop;
@@ -176,6 +190,18 @@ watch(() => route.params.id, load, { immediate: true });
 onBeforeUnmount(() => {
   latestLoad++;
   stopLiveUpdates();
+  liveResults.reset();
+});
+
+// A question opening shows its results; closing it leaves them shown.
+watch(() => session.value?.currentQuestionId, (questionId) => {
+  if (questionId) liveResults.show(questionId);
+});
+
+/** The question whose results are shown, with its number, once the questions have loaded. */
+const resultsQuestion = computed(() => {
+  const index = questions.value.findIndex((question) => question.id === liveResults.questionId.value);
+  return index === -1 ? null : { question: questions.value[index], number: index + 1 };
 });
 
 const isLive = computed(() => session.value?.status === "live");
@@ -406,6 +432,18 @@ async function confirmEnd() {
           @click="askToEnd"
         >End session</v-btn>
       </div>
+
+      <QuestionResults
+        v-if="resultsQuestion"
+        class="mb-6"
+        :question="resultsQuestion.question"
+        :number="resultsQuestion.number"
+        :open="isLive && session.currentQuestionId === resultsQuestion.question.id"
+        :results="shownResults"
+        :loading="resultsLoading"
+        :error="resultsError"
+        @retry="liveResults.refetch()"
+      ></QuestionResults>
 
       <section id="session-questions" aria-labelledby="session-questions-heading">
         <h2 id="session-questions-heading" ref="questionsHeading" tabindex="-1" class="text-h5 mb-4">Questions</h2>
