@@ -98,6 +98,9 @@ services:
       PARTICIPANT_TOKEN_TTL_SECONDS: ${PARTICIPANT_TOKEN_TTL_SECONDS:-}
       JOIN_MAX_PER_IP: ${JOIN_MAX_PER_IP:-}
       JOIN_WINDOW_SECONDS: ${JOIN_WINDOW_SECONDS:-}
+      RESPONSE_MAX_PER_PARTICIPANT: ${RESPONSE_MAX_PER_PARTICIPANT:-}
+      RESPONSE_WINDOW_SECONDS: ${RESPONSE_WINDOW_SECONDS:-}
+      RESULTS_BATCH_MS: ${RESULTS_BATCH_MS:-}
       # Single sign-on. The defaults use the dev `idp` service below (profile
       # dev-idp): browsers reach it at localhost:IDP_PORT, which is also the
       # issuer in its tokens, while the API fetches its metadata over the
