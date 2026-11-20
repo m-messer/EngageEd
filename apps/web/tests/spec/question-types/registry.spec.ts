@@ -32,6 +32,7 @@ describe("multiple-choice draft", () => {
 		const draft = emptyMcqDraft();
 		expect(draft.options).toHaveLength(2);
 		expect(draft.options.map((o) => [o.text, o.correct, o.id])).toEqual([["", false, undefined], ["", false, undefined]]);
+		expect(draft.allowMultiple).toBe(false);
 		expect(new Set(draft.options.map((o) => o.key)).size).toBe(2);
 	});
 
@@ -41,6 +42,7 @@ describe("multiple-choice draft", () => {
 		draft.options.push({ ...newMcqOption(), text: "Added" });
 
 		expect(mcqContentFromDraft(draft)).toEqual({
+			allowMultiple: false,
 			options: [
 				{ id: question.content.options[0].id, text: "Right 1", correct: true },
 				{ id: question.content.options[1].id, text: "Wrong 1", correct: false },
@@ -48,6 +50,13 @@ describe("multiple-choice draft", () => {
 			],
 		});
 		expect(mcqContentFromDraft(draft).options[2]).not.toHaveProperty("id");
+	});
+
+	test("a select-all-that-apply question's draft keeps allowMultiple, and its content sends it", () => {
+		const question = mcqQuestion(1, { content: { allowMultiple: true, options: mcqQuestion(1).content.options } });
+		const draft = mcqDraftFromQuestion(question);
+		expect(draft.allowMultiple).toBe(true);
+		expect(mcqContentFromDraft(draft).allowMultiple).toBe(true);
 	});
 
 	test("the content passes the shared input schema, including with no correct option", () => {
