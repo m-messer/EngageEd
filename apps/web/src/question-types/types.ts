@@ -1,9 +1,10 @@
 /**
  * question-types/types.ts
  *
- * What the web app needs to know about one question type. The question list
- * and the editor shell only ever talk to a type through this interface, so a
- * new type is a folder next to `mcq/` plus one line in `./index.ts`.
+ * What the web app needs to know about one question type. The question list,
+ * the editor shell and the student's question view only ever talk to a type
+ * through this interface, so a new type is a folder next to `mcq/` plus one
+ * line in `./index.ts`.
  */
 
 import { type Component, defineAsyncComponent, h } from "vue";
@@ -32,8 +33,12 @@ export interface StoredQuestionLike {
  * - `D` is the type's editor draft: the type-specific part of the form
  *   (everything except the prompt, which the shell owns). It must be plain
  *   data, so the shell can compare it to detect unsaved changes.
+ * - `S` is the question as a student sees it (e.g. `McqStudentQuestion`).
+ * - `A` is the type's answer (e.g. `McqAnswer`), possibly not yet complete
+ *   while the student is choosing: the shell checks it against the shared
+ *   `submitResponseRequestSchema` before sending, and shows that message.
  */
-export interface QuestionTypeDefinition<Q extends StoredQuestionLike, D> {
+export interface QuestionTypeDefinition<Q extends StoredQuestionLike, D, S = unknown, A = unknown> {
 	/** The `type` discriminator in the shared schemas. */
 	type: Q["type"]
 	/** A short name to show beside a question and in the "add" menu: "Multiple choice". */
@@ -63,6 +68,17 @@ export interface QuestionTypeDefinition<Q extends StoredQuestionLike, D> {
 	toContent(draft: D): unknown
 	/** The type's shared input schema (e.g. `mcqQuestionInputSchema`), the same one the API validates with. */
 	inputSchema: InputParser
+	/**
+	 * Lets a student answer an open question. Props: `question: S`,
+	 * `modelValue: A` (v-model; emit a new value, do not change it in place),
+	 * `idPrefix: string`, `disabled: boolean`. The shell shows the prompt in
+	 * the element with id `${idPrefix}-prompt`: name the group of controls by
+	 * it. Import it eagerly, not lazily: it must show the moment a question
+	 * opens, without fetching more code over a busy lecture hall's wifi.
+	 */
+	answer: Component
+	/** The answer a student starts from, with nothing chosen or entered. */
+	emptyAnswer(question: S): A
 }
 
 /**
@@ -70,10 +86,12 @@ export interface QuestionTypeDefinition<Q extends StoredQuestionLike, D> {
  * only passes a definition's own drafts back to it, so this is safe.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type AnyQuestionTypeDefinition = QuestionTypeDefinition<any, any>;
+export type AnyQuestionTypeDefinition = QuestionTypeDefinition<any, any, any, any>;
 
 /** Declares a type with its own types checked, for registering in `./index.ts`. */
-export function defineQuestionType<Q extends StoredQuestionLike, D>(definition: QuestionTypeDefinition<Q, D>): AnyQuestionTypeDefinition {
+export function defineQuestionType<Q extends StoredQuestionLike, D, S = unknown, A = unknown>(
+	definition: QuestionTypeDefinition<Q, D, S, A>,
+): AnyQuestionTypeDefinition {
 	return definition;
 }
 

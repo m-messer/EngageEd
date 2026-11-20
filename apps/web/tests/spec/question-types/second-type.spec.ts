@@ -95,6 +95,9 @@ const short = defineQuestionType<ShortQuestion, ShortDraft>({
 	toDraft: (question) => ({ answer: question.content.answer }),
 	toContent: (draft) => ({ answer: draft.answer }),
 	inputSchema: shortInputSchema,
+	// Students answering are not part of this seam test.
+	answer: defineComponent({ setup: () => () => h("p", "Short answer") }),
+	emptyAnswer: () => ({ type: "short", text: "" }),
 });
 
 const shortQuestion: ShortQuestion = {

@@ -1,4 +1,4 @@
-import { mcqQuestionInputSchema, QUESTION_TYPES } from "@engageed/shared";
+import { answerSchema, mcqQuestionInputSchema, QUESTION_TYPES, studentQuestionSchema } from "@engageed/shared";
 import { describe, expect, test } from "vitest";
 import { questionType, questionTypes, registerQuestionType } from "../../../src/question-types";
 import { emptyMcqDraft, mcqContentFromDraft, mcqDraftFromQuestion, newMcqOption } from "../../../src/question-types/mcq/draft";
@@ -12,6 +12,7 @@ describe("question-type registry", () => {
 			expect(entry?.label).toBeTruthy();
 			expect(entry?.summary).toBeTruthy();
 			expect(entry?.editor).toBeTruthy();
+			expect(entry?.answer).toBeTruthy();
 		}
 		expect(questionTypes().map((t) => t.type)).toEqual([...QUESTION_TYPES]);
 	});
@@ -24,6 +25,18 @@ describe("question-type registry", () => {
 		expect(questionTypes().map((t) => t.type)).toContain("essay");
 		unregister();
 		expect(questionType("essay")).toBeUndefined();
+	});
+});
+
+describe("multiple-choice answer", () => {
+	test("starts with no option chosen, which the shared contract refuses with its own message", () => {
+		const question = studentQuestionSchema.parse(mcqQuestion(1));
+		const empty = questionType("mcq")!.emptyAnswer(question);
+
+		expect(empty).toEqual({ type: "mcq", optionIds: [] });
+		const parsed = answerSchema.safeParse(empty);
+		expect(parsed.success).toBe(false);
+		expect(parsed.error?.issues[0]?.message).toBe("You must choose an option.");
 	});
 });
 
