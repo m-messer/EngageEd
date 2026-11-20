@@ -1,9 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { mcqContentSchema, QUESTION_TYPES, type Question } from "@engageed/shared";
-import { questionTypes, toStoredContent } from "../../../src/question-types";
-import { MCQ_UNKNOWN_OPTION, mcqQuestionType } from "../../../src/question-types/mcq";
-import { QuestionContentError } from "../../../src/question-types/types";
+import { type Answer, mcqContentSchema, QUESTION_TYPES, type Question } from "@engageed/shared";
+import { questionTypes, toStoredContent, toStudentQuestion, validateAnswer } from "../../../src/question-types";
+import {
+	MCQ_ANSWER_ONE_OPTION,
+	MCQ_ANSWER_UNKNOWN_OPTION,
+	MCQ_UNKNOWN_OPTION,
+	mcqQuestionType,
+} from "../../../src/question-types/mcq";
+import { ANSWER_WRONG_TYPE, AnswerError, QuestionContentError } from "../../../src/question-types/types";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -88,5 +93,70 @@ describe("mcqQuestionType.toStoredContent", () => {
 		const id = randomUUID();
 		const content = mcqQuestionType.toStoredContent({ options: [{ id, text: "A", correct: true }] }, stored([id.toUpperCase()]));
 		expect(content.options[0].id).toBe(id);
+	});
+});
+
+describe("mcqQuestionType.toStudentContent", () => {
+	it("keeps allowMultiple and each option's id and text, in order, and never says which is correct", () => {
+		const [a, b] = [randomUUID(), randomUUID()];
+		const content = { allowMultiple: true, options: [{ id: a, text: "A", correct: true }, { id: b, text: "B", correct: false }] };
+
+		const student = mcqQuestionType.toStudentContent(content);
+
+		expect(student).toEqual({ allowMultiple: true, options: [{ id: a, text: "A" }, { id: b, text: "B" }] });
+		expect(JSON.stringify(student)).not.toMatch(/correct/);
+	});
+});
+
+describe("mcqQuestionType.validateAnswer", () => {
+	const [a, b, c] = [randomUUID(), randomUUID(), randomUUID()];
+	const single = { allowMultiple: false, options: [a, b, c].map((id) => ({ id, text: id, correct: false })) };
+	const multiple = { ...single, allowMultiple: true };
+
+	it("accepts one of the question's options, and several when allowMultiple is set", () => {
+		expect(() => mcqQuestionType.validateAnswer(single, { type: "mcq", optionIds: [b] })).not.toThrow();
+		expect(() => mcqQuestionType.validateAnswer(multiple, { type: "mcq", optionIds: [a, c] })).not.toThrow();
+	});
+
+	it("refuses an option the question does not have, with AnswerError", () => {
+		expect(() => mcqQuestionType.validateAnswer(multiple, { type: "mcq", optionIds: [a, randomUUID()] })).toThrow(
+			new AnswerError(MCQ_ANSWER_UNKNOWN_OPTION),
+		);
+	});
+
+	it("refuses more than one option when allowMultiple is not set, with AnswerError", () => {
+		expect(() => mcqQuestionType.validateAnswer(single, { type: "mcq", optionIds: [a, b] })).toThrow(
+			new AnswerError(MCQ_ANSWER_ONE_OPTION),
+		);
+	});
+
+	it("refuses an empty selection, whatever the shared schema already checked", () => {
+		expect(() => mcqQuestionType.validateAnswer(multiple, { type: "mcq", optionIds: [] })).toThrow(AnswerError);
+	});
+});
+
+describe("the student view and answer dispatchers", () => {
+	const [a, b] = [randomUUID(), randomUUID()];
+	const question = {
+		id: randomUUID(),
+		type: "mcq" as const,
+		prompt: "Which?",
+		content: { allowMultiple: false, options: [{ id: a, text: "A", correct: true }, { id: b, text: "B", correct: false }] },
+	};
+
+	it("toStudentQuestion gives the id, type, prompt and the type's student content", () => {
+		expect(toStudentQuestion(question)).toEqual({
+			id: question.id,
+			type: "mcq",
+			prompt: "Which?",
+			content: { allowMultiple: false, options: [{ id: a, text: "A" }, { id: b, text: "B" }] },
+		});
+	});
+
+	it("validateAnswer goes to the question's type, and refuses an answer of another type with AnswerError", () => {
+		expect(() => validateAnswer(question, { type: "mcq", optionIds: [a] })).not.toThrow();
+		expect(() => validateAnswer(question, { type: "mcq", optionIds: [a, b] })).toThrow(AnswerError);
+		const other = { type: "text", text: "A" } as unknown as Answer;
+		expect(() => validateAnswer(question, other)).toThrow(new AnswerError(ANSWER_WRONG_TYPE));
 	});
 });

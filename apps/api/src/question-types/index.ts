@@ -1,9 +1,9 @@
-import type { Question, QuestionInput, QuestionType } from "@engageed/shared";
+import type { Answer, Question, QuestionInput, QuestionType, StudentQuestion } from "@engageed/shared";
 import { mcqQuestionType } from "./mcq";
-import type { QuestionTypeModule } from "./types";
+import { ANSWER_WRONG_TYPE, AnswerError, type QuestionTypeModule } from "./types";
 
-export type { InputContent, QuestionTypeModule, StoredContent } from "./types";
-export { QuestionContentError } from "./types";
+export type { AnswerOf, InputContent, QuestionTypeModule, StoredContent, StudentContent } from "./types";
+export { ANSWER_WRONG_TYPE, AnswerError, QuestionContentError } from "./types";
 
 /**
  * The server side of the question-type registry, keyed by `type`. To add a
@@ -24,8 +24,29 @@ export function toStoredContent(input: QuestionInput, previous: Question | undef
 	if (previous !== undefined && previous.type !== input.type) {
 		throw new Error(`question-types: cannot replace a ${previous.type} question's content with ${input.type} content`);
 	}
-	// A union of modules cannot be called with a union of inputs without this;
-	// the type tag ties them together at run time.
-	const module = questionTypes[input.type] as unknown as QuestionTypeModule<QuestionType>;
-	return module.toStoredContent(input.content as never, previous?.content as never);
+	return moduleOf(input.type).toStoredContent(input.content as never, previous?.content as never);
+}
+
+/** The fields of a stored question the student view and answer checks need. */
+export type QuestionOfType = Pick<Question, "id" | "type" | "prompt" | "content">;
+
+/** A union of modules cannot be called with a union of contents; the type tag ties them together at run time. */
+function moduleOf(type: QuestionType): QuestionTypeModule<QuestionType> {
+	return questionTypes[type] as unknown as QuestionTypeModule<QuestionType>;
+}
+
+/** The question as a student sees it, through its type's module: never which answer is correct. */
+export function toStudentQuestion({ id, type, prompt, content }: QuestionOfType): StudentQuestion {
+	return { id, type, prompt, content: moduleOf(type).toStudentContent(content as never) } as StudentQuestion;
+}
+
+/**
+ * Checks `answer` against `question` through the question's type module.
+ * Throws `AnswerError` when the answer is of another type or does not fit.
+ */
+export function validateAnswer(question: Pick<Question, "type" | "content">, answer: Answer): void {
+	if (answer.type !== question.type) {
+		throw new AnswerError(ANSWER_WRONG_TYPE);
+	}
+	moduleOf(question.type).validateAnswer(question.content as never, answer as never);
 }
