@@ -37,6 +37,12 @@ export type ResultsCounters = {
 	seq(sessionId: string, questionId: string): Promise<number>;
 	/** done = max(done, version), atomically, with the counters' TTL. */
 	markDone(sessionId: string, questionId: string, version: number): Promise<void>;
+	/**
+	 * After the counters were reset: done = version while seq is still below
+	 * done, else done = max(done, version) as markDone; atomically, with the
+	 * counters' TTL.
+	 */
+	resetDone(sessionId: string, questionId: string, version: number): Promise<void>;
 };
 
 export type ResultsEmit = (room: string, event: "session:results", results: QuestionResults) => void;
@@ -60,16 +66,30 @@ function parseQuestion({ type, content }: StoredQuestion): ParsedQuestion | unde
 /**
  * Tallies one results job; `data` is the job's data (resultsJobSchema). See
  * ADR-009 for why reading `seq` before Postgres loses no answer. Rejects when
- * the data does not parse or a read fails, so BullMQ retries the job.
+ * the data does not parse or a read fails; the producer adds jobs with
+ * retries, so BullMQ runs a rejected job again after a backoff.
+ *
+ * Counter resets (ADR-009, "Known limitation"): `done` is only ever set to a
+ * value read from `seq`, and `seq` only grows, so while the counters are
+ * intact `done <= seq`. `done` is read before `seq`, so a `seq` below the
+ * `done` read means the counters were lost or restored older while `done`
+ * survived, never a race. Then `done` says nothing about this job's answer:
+ * the job is tallied anyway, pushed with the current `seq`, and resetDone
+ * sets `done` down to it. resetDone checks `seq < done` again in the same
+ * script, so of several jobs racing through a reset only those still seeing
+ * the reset lower `done`; once one has, the rest take max, as markDone.
+ * Normal operation never takes this path, so it keeps its guarantees.
  */
 export function createResultsProcessor({ db, counters, emit, log = console.log }: ResultsProcessorDeps) {
 	return async (data: unknown): Promise<void> => {
 		const { sessionId, questionId, seq } = resultsJobSchema.parse(data);
-		if ((await counters.done(sessionId, questionId)) >= seq) {
+		const done = await counters.done(sessionId, questionId);
+		const version = await counters.seq(sessionId, questionId);
+		const countersReset = version < done;
+		if (!countersReset && done >= seq) {
 			// A tally with a version of at least `seq` was pushed, and so counted this answer.
 			return;
 		}
-		const version = await counters.seq(sessionId, questionId);
 		const [stored, rawAnswers] = await Promise.all([db.question(sessionId, questionId), db.answers(sessionId, questionId)]);
 		const question = stored === null ? undefined : parseQuestion(stored);
 		if (question === undefined) {
@@ -94,7 +114,11 @@ export function createResultsProcessor({ db, counters, emit, log = console.log }
 			version,
 			...summariseResponses(question, answers),
 		} as QuestionResults);
-		await counters.markDone(sessionId, questionId, version);
+		if (countersReset) {
+			await counters.resetDone(sessionId, questionId, version);
+		} else {
+			await counters.markDone(sessionId, questionId, version);
+		}
 	};
 }
 
@@ -130,6 +154,21 @@ redis.call("EXPIRE", KEYS[1], ARGV[2])
 return 0
 `;
 
+/**
+ * KEYS[1] done, KEYS[2] seq: done = ARGV[1] while seq is below done (the
+ * counters were reset), else done = max(done, ARGV[1]); refreshes done's TTL
+ * to ARGV[2] seconds.
+ */
+const RESET_DONE_SCRIPT = `
+local done = tonumber(redis.call("GET", KEYS[1]) or "0")
+local seq = tonumber(redis.call("GET", KEYS[2]) or "0")
+if seq < done or tonumber(ARGV[1]) > done then
+	redis.call("SET", KEYS[1], ARGV[1])
+end
+redis.call("EXPIRE", KEYS[1], ARGV[2])
+return 0
+`;
+
 /** The `seq` and `done` counters on Valkey (resultsSeqKey, resultsDoneKey). */
 export function createResultsCounters(redis: Redis): ResultsCounters {
 	const read = async (key: string) => Number((await redis.get(key)) ?? 0);
@@ -138,6 +177,16 @@ export function createResultsCounters(redis: Redis): ResultsCounters {
 		seq: (sessionId, questionId) => read(resultsSeqKey(sessionId, questionId)),
 		async markDone(sessionId, questionId, version) {
 			await redis.eval(MARK_DONE_SCRIPT, 1, resultsDoneKey(sessionId, questionId), version, RESULTS_KEY_TTL_SECONDS);
+		},
+		async resetDone(sessionId, questionId, version) {
+			await redis.eval(
+				RESET_DONE_SCRIPT,
+				2,
+				resultsDoneKey(sessionId, questionId),
+				resultsSeqKey(sessionId, questionId),
+				version,
+				RESULTS_KEY_TTL_SECONDS,
+			);
 		},
 	};
 }

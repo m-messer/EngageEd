@@ -14,6 +14,7 @@ function setup(question: StoredQuestion | null) {
 		done: vi.fn(async () => 0),
 		seq: vi.fn(async () => 2),
 		markDone: vi.fn(async () => undefined),
+		resetDone: vi.fn(async () => undefined),
 	};
 	const db: ResultsDatabase = {
 		question: vi.fn(async () => question),
@@ -57,5 +58,67 @@ describe("createResultsProcessor", () => {
 		await process({ sessionId, questionId, seq: 2 });
 
 		expect(log).not.toHaveBeenCalled();
+	});
+});
+
+// ADR-009's known limitation: when the counters are lost or restored older
+// while `done` survives, `seq` starts again below `done`. Skipping on
+// done >= job.seq would then drop every new answer.
+describe("createResultsProcessor after the counters were reset (seq below done)", () => {
+	function reset({ seq, done }: { seq: number; done: number }) {
+		const state = { seq, done };
+		const calls: string[] = [];
+		const counters: ResultsCounters = {
+			done: vi.fn(async () => (calls.push("done"), state.done)),
+			seq: vi.fn(async () => (calls.push("seq"), state.seq)),
+			markDone: vi.fn(async (_s: string, _q: string, version: number) => {
+				calls.push(`markDone:${version}`);
+				state.done = Math.max(state.done, version);
+			}),
+			resetDone: vi.fn(async (_s: string, _q: string, version: number) => {
+				calls.push(`resetDone:${version}`);
+				state.done = state.seq < state.done ? version : Math.max(state.done, version);
+			}),
+		};
+		const db: ResultsDatabase = {
+			question: vi.fn(async () => (calls.push("db"), { type: "mcq", content: { options } })),
+			answers: vi.fn(async () => [{ type: "mcq", optionIds: [options[1].id] }]),
+		};
+		const emit = vi.fn();
+		const process = createResultsProcessor({ db, counters, emit, log: vi.fn() });
+		return { state, calls, counters, emit, process };
+	}
+
+	it("tallies a job whose seq is at or below done, pushes the current seq as its version and sets done to it", async () => {
+		const w = reset({ seq: 1, done: 50 });
+
+		await w.process({ sessionId, questionId, seq: 1 });
+
+		expect(w.emit).toHaveBeenCalledTimes(1);
+		expect(w.emit.mock.calls[0][2]).toMatchObject({ sessionId, questionId, version: 1, responseCount: 1 });
+		expect(w.state.done).toBe(1);
+		expect(w.counters.resetDone).toHaveBeenCalledWith(sessionId, questionId, 1);
+		expect(w.counters.markDone).not.toHaveBeenCalled();
+	});
+
+	it("reads seq before it reads Postgres, and resets done only after the push", async () => {
+		const w = reset({ seq: 3, done: 50 });
+
+		await w.process({ sessionId, questionId, seq: 2 });
+
+		expect(w.calls.indexOf("seq")).toBeLessThan(w.calls.indexOf("db"));
+		expect(w.calls.at(-1)).toBe("resetDone:3");
+		expect(w.state.done).toBe(3);
+	});
+
+	it("still skips a covered job when seq is at or above done", async () => {
+		const w = reset({ seq: 9, done: 5 });
+
+		await w.process({ sessionId, questionId, seq: 3 });
+
+		expect(w.emit).not.toHaveBeenCalled();
+		expect(w.calls).not.toContain("db");
+		expect(w.counters.markDone).not.toHaveBeenCalled();
+		expect(w.counters.resetDone).not.toHaveBeenCalled();
 	});
 });

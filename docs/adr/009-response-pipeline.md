@@ -26,7 +26,7 @@ A tally may also include answers committed after its `v` was read; it is never s
 
 **The push.** The worker has no Socket.IO server. It emits through `@socket.io/redis-emitter` on the same Valkey pub/sub channel as the API's Redis adapter, so every API replica delivers the event to its own sockets in the instructor room. It does not go through `realtime.toInstructors`, which is in-process. The room names come from `sessionRoom` and `sessionInstructorRoom` in `@engageed/shared`, so the API and the worker agree on them. Students never receive `session:results`: only `session:watch`, after its ownership check, joins the instructor room.
 
-**Outages.** If Valkey is down when the API increments `seq` or adds the job, the PUT answers 503. The answer is already stored; the student's retry is an idempotent upsert and queues the tally again. A stored answer that no longer parses is left out of the tally and logged without its value.
+**Outages.** If Valkey is down when the API increments `seq` or adds the job, the PUT answers 503. The answer is already stored; the student's retry is an idempotent upsert and queues the tally again. If the worker's tally fails (Postgres or Valkey blips mid-job), BullMQ retries it up to 5 times with exponential backoff from 500ms; the processor re-reads `seq` and Postgres and only raises `done`, so a retry is safe, and the last answer of a burst is not left uncounted for want of a later job. A stored answer that no longer parses is left out of the tally and logged without its value.
 
 ## Why
 
@@ -39,3 +39,7 @@ The tally is the expensive part under a burst (300 phones answering in a few sec
 ## Alternatives
 
 Tallying in the API after each write and emitting through the adapter: one read of every answer per answer, which is quadratic in a burst, and the replicas' pushes would still need ordering. A running counter per option updated in the write transaction: cheap to read, but a changed answer must decrement the old options, every new question type needs its own incremental tally, and a mistake drifts silently; recounting from the rows is self-correcting. A timestamp instead of `seq` as the version: clocks on different machines disagree, and two answers in the same millisecond would tie.
+
+## Known limitation
+
+The versions live only in Valkey. If the counters are lost or go back (they expire 24 hours after the question's last answer, a flush deletes them, and a crash restores an older snapshot; a clean restart saves first), `seq` starts again lower than versions already pushed. The worker treats `seq` below `done` as reset counters and tallies rather than skipping, but an instructor page still holding a higher version drops the lower ones until it reloads. This is left to Stage 4's reconnect and resume, together with replaying missed state.

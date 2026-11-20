@@ -17,6 +17,7 @@ const mockedAxios = axios as unknown as MockedAxios;
 const QUESTION_URL = "/api/participants/me/question";
 const RESPONSE_URL = "/api/participants/me/response";
 const SENT = "Answer sent. You can change it until the question closes.";
+const NEW_QUESTION = "A new question is open.";
 
 const red = uuid(11);
 const question: Question = {
@@ -75,22 +76,64 @@ describe("StudentQuestion", () => {
 		expect(document.activeElement).toBe(document.querySelector("h1"));
 	});
 
-	test("without focusPrompt, leaves focus where it is", async () => {
+	test("never takes focus from a control that is still on the page", async () => {
+		const elsewhere = document.body.appendChild(document.createElement("button"));
+		elsewhere.focus();
 		await mountQuestion();
 
-		expect(document.activeElement).toBe(document.body);
-	});
+		expect(document.activeElement).toBe(elsewhere);
 
-	test("focusPrompt focuses only the first question, not one opened later", async () => {
-		await mountQuestion(question.id, true);
-		radio(0).focus();
 		const next: Question = { ...question, id: uuid(2), prompt: "Next?" };
 		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: next, answer: null } });
 		await wrapper!.setProps({ openQuestionId: next.id });
 		await settle();
 
 		expect(document.querySelector("h1")?.textContent).toBe("Next?");
-		expect(document.activeElement).not.toBe(document.querySelector("h1"));
+		expect(document.activeElement).toBe(elsewhere);
+	});
+
+	test("with focus nowhere (on the body), focuses the prompt once the question has loaded", async () => {
+		await mountQuestion();
+
+		expect(document.activeElement).toBe(document.querySelector("h1"));
+	});
+
+	test("focus on Send answer when the question closes and the next opens moves to the new prompt, which is announced", async () => {
+		const w = await mountQuestion();
+		sendButton().focus();
+		await w.setProps({ openQuestionId: null });
+		await settle();
+		expect(document.activeElement, "the closed question's button keeps focus").toBe(sendButton());
+
+		const next: Question = { ...question, id: uuid(2), prompt: "Next?" };
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: next, answer: null } });
+		await w.setProps({ openQuestionId: next.id });
+		await settle();
+
+		expect(document.querySelector("h1")?.textContent).toBe("Next?");
+		expect(document.activeElement).toBe(document.querySelector("h1"));
+		expect(status()).toBe(NEW_QUESTION);
+	});
+
+	test("focus on an option when the question switches straight to the next moves to the new prompt", async () => {
+		const w = await mountQuestion();
+		radio(0).focus();
+		const next: Question = { ...question, id: uuid(2), prompt: "Next?" };
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: next, answer: null } });
+		await w.setProps({ openQuestionId: next.id });
+		await settle();
+
+		expect(document.activeElement).toBe(document.querySelector("h1"));
+		expect(status()).toBe(NEW_QUESTION);
+	});
+
+	test("announces that a question is open once it has loaded, until the student chooses", async () => {
+		await mountQuestion();
+
+		expect(status()).toBe(NEW_QUESTION);
+		radio(0).click();
+		await settle();
+		expect(status()).toBe("");
 	});
 
 	test("says it is loading the question until it arrives", async () => {
@@ -139,6 +182,7 @@ describe("StudentQuestion", () => {
 
 		expect(mockedAxios.put).not.toHaveBeenCalled();
 		expect(alert()).toBe("You must choose an option.");
+		expect(status(), "the new-question announcement no longer applies").toBe("");
 		radio(1).click();
 		await settle();
 		expect(alert(), "choosing clears it").toBe("");
@@ -179,8 +223,23 @@ describe("StudentQuestion", () => {
 		await w.setProps({ openQuestionId: next.id });
 		await settle();
 		expect(document.querySelector("h1")?.textContent).toBe("Next?");
-		expect(status()).toBe("");
+		expect(status()).toBe(NEW_QUESTION);
 		expect(radio(0).checked || radio(1).checked).toBe(false);
+		expect(sendButton().disabled).toBe(false);
+	});
+
+	test("a question reopened after it closed is fetched again, so an edit made while closed shows", async () => {
+		const w = await mountQuestion();
+		await w.setProps({ openQuestionId: null });
+		await settle();
+		const edited: Question = { ...question, prompt: "Favourite colour, really?" };
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: edited, answer: null } });
+
+		await w.setProps({ openQuestionId: question.id });
+		await settle();
+
+		expect(mockedAxios.get).toHaveBeenCalledTimes(2);
+		expect(document.querySelector("h1")?.textContent).toBe("Favourite colour, really?");
 		expect(sendButton().disabled).toBe(false);
 	});
 
