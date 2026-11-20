@@ -6,6 +6,7 @@ import type { Response } from "supertest";
 import type * as schema from "../../src/db/schema";
 import type { RateLimiter } from "../../src/services/rate-limit";
 import { setCookies } from "./auth";
+import type { ResponseStore, ResultsQueue } from "./responses";
 
 /** Opaque to the tests. */
 export type ParticipantStore = { readonly __participantStore?: never } | object;
@@ -13,10 +14,15 @@ export type ParticipantStore = { readonly __participantStore?: never } | object;
 export type ParticipantsRouterOptions = {
 	participants: ParticipantStore;
 	limiter: RateLimiter;
-	limits: { joinMaxPerIp: number; joinWindowSeconds: number };
+	/** F8 adds the per-participant answer limit (RESPONSE_MAX_PER_PARTICIPANT per RESPONSE_WINDOW_SECONDS). */
+	limits: { joinMaxPerIp: number; joinWindowSeconds: number; responseMaxPerParticipant?: number; responseWindowSeconds?: number };
 	participantToken: { secret: string; ttlSeconds: number };
 	cookie: { secure: boolean };
 	keyPrefix?: string;
+	/** F8: createResponseStore(db), for GET /me/question and PUT /me/response. */
+	responses?: ResponseStore;
+	/** F8: createResultsQueue(...), told about every stored answer. */
+	resultsQueue?: ResultsQueue;
 };
 
 export type ParticipantSeams = {
