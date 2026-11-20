@@ -4,6 +4,9 @@ import type { Redis } from "ioredis";
 import { RESULTS_KEY_TTL_SECONDS, resultsSeqKey } from "@engageed/shared";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { createResultsQueue, RESULTS_JOB_NAME } from "../../../src/services/results-queue";
+
+/** A failed tally is retried, so the last answer of a burst is not left uncounted by a passing outage. */
+const RETRIES = { attempts: 5, backoff: { type: "exponential", delay: 500 } };
 import { createRecordingJobQueue } from "../../support/responses";
 
 /** The commands the producer sends, against an in-memory map; `failing` makes every command reject. */
@@ -53,7 +56,7 @@ describe("createResultsQueue", () => {
 	const sessionId = randomUUID();
 	const questionId = randomUUID();
 
-	it("counts each notify in the question's seq key, with the counters' TTL, and queues a job carrying the new seq after batchMs", async () => {
+	it("counts each notify in the question's seq key, with the counters' TTL, and queues a job carrying the new seq after batchMs, retried with backoff", async () => {
 		const { redis, state } = fakeRedis();
 		const jobs = createRecordingJobQueue();
 		const queue = createResultsQueue(redis, jobs, { batchMs: 250 });
@@ -67,7 +70,7 @@ describe("createResultsQueue", () => {
 		expect(jobs.jobs).toEqual([1, 2].map((seq) => ({
 			name: RESULTS_JOB_NAME,
 			data: { sessionId, questionId, seq },
-			options: { delay: 250 },
+			options: { delay: 250, ...RETRIES },
 		})));
 	});
 
@@ -133,6 +136,6 @@ describe("createResultsQueue", () => {
 
 		await createResultsQueue(redis, jobs).notify(sessionId, questionId);
 
-		expect(jobs.jobs[0].options).toEqual({ delay: 150 });
+		expect(jobs.jobs[0].options).toEqual({ delay: 150, ...RETRIES });
 	});
 });
