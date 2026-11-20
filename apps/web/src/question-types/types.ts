@@ -79,6 +79,14 @@ export interface QuestionTypeDefinition<Q extends StoredQuestionLike, D, S = unk
 	answer: Component
 	/** The answer a student starts from, with nothing chosen or entered. */
 	emptyAnswer(question: S): A
+	/**
+	 * Shows a question's results to its instructor, below the shell's heading
+	 * and response count. Props: `question: Q`, `results` (the type's member
+	 * of the shared `QuestionResults`, e.g. `McqResults`), `idPrefix: string`.
+	 * Give every figure as text, not by a bar or colour alone. Import it
+	 * eagerly: it shows the moment a question opens on the session page.
+	 */
+	results: Component
 }
 
 /**
