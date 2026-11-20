@@ -1,15 +1,17 @@
 <script setup lang="ts">
 /**
  * The question a student answers on their phone. It fetches the open question
- * (and any answer already sent) whenever `openQuestionId` names a new one,
- * says who the student is in as, shows the prompt as the page heading and the
- * type's answer component below, and sends with one button. Once a question
- * has loaded, the polite status region says a new question is open, and its
- * prompt takes focus when `focusPrompt` is set or focus has nowhere to be (the
- * view it was in has gone); focus on a control still on the page stays put. When `openQuestionId` goes back to null the
- * question stays on screen, closed: its controls are disabled and a polite
- * status region says so, as it says when an answer was sent. Errors, the
- * API's or the contract's, are shown in an alert. It never names a type.
+ * (and any answer already sent) whenever `openQuestionId` names one, new or
+ * reopened (it may have been edited while closed), says who the student is in
+ * as, shows the prompt as the page heading and the type's answer component
+ * below, and sends with one button. Once a question has loaded, the polite
+ * status region says a new question is open, and its prompt takes focus when
+ * `focusPrompt` is set or focus has nowhere to be (the view it was in has
+ * gone); focus on a control still on the page stays put. When
+ * `openQuestionId` goes back to null the question stays on screen, closed: its
+ * controls are disabled and a polite status region says so, as it says when an
+ * answer was sent. Errors, the API's or the contract's, are shown in an alert.
+ * It never names a type.
  */
 import {errorMessage} from "@/api/client";
 import {currentQuestion, submitResponse} from "@/api/participants";
@@ -100,7 +102,8 @@ async function load() {
 watch(() => props.openQuestionId, (id) => {
   if (id === null) {
     error.value = "";
-  } else if (id !== question.value?.id) {
+  } else {
+    // A new question, or one reopened: it may have been edited while it was closed.
     void load();
   }
 }, { immediate: true });
