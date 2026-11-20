@@ -14,6 +14,7 @@ export const mcqQuestionType: QuestionTypeModule<"mcq"> = {
 		const stored = new Set((previous?.options ?? []).map(({ id }) => id.toLowerCase()));
 		const used = new Set<string>();
 		return {
+			allowMultiple: input.allowMultiple ?? false,
 			options: input.options.map(({ id, text, correct }) => {
 				// On create every id is the server's; on replace an id must be one of this question's.
 				if (previous !== undefined && id !== undefined && !stored.has(id)) {

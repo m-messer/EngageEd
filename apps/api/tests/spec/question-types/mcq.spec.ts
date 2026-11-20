@@ -8,6 +8,7 @@ import { QuestionContentError } from "../../../src/question-types/types";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 const stored = (ids: string[]) => ({
+	allowMultiple: false,
 	options: ids.map((id, index) => ({ id, text: `Stored ${index}`, correct: index === 0 })),
 });
 
@@ -23,6 +24,12 @@ describe("the question-type registry", () => {
 });
 
 describe("mcqQuestionType.toStoredContent", () => {
+	it("stores allowMultiple, single choice when it is left out", () => {
+		const options = [{ text: "A", correct: true }, { text: "B", correct: false }];
+		expect(mcqQuestionType.toStoredContent({ options, allowMultiple: true }, undefined).allowMultiple).toBe(true);
+		expect(mcqQuestionType.toStoredContent({ options }, undefined).allowMultiple).toBe(false);
+	});
+
 	it("gives every option a fresh lower-case UUID on create, ignoring sent ids", () => {
 		const sent = randomUUID();
 		const content = mcqQuestionType.toStoredContent(

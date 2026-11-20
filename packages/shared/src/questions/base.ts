@@ -64,3 +64,30 @@ export const questionBaseShape = {
 export const questionInputBaseShape = {
 	prompt: questionPromptSchema,
 } as const;
+
+/**
+ * The fields of every question as a student sees it, whatever its type. A
+ * question type's module adds `type` and its student `content`, which never
+ * says which answers are correct.
+ */
+export const studentQuestionBaseShape = {
+	id: z.uuid(),
+	prompt: z.string(),
+} as const;
+
+/**
+ * The fields of every question's results, whatever its type. A question
+ * type's module adds `type` and its own tally.
+ */
+export const resultsBaseShape = {
+	sessionId: z.uuid(),
+	questionId: z.uuid(),
+	/**
+	 * Orders the results of one question in one session: a later tally has a
+	 * version at least as high. Pushes can arrive out of order, so a client
+	 * keeps the results with the highest version and drops any lower one.
+	 */
+	version: z.number().int().min(0),
+	/** How many participants have answered. */
+	responseCount: z.number().int().min(0),
+} as const;
