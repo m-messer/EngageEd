@@ -2,7 +2,8 @@
 /**
  * The question a student answers on their phone. It fetches the open question
  * (and any answer already sent) whenever `openQuestionId` names a new one,
- * shows its prompt as the page heading and the type's answer component below,
+ * says who the student is in as, shows the prompt as the page heading (focused
+ * once loaded when `focusPrompt` is set) and the type's answer component below,
  * and sends with one button. When `openQuestionId` goes back to null the
  * question stays on screen, closed: its controls are disabled and a polite
  * status region says so, as it says when an answer was sent. Errors, the
@@ -12,13 +13,20 @@ import {errorMessage} from "@/api/client";
 import {currentQuestion, submitResponse} from "@/api/participants";
 import {questionType} from "@/question-types";
 import {type CurrentQuestionResponse, QUESTION_CLOSED, submitResponseRequestSchema} from "@engageed/shared";
-import {computed, ref, watch} from "vue";
+import {computed, nextTick, ref, watch} from "vue";
 
 const props = defineProps<{
   /** The session's open question, or null once it has closed. */
   openQuestionId: string | null
   /** The session's collection, shown above the question for context. */
   title: string
+  /** The participant's display name: who the student is in as. */
+  name: string
+  /**
+   * The student has just arrived by joining: focus the first question's prompt
+   * once it loads. Read once, so a later question never takes focus from them.
+   */
+  focusPrompt?: boolean
 }>();
 
 const SENT = "Answer sent. You can change it until the question closes.";
@@ -32,6 +40,9 @@ const draft = ref<unknown>(null);
 const sending = ref(false);
 const sent = ref(false);
 const error = ref("");
+const promptHeading = ref<HTMLElement | null>(null);
+// Deliberately not reactive: only the question the student arrived at is focused.
+let focusPending = props.focusPrompt === true;
 
 const question = computed(() => loaded.value?.question ?? null);
 const definition = computed(() => (question.value ? questionType(question.value.type) : undefined));
@@ -59,6 +70,11 @@ async function load() {
     loaded.value = current;
     const q = current.question;
     draft.value = current.answer ?? (q ? questionType(q.type)?.emptyAnswer(q) : null);
+    if (focusPending) {
+      focusPending = false;
+      await nextTick();
+      if (thisLoad === latestLoad) promptHeading.value?.focus();
+    }
   } catch (failure) {
     if (thisLoad !== latestLoad) return;
     loadFailed.value = true;
@@ -110,9 +126,10 @@ async function send() {
 </script>
 
 <template>
+  <p class="text-body-2 text-break mb-1">You’re in as {{ name }}</p>
   <p class="text-body-2 text-medium-emphasis text-break mb-2">{{ title }}</p>
   <template v-if="question && definition">
-    <h1 :id="`${idPrefix}-prompt`" class="text-h5 text-pre-wrap text-break mb-4" tabindex="-1">{{ question.prompt }}</h1>
+    <h1 :id="`${idPrefix}-prompt`" ref="promptHeading" class="text-h5 text-pre-wrap text-break mb-4" tabindex="-1">{{ question.prompt }}</h1>
     <form novalidate @submit.prevent="send">
       <component
         :is="definition.answer"
