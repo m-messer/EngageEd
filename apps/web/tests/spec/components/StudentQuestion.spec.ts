@@ -228,6 +228,21 @@ describe("StudentQuestion", () => {
 		expect(sendButton().disabled).toBe(false);
 	});
 
+	test("a question reopened after it closed is fetched again, so an edit made while closed shows", async () => {
+		const w = await mountQuestion();
+		await w.setProps({ openQuestionId: null });
+		await settle();
+		const edited: Question = { ...question, prompt: "Favourite colour, really?" };
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: edited, answer: null } });
+
+		await w.setProps({ openQuestionId: question.id });
+		await settle();
+
+		expect(mockedAxios.get).toHaveBeenCalledTimes(2);
+		expect(document.querySelector("h1")?.textContent).toBe("Favourite colour, really?");
+		expect(sendButton().disabled).toBe(false);
+	});
+
 	test("a question that closed before it could be fetched says it is closed, with nothing to send", async () => {
 		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question: null, answer: null } });
 		await mountQuestion();
