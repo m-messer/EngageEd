@@ -14,9 +14,27 @@ export const DEFAULT_RESULTS_BATCH_MS = 150;
  */
 export const DEFAULT_ADD_TIMEOUT_MS = 2000;
 
+/**
+ * How many times a job runs before BullMQ gives up on it. Without retries a
+ * failed tally of a burst's last answer would leave the instructor's counts
+ * stale until the next answer, since no later job would correct them. The
+ * worker's processor is idempotent, so running it again is safe.
+ */
+export const RESULTS_JOB_ATTEMPTS = 5;
+
+/** The delay before the first retry, doubling each time (0.5s, 1s, 2s, 4s). */
+export const RESULTS_JOB_BACKOFF_MS = 500;
+
+/** The options of a job the producer adds. */
+export type ResultsJobOptions = {
+	delay?: number;
+	attempts?: number;
+	backoff?: { type: "exponential"; delay: number };
+};
+
 /** The part of a BullMQ Queue (on RESULTS_QUEUE_NAME) the producer uses. */
 export type ResultsJobQueue = {
-	add(name: string, data: ResultsJob, options?: { delay?: number }): Promise<unknown>;
+	add(name: string, data: ResultsJob, options?: ResultsJobOptions): Promise<unknown>;
 };
 
 /**
@@ -51,7 +69,12 @@ export function createResultsQueue(
 			timer = setTimeout(() => reject(new Error(`adding the job took over ${addTimeoutMs}ms`)), addTimeoutMs);
 		});
 		try {
-			await Promise.race([queue.add(RESULTS_JOB_NAME, job, { delay: batchMs }), timeout]);
+			const options: ResultsJobOptions = {
+				delay: batchMs,
+				attempts: RESULTS_JOB_ATTEMPTS,
+				backoff: { type: "exponential", delay: RESULTS_JOB_BACKOFF_MS },
+			};
+			await Promise.race([queue.add(RESULTS_JOB_NAME, job, options), timeout]);
 		} finally {
 			clearTimeout(timer);
 		}
