@@ -39,3 +39,7 @@ The tally is the expensive part under a burst (300 phones answering in a few sec
 ## Alternatives
 
 Tallying in the API after each write and emitting through the adapter: one read of every answer per answer, which is quadratic in a burst, and the replicas' pushes would still need ordering. A running counter per option updated in the write transaction: cheap to read, but a changed answer must decrement the old options, every new question type needs its own incremental tally, and a mistake drifts silently; recounting from the rows is self-correcting. A timestamp instead of `seq` as the version: clocks on different machines disagree, and two answers in the same millisecond would tie.
+
+## Known limitation
+
+The versions live only in Valkey. If the counters are lost or go back (they expire 24 hours after the question's last answer, a flush deletes them, and a crash restores an older snapshot; a clean restart saves first), `seq` starts again lower than versions already pushed. The worker treats `seq` below `done` as reset counters and tallies rather than skipping, but an instructor page still holding a higher version drops the lower ones until it reloads. This is left to Stage 4's reconnect and resume, together with replaying missed state.
