@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import type { Session } from "@engageed/shared";
+import type { Answer, Question, Session } from "@engageed/shared";
 import { createCollectionSessionsRouter, createSessionsRouter } from "../../../src/routes/sessions";
+import { DependencyUnavailableError } from "../../../src/services/errors";
 import { SessionNotFoundError, type LiveSessionStore } from "../../../src/services/live-sessions";
+import type { ResponseStore } from "../../../src/services/responses";
+import type { ResultsQueue } from "../../../src/services/results-queue";
 import { createTestApp } from "../../support/auth";
 import { signIn } from "../../support/collections";
 
@@ -21,6 +24,52 @@ const session: Session = {
 	endedAt: null,
 	updatedAt: "2026-11-17T20:00:00.000Z",
 };
+
+const [a, b] = [randomUUID(), randomUUID()];
+const question: Question = {
+	id: randomUUID(),
+	collectionId: session.collectionId,
+	position: 0,
+	prompt: "Which?",
+	type: "mcq",
+	content: { allowMultiple: true, options: [{ id: a, text: "A", correct: true }, { id: b, text: "B", correct: false }] },
+	hasResponses: true,
+	createdAt: "2026-11-17T20:00:00.000Z",
+	updatedAt: "2026-11-17T20:00:00.000Z",
+};
+
+/**
+ * Knows `question` in `session` with two answers, and records the order in
+ * which the version and the answers are read. `versionFails` makes the
+ * version read an outage.
+ */
+function results({ versionFails = false } = {}) {
+	const reads: string[] = [];
+	const responses: ResponseStore = {
+		current: async () => undefined,
+		submit: async () => {
+			throw new Error("unused");
+		},
+		question: async (_ownerId, sessionId, questionId) => {
+			reads.push("question");
+			return sessionId === session.id && questionId === question.id ? question : undefined;
+		},
+		answers: async () => {
+			reads.push("answers");
+			const answers: Answer[] = [{ type: "mcq", optionIds: [a, b] }, { type: "mcq", optionIds: [b] }];
+			return answers;
+		},
+	};
+	const resultsQueue: ResultsQueue = {
+		notify: async () => undefined,
+		version: async () => {
+			reads.push("version");
+			if (versionFails) throw new DependencyUnavailableError("valkey");
+			return 7;
+		},
+	};
+	return { options: { responses, resultsQueue }, reads };
+}
 
 /** Answers `session` for the one known id and not found for any other. */
 const store: LiveSessionStore = {
@@ -42,7 +91,7 @@ describe("session routes", () => {
 		const test = createTestApp({
 			routers: [
 				{ path: "/api/collections/:collectionId/sessions", router: createCollectionSessionsRouter({ sessions: store }) },
-				{ path: "/api/sessions", router: createSessionsRouter({ sessions: store, events: { sessionChanged: () => undefined } }) },
+				{ path: "/api/sessions", router: createSessionsRouter({ sessions: store, events: { sessionChanged: () => undefined }, ...results().options }) },
 			],
 		});
 		const ada = await signIn(test.app, test.oidc, "Ada");
@@ -56,10 +105,62 @@ describe("session routes", () => {
 			["open missing", () => request(test.app).put(`/api/sessions/${missing}/current-question`).send({ questionId: null })],
 			["end", () => request(test.app).post(`/api/sessions/${session.id}/end`).send({})],
 			["end missing", () => request(test.app).post(`/api/sessions/${missing}/end`).send({})],
+			["results", () => request(test.app).get(`/api/sessions/${session.id}/questions/${question.id}/results`)],
+			["results missing", () => request(test.app).get(`/api/sessions/${missing}/questions/${question.id}/results`)],
 		] as const) {
 			const res = await send().set("Cookie", ada.cookie);
 			expect(res.status, label).toBeLessThan(500);
 			expect(res.headers["cache-control"], label).toBe("no-store");
 		}
+	});
+});
+
+describe("GET /api/sessions/:sessionId/questions/:questionId/results", () => {
+	async function app(options = results()) {
+		const test = createTestApp({
+			routers: [
+				{ path: "/api/sessions", router: createSessionsRouter({ sessions: store, events: { sessionChanged: () => undefined }, ...options.options }) },
+			],
+		});
+		const ada = await signIn(test.app, test.oidc, "Ada");
+		return { app: test.app, ada };
+	}
+
+	it("tallies the answers with the shared summariser, reading the version after finding the question and before the answers", async () => {
+		const tracked = results();
+		const { app: test, ada } = await app(tracked);
+
+		const res = await request(test).get(`/api/sessions/${session.id}/questions/${question.id.toUpperCase()}/results`).set("Cookie", ada.cookie);
+
+		expect(res.status, res.text).toBe(200);
+		expect(res.body).toEqual({
+			results: {
+				sessionId: session.id,
+				questionId: question.id,
+				type: "mcq",
+				version: 7,
+				responseCount: 2,
+				options: [{ optionId: a, count: 1 }, { optionId: b, count: 2 }],
+			},
+		});
+		expect(tracked.reads).toEqual(["question", "version", "answers"]);
+	});
+
+	it("answers 404 without reading the version or answers when the question is not found", async () => {
+		const tracked = results();
+		const { app: test, ada } = await app(tracked);
+
+		const res = await request(test).get(`/api/sessions/${session.id}/questions/${randomUUID()}/results`).set("Cookie", ada.cookie);
+
+		expect(res.status).toBe(404);
+		expect(tracked.reads).toEqual(["question"]);
+	});
+
+	it("answers 503 when the version cannot be read", async () => {
+		const { app: test, ada } = await app(results({ versionFails: true }));
+
+		const res = await request(test).get(`/api/sessions/${session.id}/questions/${question.id}/results`).set("Cookie", ada.cookie);
+
+		expect(res.status).toBe(503);
 	});
 });
