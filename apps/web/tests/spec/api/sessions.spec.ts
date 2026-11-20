@@ -1,6 +1,6 @@
 import axios from "axios";
 import { describe, expect, test } from "vitest";
-import { endSession, getSession, setCurrentQuestion, startSession } from "../../../src/api/sessions";
+import { endSession, getQuestionResults, getSession, setCurrentQuestion, startSession } from "../../../src/api/sessions";
 import { type MockedAxios, uuid, week3 } from "../../questionFixtures";
 import { httpError } from "../../utils";
 
@@ -57,6 +57,19 @@ describe("sessions API client", () => {
 
 		await expect(endSession(session.id)).resolves.toEqual(ended);
 		expect(mockedAxios.post).toHaveBeenCalledWith(`/api/sessions/${session.id}/end`, {}, json);
+	});
+
+	test("getQuestionResults reads a question's results in the session and returns them parsed", async () => {
+		const results = { sessionId: session.id, questionId: uuid(1), version: 3, responseCount: 2, type: "mcq", options: [{ optionId: uuid(11), count: 2 }] };
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { results } });
+
+		await expect(getQuestionResults(session.id, uuid(1))).resolves.toEqual(results);
+		expect(mockedAxios.get).toHaveBeenCalledWith(
+			`/api/sessions/${session.id}/questions/${uuid(1)}/results`,
+			expect.objectContaining({ headers: { Accept: "application/json" } }),
+		);
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { results: { ...results, version: -1 } } });
+		await expect(getQuestionResults(session.id, uuid(1))).rejects.toThrow();
 	});
 
 	test("a body that is not the contract's shape rejects", async () => {
