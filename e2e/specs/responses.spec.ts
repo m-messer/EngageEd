@@ -181,3 +181,38 @@ test("a student answers an open question and the instructor sees the counts live
 		await context.close();
 	}
 });
+
+test("in a dark colour scheme the student's question and the instructor's results pass axe", async ({ alice, browser }, testInfo) => {
+	const collection = await alice.createCollection(uniqueTitle(testInfo, "Responses dark"));
+	const question = await alice.createQuestion(collection.id, mcq("Which planet is largest?", ["Jupiter", "Mars"]));
+	const session = await alice.startSession(collection.id);
+	const open = await alice.request.put(`/api/sessions/${session.id}/current-question`, { data: { questionId: question.id } });
+	expect(open.status(), await open.text()).toBe(200);
+
+	const context = await browser.newContext({ viewport: PHONE, colorScheme: "dark" });
+	try {
+		const student = await context.newPage();
+		await student.goto(joinPath(session.joinCode));
+		await nameField(student).fill("Dee Dark");
+		await joinButton(student).click();
+		await expect(student.getByRole("heading", { level: 1, name: question.prompt })).toBeVisible();
+		await expectPhoneReady(student, "the open question in the dark theme");
+
+		await student.getByRole("radio", { name: "Mars" }).check();
+		await sendButton(student).click();
+		await expect(student.getByText(SENT)).toBeVisible();
+		await expectPhoneReady(student, "the sent answer in the dark theme");
+
+		await alice.page.emulateMedia({ colorScheme: "dark" });
+		await alice.page.goto(`/sessions/${session.id}`);
+		await expectTally(alice.page, "Mars", 1, 100);
+		await expectAccessible(alice.page);
+
+		const close = await alice.request.put(`/api/sessions/${session.id}/current-question`, { data: { questionId: null } });
+		expect(close.status(), await close.text()).toBe(200);
+		await expect(student.getByText(CLOSED)).toBeVisible();
+		await expectPhoneReady(student, "the closed question in the dark theme");
+	} finally {
+		await context.close();
+	}
+});
