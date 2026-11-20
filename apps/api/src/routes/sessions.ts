@@ -132,7 +132,8 @@ export function createSessionsRouter({ sessions, events, responses, resultsQueue
 		"/:sessionId/questions/:questionId/results",
 		instructorHandler<ResultsParams>(async (req, res) => {
 			const sessionId = sessionIdParam(req.params.sessionId).toLowerCase();
-			const questionId = sessionIdParam(req.params.questionId).toLowerCase();
+			// Not checked here: the store finds no question for an id that is not a UUID.
+			const questionId = req.params.questionId.toLowerCase();
 			const question = await responses.question(req.instructor.id, sessionId, questionId);
 			if (!question) {
 				// Only the owner's own session is told apart from a missing one.

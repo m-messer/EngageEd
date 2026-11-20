@@ -156,6 +156,16 @@ describe("GET /api/sessions/:sessionId/questions/:questionId/results", () => {
 		expect(tracked.reads).toEqual(["question"]);
 	});
 
+	it("answers the owner the same 404 for a question id that is not a UUID as for an unknown one", async () => {
+		const { app: test, ada } = await app();
+
+		const malformed = await request(test).get(`/api/sessions/${session.id}/questions/abc/results`).set("Cookie", ada.cookie);
+		const unknown = await request(test).get(`/api/sessions/${session.id}/questions/${randomUUID()}/results`).set("Cookie", ada.cookie);
+
+		expect(malformed.status).toBe(404);
+		expect(malformed.body).toEqual(unknown.body);
+	});
+
 	it("answers 503 when the version cannot be read", async () => {
 		const { app: test, ada } = await app(results({ versionFails: true }));
 
