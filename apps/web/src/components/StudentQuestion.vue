@@ -1,0 +1,145 @@
+<script setup lang="ts">
+/**
+ * The question a student answers on their phone. It fetches the open question
+ * (and any answer already sent) whenever `openQuestionId` names a new one,
+ * shows its prompt as the page heading and the type's answer component below,
+ * and sends with one button. When `openQuestionId` goes back to null the
+ * question stays on screen, closed: its controls are disabled and a polite
+ * status region says so, as it says when an answer was sent. Errors, the
+ * API's or the contract's, are shown in an alert. It never names a type.
+ */
+import {errorMessage} from "@/api/client";
+import {currentQuestion, submitResponse} from "@/api/participants";
+import {questionType} from "@/question-types";
+import {type CurrentQuestionResponse, QUESTION_CLOSED, submitResponseRequestSchema} from "@engageed/shared";
+import {computed, ref, watch} from "vue";
+
+const props = defineProps<{
+  /** The session's open question, or null once it has closed. */
+  openQuestionId: string | null
+  /** The session's collection, shown above the question for context. */
+  title: string
+}>();
+
+const SENT = "Answer sent. You can change it until the question closes.";
+const CLOSED = `${QUESTION_CLOSED} Please wait for the next one.`;
+
+const loaded = ref<CurrentQuestionResponse | null>(null);
+const loading = ref(false);
+const loadFailed = ref(false);
+/** The answer being chosen, in the question type's own shape; the type's component edits it. */
+const draft = ref<unknown>(null);
+const sending = ref(false);
+const sent = ref(false);
+const error = ref("");
+
+const question = computed(() => loaded.value?.question ?? null);
+const definition = computed(() => (question.value ? questionType(question.value.type) : undefined));
+const idPrefix = computed(() => `student-question-${question.value?.id}`);
+const closed = computed(() => props.openQuestionId === null || (loaded.value !== null && question.value === null));
+
+const statusText = computed(() => {
+  if (loading.value) return "Loading the question…";
+  if (closed.value) return CLOSED;
+  return sent.value ? SENT : "";
+});
+
+let latestLoad = 0;
+
+async function load() {
+  const thisLoad = ++latestLoad;
+  loaded.value = null;
+  loading.value = true;
+  loadFailed.value = false;
+  sent.value = false;
+  error.value = "";
+  try {
+    const current = await currentQuestion();
+    if (thisLoad !== latestLoad) return;
+    loaded.value = current;
+    const q = current.question;
+    draft.value = current.answer ?? (q ? questionType(q.type)?.emptyAnswer(q) : null);
+  } catch (failure) {
+    if (thisLoad !== latestLoad) return;
+    loadFailed.value = true;
+    error.value = errorMessage(failure);
+  } finally {
+    if (thisLoad === latestLoad) loading.value = false;
+  }
+}
+
+watch(() => props.openQuestionId, (id) => {
+  if (id === null) {
+    error.value = "";
+  } else if (id !== question.value?.id) {
+    void load();
+  }
+}, { immediate: true });
+
+function retry() {
+  if (props.openQuestionId !== null) void load();
+}
+
+/** The student changed their choice: an earlier confirmation or error no longer applies. */
+function choose(value: unknown) {
+  draft.value = value;
+  sent.value = false;
+  error.value = "";
+}
+
+async function send() {
+  const q = question.value;
+  if (!q || closed.value || sending.value) return;
+  const request = submitResponseRequestSchema.safeParse({ questionId: q.id, answer: draft.value });
+  if (!request.success) {
+    error.value = request.error.issues[0]?.message ?? "";
+    return;
+  }
+  sending.value = true;
+  sent.value = false;
+  error.value = "";
+  try {
+    await submitResponse(request.data);
+    if (question.value?.id === q.id) sent.value = true;
+  } catch (failure) {
+    if (question.value?.id === q.id) error.value = errorMessage(failure);
+  } finally {
+    sending.value = false;
+  }
+}
+</script>
+
+<template>
+  <p class="text-body-2 text-medium-emphasis text-break mb-2">{{ title }}</p>
+  <template v-if="question && definition">
+    <h1 :id="`${idPrefix}-prompt`" class="text-h5 text-pre-wrap text-break mb-4" tabindex="-1">{{ question.prompt }}</h1>
+    <form novalidate @submit.prevent="send">
+      <component
+        :is="definition.answer"
+        :key="question.id"
+        :model-value="draft"
+        :question="question"
+        :id-prefix="idPrefix"
+        :disabled="closed"
+        @update:model-value="choose"
+      ></component>
+      <v-btn
+        type="submit"
+        color="primary"
+        size="large"
+        block
+        class="mt-6"
+        :disabled="closed"
+        :loading="sending"
+      >Send answer</v-btn>
+    </form>
+  </template>
+  <v-progress-linear v-if="loading" indeterminate aria-hidden="true"></v-progress-linear>
+  <div id="student-question-status" class="text-body-1 mt-4" role="status" aria-live="polite" aria-atomic="true">{{ statusText }}</div>
+  <v-alert v-if="error" id="student-question-error" type="error" variant="tonal" class="mt-4">
+    {{ error }}
+    <template v-if="loadFailed" #append>
+      <v-btn variant="outlined" @click="retry">Try again</v-btn>
+    </template>
+  </v-alert>
+</template>

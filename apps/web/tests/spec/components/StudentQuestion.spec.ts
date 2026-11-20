@@ -1,0 +1,171 @@
+import { QUESTION_CLOSED, type StudentQuestion as Question } from "@engageed/shared";
+import { mount, type VueWrapper } from "@vue/test-utils";
+import axios from "axios";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import StudentQuestion from "../../../src/components/StudentQuestion.vue";
+import { type MockedAxios, settle, uuid, vuetify } from "../../questions";
+import { deferred, httpError, networkError } from "../../utils";
+
+// Component tests for the student's open question beyond the acceptance
+// spec: loading and failure states, and how messages are cleared. axios is
+// the global mock from vitest.setup.ts.
+
+global.ResizeObserver = require("resize-observer-polyfill");
+
+const mockedAxios = axios as unknown as MockedAxios;
+
+const QUESTION_URL = "/api/participants/me/question";
+const RESPONSE_URL = "/api/participants/me/response";
+const SENT = "Answer sent. You can change it until the question closes.";
+
+const red = uuid(11);
+const question: Question = {
+	id: uuid(1),
+	type: "mcq",
+	prompt: "Favourite colour?",
+	content: { allowMultiple: false, options: [{ id: red, text: "Red" }, { id: uuid(12), text: "Blue" }] },
+};
+
+let wrapper: VueWrapper | undefined;
+
+async function mountQuestion(openQuestionId: string | null = question.id) {
+	wrapper = mount(StudentQuestion, { props: { openQuestionId, title: "Week 3 quiz" }, global: { plugins: [vuetify] }, attachTo: document.body });
+	await settle();
+	return wrapper;
+}
+
+const status = () => document.querySelector("[role=status]")?.textContent?.trim() ?? "";
+const alert = () => document.querySelector("[role=alert]")?.textContent?.trim() ?? "";
+const sendButton = () => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Send answer")!;
+const radio = (index: number) => document.querySelectorAll<HTMLInputElement>("input[type=radio]")[index];
+
+beforeEach(() => {
+	document.body.innerHTML = "";
+	mockedAxios.get.mockReset();
+	mockedAxios.put.mockReset();
+	mockedAxios.get.mockResolvedValue({ status: 200, data: { question, answer: null } });
+	mockedAxios.put.mockImplementation(async (_url: string, body: { answer: unknown }) => ({
+		status: 200,
+		data: { answer: body.answer, updatedAt: "2026-11-19T10:00:01.000Z" },
+	}));
+});
+
+afterEach(() => {
+	wrapper?.unmount();
+	wrapper = undefined;
+});
+
+describe("StudentQuestion", () => {
+	test("says it is loading the question until it arrives", async () => {
+		const pending = deferred<unknown>();
+		mockedAxios.get.mockReturnValueOnce(pending.promise);
+		await mountQuestion();
+
+		expect(status()).toMatch(/loading/i);
+		pending.resolve({ status: 200, data: { question, answer: null } });
+		await settle();
+		expect(document.querySelector("h1")?.textContent).toBe(question.prompt);
+		expect(document.querySelector("h1")?.id).toBe(`student-question-${question.id}-prompt`);
+	});
+
+	test("a question that failed to load says why and can be fetched again", async () => {
+		mockedAxios.get.mockRejectedValueOnce(networkError(QUESTION_URL));
+		await mountQuestion();
+
+		expect(alert()).toMatch(/cannot connect/i);
+		[...document.querySelectorAll("button")].find((b) => /try again/i.test(b.textContent ?? ""))!.click();
+		await settle();
+		expect(mockedAxios.get).toHaveBeenCalledTimes(2);
+		expect(document.querySelector("h1")?.textContent).toBe(question.prompt);
+	});
+
+	test("sends the chosen answer as JSON and says so politely", async () => {
+		await mountQuestion();
+		radio(0).click();
+		await settle();
+		sendButton().click();
+		await settle();
+
+		expect(mockedAxios.put).toHaveBeenCalledWith(
+			RESPONSE_URL,
+			{ questionId: question.id, answer: { type: "mcq", optionIds: [red] } },
+			expect.objectContaining({ headers: expect.objectContaining({ "Content-Type": "application/json" }) }),
+		);
+		expect(status()).toBe(SENT);
+		expect(document.querySelector("[role=status]")?.getAttribute("aria-live")).toBe("polite");
+	});
+
+	test("with nothing chosen, nothing is sent and the contract's message is shown", async () => {
+		await mountQuestion();
+		sendButton().click();
+		await settle();
+
+		expect(mockedAxios.put).not.toHaveBeenCalled();
+		expect(alert()).toBe("You must choose an option.");
+		radio(1).click();
+		await settle();
+		expect(alert(), "choosing clears it").toBe("");
+	});
+
+	test("a refused answer shows the API's message; changing the choice clears an earlier confirmation", async () => {
+		await mountQuestion();
+		radio(0).click();
+		await settle();
+		sendButton().click();
+		await settle();
+		expect(status()).toBe(SENT);
+
+		radio(1).click();
+		await settle();
+		expect(status()).toBe("");
+		mockedAxios.put.mockRejectedValueOnce(httpError(429, { error: "You are sending answers too quickly." }, RESPONSE_URL));
+		sendButton().click();
+		await settle();
+		expect(alert()).toBe("You are sending answers too quickly.");
+		expect(radio(1).checked).toBe(true);
+	});
+
+	test("once closed it says so, disables the options and Send answer, and a new question starts afresh", async () => {
+		const w = await mountQuestion();
+		radio(0).click();
+		await settle();
+		await w.setProps({ openQuestionId: null });
+		await settle();
+
+		expect(status()).toContain(QUESTION_CLOSED);
+		expect(sendButton().disabled).toBe(true);
+		expect(radio(0).disabled && radio(1).disabled).toBe(true);
+		expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+
+		const next: Question = { ...question, id: uuid(2), prompt: "Next?" };
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question: next, answer: null } });
+		await w.setProps({ openQuestionId: next.id });
+		await settle();
+		expect(document.querySelector("h1")?.textContent).toBe("Next?");
+		expect(status()).toBe("");
+		expect(radio(0).checked || radio(1).checked).toBe(false);
+		expect(sendButton().disabled).toBe(false);
+	});
+
+	test("a question that closed before it could be fetched says it is closed, with nothing to send", async () => {
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question: null, answer: null } });
+		await mountQuestion();
+
+		expect(status()).toContain(QUESTION_CLOSED);
+		expect(sendButton()).toBeUndefined();
+	});
+
+	test("an earlier fetch that answers late does not replace a newer question", async () => {
+		const slow = deferred<unknown>();
+		mockedAxios.get.mockReturnValueOnce(slow.promise);
+		const w = await mountQuestion();
+		const next: Question = { ...question, id: uuid(2), prompt: "Next?" };
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question: next, answer: null } });
+		await w.setProps({ openQuestionId: next.id });
+		await settle();
+		slow.resolve({ status: 200, data: { question, answer: null } });
+		await settle();
+
+		expect(document.querySelector("h1")?.textContent).toBe("Next?");
+	});
+});
