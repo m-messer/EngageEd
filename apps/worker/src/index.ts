@@ -1,24 +1,37 @@
 import { Redis } from "ioredis";
+import { Pool } from "pg";
 import { loadConfig } from "./config";
 import { startWorker } from "./worker";
 
 const config = loadConfig();
 
-// BullMQ needs maxRetriesPerRequest to be null on a worker's connection.
-const connection = new Redis(config.redisUrl, { maxRetriesPerRequest: null });
-let lastError = "";
-connection.on("error", (error: Error) => {
-	// ioredis emits on every failed reconnect; log each distinct failure once.
-	if (error.message !== lastError) {
-		lastError = error.message;
-		console.error("redis: connection error:", error.message);
-	}
-});
-connection.on("ready", () => {
-	lastError = "";
-});
+/** Logs each distinct failure of a connection once: ioredis emits on every failed reconnect. */
+function logErrors(redis: Redis, name: string): Redis {
+	let lastError = "";
+	redis.on("error", (error: Error) => {
+		if (error.message !== lastError) {
+			lastError = error.message;
+			console.error(`${name}: connection error:`, error.message);
+		}
+	});
+	redis.on("ready", () => {
+		lastError = "";
+	});
+	return redis;
+}
 
-const worker = startWorker({ connection });
+// BullMQ needs maxRetriesPerRequest to be null on a worker's connection.
+const connection = logErrors(new Redis(config.redisUrl, { maxRetriesPerRequest: null }), "redis");
+// The results counters and the redis-emitter (ADR-009).
+const resultsRedis = logErrors(new Redis(config.redisUrl), "redis (results)");
+const pool = new Pool({ connectionString: config.databaseUrl });
+// An idle client's error would otherwise crash the process; the message names no query or value.
+pool.on("error", (error) => console.error("postgres: idle client error:", error.message));
+
+const worker = startWorker({
+	connection,
+	results: { pool, redis: resultsRedis, concurrency: config.resultsConcurrency },
+});
 
 function shutdown(signal: NodeJS.Signals): void {
 	console.log(`${signal} received`);
