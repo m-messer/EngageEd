@@ -182,6 +182,7 @@ describe("StudentQuestion", () => {
 
 		expect(mockedAxios.put).not.toHaveBeenCalled();
 		expect(alert()).toBe("You must choose an option.");
+		expect(status(), "the new-question announcement no longer applies").toBe("");
 		radio(1).click();
 		await settle();
 		expect(alert(), "choosing clears it").toBe("");
