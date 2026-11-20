@@ -9,6 +9,7 @@
 		"build": "tsc",
 		"serve": "node dist/index.js",
 		"test": "vitest run",
+		"test:integration": "REQUIRE_TEST_SERVICES=1 vitest run tests/spec/results.live.spec.ts",
 		"type-check": "tsc --noEmit && tsc -p tsconfig.test.json"
 	},
 	"dependencies": {
