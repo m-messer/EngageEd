@@ -37,3 +37,12 @@ export function touchUpdatedAt(table: { updatedAt: AnyPgColumn }): SQL {
 export function onUpdateUpdatedAt(): SQL {
 	return nextUpdatedAt(sql.identifier("updated_at"));
 }
+
+/**
+ * The database's clock, for a column set to the moment of a write (a
+ * session's start or end), so every such time comes from the one clock that
+ * `updated_at` uses rather than from whichever app server wrote the row.
+ */
+export function databaseNow(): SQL {
+	return sql`now()`;
+}
