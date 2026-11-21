@@ -3,7 +3,7 @@ import type { Router } from "express";
 import { Router as emptyRouter } from "express";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Response } from "supertest";
-import type * as schema from "@engageed/db";
+import { type schema } from "@engageed/db";
 import type { RateLimiter } from "../../src/services/rate-limit";
 import { setCookies } from "./auth";
 import type { ResponseStore, ResultsQueue } from "./responses";

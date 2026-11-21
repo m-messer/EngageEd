@@ -2,12 +2,12 @@ import { and, asc, eq, getTableName, gt, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { MAX_QUESTIONS_PER_COLLECTION, questionSchema, type Question, type QuestionInput } from "@engageed/shared";
-import * as schema from "@engageed/db";
 import {
 	collections,
 	questions,
 	responses,
 	RESPONSES_QUESTION_FK,
+	schema,
 	sessions,
 	SESSIONS_CURRENT_QUESTION_FK,
 	touchUpdatedAt,

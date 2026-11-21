@@ -1,8 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AuthUser } from "@engageed/shared";
-import * as schema from "@engageed/db";
-import { users, touchUpdatedAt } from "@engageed/db";
+import { schema, touchUpdatedAt, users } from "@engageed/db";
 import {
 	driverError,
 	INVALID_TEXT_REPRESENTATION,

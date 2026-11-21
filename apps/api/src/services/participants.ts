@@ -1,8 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { type ParticipantSessionResponse, sessionStatusSchema } from "@engageed/shared";
-import * as schema from "@engageed/db";
-import { collections, participants, sessionStatus, sessions } from "@engageed/db";
+import { collections, participants, schema, sessions, sessionStatus } from "@engageed/db";
 import type { ParticipantClaims } from "./participant-tokens";
 import { queryFailure } from "./pg-errors";
 
