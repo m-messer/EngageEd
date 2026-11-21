@@ -13,9 +13,11 @@
 		"type-check": "tsc --noEmit && tsc -p tsconfig.test.json"
 	},
 	"dependencies": {
+		"@engageed/db": "*",
 		"@engageed/shared": "*",
 		"@socket.io/redis-emitter": "^5.1.0",
 		"bullmq": "^6.7.8",
+		"drizzle-orm": "^0.45.4",
 		"ioredis": "^6.0.0",
 		"pg": "^8.23.1",
 		"zod": "^4.6.7"

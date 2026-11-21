@@ -1,9 +1,8 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { type Answer, answerSchema, type CurrentQuestionResponse, type Question } from "@engageed/shared";
-import * as schema from "../db/schema";
-import { participants, questions, responses, sessions } from "../db/schema";
-import { touchUpdatedAt } from "../db/timestamps";
+import * as schema from "@engageed/db";
+import { participants, questions, responses, sessions, touchUpdatedAt } from "@engageed/db";
 import { AnswerError, toStudentQuestion, validateAnswer } from "../question-types";
 import { ownedCollection } from "./collections";
 import type { ParticipantClaims } from "./participant-tokens";

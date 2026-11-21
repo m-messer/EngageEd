@@ -24,13 +24,18 @@ function logErrors(redis: Redis, name: string): Redis {
 const connection = logErrors(new Redis(config.redisUrl, { maxRetriesPerRequest: null }), "redis");
 // The results counters and the redis-emitter (ADR-009).
 const resultsRedis = logErrors(new Redis(config.redisUrl), "redis (results)");
-const pool = new Pool({ connectionString: config.databaseUrl });
+const pool = new Pool({ connectionString: config.databaseUrl, max: config.databasePoolMax });
 // An idle client's error would otherwise crash the process; the message names no query or value.
 pool.on("error", (error) => console.error("postgres: idle client error:", error.message));
 
 const worker = startWorker({
 	connection,
-	results: { pool, redis: resultsRedis, concurrency: config.resultsConcurrency },
+	results: {
+		pool,
+		redis: resultsRedis,
+		concurrency: config.resultsConcurrency,
+		retention: { completedJobs: config.resultsKeepCompletedJobs, failedSeconds: config.resultsKeepFailedSeconds },
+	},
 });
 
 function shutdown(signal: NodeJS.Signals): void {

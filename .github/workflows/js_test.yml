@@ -72,7 +72,7 @@ jobs:
         node-version: 24.x
         cache: 'npm'
     - run: npm ci
-    - run: npm run build:shared
+    - run: npm run build:packages
     - run: npm run test:integration
       env:
         TEST_DATABASE_URL: postgres://engageed:engageed@localhost:5432/engageed

@@ -89,12 +89,18 @@ describe("startWorker with results", () => {
 			waitUntilReady: vi.fn(consumerReady),
 			close: vi.fn(async () => void order.push("consumer.close")),
 		};
-		const createConsumer = vi.fn((_options: { concurrency: number; process: (data: unknown) => Promise<void> }) => consumer);
+		const createConsumer = vi.fn(
+			(_options: {
+				concurrency: number;
+				retention: { completedJobs: number; failedSeconds: number };
+				process: (data: unknown) => Promise<void>;
+			}) => consumer,
+		);
 		const start = () =>
 			startWorker({
 				connection,
 				log: vi.fn(),
-				results: { pool, redis, concurrency: 3 } as unknown as WorkerResults,
+				results: { pool, redis, concurrency: 3, retention: { completedJobs: 50, failedSeconds: 3600 } } as unknown as WorkerResults,
 				createConsumer: createConsumer as unknown as ResultsConsumerFactory,
 			});
 		return { order, connection, pool, redis, consumer, createConsumer, start };
@@ -109,6 +115,14 @@ describe("startWorker with results", () => {
 		const [options] = createConsumer.mock.calls[0];
 		expect(options.concurrency).toBe(3);
 		await expect(options.process({ seq: 1 })).rejects.toBeDefined();
+	});
+
+	it("keeps as many finished jobs as the retention says", async () => {
+		const { createConsumer, start } = fakes();
+
+		await start().ready;
+
+		expect(createConsumer.mock.calls[0][0].retention).toEqual({ completedJobs: 50, failedSeconds: 3600 });
 	});
 
 	it("is not ready until the consumer is", async () => {
