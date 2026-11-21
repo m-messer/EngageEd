@@ -15,7 +15,7 @@ import {
 	type Question,
 } from "@engageed/shared";
 import { createApp } from "../../../src/app";
-import { participants, responses, sessions } from "../../../src/db/schema";
+import { participants, responses, sessions } from "@engageed/db";
 import { COLLECTION_NOT_FOUND, createCollectionsRouter } from "../../../src/routes/collections";
 import {
 	createQuestionsRouter,

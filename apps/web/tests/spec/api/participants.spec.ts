@@ -1,6 +1,6 @@
 import axios from "axios";
 import { describe, expect, test } from "vitest";
-import { fetchParticipant, joinSession } from "../../../src/api/participants";
+import { currentQuestion, fetchParticipant, joinSession, submitResponse } from "../../../src/api/participants";
 import type { MockedAxios } from "../../questionFixtures";
 import { httpError, networkError } from "../../utils";
 
@@ -55,5 +55,40 @@ describe("participants API client", () => {
 		mockedAxios.get.mockRejectedValueOnce(error);
 
 		await expect(fetchParticipant()).rejects.toBe(error);
+	});
+
+	const question = {
+		id: "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+		type: "mcq",
+		prompt: "Capital of France?",
+		content: { allowMultiple: false, options: [{ id: "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed", text: "Paris" }] },
+	};
+	const answer = { type: "mcq" as const, optionIds: ["1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed"] };
+
+	test("currentQuestion reads the open question and this participant's answer", async () => {
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question, answer } });
+
+		await expect(currentQuestion()).resolves.toEqual({ question, answer });
+		expect(mockedAxios.get).toHaveBeenCalledWith("/api/participants/me/question", expect.anything());
+	});
+
+	test("currentQuestion rejects on failure", async () => {
+		const error = networkError("/api/participants/me/question");
+		mockedAxios.get.mockRejectedValueOnce(error);
+
+		await expect(currentQuestion()).rejects.toBe(error);
+	});
+
+	test("submitResponse PUTs the answer as JSON and returns the stored answer", async () => {
+		const stored = { answer, updatedAt: "2026-11-19T10:00:01.000Z" };
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: stored });
+		const request = { questionId: question.id, answer };
+
+		await expect(submitResponse(request)).resolves.toEqual(stored);
+		expect(mockedAxios.put).toHaveBeenCalledWith(
+			"/api/participants/me/response",
+			request,
+			expect.objectContaining({ headers: expect.objectContaining({ "Content-Type": "application/json" }) }),
+		);
 	});
 });

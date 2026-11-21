@@ -78,6 +78,17 @@ function removeOption(index: number) {
       Tick every correct option. No option has to be correct: leave them all unticked to ask a poll.
     </p>
 
+    <v-switch
+      :id="`${idPrefix}-allow-multiple`"
+      v-model="draft.allowMultiple"
+      label="Students can choose more than one option"
+      :readonly="readonly"
+      color="primary"
+      inset
+      hide-details
+      class="mb-3"
+    ></v-switch>
+
     <!-- role="list": Safari drops list semantics from a list with list-style: none. -->
     <ol class="list-unstyled d-flex flex-column ga-3" role="list">
       <li v-for="(option, index) in draft.options" :key="option.key" class="option-row">

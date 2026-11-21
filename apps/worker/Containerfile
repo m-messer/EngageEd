@@ -3,24 +3,30 @@ FROM node:24.22.3-alpine3.24 AS build
 WORKDIR /app
 COPY package.json package-lock.json /app/
 COPY packages/shared/package.json /app/packages/shared/
+COPY packages/db/package.json /app/packages/db/
 COPY apps/api/package.json /app/apps/api/
 COPY apps/web/package.json /app/apps/web/
 COPY apps/worker/package.json /app/apps/worker/
 COPY e2e/package.json /app/e2e/
-RUN npm ci -w @engageed/worker
+RUN npm ci -w @engageed/shared -w @engageed/db -w @engageed/worker
+COPY packages/shared /app/packages/shared
+COPY packages/db /app/packages/db
 COPY apps/worker /app/apps/worker
-RUN npm run build -w @engageed/worker
+RUN npm run build -w @engageed/shared -w @engageed/db -w @engageed/worker
 
 FROM node:24.22.3-alpine3.24
 ENV NODE_ENV=production
 WORKDIR /app
 COPY package.json package-lock.json /app/
 COPY packages/shared/package.json /app/packages/shared/
+COPY packages/db/package.json /app/packages/db/
 COPY apps/api/package.json /app/apps/api/
 COPY apps/web/package.json /app/apps/web/
 COPY apps/worker/package.json /app/apps/worker/
 COPY e2e/package.json /app/e2e/
-RUN npm ci --omit=dev --omit=optional --omit=peer -w @engageed/worker
+RUN npm ci --omit=dev --omit=optional --omit=peer -w @engageed/shared -w @engageed/db -w @engageed/worker
+COPY --from=build /app/packages/shared/dist /app/packages/shared/dist
+COPY --from=build /app/packages/db/dist /app/packages/db/dist
 COPY --from=build /app/apps/worker/dist /app/apps/worker/dist
 USER node
 WORKDIR /app/apps/worker

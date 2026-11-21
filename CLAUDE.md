@@ -10,6 +10,7 @@ TypeScript end to end. The reasons are in `docs/adr/`.
 - **api**: Express 5 + Socket.IO (Redis adapter), zod validation, Drizzle ORM on Postgres 16, openid-client for OpenID Connect sign-in.
 - **worker**: BullMQ consumers on Valkey (Redis-compatible). They read Postgres and emit live results to the instructor room through `@socket.io/redis-emitter` (ADR-009). Results are versioned per question, and clients keep the highest version.
 - **shared**: zod schemas and types for questions, responses and socket events.
+- **db**: the Drizzle schema, which the API and the worker both query through. No workspace writes raw SQL.
 - Tests: Vitest everywhere, supertest for the API, Vue Test Utils for components, Playwright with axe for end-to-end.
 
 ## Layout
@@ -18,9 +19,10 @@ npm workspaces.
 
 ```
 apps/web/          Vue app
-apps/api/          Express + Socket.IO; Drizzle schema in src/db/schema.ts, generated migrations in drizzle/
+apps/api/          Express + Socket.IO; generated migrations in drizzle/
 apps/worker/       BullMQ consumers (@engageed/worker)
 packages/shared/   zod schemas, types, question-type registry (@engageed/shared)
+packages/db/       Drizzle schema and updated_at helpers, src/schema.ts (@engageed/db)
 deploy/compose/    docker-compose.yml: dev stack and single-box install; keycloak/realm.json: the dev identity provider's realm
 docs/adr/          decision records
 e2e/               Playwright end-to-end suite against the running stack (@engageed/e2e); see e2e/README.md
@@ -31,22 +33,22 @@ e2e/               Playwright end-to-end suite against the running stack (@engag
 Run from the repo root.
 
 - `npm ci` — install every workspace
-- `npm test` — build `@engageed/shared`, then run Vitest in every workspace
-- `npm run type-check` — build `@engageed/shared`, then type-check every workspace
+- `npm test` — build the packages (`@engageed/shared`, `@engageed/db`), then run Vitest in every workspace
+- `npm run type-check` — build the packages, then type-check every workspace
 - `npm run build` — build every workspace
 - `npm run <script> -w @engageed/api` (or `@engageed/web`, `@engageed/shared`) — one workspace
 - `docker build -f apps/api/Containerfile .` — images build from the repo root (also `apps/web`, `apps/worker`)
 - `docker compose -f deploy/compose/docker-compose.yml --profile dev-idp up --build -d` — web (8080), api (3000), worker, Postgres (5432), Valkey (6379) and, with the `dev-idp` profile (or `COMPOSE_PROFILES=dev-idp`), a dev Keycloak identity provider `idp` (8180; instructors alice@example.org / alice-dev-only and bob@example.org / bob-dev-only). Without the profile there is nothing to sign in with unless `OIDC_*` points at a real provider; leave it off in production. A one-shot `migrate` service applies the migrations before the API starts. Add `down -v` (with the same `--profile`) to stop it and drop the data
-- `npm run db:generate` — write a new migration to `apps/api/drizzle/` after changing `apps/api/src/db/schema.ts`
+- `npm run db:generate` — write a new migration to `apps/api/drizzle/` after changing `packages/db/src/schema.ts`
 - `npm run db:migrate` — apply pending migrations to `DATABASE_URL` (default: the compose Postgres on localhost)
-- `npm run test:integration` — the database and probe tests against live Postgres and Valkey, failing instead of skipping when either is unreachable
-- `npm run e2e` — build `@engageed/shared`, then run the Playwright suite in Chromium against the stack that is already up (the compose stack with `--profile dev-idp`; it never starts one). The first time, run `npx -w @engageed/e2e playwright install chromium`. `E2E_BASE_URL` (default `http://localhost:8080`; keep `localhost`, and match `WEB_PORT`) and `E2E_IDP_URL` point it elsewhere
+- `npm run test:integration` — the database and probe tests, and the worker's live results spec, against live Postgres and Valkey, failing instead of skipping when either is unreachable
+- `npm run e2e` — build the packages, then run the Playwright suite in Chromium against the stack that is already up (the compose stack with `--profile dev-idp`; it never starts one). The first time, run `npx -w @engageed/e2e playwright install chromium`. `E2E_BASE_URL` (default `http://localhost:8080`; keep `localhost`, and match `WEB_PORT`) and `E2E_IDP_URL` point it elsewhere
 
 Host ports, database credentials and the identity provider are overridable (`WEB_PORT`, `API_PORT`, `POSTGRES_PORT`, `VALKEY_PORT`, `IDP_PORT`, `POSTGRES_PASSWORD`, `OIDC_*`, ...): see `deploy/compose/.env.example`, which also shows how to point sign-in at Entra ID. For two API replicas give a port range: `API_PORT=3000-3001 docker compose -f deploy/compose/docker-compose.yml up -d --scale api=2`.
 
 `npm test` needs no services. The migration test in `apps/api/tests/spec/db/` creates and drops throwaway databases, so it only uses `TEST_DATABASE_URL` when that is set, or else `DATABASE_URL` (then the compose default) when that points at localhost, 127.0.0.1 or ::1; with no such server answering it is skipped. The live probe tests in `apps/api/tests/spec/services/` use the same Postgres and `TEST_REDIS_URL` (default `REDIS_URL`, then the compose default). `npm run test:integration` sets `REQUIRE_TEST_SERVICES=1`, which turns every skip into a failure.
 
-The apps import `@engageed/shared` from its `dist/`, so rebuild it (`npm run build:shared`) after changing a schema. `npm run lint -w @engageed/web` runs `eslint --fix` and the existing code is not lint-clean, so it rewrites most files. Do not run it as part of a feature.
+The apps import `@engageed/shared` and `@engageed/db` from their `dist/`, so rebuild them (`npm run build:packages`) after changing a schema. `npm run lint -w @engageed/web` runs `eslint --fix` and the existing code is not lint-clean, so it rewrites most files. Do not run it as part of a feature.
 
 ## Conventions
 
@@ -56,12 +58,12 @@ The apps import `@engageed/shared` from its `dist/`, so rebuild it (`npm run bui
 - Instructors sign in by OpenID Connect single sign-on only (ADR-007): there are no local accounts, passwords or registration. `GET /api/auth/login` starts the authorization code flow with PKCE, `GET /api/auth/callback` finishes it and creates or refreshes the user by (`oidc_issuer`, `oidc_subject`); accounts are never linked by email. Who may sign in is decided at the identity provider.
 - Students never sign in (ADR-008). `POST /api/participants` joins a live session by its code with a display name and sets an httpOnly cookie holding an HMAC-signed participant token scoped to that one session. Verifying it always reads the participant row too. The token reaches only `GET /api/participants/me`, `GET /api/participants/me/question`, `PUT /api/participants/me/response` and the socket's `student:watch`, never an instructor route or `session:watch`. Its secret is `PARTICIPANT_TOKEN_SECRET`, shared by every replica; the API refuses the dev default when `COOKIE_SECURE=true`.
 - Everything under `/api` is private by default. `createApp` mounts, ahead of every API router, a guard that signs the request in (401) unless it is one of `PUBLIC_API_ROUTES` in `apps/api/src/middleware/auth.ts`, then a JSON Content-Type check for every method but GET/HEAD/OPTIONS (415), then the JSON body parser (400), so a signed-out request to a private route never has its body read. Add a feature's router through `createApp({ routers: [{ path: "/api/<feature>", router }] })`, never with `app.use` ahead of the guard; `tests/spec/app.routes.spec.ts` walks the router stack and fails otherwise. Wrap handlers in `instructorHandler` for a typed `req.instructor` (`id`, `email`, `displayName`) and scope every query by `req.instructor.id`. Making a route public means editing `PUBLIC_API_ROUTES` and the test's allow-list. Matching is exact, so a public route has a fixed path (`POST /api/participants`, not `/api/join/:code`). The participant routes are public to the guard and verify the participant token themselves.
-- Rows inside a collection (questions, sessions) are authorised in the write statement itself: put `ownedCollection(ownerId, collectionIdOrColumn)` from `apps/api/src/services/collections.ts` in the `WHERE` and tie the child row to the URL's collection. Never check ownership first and then write by the child's id. `assertCollectionFound` only turns an empty read into a 404. Every update of a row with `updated_at` uses `touchUpdatedAt(table)` from `apps/api/src/db/timestamps.ts`, including bumping a collection when its questions change.
+- Rows inside a collection (questions, sessions) are authorised in the write statement itself: put `ownedCollection(ownerId, collectionIdOrColumn)` from `apps/api/src/services/collections.ts` in the `WHERE` and tie the child row to the URL's collection. Never check ownership first and then write by the child's id. `assertCollectionFound` only turns an empty read into a 404. Every update of a row with `updated_at` uses `touchUpdatedAt(table)` from `@engageed/db`, including bumping a collection when its questions change.
 - That Content-Type check and `SameSite=Lax` are the CSRF defence, so never enable CORS. The web app must send a JSON body, even `{}`, on POST, PUT, PATCH and DELETE.
 - Sessions are opaque ids in Valkey (only their SHA-256 is stored), with a sliding idle TTL under an absolute cap; there is no JWT and no server secret for them.
 - Expected failures in a handler: `throw new ApiError(status, message, headers?)`. A Valkey or Postgres outage in a service: throw `DependencyUnavailableError` (503; `isPostgresUnavailable` classifies driver errors). The error handler logs through `describeErrorForLog`, which never prints queries, parameters or Postgres `detail`; still do not log raw errors yourself.
 - The API's port is published on 127.0.0.1 only: with `TRUST_PROXY` set, a direct caller could pick the address the sign-in-start and join rate limits (`GET /api/auth/login`, `POST /api/participants`) count against.
-- Instructors and students share the Socket.IO room `session:<id>`, which carries only what students may see (`session:state`). Instructor-only events (tallies, who answered, moderation) go to the instructor room `session:<id>:instructor` through `realtime.toInstructors`; only `session:watch` joins it, after its ownership check, and a participant token never does.
+- Instructors and students share the Socket.IO room `session:<id>`, which carries only what students may see (`session:state`). Instructor-only events (tallies, who answered, moderation) go to the instructor room `session:<id>:instructor` through `realtime.toInstructors`, or from the worker through `@socket.io/redis-emitter` (ADR-009); only `session:watch` joins it, after its ownership check, and a participant token never does.
 - Valkey connections that serve requests use `createRequestRedisConnection` (bounded command timeout), not the queue-forever default.
 - Question types are a discriminated union on `type`. A type's code stays in its own files: its schemas in `packages/shared/src/questions/<type>.ts`, its API module in `apps/api/src/question-types/<type>.ts`, its editor and summary components in `apps/web/src/question-types/<type>/`, and later its response handler. Beyond those, adding a type means one entry in each registry: the two unions in `packages/shared/src/questions/index.ts`, `apps/api/src/question-types/index.ts` and `apps/web/src/question-types/index.ts`. Routes, the store and the list and editor shells never name a type.
 - Student-facing views are phone-first (360px wide) and must meet WCAG 2.2 AA: labelled controls, keyboard operable, visible focus, no information by colour alone.

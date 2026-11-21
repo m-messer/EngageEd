@@ -160,13 +160,20 @@ services:
     build:
       context: ../..
       dockerfile: apps/worker/Containerfile
-    # Valkey only for now; add DATABASE_URL and a postgres dependency with
-    # the first job that needs the database.
     environment:
-      REDIS_URL: redis://valkey:6379
+      <<: *backend-environment
+      # The worker refuses an empty value, so the defaults are repeated here.
+      RESULTS_CONCURRENCY: ${RESULTS_CONCURRENCY:-4}
+      DATABASE_POOL_MAX: ${WORKER_DATABASE_POOL_MAX:-10}
+      RESULTS_KEEP_COMPLETED_JOBS: ${RESULTS_KEEP_COMPLETED_JOBS:-1000}
+      RESULTS_KEEP_FAILED_SECONDS: ${RESULTS_KEEP_FAILED_SECONDS:-86400}
     depends_on:
+      postgres:
+        condition: service_healthy
       valkey:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   postgres:

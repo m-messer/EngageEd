@@ -1,7 +1,7 @@
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Redis } from "ioredis";
 import type { Answer, ResultsJob } from "@engageed/shared";
-import type * as schema from "../../src/db/schema";
+import { type schema } from "@engageed/db";
 import type { ParticipantClaims } from "../../src/services/participant-tokens";
 
 /*

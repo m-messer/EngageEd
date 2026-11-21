@@ -16,9 +16,11 @@ declare module 'vue' {
     Login: typeof import('./components/Login.vue')['default']
     QuestionEditor: typeof import('./components/questions/QuestionEditor.vue')['default']
     QuestionList: typeof import('./components/questions/QuestionList.vue')['default']
+    QuestionResults: typeof import('./components/QuestionResults.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     StudentLayout: typeof import('./components/StudentLayout.vue')['default']
+    StudentQuestion: typeof import('./components/StudentQuestion.vue')['default']
     StudentWaiting: typeof import('./components/StudentWaiting.vue')['default']
   }
 }
