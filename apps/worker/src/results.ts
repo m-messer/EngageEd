@@ -2,8 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import type { Redis } from "ioredis";
-import * as schema from "@engageed/db";
-import { questions, responses, sessions } from "@engageed/db";
+import { questions, responses, schema, sessions } from "@engageed/db";
 import {
 	type Answer,
 	answerSchema,

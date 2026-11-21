@@ -16,7 +16,7 @@ import {
 	type WatchSessionAck,
 } from "@engageed/shared";
 import { type ApiRouter, createApp } from "../../src/app";
-import type * as schema from "@engageed/db";
+import { type schema } from "@engageed/db";
 import type { SessionCookieOptions } from "../../src/middleware/auth";
 import { createCollectionsRouter } from "../../src/routes/collections";
 import { createQuestionsRouter } from "../../src/routes/questions";

@@ -1,4 +1,4 @@
-import { getTableName } from "drizzle-orm";
+import { getTableName, is, Table } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import * as db from "../../src/index.js";
 
@@ -21,5 +21,17 @@ describe("@engageed/db", () => {
 	it("exports the updated_at helpers", () => {
 		expect(db.touchUpdatedAt).toBeTypeOf("function");
 		expect(db.onUpdateUpdatedAt).toBeTypeOf("function");
+	});
+});
+
+// The apps pass `schema` to drizzle(). A CommonJS `import * as` of this ES
+// module adds a `default` key holding the module namespace, which has no
+// prototype and makes drizzle() throw, so the apps import this object instead.
+describe("schema", () => {
+	it("holds every table and nothing else", () => {
+		expect(Object.keys(db.schema).sort()).toEqual(["collections", "participants", "questions", "responses", "sessions", "users"]);
+		for (const table of Object.values(db.schema)) {
+			expect(is(table, Table)).toBe(true);
+		}
 	});
 });
