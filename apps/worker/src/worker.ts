@@ -20,7 +20,19 @@ export type WorkerResults = {
 	redis: Redis;
 	/** How many jobs are tallied at once. */
 	concurrency: number;
+	/** DEFAULT_RESULTS_RETENTION when not given. */
+	retention?: ResultsRetention;
 };
+
+/** Finished jobs BullMQ keeps, so Valkey stays bounded. */
+export type ResultsRetention = {
+	/** How many of the latest completed jobs are kept. */
+	completedJobs: number;
+	/** How long a failed job is kept, in seconds. */
+	failedSeconds: number;
+};
+
+export const DEFAULT_RESULTS_RETENTION: ResultsRetention = { completedJobs: 1000, failedSeconds: 24 * 60 * 60 };
 
 /** The part of a BullMQ Worker the worker uses. */
 export type ResultsConsumer = {
@@ -31,21 +43,18 @@ export type ResultsConsumer = {
 export type ResultsConsumerFactory = (options: {
 	connection: Redis;
 	concurrency: number;
+	retention: ResultsRetention;
 	process: (data: unknown) => Promise<void>;
 	log: (message: string) => void;
 }) => ResultsConsumer;
 
-/** Completed jobs kept, and how long a failed one is kept (seconds), so Valkey stays bounded. */
-const KEEP_COMPLETED = { count: 1000 };
-const KEEP_FAILED = { age: 24 * 60 * 60 };
-
 /** A BullMQ Worker on RESULTS_QUEUE_NAME; it does not close `connection`, which was given to it. */
-const createBullConsumer: ResultsConsumerFactory = ({ connection, concurrency, process, log }) => {
+const createBullConsumer: ResultsConsumerFactory = ({ connection, concurrency, retention, process, log }) => {
 	const consumer = new BullWorker(RESULTS_QUEUE_NAME, (job) => process(job.data), {
 		connection,
 		concurrency,
-		removeOnComplete: KEEP_COMPLETED,
-		removeOnFail: KEEP_FAILED,
+		removeOnComplete: { count: retention.completedJobs },
+		removeOnFail: { age: retention.failedSeconds },
 	});
 	// The messages name no answer. Without an 'error' listener an error would crash the process.
 	consumer.on("error", (error) => log(`results: consumer error: ${error.message}`));
@@ -90,6 +99,7 @@ export function startWorker({ connection, log = console.log, results, createCons
 		consumer = createConsumer({
 			connection: connection as Redis,
 			concurrency: results.concurrency,
+			retention: results.retention ?? DEFAULT_RESULTS_RETENTION,
 			process: createResultsProcessor({
 				db: createResultsDatabase(results.pool),
 				counters: createResultsCounters(results.redis),

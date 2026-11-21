@@ -162,8 +162,11 @@ services:
       dockerfile: apps/worker/Containerfile
     environment:
       <<: *backend-environment
-      # The worker refuses an empty value, so the default is repeated here.
+      # The worker refuses an empty value, so the defaults are repeated here.
       RESULTS_CONCURRENCY: ${RESULTS_CONCURRENCY:-4}
+      DATABASE_POOL_MAX: ${WORKER_DATABASE_POOL_MAX:-10}
+      RESULTS_KEEP_COMPLETED_JOBS: ${RESULTS_KEEP_COMPLETED_JOBS:-1000}
+      RESULTS_KEEP_FAILED_SECONDS: ${RESULTS_KEEP_FAILED_SECONDS:-86400}
     depends_on:
       postgres:
         condition: service_healthy
