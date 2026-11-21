@@ -35,12 +35,12 @@ export type ResultsCounters = {
 	done(sessionId: string, questionId: string): Promise<number>;
 	/** The `seq` counter, 0 when it does not exist. */
 	seq(sessionId: string, questionId: string): Promise<number>;
-	/** done = max(done, version), atomically, with the counters' TTL. */
+	/** Raises `done` to the version if that is higher, atomically, and refreshes its TTL. */
 	markDone(sessionId: string, questionId: string, version: number): Promise<void>;
 	/**
-	 * After the counters were reset: done = version while seq is still below
-	 * done, else done = max(done, version) as markDone; atomically, with the
-	 * counters' TTL.
+	 * After the counters were reset: sets `done` to the version while `seq` is
+	 * still below `done`, and otherwise raises it as markDone does;
+	 * atomically, refreshing its TTL.
 	 */
 	resetDone(sessionId: string, questionId: string, version: number): Promise<void>;
 };
@@ -144,7 +144,15 @@ export function createResultsDatabase(pool: Pool): ResultsDatabase {
 	};
 }
 
-/** done = max(done, ARGV[1]), refreshing the key's TTL to ARGV[2] seconds. */
+/*
+ * Valkey has no "set if greater" command, so raising `done` is a Lua script:
+ * Valkey runs a script as one step, so two jobs finishing together cannot both
+ * read the old value and leave the lower version written last. Each script
+ * takes the counter keys first and then the version and the TTL in seconds,
+ * and always refreshes the TTL of `done`.
+ */
+
+/** Raises `done` to the version when the version is higher. */
 const MARK_DONE_SCRIPT = `
 local done = tonumber(redis.call("GET", KEYS[1]) or "0")
 if tonumber(ARGV[1]) > done then
@@ -155,9 +163,8 @@ return 0
 `;
 
 /**
- * KEYS[1] done, KEYS[2] seq: done = ARGV[1] while seq is below done (the
- * counters were reset), else done = max(done, ARGV[1]); refreshes done's TTL
- * to ARGV[2] seconds.
+ * Sets `done` to the version while `seq` is still below `done` (the counters
+ * were reset), and otherwise raises it as MARK_DONE_SCRIPT does.
  */
 const RESET_DONE_SCRIPT = `
 local done = tonumber(redis.call("GET", KEYS[1]) or "0")
@@ -169,19 +176,33 @@ redis.call("EXPIRE", KEYS[1], ARGV[2])
 return 0
 `;
 
+/** The commands ioredis adds for the two scripts; it sends each by its SHA and loads it when Valkey lacks it. */
+type ResultsCommands = {
+	resultsMarkDone(doneKey: string, version: number, ttlSeconds: number): Promise<unknown>;
+	resultsResetDone(doneKey: string, seqKey: string, version: number, ttlSeconds: number): Promise<unknown>;
+};
+
 /** The `seq` and `done` counters on Valkey (resultsSeqKey, resultsDoneKey). */
 export function createResultsCounters(redis: Redis): ResultsCounters {
+	let defined: (Redis & ResultsCommands) | undefined;
+	// Defined on the first write rather than here, so creating the counters touches nothing.
+	const commands = () => {
+		if (defined === undefined) {
+			redis.defineCommand("resultsMarkDone", { numberOfKeys: 1, lua: MARK_DONE_SCRIPT });
+			redis.defineCommand("resultsResetDone", { numberOfKeys: 2, lua: RESET_DONE_SCRIPT });
+			defined = redis as Redis & ResultsCommands;
+		}
+		return defined;
+	};
 	const read = async (key: string) => Number((await redis.get(key)) ?? 0);
 	return {
 		done: (sessionId, questionId) => read(resultsDoneKey(sessionId, questionId)),
 		seq: (sessionId, questionId) => read(resultsSeqKey(sessionId, questionId)),
 		async markDone(sessionId, questionId, version) {
-			await redis.eval(MARK_DONE_SCRIPT, 1, resultsDoneKey(sessionId, questionId), version, RESULTS_KEY_TTL_SECONDS);
+			await commands().resultsMarkDone(resultsDoneKey(sessionId, questionId), version, RESULTS_KEY_TTL_SECONDS);
 		},
 		async resetDone(sessionId, questionId, version) {
-			await redis.eval(
-				RESET_DONE_SCRIPT,
-				2,
+			await commands().resultsResetDone(
 				resultsDoneKey(sessionId, questionId),
 				resultsSeqKey(sessionId, questionId),
 				version,
