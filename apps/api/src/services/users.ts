@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AuthUser } from "@engageed/shared";
 import { schema, touchUpdatedAt, users } from "@engageed/db";
@@ -61,8 +61,8 @@ export function createUserStore(db: NodePgDatabase<typeof schema>): UserStore {
 					.onConflictDoUpdate({
 						target: [users.oidcIssuer, users.oidcSubject],
 						set: {
-							email: sql`excluded.email`,
-							displayName: sql`excluded.display_name`,
+							email,
+							displayName,
 							// $onUpdate does not run for ON CONFLICT DO UPDATE.
 							updatedAt: touchUpdatedAt(users),
 						},
