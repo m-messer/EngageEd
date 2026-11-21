@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolConfig } from "pg";
-import * as schema from "@engageed/db";
+import { schema } from "@engageed/db";
 
 export type Postgres = ReturnType<typeof createPostgres>;
 
