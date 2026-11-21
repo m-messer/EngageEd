@@ -2,7 +2,7 @@ import { and, asc, eq, getTableName, gt, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { MAX_QUESTIONS_PER_COLLECTION, questionSchema, type Question, type QuestionInput } from "@engageed/shared";
-import * as schema from "../db/schema";
+import * as schema from "@engageed/db";
 import {
 	collections,
 	questions,
@@ -10,8 +10,8 @@ import {
 	RESPONSES_QUESTION_FK,
 	sessions,
 	SESSIONS_CURRENT_QUESTION_FK,
-} from "../db/schema";
-import { touchUpdatedAt } from "../db/timestamps";
+	touchUpdatedAt,
+} from "@engageed/db";
 import { QuestionContentError, toStoredContent } from "../question-types";
 import { CollectionNotFoundError, ownedCollection } from "./collections";
 import { driverError, FOREIGN_KEY_VIOLATION, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";

@@ -14,7 +14,7 @@ import {
 	uniqueIndex,
 	uuid,
 } from "drizzle-orm/pg-core";
-import { onUpdateUpdatedAt } from "./timestamps";
+import { onUpdateUpdatedAt } from "./timestamps.js";
 
 /**
  * The foreign key a collection's sessions hold on it. Deleting a collection
