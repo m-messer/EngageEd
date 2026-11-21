@@ -15,6 +15,8 @@ export interface McqDraftOption {
 }
 
 export interface McqDraft {
+	/** Students may choose more than one option ("select all that apply"). */
+	allowMultiple: boolean
 	options: McqDraftOption[]
 }
 
@@ -32,12 +34,13 @@ export function newMcqOption(): McqDraftOption {
 
 /** A new question: the minimum number of empty options, none correct. */
 export function emptyMcqDraft(): McqDraft {
-	return { options: Array.from({ length: MCQ_MIN_OPTIONS }, newMcqOption) };
+	return { allowMultiple: false, options: Array.from({ length: MCQ_MIN_OPTIONS }, newMcqOption) };
 }
 
 /** A stored question's options, keeping each option's id. */
 export function mcqDraftFromQuestion(question: McqQuestion): McqDraft {
 	return {
+		allowMultiple: question.content.allowMultiple,
 		options: question.content.options.map((option) => ({
 			key: newKey(),
 			id: option.id,
@@ -48,11 +51,13 @@ export function mcqDraftFromQuestion(question: McqQuestion): McqDraft {
 }
 
 /**
- * The `content` to send: the options in order, each kept option with its
- * `id` (so students' answers still refer to it) and each new one without.
+ * The `content` to send: `allowMultiple`, always explicit, then the options
+ * in order, each kept option with its `id` (so students' answers still refer
+ * to it) and each new one without.
  */
-export function mcqContentFromDraft(draft: McqDraft): { options: McqOptionInput[] } {
+export function mcqContentFromDraft(draft: McqDraft): { allowMultiple: boolean, options: McqOptionInput[] } {
 	return {
+		allowMultiple: draft.allowMultiple,
 		options: draft.options.map(({ id, text, correct }) => (id === undefined ? { text, correct } : { id, text, correct })),
 	};
 }

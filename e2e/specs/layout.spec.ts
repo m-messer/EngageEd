@@ -306,10 +306,13 @@ test.describe("at 360px wide", () => {
 
 		async function expectFits() {
 			const heading = page.getByRole("heading", { level: 1, name: title });
-			const prompt = page.getByText(UNBREAKABLE_PROMPT, { exact: true });
+			// The prompt shows in the question list and, once the question has
+			// opened, in the results too: each copy must fit.
+			const prompts = await page.getByText(UNBREAKABLE_PROMPT, { exact: true }).all();
+			expect(prompts.length).toBeGreaterThan(0);
 			const joinCode = page.getByText(session.joinCode, { exact: true });
 			const backLink = page.getByRole("link", { name: "Back to the collection" });
-			for (const element of [heading, prompt, joinCode, backLink]) {
+			for (const element of [heading, ...prompts, joinCode, backLink]) {
 				await expect(element).toBeVisible();
 				await expectInsideViewport(element);
 			}

@@ -221,6 +221,42 @@ describe("watchSession", () => {
 		expect(h.onState).toHaveBeenLastCalledWith(pushed);
 	});
 
+	test("passes on session:results pushes for this session only, and ignores malformed ones", () => {
+		const onResults = vi.fn();
+		watchSession(SESSION_ID, { ...handlers(), onResults });
+		const [socket] = fake.sockets;
+		socket.accept();
+		const results = { sessionId: SESSION_ID, questionId: QUESTION_ID, version: 2, responseCount: 1, type: "mcq", options: [{ optionId: QUESTION_ID, count: 1 }] };
+
+		socket.fire("session:results", { ...results, sessionId: OTHER_ID });
+		socket.fire("session:results", { ...results, version: -1 });
+		socket.fire("session:results", null);
+		expect(onResults).not.toHaveBeenCalled();
+
+		socket.fire("session:results", results);
+		expect(onResults).toHaveBeenCalledWith(results);
+	});
+
+	test("says each time a watch succeeds, so the caller can fetch what it may have missed before joining", () => {
+		const onWatched = vi.fn();
+		watchSession(SESSION_ID, { ...handlers(), onWatched });
+		const [socket] = fake.sockets;
+		socket.accept();
+		expect(onWatched).not.toHaveBeenCalled();
+
+		socket.ack(null, { ok: true, state });
+		expect(onWatched).toHaveBeenCalledTimes(1);
+
+		socket.fire("disconnect", "transport close");
+		socket.accept();
+		socket.ack(null, { ok: true, state });
+		expect(onWatched).toHaveBeenCalledTimes(2);
+
+		socket.accept();
+		socket.ack(null, { ok: false, error: "Session not found." });
+		expect(onWatched).toHaveBeenCalledTimes(2);
+	});
+
 	test("a dropped connection is reported, and on reconnect it rewatches and asks for a refresh", () => {
 		const h = handlers();
 		watchSession(SESSION_ID, h);
