@@ -8,7 +8,7 @@
  * Live updates come over Socket.IO instead: see `@/realtime/sessionSocket`.
  */
 
-import { type Session, sessionResponseSchema, type SetCurrentQuestionRequest } from "@engageed/shared";
+import { type QuestionResults, questionResultsResponseSchema, type Session, sessionResponseSchema, type SetCurrentQuestionRequest } from "@engageed/shared";
 import axios from "axios";
 import { JSON_READ, JSON_REQUEST } from "./client";
 import { collectionUrl } from "./collections";
@@ -47,6 +47,16 @@ export async function setCurrentQuestion(sessionId: string, questionId: string |
 export async function endSession(sessionId: string): Promise<Session> {
 	const response = await axios.post(`${sessionUrl(sessionId)}/end`, {}, JSON_REQUEST);
 	return sessionResponseSchema.parse(response.data).session;
+}
+
+/**
+ * `GET …/questions/:questionId/results`: the instructor's tally of one
+ * question in the session, open or closed. Keep whichever of these and the
+ * `session:results` pushes has the highest `version`.
+ */
+export async function getQuestionResults(sessionId: string, questionId: string): Promise<QuestionResults> {
+	const response = await axios.get(`${sessionUrl(sessionId)}/questions/${encodeURIComponent(questionId)}/results`, JSON_READ);
+	return questionResultsResponseSchema.parse(response.data).results;
 }
 
 /**

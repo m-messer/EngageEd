@@ -13,6 +13,7 @@ describe("question-type registry", () => {
 			expect(entry?.summary).toBeTruthy();
 			expect(entry?.editor).toBeTruthy();
 			expect(entry?.answer).toBeTruthy();
+			expect(entry?.results).toBeTruthy();
 		}
 		expect(questionTypes().map((t) => t.type)).toEqual([...QUESTION_TYPES]);
 	});
