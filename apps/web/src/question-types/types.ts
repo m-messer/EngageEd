@@ -29,48 +29,48 @@ export interface StoredQuestionLike {
 /**
  * One question type.
  *
- * - `Q` is the stored question as the API returns it (e.g. `McqQuestion`).
- * - `D` is the type's editor draft: the type-specific part of the form
+ * - `StoredQuestion` is the stored question as the API returns it (e.g. `McqQuestion`).
+ * - `Draft` is the type's editor draft: the type-specific part of the form
  *   (everything except the prompt, which the shell owns). It must be plain
  *   data, so the shell can compare it to detect unsaved changes.
- * - `S` is the question as a student sees it (e.g. `McqStudentQuestion`).
- * - `A` is the type's answer (e.g. `McqAnswer`), possibly not yet complete
+ * - `StudentQuestion` is the question as a student sees it (e.g. `McqStudentQuestion`).
+ * - `Answer` is the type's answer (e.g. `McqAnswer`), possibly not yet complete
  *   while the student is choosing: the shell checks it against the shared
  *   `submitResponseRequestSchema` before sending, and shows that message.
  */
-export interface QuestionTypeDefinition<Q extends StoredQuestionLike, D, S = unknown, A = unknown> {
+export interface QuestionTypeDefinition<StoredQuestion extends StoredQuestionLike, Draft, StudentQuestion = unknown, Answer = unknown> {
 	/** The `type` discriminator in the shared schemas. */
-	type: Q["type"]
+	type: StoredQuestion["type"]
 	/** A short name to show beside a question and in the "add" menu: "Multiple choice". */
 	label: string
 	/** The name in running text, after "New …": "multiple-choice question". */
 	noun: string
 	/**
 	 * Shows a stored question's content in the list, below its number and
-	 * prompt. Props: `question: Q`, `idPrefix: string` (unique per question).
+	 * prompt. Props: `question: StoredQuestion`, `idPrefix: string` (unique per question).
 	 */
 	summary: Component
 	/**
-	 * Edits a draft. Props: `modelValue: D` (v-model; the component may change
+	 * Edits a draft. Props: `modelValue: Draft` (v-model; the component may change
 	 * it in place), `idPrefix: string`, `readonly: boolean`. Its fields take
 	 * part in the shell's `v-form`, so give each a `:rules` from the shared
 	 * schemas and an `id`; the shell focuses the first invalid one on submit.
 	 */
 	editor: Component
 	/** The draft for a new question of this type. */
-	emptyDraft(): D
+	emptyDraft(): Draft
 	/** The draft for editing a stored question. */
-	toDraft(question: Q): D
+	toDraft(question: StoredQuestion): Draft
 	/**
 	 * The `content` to send for a draft, before parsing. The shell sends
 	 * `inputSchema.parse({ type, prompt, content })`.
 	 */
-	toContent(draft: D): unknown
+	toContent(draft: Draft): unknown
 	/** The type's shared input schema (e.g. `mcqQuestionInputSchema`), the same one the API validates with. */
 	inputSchema: InputParser
 	/**
-	 * Lets a student answer an open question. Props: `question: S`,
-	 * `modelValue: A` (v-model; emit a new value, do not change it in place),
+	 * Lets a student answer an open question. Props: `question: StudentQuestion`,
+	 * `modelValue: Answer` (v-model; emit a new value, do not change it in place),
 	 * `idPrefix: string`, `disabled: boolean`. The shell shows the prompt in
 	 * the element with id `${idPrefix}-prompt`: name the group of controls by
 	 * it. Import it eagerly, not lazily: it must show the moment a question
@@ -78,7 +78,7 @@ export interface QuestionTypeDefinition<Q extends StoredQuestionLike, D, S = unk
 	 */
 	answer: Component
 	/** The answer a student starts from, with nothing chosen or entered. */
-	emptyAnswer(question: S): A
+	emptyAnswer(question: StudentQuestion): Answer
 }
 
 /**
@@ -89,8 +89,8 @@ export interface QuestionTypeDefinition<Q extends StoredQuestionLike, D, S = unk
 export type AnyQuestionTypeDefinition = QuestionTypeDefinition<any, any, any, any>;
 
 /** Declares a type with its own types checked, for registering in `./index.ts`. */
-export function defineQuestionType<Q extends StoredQuestionLike, D, S = unknown, A = unknown>(
-	definition: QuestionTypeDefinition<Q, D, S, A>,
+export function defineQuestionType<StoredQuestion extends StoredQuestionLike, Draft, StudentQuestion = unknown, Answer = unknown>(
+	definition: QuestionTypeDefinition<StoredQuestion, Draft, StudentQuestion, Answer>,
 ): AnyQuestionTypeDefinition {
 	return definition;
 }
