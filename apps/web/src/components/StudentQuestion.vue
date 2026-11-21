@@ -83,9 +83,9 @@ async function load() {
     const current = await currentQuestion();
     if (thisLoad !== latestLoad) return;
     loaded.value = current;
-    const q = current.question;
-    draft.value = current.answer ?? (q ? questionType(q.type)?.emptyAnswer(q) : null);
-    fresh.value = q !== null;
+    const loadedQuestion = current.question;
+    draft.value = current.answer ?? (loadedQuestion ? questionType(loadedQuestion.type)?.emptyAnswer(loadedQuestion) : null);
+    fresh.value = loadedQuestion !== null;
     const takeFocus = focusPending;
     focusPending = false;
     await nextTick();
@@ -121,10 +121,10 @@ function choose(value: unknown) {
 }
 
 async function send() {
-  const q = question.value;
-  if (!q || closed.value || sending.value) return;
+  const answeredQuestion = question.value;
+  if (!answeredQuestion || closed.value || sending.value) return;
   fresh.value = false;
-  const request = submitResponseRequestSchema.safeParse({ questionId: q.id, answer: draft.value });
+  const request = submitResponseRequestSchema.safeParse({ questionId: answeredQuestion.id, answer: draft.value });
   if (!request.success) {
     error.value = request.error.issues[0]?.message ?? "";
     return;
@@ -134,9 +134,9 @@ async function send() {
   error.value = "";
   try {
     await submitResponse(request.data);
-    if (question.value?.id === q.id) sent.value = true;
+    if (question.value?.id === answeredQuestion.id) sent.value = true;
   } catch (failure) {
-    if (question.value?.id === q.id) error.value = errorMessage(failure);
+    if (question.value?.id === answeredQuestion.id) error.value = errorMessage(failure);
   } finally {
     sending.value = false;
   }
