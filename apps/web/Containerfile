@@ -3,6 +3,7 @@ FROM node:24.22.3-alpine3.24 AS build
 WORKDIR /app
 COPY package.json package-lock.json /app/
 COPY packages/shared/package.json /app/packages/shared/
+COPY packages/db/package.json /app/packages/db/
 COPY apps/api/package.json /app/apps/api/
 COPY apps/web/package.json /app/apps/web/
 COPY apps/worker/package.json /app/apps/worker/

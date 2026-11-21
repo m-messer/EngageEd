@@ -60,6 +60,10 @@ function world({
 			calls.push(`markDone:${s}:${q}:${version}`);
 			state.done = Math.max(state.done, version);
 		},
+		async resetDone(s, q, version) {
+			calls.push(`resetDone:${s}:${q}:${version}`);
+			state.done = version;
+		},
 	};
 	const db: ResultsDatabase = {
 		async question(s, q) {
