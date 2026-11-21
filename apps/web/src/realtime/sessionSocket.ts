@@ -14,10 +14,17 @@
  * drops and when it comes back, so the caller can refetch what it missed.
  * While the API says the service is unavailable (or a watch goes unanswered)
  * it tries again with backoff (`RETRY_DELAYS_MS`).
+ *
+ * An instructor's watch also joins the instructor room, which carries
+ * `session:results`: those are passed on as they come (validated, this
+ * session only). Keeping the highest `version` per question is the caller's
+ * job, since the replies of `GET results` take part in the same rule.
  */
 
 import {
 	SESSION_SOCKET_ERRORS,
+	type QuestionResults,
+	questionResultsSchema,
 	type SessionClientToServerEvents,
 	type SessionServerToClientEvents,
 	type SessionState,
@@ -65,6 +72,13 @@ export interface SessionWatchHandlers {
 	onReconnect: () => void
 	/** Live updates stopped for good (the connection is closed): signed out, or refused. Called at most once. */
 	onStopped: (stop: LiveUpdatesStop) => void
+	/**
+	 * A watch succeeded, on the first connect and after every reconnect: from
+	 * now on the room's pushes arrive, and anything before was missed.
+	 */
+	onWatched?: () => void
+	/** A question's results, pushed to the instructor room (in any order: compare `version`). */
+	onResults?: (results: QuestionResults) => void
 }
 
 /** Watches the session until the returned function is called. */
@@ -167,6 +181,7 @@ export function followSession(
 			} else if (ack.data.ok) {
 				attempt = 0;
 				passOn(ack.data.state);
+				handlers.onWatched?.();
 			} else if (ack.data.error === NOT_SIGNED_IN) {
 				// The sign-in ended after the handshake; the server disconnects next.
 				stopFor({ reason: "signed-out" });
@@ -207,6 +222,11 @@ export function followSession(
 	socket.on("session:state", (pushed) => {
 		const parsed = sessionStateSchema.safeParse(pushed);
 		if (parsed.success && parsed.data.sessionId === sessionId) passOn(parsed.data);
+	});
+
+	socket.on("session:results", (pushed) => {
+		const parsed = questionResultsSchema.safeParse(pushed);
+		if (parsed.success && parsed.data.sessionId === sessionId) handlers.onResults?.(parsed.data);
 	});
 
 	function stop() {

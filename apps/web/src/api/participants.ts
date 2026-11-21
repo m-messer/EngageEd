@@ -8,12 +8,23 @@
  * them (see `createUnauthorizedHandler`).
  */
 
-import { type JoinSessionRequest, type ParticipantSessionResponse, participantSessionResponseSchema } from "@engageed/shared";
+import {
+	type CurrentQuestionResponse,
+	currentQuestionResponseSchema,
+	type JoinSessionRequest,
+	type ParticipantSessionResponse,
+	participantSessionResponseSchema,
+	type SubmitResponseRequest,
+	type SubmitResponseResponse,
+	submitResponseResponseSchema,
+} from "@engageed/shared";
 import axios from "axios";
 import { errorStatus, JSON_READ, JSON_REQUEST } from "./client";
 
 export const PARTICIPANTS_URL = "/api/participants";
 export const PARTICIPANT_ME_URL = `${PARTICIPANTS_URL}/me`;
+export const PARTICIPANT_QUESTION_URL = `${PARTICIPANT_ME_URL}/question`;
+export const PARTICIPANT_RESPONSE_URL = `${PARTICIPANT_ME_URL}/response`;
 
 /**
  * `POST /api/participants`: joins the live session with that code (201), or
@@ -37,4 +48,24 @@ export async function fetchParticipant(): Promise<ParticipantSessionResponse | n
 		if (errorStatus(error) === 401) return null;
 		throw error;
 	}
+}
+
+/**
+ * `GET /api/participants/me/question`: the session's open question as a
+ * student sees it, and the answer this participant already sent to it. Both
+ * are null between questions and once the session has ended.
+ */
+export async function currentQuestion(): Promise<CurrentQuestionResponse> {
+	const response = await axios.get(PARTICIPANT_QUESTION_URL, JSON_READ);
+	return currentQuestionResponseSchema.parse(response.data);
+}
+
+/**
+ * `PUT /api/participants/me/response`: answers the open question, replacing
+ * any earlier answer. 409 `QUESTION_CLOSED` once it is not open, 400 for an
+ * answer it cannot take, 429 for answering too quickly.
+ */
+export async function submitResponse(request: SubmitResponseRequest): Promise<SubmitResponseResponse> {
+	const response = await axios.put(PARTICIPANT_RESPONSE_URL, request, JSON_REQUEST);
+	return submitResponseResponseSchema.parse(response.data);
 }

@@ -16,7 +16,7 @@ import {
 	type WatchSessionAck,
 } from "@engageed/shared";
 import { type ApiRouter, createApp } from "../../src/app";
-import type * as schema from "../../src/db/schema";
+import { type schema } from "@engageed/db";
 import type { SessionCookieOptions } from "../../src/middleware/auth";
 import { createCollectionsRouter } from "../../src/routes/collections";
 import { createQuestionsRouter } from "../../src/routes/questions";
@@ -31,6 +31,7 @@ import { createRedisSignInFlowStore } from "../../src/services/sign-in-flows";
 import { createUserStore } from "../../src/services/users";
 import { DEFAULT_LIMITS, type FakeOidc, TEST_COOKIE } from "./auth";
 import { type ParticipantSeams, type ParticipantStore, TEST_PARTICIPANT_TOKEN } from "./participants";
+import type { ResponseStore, ResultsQueue } from "./responses";
 
 /*
  * F6 "live sessions": the seams the acceptance tests build the API from.
@@ -113,10 +114,18 @@ export type RealtimeOptions = {
 
 export type LiveSessionStoreOptions = { newJoinCode?: () => string };
 
+export type SessionsRouterOptions = {
+	sessions: LiveSessionStore;
+	events: SessionEvents;
+	/** F8: for GET /:sessionId/questions/:questionId/results (see tests/support/responses.ts). */
+	responses?: ResponseStore;
+	resultsQueue?: ResultsQueue;
+};
+
 export type LiveSessionSeams = {
 	createLiveSessionStore(db: NodePgDatabase<typeof schema>, options?: LiveSessionStoreOptions): LiveSessionStore;
 	createCollectionSessionsRouter(options: { sessions: LiveSessionStore }): Router;
-	createSessionsRouter(options: { sessions: LiveSessionStore; events: SessionEvents }): Router;
+	createSessionsRouter(options: SessionsRouterOptions): Router;
 	createRealtime(options: RealtimeOptions): Realtime;
 };
 
@@ -200,6 +209,8 @@ export type ReplicaOptions = {
 	 * and TEST_PARTICIPANT_TOKEN.
 	 */
 	participants?: ParticipantSeams;
+	/** F8: passed to createSessionsRouter with `sessions` and `events`. */
+	results?: { responses: ResponseStore; resultsQueue: ResultsQueue };
 };
 
 export type Replica = {
@@ -268,7 +279,7 @@ export async function startReplica(options: ReplicaOptions): Promise<Replica> {
 				path: "/api/collections/:collectionId/sessions",
 				router: seams.createCollectionSessionsRouter({ sessions }),
 			},
-			{ path: "/api/sessions", router: seams.createSessionsRouter({ sessions, events: realtime }) },
+			{ path: "/api/sessions", router: seams.createSessionsRouter({ sessions, events: realtime, ...options.results }) },
 			...participantRouters,
 			...(options.routers ?? []),
 		],

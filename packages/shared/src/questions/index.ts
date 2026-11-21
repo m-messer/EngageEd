@@ -1,14 +1,22 @@
 import { z } from "zod";
 import { idInputSchema, MAX_QUESTIONS_PER_COLLECTION } from "./base.js";
-import { mcqQuestionInputSchema, mcqQuestionSchema } from "./mcq.js";
+import {
+	mcqAnswerSchema,
+	mcqQuestionInputSchema,
+	mcqQuestionSchema,
+	mcqResultsSchema,
+	mcqStudentQuestionSchema,
+	summariseMcq,
+} from "./mcq.js";
 
 export * from "./base.js";
 export * from "./mcq.js";
 
 /**
  * The question-type registry. A question is a discriminated union on `type`.
- * To add a type, write its module next to mcq.ts (stored schema and input
- * schema, each with a literal `type`) and add one entry to each list here.
+ * To add a type, write its module next to mcq.ts (stored, input, student
+ * question, answer and results schemas, each with a literal `type`, and a
+ * summariser) and add one entry to each list here and to `summarisers`.
  */
 export const questionSchema = z.discriminatedUnion("type", [mcqQuestionSchema]);
 
@@ -25,6 +33,69 @@ export type QuestionInput = z.infer<typeof questionInputSchema>;
 export const QUESTION_TYPES = questionSchema.options.map((option) => option.shape.type.value);
 
 export type QuestionType = Question["type"];
+
+/**
+ * An open question as a student sees it: no collection, position or
+ * timestamps, and nothing that says which answer is correct. Parsing a stored
+ * question with it strips those.
+ */
+export const studentQuestionSchema = z.discriminatedUnion("type", [mcqStudentQuestionSchema]);
+
+export type StudentQuestion = z.infer<typeof studentQuestionSchema>;
+
+/** A student's answer to a question, of the question's own type; see each type's answer schema. */
+export const answerSchema = z.discriminatedUnion("type", [mcqAnswerSchema], {
+	error: "Unknown answer type.",
+});
+
+export type Answer = z.infer<typeof answerSchema>;
+
+/** One question's tally in one session; see `resultsBaseShape` and each type's results schema. */
+export const questionResultsSchema = z.discriminatedUnion("type", [mcqResultsSchema]);
+
+export type QuestionResults = z.infer<typeof questionResultsSchema>;
+
+type ContentOf<T extends QuestionType> = Extract<Question, { type: T }>["content"];
+type AnswerOf<T extends QuestionType> = Extract<Answer, { type: T }>;
+type ResultsOf<T extends QuestionType> = Extract<QuestionResults, { type: T }>;
+
+/** What `summariseResponses` gives: a type's results without what only the caller knows. */
+export type QuestionSummary<T extends QuestionType = QuestionType> = T extends QuestionType
+	? Omit<ResultsOf<T>, "sessionId" | "questionId" | "version">
+	: never;
+
+/**
+ * Each type's tally of its own answers, without `responseCount`. A mapped
+ * type, so leaving a type out does not compile.
+ */
+const summarisers: {
+	[T in QuestionType]: (content: ContentOf<T>, answers: AnswerOf<T>[]) => Omit<QuestionSummary<T>, "responseCount">;
+} = {
+	mcq: summariseMcq,
+};
+
+/**
+ * Tallies the answers to a question, through its type's summariser, and
+ * counts them as `responseCount` (one answer per participant is stored).
+ * An answer of another type than the question's is left out of both. The
+ * caller adds `sessionId`, `questionId` and `version`, then has a
+ * `QuestionResults`:
+ *
+ * ```ts
+ * const results = { sessionId, questionId, version, ...summariseResponses(question, answers) };
+ * ```
+ *
+ * Pure, so the worker's push and the API's `GET results` agree.
+ */
+export function summariseResponses<T extends QuestionType>(
+	question: { type: T; content: ContentOf<T> },
+	answers: readonly Answer[],
+): QuestionSummary<T> {
+	const own = answers.filter((answer): answer is AnswerOf<T> => answer.type === question.type);
+	// TypeScript cannot follow T from the lookup to its argument; the mapped type keeps each entry right.
+	const summarise = summarisers[question.type] as (content: ContentOf<T>, answers: AnswerOf<T>[]) => object;
+	return { ...summarise(question.content, own), responseCount: own.length } as QuestionSummary<T>;
+}
 
 /**
  * `POST /api/collections/:collectionId/questions` request body. The new

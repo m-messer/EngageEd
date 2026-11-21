@@ -34,11 +34,19 @@ export interface McqFixture {
 	hasResponses: boolean
 	createdAt: string
 	updatedAt: string
-	content: { options: { id: string, text: string, correct: boolean }[] }
+	content: { allowMultiple: boolean, options: { id: string, text: string, correct: boolean }[] }
 }
 
 /** A stored multiple-choice question: `n` is its number (position + 1) and seeds its ids. */
-export function mcqQuestion(n: number, overrides: Partial<McqFixture> = {}): McqFixture {
+/**
+ * What a test may override. Content written before `allowMultiple` existed
+ * leaves it out, and gets single choice, as the stored schema defaults it.
+ */
+export type McqFixtureOverrides = Partial<Omit<McqFixture, "content">> & {
+	content?: Omit<McqFixture["content"], "allowMultiple"> & { allowMultiple?: boolean }
+}
+
+export function mcqQuestion(n: number, { content, ...overrides }: McqFixtureOverrides = {}): McqFixture {
 	return {
 		id: uuid(1000 + n),
 		collectionId: week3.id,
@@ -49,11 +57,13 @@ export function mcqQuestion(n: number, overrides: Partial<McqFixture> = {}): Mcq
 		createdAt: "2026-11-12T09:00:00.000Z",
 		updatedAt: "2026-11-12T09:00:00.000Z",
 		content: {
+			allowMultiple: false,
 			options: [
 				{ id: uuid(2000 + n * 10 + 1), text: `Right ${n}`, correct: true },
 				{ id: uuid(2000 + n * 10 + 2), text: `Wrong ${n}`, correct: false },
 			],
 		},
 		...overrides,
+		...(content && { content: { allowMultiple: false, ...content } }),
 	};
 }

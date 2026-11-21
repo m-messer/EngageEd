@@ -1,15 +1,34 @@
 import { z } from "zod";
+import { DEFAULT_RESULTS_RETENTION } from "./worker";
 
-// The defaults reach the compose stack's published ports from the host.
-// Inside the stack, docker-compose.yml sets these to the service names.
-// No DATABASE_URL yet: nothing in the worker uses Postgres. Add it back
-// with the first consumer that does.
+const positiveInt = z.coerce.number().int().min(1);
+/** Digits only: z.coerce.number would read an empty value as 0. */
+const nonNegativeInt = z.string().regex(/^\d+$/).transform(Number);
+
+// Every setting is read from the environment. The defaults only apply when a
+// variable is unset: the URLs reach the compose stack's published ports from
+// the host, and inside the stack docker-compose.yml sets them to the service
+// names.
 const envSchema = z.object({
 	REDIS_URL: z.url().default("redis://localhost:6379"),
+	DATABASE_URL: z.url().default("postgres://engageed:engageed@localhost:5432/engageed"),
+	// The most Postgres connections the worker opens; pg's own default.
+	DATABASE_POOL_MAX: positiveInt.default(10),
+	// How many results jobs one worker tallies at once (ADR-009).
+	RESULTS_CONCURRENCY: positiveInt.default(4),
+	// Finished results jobs BullMQ keeps in Valkey, so it stays bounded: the
+	// latest completed ones by count, and failed ones for a while to look into.
+	RESULTS_KEEP_COMPLETED_JOBS: nonNegativeInt.default(DEFAULT_RESULTS_RETENTION.completedJobs),
+	RESULTS_KEEP_FAILED_SECONDS: positiveInt.default(DEFAULT_RESULTS_RETENTION.failedSeconds),
 });
 
 export type Config = {
 	redisUrl: string;
+	databaseUrl: string;
+	databasePoolMax: number;
+	resultsConcurrency: number;
+	resultsKeepCompletedJobs: number;
+	resultsKeepFailedSeconds: number;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -21,5 +40,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 	}
 	return {
 		redisUrl: parsed.data.REDIS_URL,
+		databaseUrl: parsed.data.DATABASE_URL,
+		databasePoolMax: parsed.data.DATABASE_POOL_MAX,
+		resultsConcurrency: parsed.data.RESULTS_CONCURRENCY,
+		resultsKeepCompletedJobs: parsed.data.RESULTS_KEEP_COMPLETED_JOBS,
+		resultsKeepFailedSeconds: parsed.data.RESULTS_KEEP_FAILED_SECONDS,
 	};
 }

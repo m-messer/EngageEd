@@ -45,7 +45,7 @@ describe("toQuestion", () => {
 		];
 		const question = toQuestion({ ...row, content: { options, more: 1 } });
 		expect(question.createdAt).toBe("2026-11-17T09:00:00.000Z");
-		expect(question.content).toEqual({ options: options.map(({ id, text, correct }) => ({ id, text, correct })) });
+		expect(question.content).toEqual({ allowMultiple: false, options: options.map(({ id, text, correct }) => ({ id, text, correct })) });
 	});
 
 	it("throws StoredQuestionInvalidError naming paths but not values", () => {

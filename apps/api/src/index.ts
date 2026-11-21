@@ -1,4 +1,6 @@
 import { createServer } from "node:http";
+import { Queue } from "bullmq";
+import { RESULTS_QUEUE_NAME, type ResultsJob } from "@engageed/shared";
 import { createApp } from "./app";
 import { loadConfig } from "./config";
 import { createRealtime } from "./realtime";
@@ -16,6 +18,8 @@ import { createPostgres } from "./services/postgres";
 import { createQuestionStore } from "./services/questions";
 import { createRedisRateLimiter } from "./services/rate-limit";
 import { createRedisProbe, createRequestRedisConnection } from "./services/redis";
+import { createResponseStore } from "./services/responses";
+import { createResultsQueue } from "./services/results-queue";
 import { createRedisSessionStore } from "./services/sessions";
 import { createRedisSignInFlowStore } from "./services/sign-in-flows";
 import { createUserStore } from "./services/users";
@@ -45,6 +49,15 @@ const auth = createAuthService({
 });
 const liveSessions = createLiveSessionStore(postgres.db);
 const participants = createParticipantStore(postgres.db);
+const responses = createResponseStore(postgres.db);
+// Live results (ADR-009): the seq counters and the BullMQ queue the worker
+// consumes share one request connection, so an outage answers 503 quickly.
+// BullMQ does not close a connection it was given; createShutdown does.
+const resultsRedis = createRequestRedisConnection(config.redisUrl, "results");
+const resultsJobs = new Queue<ResultsJob>(RESULTS_QUEUE_NAME, { connection: resultsRedis });
+// Without a listener an 'error' event would crash the process; the message names no answer.
+resultsJobs.on("error", (error) => console.error("results queue:", error.message));
+const resultsQueue = createResultsQueue(resultsRedis, resultsJobs, { batchMs: config.resultsBatchMs });
 // Socket.IO on /socket.io, with the Redis adapter so every replica shares rooms.
 const realtime = createRealtime({
 	auth,
@@ -72,7 +85,7 @@ const app = createApp({
 			path: "/api/collections/:collectionId/sessions",
 			router: createCollectionSessionsRouter({ sessions: liveSessions }),
 		},
-		{ path: "/api/sessions", router: createSessionsRouter({ sessions: liveSessions, events: realtime }) },
+		{ path: "/api/sessions", router: createSessionsRouter({ sessions: liveSessions, events: realtime, responses, resultsQueue }) },
 		{
 			path: "/api/participants",
 			router: createParticipantsRouter({
@@ -83,6 +96,8 @@ const app = createApp({
 				cookie,
 				// Beside the sign-in limit's keys (engageed:ratelimit:signin:ip:...).
 				keyPrefix: "engageed:ratelimit:",
+				responses,
+				resultsQueue,
 			}),
 		},
 	],
@@ -101,7 +116,13 @@ const shutdown = createShutdown({
 	server,
 	realtime,
 	closeServices: () =>
-		Promise.allSettled([postgres.close(), redisProbe.close(), authRedis.quit()]),
+		Promise.allSettled([
+			postgres.close(),
+			redisProbe.close(),
+			authRedis.quit(),
+			// The queue first: it runs commands on its connection while closing.
+			resultsJobs.close().finally(() => resultsRedis.quit()),
+		]),
 });
 
 process.on("SIGTERM", shutdown);

@@ -1,10 +1,16 @@
-import type { Question, QuestionInput, QuestionType } from "@engageed/shared";
+import type { Answer, Question, QuestionInput, QuestionType, StudentQuestion } from "@engageed/shared";
 
 /** The stored `content` of a question of type `T`, as @engageed/shared's stored schema gives it. */
 export type StoredContent<T extends QuestionType> = Extract<Question, { type: T }>["content"];
 
 /** The `content` an instructor sends for a question of type `T`, already parsed by the input schema. */
 export type InputContent<T extends QuestionType> = Extract<QuestionInput, { type: T }>["content"];
+
+/** A student's `content` of a question of type `T`: what the student view's schema gives it. */
+export type StudentContent<T extends QuestionType> = Extract<StudentQuestion, { type: T }>["content"];
+
+/** A student's answer to a question of type `T`, already parsed by the shared answer schema. */
+export type AnswerOf<T extends QuestionType> = Extract<Answer, { type: T }>;
 
 /**
  * What the API needs to know about one question type, beyond its shared
@@ -21,6 +27,14 @@ export type QuestionTypeModule<T extends QuestionType> = {
 	 * `QuestionContentError`, so a client-supplied id is never adopted.
 	 */
 	toStoredContent(input: InputContent<T>, previous: StoredContent<T> | undefined): StoredContent<T>;
+	/** The stored content as a student sees it: never anything that says which answer is correct. */
+	toStudentContent(content: StoredContent<T>): StudentContent<T>;
+	/**
+	 * Checks an answer, already parsed by the shared schema, against the
+	 * question it answers (an MCQ's options, `allowMultiple`). Throws
+	 * `AnswerError` when it does not fit.
+	 */
+	validateAnswer(content: StoredContent<T>, answer: AnswerOf<T>): void;
 };
 
 /**
@@ -31,5 +45,19 @@ export class QuestionContentError extends Error {
 	constructor(message: string) {
 		super(message);
 		this.name = "QuestionContentError";
+	}
+}
+
+/** The 400 sentence of an answer whose type is not its question's. */
+export const ANSWER_WRONG_TYPE = "That answer does not fit this question.";
+
+/**
+ * A student's answer does not fit the question, for a reason only the
+ * question type can see. The message is shown to the student as a 400.
+ */
+export class AnswerError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "AnswerError";
 	}
 }

@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { idInputSchema, multilineText, questionBaseShape, questionInputBaseShape } from "./base.js";
+import {
+	idInputSchema,
+	multilineText,
+	questionBaseShape,
+	questionInputBaseShape,
+	resultsBaseShape,
+	studentQuestionBaseShape,
+} from "./base.js";
 
 export const MCQ_MIN_OPTIONS = 2;
 export const MCQ_MAX_OPTIONS = 10;
@@ -25,8 +32,16 @@ export const mcqOptionSchema = z.object({
 
 export type McqOption = z.infer<typeof mcqOptionSchema>;
 
+/**
+ * Whether a student may choose more than one option ("select all that
+ * apply") rather than exactly one. Questions stored before it existed are
+ * single choice.
+ */
+const allowMultipleSchema = z.boolean({ error: "You must say whether students can choose more than one option." });
+
 /** The stored `content` of a multiple-choice question, as its instructor sees it. */
 export const mcqContentSchema = z.object({
+	allowMultiple: allowMultipleSchema.default(false),
 	options: z.array(mcqOptionSchema).min(MCQ_MIN_OPTIONS).max(MCQ_MAX_OPTIONS),
 });
 
@@ -46,9 +61,12 @@ export type McqOptionInput = z.infer<typeof mcqOptionInputSchema>;
 
 /**
  * The `content` an instructor sends: the options in display order. Any number
- * of them may be correct, including none (a poll) and all.
+ * of them may be correct, including none (a poll) and all. Leaving out
+ * `allowMultiple` means single choice; it is left optional here, not
+ * defaulted, so a client's body is sent as the client built it.
  */
 export const mcqContentInputSchema = z.object({
+	allowMultiple: allowMultipleSchema.optional(),
 	options: z
 		.array(mcqOptionInputSchema, { error: "You must give the options." })
 		.min(MCQ_MIN_OPTIONS, `A multiple-choice question needs at least ${MCQ_MIN_OPTIONS} options.`)
@@ -78,3 +96,88 @@ export const mcqQuestionInputSchema = z.object({
 });
 
 export type McqQuestionInput = z.infer<typeof mcqQuestionInputSchema>;
+
+/** An option as a student sees it: never whether it is correct. */
+export const mcqStudentOptionSchema = z.object({
+	id: z.uuid(),
+	text: z.string(),
+});
+
+export type McqStudentOption = z.infer<typeof mcqStudentOptionSchema>;
+
+/** The `content` of a multiple-choice question as a student sees it. Parsing stored content strips `correct`. */
+export const mcqStudentContentSchema = z.object({
+	allowMultiple: z.boolean(),
+	options: z.array(mcqStudentOptionSchema),
+});
+
+export type McqStudentContent = z.infer<typeof mcqStudentContentSchema>;
+
+/** A multiple-choice question as a student sees it. */
+export const mcqStudentQuestionSchema = z.object({
+	...studentQuestionBaseShape,
+	type: z.literal("mcq"),
+	content: mcqStudentContentSchema,
+});
+
+export type McqStudentQuestion = z.infer<typeof mcqStudentQuestionSchema>;
+
+/**
+ * A student's answer: the ids of the options they chose. Whether each id is
+ * one of the question's options, and whether more than one may be chosen
+ * (`allowMultiple`), depends on the question and is checked by the API.
+ */
+export const mcqAnswerSchema = z
+	.object({
+		type: z.literal("mcq"),
+		optionIds: z
+			.array(idInputSchema, { error: "You must choose an option." })
+			.min(1, "You must choose an option.")
+			.max(MCQ_MAX_OPTIONS, `You can choose at most ${MCQ_MAX_OPTIONS} options.`)
+			.refine((ids) => new Set(ids).size === ids.length, "Each option can be chosen only once."),
+	})
+	.strict();
+
+export type McqAnswer = z.infer<typeof mcqAnswerSchema>;
+
+/** One option's tally: how many participants chose it. */
+export const mcqOptionResultSchema = z.object({
+	optionId: z.uuid(),
+	count: z.number().int().min(0),
+});
+
+export type McqOptionResult = z.infer<typeof mcqOptionResultSchema>;
+
+/** A multiple-choice question's results: a count for every option, in display order. */
+export const mcqResultsSchema = z.object({
+	...resultsBaseShape,
+	type: z.literal("mcq"),
+	options: z.array(mcqOptionResultSchema),
+});
+
+export type McqResults = z.infer<typeof mcqResultsSchema>;
+
+/**
+ * Tallies answers to a multiple-choice question: one count per option, in
+ * display order, zero included. An id that is not one of the question's
+ * options is ignored, and an id repeated within one answer counts once.
+ * Pure, so the worker's push and the API's read agree.
+ */
+export function summariseMcq(
+	content: McqContent,
+	answers: readonly McqAnswer[],
+): Pick<McqResults, "type" | "options"> {
+	const counts = new Map(content.options.map((option) => [option.id, 0]));
+	for (const answer of answers) {
+		for (const optionId of new Set(answer.optionIds)) {
+			const count = counts.get(optionId);
+			if (count !== undefined) {
+				counts.set(optionId, count + 1);
+			}
+		}
+	}
+	return {
+		type: "mcq",
+		options: content.options.map((option) => ({ optionId: option.id, count: counts.get(option.id) ?? 0 })),
+	};
+}

@@ -2,15 +2,15 @@ import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Collection } from "@engageed/shared";
-import * as schema from "../db/schema";
 import {
 	collections,
 	RESPONSES_QUESTION_FK,
+	schema,
+	sessions,
 	SESSIONS_COLLECTION_FK,
 	SESSIONS_CURRENT_QUESTION_FK,
-	sessions,
-} from "../db/schema";
-import { touchUpdatedAt } from "../db/timestamps";
+	touchUpdatedAt,
+} from "@engageed/db";
 import { driverError, FOREIGN_KEY_VIOLATION, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
 
 /**

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { displayNameSchema } from "./auth.js";
+import { answerSchema, idInputSchema, studentQuestionSchema } from "./questions/index.js";
 import { joinCodeSchema, sessionSchema, sessionStateSchema, watchSessionAckSchema } from "./sessions.js";
 
 /**
@@ -7,6 +8,10 @@ import { joinCodeSchema, sessionSchema, sessionStateSchema, watchSessionAckSchem
  * display name makes them a participant of that one session, held by a signed
  * participant token in an httpOnly cookie (see ADR-008). The token keeps their
  * identity when the page reloads; it signs nobody in to an instructor route.
+ * Besides joining, it reaches `GET /api/participants/me`,
+ * `GET /api/participants/me/question`, `PUT /api/participants/me/response`
+ * and the socket's `student:watch`. Without a valid token each answers 401
+ * and clears the cookie.
  */
 
 /**
@@ -72,6 +77,53 @@ export type StudentWatchAck = z.infer<typeof studentWatchAckSchema>;
 export const PARTICIPANT_SOCKET_ERRORS = {
 	notJoined: "You have not joined this session.",
 } as const;
+
+/**
+ * The 200 body of `GET /api/participants/me/question`: the session's open
+ * question as a student sees it, and the answer this participant has already
+ * sent to it, if any. Both are null between questions and once the session
+ * has ended.
+ */
+export const currentQuestionResponseSchema = z.object({
+	question: studentQuestionSchema.nullable(),
+	answer: answerSchema.nullable(),
+});
+
+export type CurrentQuestionResponse = z.infer<typeof currentQuestionResponseSchema>;
+
+/**
+ * `PUT /api/participants/me/response` request body: an answer to the
+ * session's open question, replacing any this participant sent before (one
+ * answer per participant per question, last write wins). A question that is
+ * not open, or the open question of an ended session, answers 409
+ * `QUESTION_CLOSED` and stores nothing. An answer of the wrong type, an option
+ * the question does not have, or more than one option when it allows only
+ * one answers 400. Too many answers from one participant answer 429
+ * `TOO_MANY_RESPONSES` with Retry-After; a Valkey outage answers 503 (the
+ * answer may already be stored, and sending it again is safe).
+ */
+export const submitResponseRequestSchema = z
+	.object({
+		questionId: idInputSchema,
+		answer: answerSchema,
+	})
+	.strict();
+
+export type SubmitResponseRequest = z.infer<typeof submitResponseRequestSchema>;
+
+/** The 200 body of `PUT /api/participants/me/response`: the answer as stored, and when. */
+export const submitResponseResponseSchema = z.object({
+	answer: answerSchema,
+	updatedAt: z.iso.datetime(),
+});
+
+export type SubmitResponseResponse = z.infer<typeof submitResponseResponseSchema>;
+
+/** The 409 sentence of answering a question that is not open, or whose session has ended. */
+export const QUESTION_CLOSED = "This question is closed.";
+
+/** The 429 sentence of sending answers faster than the per-participant limit. */
+export const TOO_MANY_RESPONSES = "You are sending answers too quickly. Wait a moment and try again.";
 
 /** The web page a join link or QR code opens, for a code as stored (upper case). */
 export function joinPath(joinCode: string): string {

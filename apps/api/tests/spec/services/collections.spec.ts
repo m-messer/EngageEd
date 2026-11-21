@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
 import { collectionSchema } from "@engageed/shared";
-import { collections, questions } from "../../../src/db/schema";
-import { touchUpdatedAt } from "../../../src/db/timestamps";
+import { collections, questions, touchUpdatedAt } from "@engageed/db";
 import {
 	COLLECTION_LIST_LIMIT,
 	CollectionInUseError,

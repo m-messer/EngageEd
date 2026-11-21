@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { questionResultsSchema, type QuestionResults } from "./questions/index.js";
 
 /**
  * Live sessions: an instructor runs one of their collections, opening one
@@ -114,6 +115,26 @@ export const sessionStateSchema = z.object({
 
 export type SessionState = z.infer<typeof sessionStateSchema>;
 
+/**
+ * The 200 body of `GET /api/sessions/:sessionId/questions/:questionId/results`:
+ * the owner's tally of any question of the session, open, closed or ended.
+ * Another instructor's session, or a question not in its collection, answers 404.
+ */
+export const questionResultsResponseSchema = z.object({
+	results: questionResultsSchema,
+});
+
+export type QuestionResultsResponse = z.infer<typeof questionResultsResponseSchema>;
+
+/** The Socket.IO room of everyone watching a session: only what students may see (`session:state`). */
+export const sessionRoom = (sessionId: string) => `session:${sessionId.toLowerCase()}`;
+
+/**
+ * The Socket.IO room of the instructors watching a session, joined by
+ * `session:watch` after its ownership check and never by a participant token.
+ */
+export const sessionInstructorRoom = (sessionId: string) => `session:${sessionId.toLowerCase()}:instructor`;
+
 /** The payload of the `session:watch` event. */
 export const watchSessionRequestSchema = z.object({
 	sessionId: z.uuid(),
@@ -152,9 +173,14 @@ export const SESSION_SOCKET_ERRORS = {
  * Socket.IO events the server sends, for `Socket<SessionServerToClientEvents, ...>`.
  * `session:state` goes to everyone watching the session, from whichever API
  * replica made the change.
+ * `session:results` goes to the instructor room only, never to students:
+ * a question's tally after answers arrive, pushed by the worker (ADR-009).
+ * Pushes can arrive out of order, so a client keeps the highest `version`
+ * per question, and the results of `GET results`, by the same rule.
  */
 export interface SessionServerToClientEvents {
 	"session:state": (state: SessionState) => void;
+	"session:results": (results: QuestionResults) => void;
 }
 
 /**

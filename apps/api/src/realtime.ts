@@ -6,6 +6,8 @@ import { Server } from "socket.io";
 import {
 	PARTICIPANT_SOCKET_ERRORS,
 	SESSION_SOCKET_ERRORS,
+	sessionInstructorRoom,
+	sessionRoom,
 	watchSessionRequestSchema,
 	type SessionClientToServerEvents,
 	type SessionServerToClientEvents,
@@ -97,11 +99,6 @@ type SocketData = {
 
 /** Not worth retrying: no valid participant token, or its participant is gone. */
 const NOT_JOINED = PARTICIPANT_SOCKET_ERRORS.notJoined;
-
-/** Instructors and students: only what students may see (`session:state`). */
-const room = (sessionId: string) => `session:${sessionId.toLowerCase()}`;
-/** Instructors only: joined by `session:watch` after its ownership check, never by a participant token. */
-const instructorRoom = (sessionId: string) => `session:${sessionId.toLowerCase()}:instructor`;
 
 /**
  * The room of every socket signed in with one sign-in session. Named by the
@@ -299,10 +296,10 @@ export function createRealtime({
 					}
 					ack(
 						await watch(instructorId, payload, {
-							join: (sessionId) => socket.join([room(sessionId), instructorRoom(sessionId)]),
+							join: (sessionId) => socket.join([sessionRoom(sessionId), sessionInstructorRoom(sessionId)]),
 							leave: async (sessionId) => {
-								await socket.leave(room(sessionId));
-								await socket.leave(instructorRoom(sessionId));
+								await socket.leave(sessionRoom(sessionId));
+								await socket.leave(sessionInstructorRoom(sessionId));
 							},
 						}),
 					);
@@ -349,7 +346,7 @@ export function createRealtime({
 			const sessionId = claims.sessionId.toLowerCase();
 			joinAndRead(
 				async () => (await participants.current(claims))?.session,
-				{ join: () => socket.join(room(sessionId)), leave: () => socket.leave(room(sessionId)) },
+				{ join: () => socket.join(sessionRoom(sessionId)), leave: () => socket.leave(sessionRoom(sessionId)) },
 			)
 				// Before the ack, so a client that watches again on it is not turned away.
 				.finally(() => {
@@ -419,11 +416,11 @@ export function createRealtime({
 		sessionChanged(state: SessionState) {
 			// Exactly the contract's fields, whatever the caller passed.
 			const { sessionId, status, currentQuestionId, updatedAt } = state;
-			io.to(room(sessionId)).emit("session:state", { sessionId, status, currentQuestionId, updatedAt });
+			io.to(sessionRoom(sessionId)).emit("session:state", { sessionId, status, currentQuestionId, updatedAt });
 		},
 
 		toInstructors(sessionId, event, ...args) {
-			io.to(instructorRoom(sessionId)).emit(event, ...args);
+			io.to(sessionInstructorRoom(sessionId)).emit(event, ...args);
 		},
 
 		sessionEnded(authSessionId) {

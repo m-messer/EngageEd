@@ -2,9 +2,7 @@ import { randomInt } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, type Session, type SessionState } from "@engageed/shared";
-import * as schema from "../db/schema";
-import { collections, questions, SESSIONS_COLLECTION_FK, SESSIONS_CURRENT_QUESTION_FK, sessions } from "../db/schema";
-import { touchUpdatedAt } from "../db/timestamps";
+import { collections, questions, schema, sessions, SESSIONS_COLLECTION_FK, SESSIONS_CURRENT_QUESTION_FK, touchUpdatedAt } from "@engageed/db";
 import { CollectionNotFoundError, ownedCollection } from "./collections";
 import { driverError, FOREIGN_KEY_VIOLATION, INVALID_TEXT_REPRESENTATION, queryFailure, UNIQUE_VIOLATION } from "./pg-errors";
 

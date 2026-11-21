@@ -1,8 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { QuestionContentError, type QuestionTypeModule } from "./types";
+import { AnswerError, QuestionContentError, type QuestionTypeModule } from "./types";
 
 /** A replace sent an option id the question does not have (most often, another tab removed it). */
 export const MCQ_UNKNOWN_OPTION = "One of the options no longer exists. Reload the question and try again.";
+
+/** An answer chose an option the question does not have. */
+export const MCQ_ANSWER_UNKNOWN_OPTION = "One of the options you chose is not in this question. Reload the page and try again.";
+
+/** An answer chose several options of a question that allows only one. */
+export const MCQ_ANSWER_ONE_OPTION = "You can choose only one option.";
+
+/** An answer chose no option. */
+export const MCQ_ANSWER_NO_OPTION = "You must choose an option.";
 
 /**
  * Multiple choice. Each option keeps its id for as long as it exists, so a
@@ -14,6 +23,7 @@ export const mcqQuestionType: QuestionTypeModule<"mcq"> = {
 		const stored = new Set((previous?.options ?? []).map(({ id }) => id.toLowerCase()));
 		const used = new Set<string>();
 		return {
+			allowMultiple: input.allowMultiple ?? false,
 			options: input.options.map(({ id, text, correct }) => {
 				// On create every id is the server's; on replace an id must be one of this question's.
 				if (previous !== undefined && id !== undefined && !stored.has(id)) {
@@ -27,5 +37,23 @@ export const mcqQuestionType: QuestionTypeModule<"mcq"> = {
 				return { id: optionId, text, correct };
 			}),
 		};
+	},
+
+	toStudentContent({ allowMultiple, options }) {
+		return { allowMultiple, options: options.map(({ id, text }) => ({ id, text })) };
+	},
+
+	validateAnswer({ allowMultiple, options }, { optionIds }) {
+		if (optionIds.length === 0) {
+			throw new AnswerError(MCQ_ANSWER_NO_OPTION);
+		}
+		if (!allowMultiple && optionIds.length > 1) {
+			throw new AnswerError(MCQ_ANSWER_ONE_OPTION);
+		}
+		// Both lower case: stored ids are written so, and the answer schema lower-cases what is sent.
+		const ids = new Set(options.map(({ id }) => id.toLowerCase()));
+		if (!optionIds.every((id) => ids.has(id.toLowerCase()))) {
+			throw new AnswerError(MCQ_ANSWER_UNKNOWN_OPTION);
+		}
 	},
 };
