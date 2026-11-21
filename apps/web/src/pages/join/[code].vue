@@ -3,13 +3,16 @@
  * A session's join link (and QR code). If this browser has already joined
  * that session (`GET /api/participants/me`), the student sees the waiting
  * view straight away, so a reload keeps their name; otherwise they give a
- * name and join here. While live, the waiting view follows the session over
- * the socket and says when it ends. A participant of an earlier, ended
+ * name and join here. While live, the page follows the session over the
+ * socket: once a question opens it shows `StudentQuestion` in place of the
+ * waiting view, which stays (closed) until the next one, and the waiting view
+ * says when the session ends. A participant of an earlier, ended
  * session with the same code gets the form, with a note that it has ended.
  */
 import {fetchParticipant} from "@/api/participants";
 import JoinForm from "@/components/JoinForm.vue";
 import StudentLayout from "@/components/StudentLayout.vue";
+import StudentQuestion from "@/components/StudentQuestion.vue";
 import StudentWaiting from "@/components/StudentWaiting.vue";
 import {LIVE_UPDATES_UNAVAILABLE_MESSAGE} from "@/realtime/sessionSocket";
 import {watchAsStudent} from "@/realtime/studentSocket";
@@ -34,6 +37,10 @@ const joined = ref<ParticipantSessionResponse | null>(null);
 const liveUpdatesError = ref("");
 /** This browser's participant is of an earlier session with this code, which has ended. */
 const earlierEnded = ref(false);
+/** A question has been open since this page showed the session: keep showing it, closed, until the next. */
+const questionSeen = ref(false);
+/** Set while the page shows a student who has just joined, so an open question's prompt takes focus. */
+const arrived = ref(false);
 /** The join view's heading, which the router focuses while `me` loads. */
 const joinHeading = ref<HTMLElement | null>(null);
 
@@ -56,6 +63,7 @@ function applyState(state: SessionState) {
 function show(participant: ParticipantSessionResponse) {
   stopLiveUpdates();
   joined.value = participant;
+  questionSeen.value = false;
   earlierEnded.value = false;
   liveUpdatesError.value = "";
   if (participant.session.status !== "live") return;
@@ -85,10 +93,7 @@ async function load() {
       // The heading the router focused is about to go: put focus on the one that replaces it.
       const hadFocus = joinHeading.value !== null && document.activeElement === joinHeading.value;
       show(participant);
-      if (hadFocus) {
-        await nextTick();
-        if (thisLoad === latestLoad) focusPageHeading();
-      }
+      if (hadFocus) await focusOnArrival(() => thisLoad === latestLoad);
     }
   } catch {
     // Who this browser is could not be read: offer the form, and joining says what is wrong.
@@ -97,12 +102,29 @@ async function load() {
   }
 }
 
+/**
+ * Focus has just lost its place (the join view went): put it on the heading of
+ * the view that replaced it. The waiting view's heading is there at once; an
+ * open question's prompt is not until it loads, so `StudentQuestion` focuses it.
+ */
+async function focusOnArrival(stillCurrent: () => boolean = () => true) {
+  arrived.value = true;
+  await nextTick();
+  arrived.value = false;
+  if (stillCurrent() && !showQuestion.value) focusPageHeading();
+}
+
 /** Joined from the form on this page: the form, and the focused button, are gone. */
 async function joinedHere(participant: ParticipantSessionResponse) {
   show(participant);
-  await nextTick();
-  focusPageHeading();
+  await focusOnArrival();
 }
+
+const showQuestion = computed(() => joined.value?.session.status === "live" && questionSeen.value);
+
+watch(() => joined.value?.session.currentQuestionId, (id) => {
+  if (id) questionSeen.value = true;
+});
 
 watch(() => route.params.code, load, { immediate: true });
 
@@ -114,8 +136,15 @@ onBeforeUnmount(() => {
 
 <template>
   <StudentLayout>
+    <StudentQuestion
+      v-if="joined && showQuestion"
+      :open-question-id="joined.session.currentQuestionId"
+      :title="joined.session.collectionTitle"
+      :name="joined.participant.displayName"
+      :focus-prompt="arrived"
+    />
     <StudentWaiting
-      v-if="joined"
+      v-else-if="joined"
       :name="joined.participant.displayName"
       :title="joined.session.collectionTitle"
       :ended="joined.session.status === 'ended'"

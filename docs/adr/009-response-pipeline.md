@@ -26,7 +26,7 @@ A tally may also include answers committed after its `v` was read; it is never s
 
 **The push.** The worker has no Socket.IO server. It emits through `@socket.io/redis-emitter` on the same Valkey pub/sub channel as the API's Redis adapter, so every API replica delivers the event to its own sockets in the instructor room. It does not go through `realtime.toInstructors`, which is in-process. The room names come from `sessionRoom` and `sessionInstructorRoom` in `@engageed/shared`, so the API and the worker agree on them. Students never receive `session:results`: only `session:watch`, after its ownership check, joins the instructor room.
 
-**Outages.** If Valkey is down when the API increments `seq` or adds the job, the PUT answers 503. The answer is already stored; the student's retry is an idempotent upsert and queues the tally again. A stored answer that no longer parses is left out of the tally and logged without its value.
+**Outages.** If Valkey is down when the API increments `seq` or adds the job, the PUT answers 503. The answer is already stored; the student's retry is an idempotent upsert and queues the tally again. If the worker's tally fails (Postgres or Valkey blips mid-job), BullMQ retries it up to 5 times with exponential backoff from 500ms; the processor re-reads `seq` and Postgres and only raises `done`, so a retry is safe, and the last answer of a burst is not left uncounted for want of a later job. A stored answer that no longer parses is left out of the tally and logged without its value.
 
 ## Why
 

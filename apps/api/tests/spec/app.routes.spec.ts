@@ -5,10 +5,12 @@ import { MOUNT_PATH, createApp } from "../../src/app";
 import { instructorHandler, PUBLIC_API_ROUTES } from "../../src/middleware/auth";
 import { createCollectionsRouter } from "../../src/routes/collections";
 import { createQuestionsRouter } from "../../src/routes/questions";
+import { createSessionsRouter } from "../../src/routes/sessions";
 import { createMemoryRateLimiter, createTestApp, signIn, TEST_COOKIE, unusedAuth } from "../support/auth";
 import { unusedCollections } from "../support/collections";
 import { loadParticipantSeams, TEST_PARTICIPANT_TOKEN } from "../support/participants";
 import { unusedQuestions } from "../support/questions";
+import { TEST_RESPONSE_LIMITS, unusedResultsQueue } from "../support/responses";
 
 /**
  * The /api routes anyone may call without signing in. Changing this list is a
@@ -21,6 +23,9 @@ const ALLOWED_PUBLIC = [
 	// F7: students join a session and read who they are with a participant token, never a sign-in.
 	"POST /api/participants",
 	"GET /api/participants/me",
+	// F8: students read the open question and answer it with the same participant token.
+	"GET /api/participants/me/question",
+	"PUT /api/participants/me/response",
 ];
 
 type Layer = {
@@ -64,9 +69,21 @@ const app = createApp({
 			router: participantSeams.createParticipantsRouter({
 				participants: {},
 				limiter: createMemoryRateLimiter(),
-				limits: { joinMaxPerIp: 1000, joinWindowSeconds: 300 },
+				limits: { joinMaxPerIp: 1000, joinWindowSeconds: 300, ...TEST_RESPONSE_LIMITS },
 				participantToken: TEST_PARTICIPANT_TOKEN,
 				cookie: TEST_COOKIE,
+				responses: {},
+				resultsQueue: unusedResultsQueue,
+			}),
+		},
+		{
+			path: "/api/sessions",
+			// The options F8 adds are passed through; never reached, as nobody signs in here.
+			router: (createSessionsRouter as (options: Record<string, unknown>) => Router)({
+				sessions: {},
+				events: { sessionChanged: () => undefined },
+				responses: {},
+				resultsQueue: unusedResultsQueue,
 			}),
 		},
 	],
@@ -151,6 +168,10 @@ describe("the /api route audit", () => {
 				"DELETE /api/collections/:collectionId/questions/:questionId",
 				"POST /api/participants/",
 				"GET /api/participants/me",
+				"GET /api/participants/me/question",
+				"PUT /api/participants/me/response",
+				"GET /api/sessions/:sessionId",
+				"GET /api/sessions/:sessionId/questions/:questionId/results",
 			]),
 		);
 	});
@@ -194,6 +215,15 @@ describe("the /api route audit", () => {
 		await request(app).get("/api/participants").expect(401);
 		await request(app).post("/api/participants/me").send({}).expect(401);
 		await request(app).delete("/api/participants/me").send({}).expect(401);
+		for (const path of ["/api/participants/me/question/", "/API/PARTICIPANTS/ME/QUESTION", "/api/participants/me/Question"]) {
+			await request(app).get(path).expect(401);
+		}
+		for (const path of ["/api/participants/me/response/", "/API/PARTICIPANTS/ME/RESPONSE", "/api/participants/me/Response"]) {
+			await request(app).put(path).send({}).expect(401);
+		}
+		await request(app).put("/api/participants/me/question").send({}).expect(401);
+		await request(app).post("/api/participants/me/response").send({}).expect(401);
+		await request(app).get("/api/participants/me/response").expect(401);
 	});
 
 	it("lets the participant routes through the guard without a session", async () => {
@@ -205,6 +235,18 @@ describe("the /api route audit", () => {
 		const me = await request(app).get("/api/participants/me").set("Cookie", "engageed_participant=garbage");
 		expect(me.status).toBe(401);
 		expect(String(me.headers["set-cookie"] ?? "")).toMatch(/engageed_participant=;/);
+		// F8: the same for reading the open question and answering it.
+		const question = await request(app).get("/api/participants/me/question").set("Cookie", "engageed_participant=garbage");
+		expect(question.status).toBe(401);
+		expect(question.body.error).not.toBe("Not signed in.");
+		expect(String(question.headers["set-cookie"] ?? "")).toMatch(/engageed_participant=;/);
+		const answer = await request(app)
+			.put("/api/participants/me/response")
+			.set("Cookie", "engageed_participant=garbage")
+			.send({ questionId: "00000000-0000-4000-8000-000000000000", answer: { type: "mcq", optionIds: ["00000000-0000-4000-8000-000000000001"] } });
+		expect(answer.status).toBe(401);
+		expect(answer.body.error).not.toBe("Not signed in.");
+		expect(String(answer.headers["set-cookie"] ?? "")).toMatch(/engageed_participant=;/);
 	});
 
 	it("refuses to mount a router outside /api", () => {

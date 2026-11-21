@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_RESULTS_BATCH_MS } from "./services/results-queue";
 import { DEFAULT_SESSION_MAX_AGE_SECONDS } from "./services/sessions";
 
 /** "true"/"false" (or "1"/"0"); z.coerce.boolean would read "false" as true. */
@@ -53,6 +54,13 @@ const envSchema = z.object({
 	// theatre shares one campus NAT address.
 	JOIN_MAX_PER_IP: positiveInt.default(1000),
 	JOIN_WINDOW_SECONDS: positiveInt.default(5 * 60),
+	// Answers allowed per participant in each window: a student changing their
+	// mind a few times is well inside it; a script resending is not.
+	RESPONSE_MAX_PER_PARTICIPANT: positiveInt.default(30),
+	RESPONSE_WINDOW_SECONDS: positiveInt.default(60),
+	// How long a results job waits before the worker tallies (ADR-009), so a
+	// burst of answers costs a few tallies rather than one each.
+	RESULTS_BATCH_MS: z.coerce.number().int().min(0).default(DEFAULT_RESULTS_BATCH_MS),
 	// OpenID Connect. The defaults are the compose stack's Keycloak realm as
 	// seen from the host; docker-compose.yml sets OIDC_DISCOVERY_URL to reach
 	// it by its service name instead. See deploy/compose/.env.example.
@@ -79,6 +87,9 @@ export type RateLimitConfig = {
 	/** Joins (`POST /api/participants`) allowed per client IP in one window. */
 	joinMaxPerIp: number;
 	joinWindowSeconds: number;
+	/** Answers (`PUT /api/participants/me/response`) allowed per participant in one window. */
+	responseMaxPerParticipant: number;
+	responseWindowSeconds: number;
 };
 
 export type OidcConfig = {
@@ -146,6 +157,8 @@ export type Config = {
 	rateLimits: RateLimitConfig;
 	/** Signs students' participant tokens (ADR-008). */
 	participantToken: { secret: string; ttlSeconds: number };
+	/** The delay of each results job, in milliseconds (ADR-009). */
+	resultsBatchMs: number;
 	oidc: OidcConfig;
 };
 
@@ -181,11 +194,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 			signInWindowSeconds: data.SIGN_IN_WINDOW_SECONDS,
 			joinMaxPerIp: data.JOIN_MAX_PER_IP,
 			joinWindowSeconds: data.JOIN_WINDOW_SECONDS,
+			responseMaxPerParticipant: data.RESPONSE_MAX_PER_PARTICIPANT,
+			responseWindowSeconds: data.RESPONSE_WINDOW_SECONDS,
 		},
 		participantToken: {
 			secret: data.PARTICIPANT_TOKEN_SECRET,
 			ttlSeconds: data.PARTICIPANT_TOKEN_TTL_SECONDS,
 		},
+		resultsBatchMs: data.RESULTS_BATCH_MS,
 		oidc: {
 			issuer: data.OIDC_ISSUER,
 			discoveryUrl,

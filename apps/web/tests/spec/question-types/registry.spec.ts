@@ -1,4 +1,4 @@
-import { mcqQuestionInputSchema, QUESTION_TYPES } from "@engageed/shared";
+import { answerSchema, mcqQuestionInputSchema, QUESTION_TYPES, studentQuestionSchema } from "@engageed/shared";
 import { describe, expect, test } from "vitest";
 import { questionType, questionTypes, registerQuestionType } from "../../../src/question-types";
 import { emptyMcqDraft, mcqContentFromDraft, mcqDraftFromQuestion, newMcqOption } from "../../../src/question-types/mcq/draft";
@@ -12,6 +12,8 @@ describe("question-type registry", () => {
 			expect(entry?.label).toBeTruthy();
 			expect(entry?.summary).toBeTruthy();
 			expect(entry?.editor).toBeTruthy();
+			expect(entry?.answer).toBeTruthy();
+			expect(entry?.results).toBeTruthy();
 		}
 		expect(questionTypes().map((t) => t.type)).toEqual([...QUESTION_TYPES]);
 	});
@@ -27,11 +29,24 @@ describe("question-type registry", () => {
 	});
 });
 
+describe("multiple-choice answer", () => {
+	test("starts with no option chosen, which the shared contract refuses with its own message", () => {
+		const question = studentQuestionSchema.parse(mcqQuestion(1));
+		const empty = questionType("mcq")!.emptyAnswer(question);
+
+		expect(empty).toEqual({ type: "mcq", optionIds: [] });
+		const parsed = answerSchema.safeParse(empty);
+		expect(parsed.success).toBe(false);
+		expect(parsed.error?.issues[0]?.message).toBe("You must choose an option.");
+	});
+});
+
 describe("multiple-choice draft", () => {
 	test("a new draft has two empty options, none correct, with distinct keys and no ids", () => {
 		const draft = emptyMcqDraft();
 		expect(draft.options).toHaveLength(2);
 		expect(draft.options.map((o) => [o.text, o.correct, o.id])).toEqual([["", false, undefined], ["", false, undefined]]);
+		expect(draft.allowMultiple).toBe(false);
 		expect(new Set(draft.options.map((o) => o.key)).size).toBe(2);
 	});
 
@@ -41,6 +56,7 @@ describe("multiple-choice draft", () => {
 		draft.options.push({ ...newMcqOption(), text: "Added" });
 
 		expect(mcqContentFromDraft(draft)).toEqual({
+			allowMultiple: false,
 			options: [
 				{ id: question.content.options[0].id, text: "Right 1", correct: true },
 				{ id: question.content.options[1].id, text: "Wrong 1", correct: false },
@@ -48,6 +64,13 @@ describe("multiple-choice draft", () => {
 			],
 		});
 		expect(mcqContentFromDraft(draft).options[2]).not.toHaveProperty("id");
+	});
+
+	test("a select-all-that-apply question's draft keeps allowMultiple, and its content sends it", () => {
+		const question = mcqQuestion(1, { content: { allowMultiple: true, options: mcqQuestion(1).content.options } });
+		const draft = mcqDraftFromQuestion(question);
+		expect(draft.allowMultiple).toBe(true);
+		expect(mcqContentFromDraft(draft).allowMultiple).toBe(true);
 	});
 
 	test("the content passes the shared input schema, including with no correct option", () => {

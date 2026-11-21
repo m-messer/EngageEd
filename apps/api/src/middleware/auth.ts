@@ -167,6 +167,9 @@ export const PUBLIC_API_ROUTES: readonly string[] = [
 	// Students join and read who they are with a participant token (ADR-008), never a sign-in.
 	"POST /api/participants",
 	"GET /api/participants/me",
+	// ... and read the open question and answer it with the same token (ADR-009).
+	"GET /api/participants/me/question",
+	"PUT /api/participants/me/response",
 ];
 
 /**

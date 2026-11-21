@@ -32,6 +32,19 @@ const CODE = "K7PX3M";
 const SESSION_ID = "5d9c1b2e-7a3f-4e61-9b0c-2f4a6d8e1c35";
 const ME = "/api/participants/me";
 const JOIN = "/api/participants";
+const ME_QUESTION = "/api/participants/me/question";
+const QUESTION = {
+	id: "8b1e2c3d-4f5a-4b6c-8d7e-9f0a1b2c3d4e",
+	type: "mcq",
+	prompt: "Favourite colour?",
+	content: {
+		allowMultiple: false,
+		options: [
+			{ id: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", text: "Red" },
+			{ id: "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e", text: "Blue" },
+		],
+	},
+};
 
 function participant(overrides: { status?: "live" | "ended", joinCode?: string, displayName?: string } = {}) {
 	return {
@@ -70,6 +83,7 @@ beforeEach(() => {
 	};
 	mockedAxios.get.mockImplementation(async (url: string) => {
 		if (url === ME) return meReply();
+		if (url === ME_QUESTION) return { status: 200, data: { question: QUESTION, answer: null } };
 		throw httpError(404, { error: "Not found." }, url);
 	});
 });
@@ -236,5 +250,21 @@ describe("when the live updates stop", () => {
 
 		expect(watch.stop).toHaveBeenCalled();
 		expect(byId("student-status").textContent).toMatch(/has ended/i);
+	});
+});
+
+describe("when a question opens", () => {
+	test("focus on the waiting heading moves to the question's prompt, and the question is announced", async () => {
+		meReply = async () => ({ status: 200, data: participant() });
+		wrapper = await mountRoute(`/join/${CODE}`);
+		heading()!.focus();
+		expect(document.activeElement?.textContent).toMatch(/You[’']re in as Sam/);
+
+		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: QUESTION.id, updatedAt: "2026-11-19T10:01:00.000Z" });
+		await settle();
+
+		expect(heading()?.textContent).toBe(QUESTION.prompt);
+		expect(document.activeElement).toBe(heading());
+		expect(byId("student-question-status").textContent?.trim()).toBe("A new question is open.");
 	});
 });

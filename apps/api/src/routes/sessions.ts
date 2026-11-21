@@ -1,11 +1,13 @@
 import { Router, type RequestHandler } from "express";
 import {
 	endSessionRequestSchema,
+	type QuestionResultsResponse,
 	SESSION_SOCKET_ERRORS,
 	setCurrentQuestionRequestSchema,
 	startSessionRequestSchema,
 	type SessionResponse,
 	type SessionState,
+	summariseResponses,
 } from "@engageed/shared";
 import { instructorHandler } from "../middleware/auth";
 import { ApiError } from "../middleware/errors";
@@ -18,6 +20,8 @@ import {
 	toSessionState,
 	type LiveSessionStore,
 } from "../services/live-sessions";
+import type { ResponseStore } from "../services/responses";
+import type { ResultsQueue } from "../services/results-queue";
 import { collectionIdParam, toCollectionApiError } from "./collections";
 import { QUESTION_NOT_FOUND } from "./questions";
 
@@ -30,6 +34,7 @@ export type SessionEvents = { sessionChanged(state: SessionState): void };
 
 type CollectionParams = { collectionId: string };
 type SessionParams = { sessionId: string };
+type ResultsParams = SessionParams & { questionId: string };
 
 /** The one answer for "not yours", "does not exist" and "not even a UUID". */
 function sessionNotFound(): ApiError {
@@ -94,12 +99,21 @@ export function createCollectionSessionsRouter({ sessions }: { sessions: LiveSes
 	return router;
 }
 
+export type SessionsRouterOptions = {
+	sessions: LiveSessionStore;
+	events: SessionEvents;
+	/** The questions and answers the results route tallies. */
+	responses: ResponseStore;
+	/** The results' version (ADR-009). */
+	resultsQueue: ResultsQueue;
+};
+
 /**
  * `/api/sessions`: read, open and close questions of, and end the signed-in
- * instructor's sessions. After each change it tells `events`, which tells
- * everyone watching (from whichever replica).
+ * instructor's sessions, and read a question's results. After each change it
+ * tells `events`, which tells everyone watching (from whichever replica).
  */
-export function createSessionsRouter({ sessions, events }: { sessions: LiveSessionStore; events: SessionEvents }): Router {
+export function createSessionsRouter({ sessions, events, responses, resultsQueue }: SessionsRouterOptions): Router {
 	const router = Router();
 	router.use(noStore);
 
@@ -111,6 +125,26 @@ export function createSessionsRouter({ sessions, events }: { sessions: LiveSessi
 				throw sessionNotFound();
 			}
 			res.status(200).json({ session } satisfies SessionResponse);
+		}),
+	);
+
+	router.get(
+		"/:sessionId/questions/:questionId/results",
+		instructorHandler<ResultsParams>(async (req, res) => {
+			const sessionId = sessionIdParam(req.params.sessionId).toLowerCase();
+			// Not checked here: the store finds no question for an id that is not a UUID.
+			const questionId = req.params.questionId.toLowerCase();
+			const question = await responses.question(req.instructor.id, sessionId, questionId);
+			if (!question) {
+				// Only the owner's own session is told apart from a missing one.
+				const owned = await sessions.get(req.instructor.id, sessionId);
+				throw owned ? new ApiError(404, QUESTION_NOT_FOUND) : sessionNotFound();
+			}
+			// The version before the answers: the tally then covers every answer up to it (ADR-009).
+			const version = await resultsQueue.version(sessionId, questionId);
+			const answers = await responses.answers(req.instructor.id, sessionId, questionId);
+			const results = { sessionId, questionId, version, ...summariseResponses(question, answers) };
+			res.status(200).json({ results } satisfies QuestionResultsResponse);
 		}),
 	);
 

@@ -1,10 +1,12 @@
-import { type McqQuestion, mcqQuestionInputSchema } from "@engageed/shared";
+import { type McqAnswer as McqAnswerValue, type McqQuestion, mcqQuestionInputSchema, type McqStudentQuestion } from "@engageed/shared";
 import { defineQuestionType, lazyEditor } from "../types";
 import { emptyMcqDraft, type McqDraft, mcqContentFromDraft, mcqDraftFromQuestion } from "./draft";
+import McqAnswer from "./McqAnswer.vue";
+import McqResults from "./McqResults.vue";
 import McqSummary from "./McqSummary.vue";
 
 /** Multiple choice: 2–10 options, any number of them correct (none makes it a poll). */
-export const mcq = defineQuestionType<McqQuestion, McqDraft>({
+export const mcq = defineQuestionType<McqQuestion, McqDraft, McqStudentQuestion, McqAnswerValue>({
 	type: "mcq",
 	label: "Multiple choice",
 	noun: "multiple-choice question",
@@ -15,4 +17,7 @@ export const mcq = defineQuestionType<McqQuestion, McqDraft>({
 	toDraft: mcqDraftFromQuestion,
 	toContent: mcqContentFromDraft,
 	inputSchema: mcqQuestionInputSchema,
+	answer: McqAnswer,
+	emptyAnswer: () => ({ type: "mcq", optionIds: [] }),
+	results: McqResults,
 });

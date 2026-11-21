@@ -21,11 +21,14 @@ describe("loadConfig", () => {
 				signInWindowSeconds: 900,
 				joinMaxPerIp: 1000,
 				joinWindowSeconds: 300,
+				responseMaxPerParticipant: 30,
+				responseWindowSeconds: 60,
 			},
 			participantToken: {
 				secret: DEV_PARTICIPANT_TOKEN_SECRET,
 				ttlSeconds: 43_200,
 			},
+			resultsBatchMs: 150,
 			oidc: {
 				issuer: "http://localhost:8180/realms/engageed",
 				discoveryUrl: "http://localhost:8180/realms/engageed",
@@ -265,6 +268,31 @@ describe("loadConfig", () => {
 			);
 			expect(() => loadConfig({ JOIN_MAX_PER_IP: "0" })).toThrow("Invalid environment variables: JOIN_MAX_PER_IP");
 			expect(() => loadConfig({ JOIN_WINDOW_SECONDS: "0" })).toThrow("Invalid environment variables: JOIN_WINDOW_SECONDS");
+		});
+	});
+
+	describe("answers and results (F8)", () => {
+		it("reads the per-participant answer limit and the results batching delay from the environment", () => {
+			const config = loadConfig({
+				RESPONSE_MAX_PER_PARTICIPANT: "5",
+				RESPONSE_WINDOW_SECONDS: "10",
+				RESULTS_BATCH_MS: "300",
+			});
+
+			expect(config).toMatchObject({
+				rateLimits: { responseMaxPerParticipant: 5, responseWindowSeconds: 10 },
+				resultsBatchMs: 300,
+			});
+		});
+
+		it("refuses an answer limit or window of zero", () => {
+			expect(() => loadConfig({ RESPONSE_MAX_PER_PARTICIPANT: "0" })).toThrow(
+				"Invalid environment variables: RESPONSE_MAX_PER_PARTICIPANT",
+			);
+			expect(() => loadConfig({ RESPONSE_WINDOW_SECONDS: "0" })).toThrow(
+				"Invalid environment variables: RESPONSE_WINDOW_SECONDS",
+			);
+			expect(() => loadConfig({ RESULTS_BATCH_MS: "soon" })).toThrow("Invalid environment variables: RESULTS_BATCH_MS");
 		});
 	});
 });
