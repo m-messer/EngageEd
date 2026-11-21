@@ -1,5 +1,9 @@
+import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import type { Redis } from "ioredis";
+import * as schema from "@engageed/db";
+import { questions, responses, sessions } from "@engageed/db";
 import {
 	type Answer,
 	answerSchema,
@@ -122,23 +126,23 @@ export function createResultsProcessor({ db, counters, emit, log = console.log }
 	};
 }
 
-/** The two reads, as raw parameterised SQL (the worker does not share the API's Drizzle schema). */
+/** The two reads, through the Drizzle schema the API writes with. */
 export function createResultsDatabase(pool: Pool): ResultsDatabase {
+	const db = drizzle(pool, { schema });
 	return {
 		async question(sessionId, questionId) {
-			const { rows } = await pool.query<StoredQuestion>(
-				`select q.type, q.content
-					from sessions s join questions q on q.collection_id = s.collection_id
-					where s.id = $1 and q.id = $2`,
-				[sessionId, questionId],
-			);
+			const rows = await db
+				.select({ type: questions.type, content: questions.content })
+				.from(sessions)
+				.innerJoin(questions, eq(questions.collectionId, sessions.collectionId))
+				.where(and(eq(sessions.id, sessionId), eq(questions.id, questionId)));
 			return rows[0] ?? null;
 		},
 		async answers(sessionId, questionId) {
-			const { rows } = await pool.query<{ answer: unknown }>(
-				"select answer from responses where session_id = $1 and question_id = $2",
-				[sessionId, questionId],
-			);
+			const rows = await db
+				.select({ answer: responses.answer })
+				.from(responses)
+				.where(and(eq(responses.sessionId, sessionId), eq(responses.questionId, questionId)));
 			return rows.map((row) => row.answer);
 		},
 	};
