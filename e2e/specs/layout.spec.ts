@@ -593,7 +593,8 @@ test("a question prompt keeps its line breaks in the question list",async ({ ali
 	await expect(page.getByText("Loading the questions…")).toHaveCount(0);
 
 	// innerText follows the rendering: collapsed whitespace would turn the breaks into spaces.
-	const prompt = page.getByText("First line", { exact: false });
+	// The prompt is Markdown (ADR-005), so the blank line starts a second paragraph inside it.
+	const prompt = page.locator(".rich-text").filter({ hasText: "First line" });
 	await expect(prompt).toBeVisible();
 	expect(await prompt.innerText()).toBe("First line\nSecond line\n\nAfter a blank line");
 });
@@ -622,7 +623,7 @@ test("a question prompt keeps its line breaks on the live session page", async (
 
 	await page.goto(`/sessions/${session.id}`);
 	await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-	const prompt = page.getByText("Session first line", { exact: false });
+	const prompt = page.locator(".rich-text").filter({ hasText: "Session first line" });
 	await expect(prompt).toBeVisible();
 	expect(await prompt.innerText()).toBe(question.prompt);
 });
