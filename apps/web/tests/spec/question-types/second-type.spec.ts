@@ -44,6 +44,7 @@ interface ShortQuestion {
 	position: number
 	prompt: string
 	hasResponses: boolean
+	inUse: boolean
 	createdAt: string
 	updatedAt: string
 	content: { answer: string }
@@ -109,6 +110,7 @@ const shortQuestion: ShortQuestion = {
 	position: 1,
 	prompt: "What is six times seven?",
 	hasResponses: false,
+	inUse: false,
 	createdAt: "2026-11-12T09:00:00.000Z",
 	updatedAt: "2026-11-12T09:00:00.000Z",
 	content: { answer: "42" },

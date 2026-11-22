@@ -62,7 +62,7 @@ describe("POST /api/collections/:collectionId/questions", () => {
 		const { question } = questionResponseSchema.parse(res.body);
 		expect(question).toMatchObject({ collectionId: adas.id, type: "mcq", position: 0, prompt: "Which?\nPick one.", hasResponses: false });
 		expect(Object.keys(res.body.question).sort()).toEqual(
-			["collectionId", "content", "createdAt", "hasResponses", "id", "position", "prompt", "type", "updatedAt"].sort(),
+			["collectionId", "content", "createdAt", "hasResponses", "id", "inUse", "position", "prompt", "type", "updatedAt"].sort(),
 		);
 		expect(options(question).map(({ text, correct }) => ({ text, correct }))).toEqual([
 			{ text: "A", correct: true },

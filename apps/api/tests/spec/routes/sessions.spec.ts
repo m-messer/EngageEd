@@ -34,6 +34,7 @@ const question: Question = {
 	type: "mcq",
 	content: { allowMultiple: true, options: [{ id: a, text: "A", correct: true }, { id: b, text: "B", correct: false }] },
 	hasResponses: true,
+	inUse: true,
 	createdAt: "2026-11-17T20:00:00.000Z",
 	updatedAt: "2026-11-17T20:00:00.000Z",
 };

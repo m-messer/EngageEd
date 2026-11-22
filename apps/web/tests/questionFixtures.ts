@@ -32,6 +32,7 @@ export interface McqFixture {
 	position: number
 	prompt: string
 	hasResponses: boolean
+	inUse: boolean
 	createdAt: string
 	updatedAt: string
 	content: { allowMultiple: boolean, options: { id: string, text: string, correct: boolean }[] }
@@ -54,6 +55,7 @@ export function mcqQuestion(n: number, { content, ...overrides }: McqFixtureOver
 		position: n - 1,
 		prompt: `Question text ${n}`,
 		hasResponses: false,
+		inUse: false,
 		createdAt: "2026-11-12T09:00:00.000Z",
 		updatedAt: "2026-11-12T09:00:00.000Z",
 		content: {

@@ -84,6 +84,7 @@ export type QuestionRow = {
 	prompt: string;
 	content: unknown;
 	hasResponses: boolean;
+	inUse: boolean;
 	createdAt: Date;
 	updatedAt: Date;
 };
@@ -101,6 +102,7 @@ export function toQuestion(row: QuestionRow): Question {
 		prompt: row.prompt,
 		content: row.content,
 		hasResponses: row.hasResponses,
+		inUse: row.inUse,
 		createdAt: row.createdAt.toISOString(),
 		updatedAt: row.updatedAt.toISOString(),
 	});
@@ -157,6 +159,15 @@ const hasResponses = exists(
 	new QueryBuilder().select({ id: responses.id }).from(responses).where(eq(responses.questionId, questions.id)),
 ).mapWith(Boolean);
 
+/**
+ * Whether the question is on students' screens in a live session, as a
+ * column of a select from `questions`. Ending a session clears its current
+ * question, so an ended session never counts.
+ */
+const inUse = exists(
+	new QueryBuilder().select({ id: sessions.id }).from(sessions).where(eq(sessions.currentQuestionId, questions.id)),
+).mapWith(Boolean);
+
 const columns = {
 	id: questions.id,
 	collectionId: questions.collectionId,
@@ -165,6 +176,7 @@ const columns = {
 	prompt: questions.prompt,
 	content: questions.content,
 	hasResponses,
+	inUse,
 	createdAt: questions.createdAt,
 	updatedAt: questions.updatedAt,
 };
@@ -382,8 +394,8 @@ export function createQuestionStore(db: Db): QuestionStore {
 							})
 							.where(questionIn(ownerId, collectionId, questionId))
 							.returning(getTableColumns(questions));
-						// Checked above, under the lock: nobody has answered it.
-						return toQuestion({ ...updated, hasResponses: false });
+						// Checked above, under the lock: nobody has answered it and no session shows it.
+						return toQuestion({ ...updated, hasResponses: false, inUse: false });
 					}),
 				() => undefined,
 			);

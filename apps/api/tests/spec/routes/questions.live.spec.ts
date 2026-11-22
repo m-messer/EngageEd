@@ -479,6 +479,27 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			expect(stored.rows).toEqual([{ prompt: question.prompt }]);
 		});
 
+		it("reports inUse only while the question is on screen in a live session", async () => {
+			const collection = await newCollection(ada);
+			const question = await createQuestion(app, ada, collection.id);
+			const other = await createQuestion(app, ada, collection.id, mcqInput("Other?"));
+			expect(question.inUse).toBe(false);
+			const { sessionId } = await sessionFor(ada, collection.id);
+			await query("update sessions set current_question_id = $1 where id = $2", [question.id, sessionId]);
+			const path = `/api/collections/${collection.id}/questions/${question.id}`;
+
+			const got = await request(app).get(path).set("Cookie", ada.cookie).expect(200);
+			expect(questionResponseSchema.parse(got.body).question.inUse).toBe(true);
+			expect((await list(ada, collection.id)).map(({ id, inUse }) => [id, inUse])).toEqual([
+				[question.id, true],
+				[other.id, false],
+			]);
+
+			await query("update sessions set status = 'ended', ended_at = now(), current_question_id = null where id = $1", [sessionId]);
+			const after = await request(app).get(path).set("Cookie", ada.cookie).expect(200);
+			expect(questionResponseSchema.parse(after.body).question.inUse).toBe(false);
+		});
+
 		it("refuses edits and deletes of a session's current question, with nothing changed", async () => {
 			const collection = await newCollection(ada);
 			const question = await createQuestion(app, ada, collection.id);
