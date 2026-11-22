@@ -451,3 +451,26 @@ describe("session page: live updates", () => {
 		expect(document.getElementById("end-session")).toBeNull();
 	});
 });
+
+describe("session page: pins", () => {
+	const PINS = `/api/sessions/${SESSION_ID}/pins`;
+	const pinsRequests = () => mockedAxios.get.mock.calls.filter(([url]) => url === PINS).length;
+
+	test("are fetched again only when the open question changes, not on every newer state", async () => {
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id }) } });
+		await openPage();
+		const { handlers } = lastWatch();
+		const afterLoad = pinsRequests();
+		expect(afterLoad).toBe(1);
+
+		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:01:00.000Z" });
+		await settle();
+		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:02:00.000Z" });
+		await settle();
+		expect(pinsRequests()).toBe(afterLoad);
+
+		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q2.id, updatedAt: "2026-11-17T10:03:00.000Z" });
+		await settle();
+		expect(pinsRequests()).toBe(afterLoad + 1);
+	});
+});
