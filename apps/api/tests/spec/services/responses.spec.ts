@@ -16,6 +16,7 @@ import {
 	resolveTestDatabaseUrl,
 	servicesRequired,
 } from "../../support/services";
+import { PIN_HEAD } from "../../support/pins";
 
 // Integration test: creates and drops a throwaway database. The REST
 // behaviour is in tests/spec/acceptance/responses*.spec.ts, and the race with
@@ -75,6 +76,8 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 				values ($1, $2, $3, 'live', now(), $4) returning id`,
 			[ownerId, collectionId, randomUUID().replace(/[^A-Z0-9]/gi, "").slice(0, 8).toUpperCase(), questionIds[0]],
 		);
+		// Opened as the live-session store opens it, with the question's version pinned (F10).
+		await query(PIN_HEAD, [sessionId, questionIds[0]]);
 		const [{ id: participantId }] = await query(
 			"insert into participants (session_id, display_name) values ($1, 'Sam') returning id",
 			[sessionId],

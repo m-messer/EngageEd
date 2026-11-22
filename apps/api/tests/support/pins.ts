@@ -30,3 +30,22 @@ export const INSERT_PINNED_RESPONSE = `
 	)
 	insert into responses (session_id, collection_id, participant_id, question_id, question_version_id, answer)
 	values ($1, $2, $3, $4, coalesce((select question_version_id from pinned), (select question_version_id from existing), (select id from made)), $5)`;
+
+/**
+ * Pins the question's head to the session as the question's next version,
+ * as the session's first open of it would. For tests that open a question by
+ * writing sessions.current_question_id directly. Parameters: $1 the session,
+ * $2 the question.
+ */
+export const PIN_HEAD = `
+	with made as (
+		insert into question_versions (question_id, collection_id, number, type, prompt, content)
+		select questions.id, questions.collection_id,
+			coalesce((select max(number) from question_versions where question_id = questions.id), 0) + 1,
+			questions.type, questions.prompt, questions.content
+		from questions
+		where questions.id = $2
+		returning id, collection_id
+	)
+	insert into session_questions (session_id, collection_id, question_id, question_version_id)
+	select $1, made.collection_id, $2, made.id from made`;
