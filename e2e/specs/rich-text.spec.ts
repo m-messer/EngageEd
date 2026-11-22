@@ -69,8 +69,8 @@ const XSS_LINK_OPTION = "[link](javascript:window.__xss=1)";
 const nameField = (page: Page) => page.getByRole("textbox", { name: /name/i });
 const sendButton = (page: Page) => page.getByRole("button", { name: /^Send answer$/ });
 const resultsRegion = (page: Page) => page.getByRole("region", { name: /results/i });
-/** The radio for the fraction option: its name comes from KaTeX's MathML, which reads the digits. */
-const fractionName = /1\D*2/;
+/** The fraction option's name: the formula's spoken label (ADR-005), not its flattened MathML digits. */
+const fractionName = /\bone half\b/i;
 
 const equationBox = (scope: Page | Locator) => scope.getByRole("group", { name: "Equation" });
 const codeBox = (scope: Page | Locator) => scope.getByRole("group", { name: "Code" });
