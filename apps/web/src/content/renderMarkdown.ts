@@ -1,5 +1,5 @@
 import markdownItKatex from "@vscode/markdown-it-katex";
-import DOMPurify from "dompurify";
+import createDOMPurify from "dompurify";
 import katex, { type KatexOptions } from "katex";
 import MarkdownIt from "markdown-it";
 
@@ -10,14 +10,16 @@ import MarkdownIt from "markdown-it";
 /**
  * KaTeX never throws on bad input, never trusts a command that could make a
  * link or a request, and caps sizes (in em) and macro expansions so a
- * pathological expression cannot freeze a phone.
+ * pathological expression cannot freeze a phone. It renders TeX that LaTeX
+ * would refuse without warning in the console, which the editor's preview
+ * would otherwise fill on every keystroke.
  */
 const katexOptions: KatexOptions = {
 	throwOnError: false,
 	trust: false,
-	strict: "warn",
+	strict: "ignore",
 	maxSize: 20,
-	maxExpand: 500,
+	maxExpand: 1000,
 	output: "htmlAndMathml",
 };
 
@@ -99,9 +101,12 @@ function createMarkdown(inline: boolean) {
 const blockMarkdown = createMarkdown(false);
 const inlineMarkdown = createMarkdown(true);
 
+/** A sanitiser of this module's own, so its hook leaves any other use of DOMPurify alone. */
+const purify = createDOMPurify(window);
+
 // A second line of defence after markdown-it: a link that still names another
 // scheme loses its target, and every link opens in a new tab without an opener.
-DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+purify.addHook("afterSanitizeAttributes", (node) => {
 	if (node.tagName !== "A") {
 		return;
 	}
@@ -123,5 +128,5 @@ export function renderMarkdown(source: string, options: { inline?: boolean } = {
 	const html = options.inline ? inlineMarkdown.renderInline(source) : blockMarkdown.render(source);
 	// DOMPurify drops KaTeX's <semantics> and <annotation> but would keep the
 	// annotation's TeX source as stray text in the <math>; its content goes too.
-	return DOMPurify.sanitize(html, { ADD_ATTR: ["target"], ADD_FORBID_CONTENTS: ["annotation"] });
+	return purify.sanitize(html, { ADD_FORBID_CONTENTS: ["annotation"] });
 }
