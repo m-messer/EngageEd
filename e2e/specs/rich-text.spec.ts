@@ -357,8 +357,115 @@ test("in a dark colour scheme code takes its dark colours, and the views still p
 	}
 });
 
-// The editor slice (feat/rich-text-editor) adds its live-preview tests to this
-// block: typing maths into the prompt and an option updates the previews, and
-// the editor passes axe.
+// Criterion 8: the editor shows a live preview below the prompt and below
+// each option, rendered as the student will see it. Each preview is a group
+// named "Preview of the question" or "Preview of option N"; it is neither a
+// tab stop nor a live region, and an empty field has none.
 test.describe("the question editor's live preview", () => {
+	/** What the instructor types: inline maths, a display fraction and a Python line too wide for a phone. */
+	const EDITOR_PROMPT = [
+		`If $x^2 = 4$, ${PROMPT_WORDS} $x$?`,
+		"",
+		"$$\\frac{1}{2}$$",
+		"",
+		"```python",
+		"def check_both_square_roots_of_four(candidate_value_for_x): return candidate_value_for_x * candidate_value_for_x == 4",
+		"```",
+	].join("\n");
+	const ROOT_OPTION = "$\\sqrt{2}$";
+	/** The square root option's name: its formula's spoken label. */
+	const rootName = /square root/i;
+
+	const promptField = (page: Page) => page.getByRole("textbox", { name: "Question", exact: true });
+	const optionField = (page: Page, number: number) => page.getByRole("textbox", { name: `Option ${number}`, exact: true });
+	const anyPreview = (page: Page) => page.getByRole("group", { name: /^Preview of / });
+	const promptPreview = (page: Page) => page.getByRole("group", { name: "Preview of the question", exact: true });
+	const optionPreview = (page: Page, number: number) => page.getByRole("group", { name: `Preview of option ${number}`, exact: true });
+
+	/** A preview is labelled, but it is not a tab stop and is not announced as the author types. */
+	async function expectQuietPreview(preview: Locator) {
+		await expect(preview).toBeVisible();
+		await expect(preview).not.toHaveAttribute("tabindex");
+		await expect(preview).not.toHaveAttribute("aria-live");
+	}
+
+	const outerHtml = (locator: Locator) => locator.evaluate((element) => element.outerHTML);
+
+	test("typing maths and code shows them rendered below each field, as the student will see them, and they save", async ({ alice }, testInfo) => {
+		const { page } = alice;
+		const violations = await watchContentSecurityPolicy(page);
+		const title = uniqueTitle(testInfo, "Rich text editor");
+		const collection = await alice.createCollection(title);
+
+		await page.goto(`/collections/${collection.id}`);
+		await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+		await page.getByRole("link", { name: "Add a question" }).click();
+		await expect(page.getByRole("heading", { level: 1, name: "New multiple-choice question" })).toBeVisible();
+		await expect(optionField(page, 2)).toBeVisible();
+		await expect(anyPreview(page), "an empty question has no preview").toHaveCount(0);
+
+		// The prompt's preview: inline and display maths, and the highlighted Python block.
+		await promptField(page).fill(EDITOR_PROMPT);
+		await expectRenderedPrompt(promptPreview(page));
+		await expectQuietPreview(promptPreview(page));
+		await expect(promptPreview(page).locator(".katex math").first()).toHaveAttribute("aria-label", /.+/, HIGHLIGHT);
+
+		// Each option's preview renders inline, and follows the author's typing.
+		await optionField(page, 1).fill(ROOT_OPTION);
+		await expect(optionPreview(page, 1).locator(".katex")).toBeVisible();
+		await expect(optionPreview(page, 1).locator(".katex-display")).toHaveCount(0);
+		await expect(optionPreview(page, 1).locator(".katex math")).toHaveAttribute("aria-label", rootName, HIGHLIGHT);
+		await expect(optionPreview(page, 1)).not.toContainText(ROOT_OPTION);
+		await expectQuietPreview(optionPreview(page, 1));
+		await expect(optionPreview(page, 2), "the empty option has no preview yet").toHaveCount(0);
+		await optionField(page, 2).pressSequentially(CODE_OPTION);
+		await expectRenderedOptions(optionPreview(page, 2));
+		await expectQuietPreview(optionPreview(page, 2));
+
+		await expectCleanPage(page, violations, "the editor with its previews");
+		await page.emulateMedia({ colorScheme: "dark" });
+		await expectCleanPage(page, violations, "the dark editor with its previews");
+		await page.emulateMedia({ colorScheme: "light" });
+
+		const previewCode = await outerHtml(codeBox(promptPreview(page)).locator("pre.shiki"));
+		const previewEquation = await outerHtml(equationBox(promptPreview(page)).locator(".katex-display"));
+		const previewRoot = await outerHtml(optionPreview(page, 1).locator(".katex"));
+
+		await page.getByRole("button", { name: "Add question" }).click();
+		await expect(page).toHaveURL((url) => url.pathname === `/collections/${collection.id}`);
+		await expect(page.getByRole("status")).toHaveText("Question 1 added.");
+
+		// The list renders the saved text exactly as the preview did.
+		const listed = page.getByRole("listitem").filter({ hasText: PROMPT_WORDS });
+		await expectRenderedPrompt(listed);
+		const options = listed.getByRole("list", { name: "Options" });
+		await expectRenderedOptions(options);
+		await expectCleanPage(page, violations, "the question list after saving");
+		expect(await outerHtml(codeBox(listed).locator("pre.shiki")), "the code as previewed").toBe(previewCode);
+		expect(await outerHtml(equationBox(listed).locator(".katex-display")), "the equation as previewed").toBe(previewEquation);
+		expect(await outerHtml(options.locator(".katex")), "the option's maths as previewed").toBe(previewRoot);
+
+		// What is stored is the source as typed, never the rendering.
+		const response = await alice.request.get(`/api/collections/${collection.id}/questions`);
+		expect(response.status(), await response.text()).toBe(200);
+		const { questions } = await response.json() as { questions: Array<{ prompt: string, content: { options: Array<{ text: string }> } }> };
+		expect(questions).toHaveLength(1);
+		expect(questions[0].prompt).toBe(EDITOR_PROMPT);
+		expect(questions[0].content.options.map((option) => option.text)).toEqual([ROOT_OPTION, CODE_OPTION]);
+	});
+
+	test("an existing question's previews show rendered as soon as its editor opens", async ({ alice }, testInfo) => {
+		const { page } = alice;
+		const violations = await watchContentSecurityPolicy(page);
+		const collection = await alice.createCollection(uniqueTitle(testInfo, "Rich text editor edit"));
+		const question = await alice.createQuestion(collection.id, richQuestion());
+
+		await page.goto(`/collections/${collection.id}/questions/${question.id}`);
+		await expect(page.getByRole("heading", { level: 1, name: "Edit question 1" })).toBeVisible();
+		await expectRenderedPrompt(promptPreview(page));
+		await expect(optionPreview(page, 1).locator(".katex math")).toHaveAttribute("aria-label", fractionName, HIGHLIGHT);
+		await expectRenderedOptions(optionPreview(page, 2));
+		await expect(optionPreview(page, 3)).toHaveText(NEITHER);
+		await expectCleanPage(page, violations, "the editor of a saved question");
+	});
 });
