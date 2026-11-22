@@ -15,6 +15,7 @@
  *   the typed content stays as it was.
  * - Unsaved changes: leaving the route with changes asks first (an in-app
  *   dialog), and closing or reloading the tab asks through the browser.
+ * - The prompt shows a live preview below its field, as students will see it.
  * - After saving it returns to the collection, which announces the result and
  *   focuses the question (see `stores/questionFlash.ts`).
  */
@@ -22,6 +23,7 @@ import {createQuestion, getQuestion, updateQuestion} from "@/api/questions";
 import {getCollection} from "@/api/collections";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import InstructorLayout from "@/components/InstructorLayout.vue";
+import RichTextPreview from "@/components/RichTextPreview.vue";
 import {type AnyQuestionTypeDefinition, questionType, questionTypes} from "@/question-types";
 import router from "@/router";
 import {DEFAULT_RETURN_TO as INSTRUCTOR_HOME_PATH} from "@engageed/shared";
@@ -382,10 +384,10 @@ const promptRules = [questionPromptRule];
         rows="3"
         auto-grow
         required
-        class="mb-4"
       ></v-textarea>
+      <RichTextPreview :source="prompt" label="Preview of the question"></RichTextPreview>
 
-      <component :is="entry.editor" v-model="draft" id-prefix="question" :readonly="saving"></component>
+      <component :is="entry.editor" v-model="draft" class="mt-4" id-prefix="question" :readonly="saving"></component>
 
       <v-alert v-if="formError" id="question-form-error" type="error" tabindex="-1" class="mt-4">{{ formError }}</v-alert>
       <v-alert v-if="serverError" id="question-server-error" type="error" class="mt-4">{{ serverError }}</v-alert>

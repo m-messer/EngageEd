@@ -112,7 +112,8 @@ test("a student answers an open question and the instructor sees the counts live
 		await nameField(student).fill("Sam Student");
 		await nameField(student).press("Enter");
 		await expect(youreIn(student, "Sam Student")).toBeVisible();
-		await expect(student.getByRole("heading", { name: planets.prompt })).toBeVisible();
+		await expect(student.getByRole("heading", { level: 1, name: "Question" })).toBeVisible();
+		await expect(student.getByText(planets.prompt)).toBeVisible();
 		const jupiter = student.getByRole("radio", { name: "Jupiter" });
 		const mars = student.getByRole("radio", { name: "Mars" });
 		await expect(jupiter).toBeVisible();
@@ -161,7 +162,8 @@ test("a student answers an open question and the instructor sees the counts live
 		await openButton(page, 2, primes.prompt).click();
 		await expect(resultsRegion(page)).not.toContainText("Jupiter");
 		await expectTally(page, "Seven", 0, 0);
-		await expect(student.getByRole("heading", { name: primes.prompt })).toBeVisible();
+		await expect(student.getByRole("heading", { level: 1, name: "Question" })).toBeVisible();
+		await expect(student.getByText(primes.prompt)).toBeVisible();
 		await expect(student.getByText("Select all that apply")).toBeVisible();
 		for (const option of ["Seven", "Eleven"]) {
 			await student.getByRole("checkbox", { name: option }).focus();
@@ -195,7 +197,8 @@ test("in a dark colour scheme the student's question and the instructor's result
 		await student.goto(joinPath(session.joinCode));
 		await nameField(student).fill("Dee Dark");
 		await joinButton(student).click();
-		await expect(student.getByRole("heading", { level: 1, name: question.prompt })).toBeVisible();
+		await expect(student.getByRole("heading", { level: 1, name: "Question" })).toBeVisible();
+		await expect(student.getByText(question.prompt)).toBeVisible();
 		await expectPhoneReady(student, "the open question in the dark theme");
 
 		await student.getByRole("radio", { name: "Mars" }).check();

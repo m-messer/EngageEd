@@ -3,8 +3,10 @@
  * The question a student answers on their phone. It fetches the open question
  * (and any answer already sent) whenever `openQuestionId` names one, new or
  * reopened (it may have been edited while closed), says who the student is in
- * as, shows the prompt as the page heading and the type's answer component
- * below, and sends with one button. Once a question has loaded, the polite
+ * as, shows a "Question" heading with the rendered prompt and the type's
+ * answer component below it, and sends with one button. The prompt is not
+ * the heading itself because it may hold paragraphs, lists and code
+ * (ADR-005). Once a question has loaded, the polite
  * status region says a new question is open, and its prompt takes focus when
  * `focusPrompt` is set or focus has nowhere to be (the view it was in has
  * gone); focus on a control still on the page stays put. When
@@ -15,6 +17,7 @@
  */
 import {errorMessage} from "@/api/client";
 import {currentQuestion, submitResponse} from "@/api/participants";
+import {LazyRichText} from "@/components/LazyRichText";
 import {questionType} from "@/question-types";
 import {type CurrentQuestionResponse, QUESTION_CLOSED, submitResponseRequestSchema} from "@engageed/shared";
 import {computed, nextTick, ref, watch} from "vue";
@@ -47,7 +50,8 @@ const sent = ref(false);
 /** A question has just loaded and the student has not acted on it yet. */
 const fresh = ref(false);
 const error = ref("");
-const promptHeading = ref<HTMLElement | null>(null);
+/** The prompt's own element, rendered at once so focus never waits for RichText to load. */
+const promptElement = ref<HTMLElement | null>(null);
 // Deliberately not reactive: only the question the student arrived at is focused.
 let focusPending = props.focusPrompt === true;
 
@@ -98,7 +102,7 @@ async function load() {
     focusPending = false;
     await nextTick();
     if (thisLoad === latestLoad && (takeFocus || focusIsNowhere())) {
-      promptHeading.value?.focus();
+      promptElement.value?.focus();
     }
   } catch (failure) {
     if (thisLoad !== latestLoad) {
@@ -169,7 +173,10 @@ async function send() {
   <p class="text-body-2 text-break mb-1">You’re in as {{ name }}</p>
   <p class="text-body-2 text-medium-emphasis text-break mb-2">{{ title }}</p>
   <template v-if="question && definition">
-    <h1 :id="`${idPrefix}-prompt`" ref="promptHeading" class="text-h5 text-pre-wrap text-break mb-4" tabindex="-1">{{ question.prompt }}</h1>
+    <h1 class="text-h5 mb-2">Question</h1>
+    <div :id="`${idPrefix}-prompt`" ref="promptElement" class="student-question-prompt text-body-1 text-break mb-4" tabindex="-1">
+      <LazyRichText :source="question.prompt"></LazyRichText>
+    </div>
     <form novalidate @submit.prevent="send">
       <component
         :is="definition.answer"

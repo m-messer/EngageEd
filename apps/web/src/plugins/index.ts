@@ -4,6 +4,8 @@
  * Automatically included in `./src/main.ts`
  */
 
+// Zod first: a module the router imports may parse before the other plugins load.
+import "./zod";
 // Types
 import type { App } from "vue";
 import router from "../router";

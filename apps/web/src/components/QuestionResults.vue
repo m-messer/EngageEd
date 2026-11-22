@@ -6,6 +6,7 @@
  * While the first results load it says so; a failed fetch shows the
  * server's message with Try again, beside any results already held.
  */
+import RichText from "@/components/RichText.vue";
 import {questionType, type StoredQuestionLike} from "@/question-types";
 import type {QuestionResults} from "@engageed/shared";
 import {computed} from "vue";
@@ -40,7 +41,7 @@ const responses = computed(() => {
         <v-icon :icon="open ? 'mdi-access-point' : 'mdi-lock-outline'" size="small" class="me-1" aria-hidden="true"></v-icon>{{ open ? "Open now" : "Closed" }}<span class="d-sr-only">.</span>
       </span>
     </p>
-    <p class="text-pre-wrap text-break text-body-1 mb-3">{{ question.prompt }}</p>
+    <RichText :source="question.prompt" class="text-break text-body-1 mb-3"></RichText>
 
     <div v-if="error" class="mb-3">
       <v-alert type="error" class="mb-2">{{ error }}</v-alert>
