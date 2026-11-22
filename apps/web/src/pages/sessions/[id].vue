@@ -250,8 +250,9 @@ const resultsQuestion = computed(() => {
 const isLive = computed(() => session.value?.status === "live");
 
 // Opening or closing a question can pin or move a version: fetch the pins again.
-watch(() => (isLive.value ? [session.value?.id, session.value?.currentQuestionId] : null), (live) => {
-  if (live) {
+// Keyed by a string, so a newer state with the same open question fetches nothing.
+watch(() => (isLive.value && session.value ? `${session.value.id}/${session.value.currentQuestionId ?? ""}` : null), (key) => {
+  if (key) {
     void sessionPins.refetch();
   }
 });
