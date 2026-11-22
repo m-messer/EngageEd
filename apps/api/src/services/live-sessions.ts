@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { and, desc, eq, exists, getTableColumns, gte, ne, not } from "drizzle-orm";
+import { and, desc, eq, exists, getTableColumns, ne, not, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { type AnyPgColumn, QueryBuilder } from "drizzle-orm/pg-core";
 import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, type Session, type SessionState } from "@engageed/shared";
@@ -172,14 +172,26 @@ const isCode = (error: unknown, code: string, constraint?: string) => {
 type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /**
+ * True when the version (a select joined to its question) has the head's
+ * text: the same type, prompt and content, the content compared as jsonb so
+ * key order does not matter (ADR-010). Not `updated_at`, which reordering and
+ * deleting another question also move.
+ */
+export const versionMatchesHead = and(
+	eq(questionVersions.type, questions.type),
+	eq(questionVersions.prompt, questions.prompt),
+	eq(questionVersions.content, questions.content),
+) as SQL;
+
+/**
  * Pins the version of `questionId` that the session shows (ADR-010), in the
  * transaction that has just opened it and so holds the session row. The
  * question row is locked first, so racing opens and an edit of the question
  * queue on it and a question gets one version per change. The first open
- * pins the latest version, or a new one when the question has changed since
- * it was made. A reopen moves the pin to that version only while nobody in
- * the session has answered the question; answers hold the session row FOR
- * SHARE (ADR-009), so none can arrive meanwhile.
+ * pins the latest version, or a new one when the head's text differs from
+ * it. A reopen moves the pin, when the head differs from the pinned version,
+ * only while nobody in the session has answered the question; answers hold
+ * the session row FOR SHARE (ADR-009), so none can arrive meanwhile.
  */
 async function pinVersion(tx: Transaction, ownerId: string, session: Row, questionId: string): Promise<void> {
 	const [head] = await tx
@@ -197,33 +209,28 @@ async function pinVersion(tx: Transaction, ownerId: string, session: Row, questi
 		throw new QuestionNotFoundError();
 	}
 	const ofThisSession = and(eq(sessionQuestions.sessionId, session.id), eq(sessionQuestions.questionId, questionId));
-	const [pin] = await tx.select({ questionVersionId: sessionQuestions.questionVersionId }).from(sessionQuestions).where(ofThisSession);
-	const [latest] = await tx
-		.select({
-			id: questionVersions.id,
-			number: questionVersions.number,
-			current: gte(questionVersions.createdAt, questions.updatedAt).mapWith(Boolean),
-		})
-		.from(questionVersions)
-		.innerJoin(questions, eq(questions.id, questionVersions.questionId))
-		.where(eq(questionVersions.questionId, questionId))
-		.orderBy(desc(questionVersions.number))
-		.limit(1);
-	if (pin && latest?.current && latest.id === pin.questionVersionId) {
-		return;
-	}
 	const answered = exists(
 		new QueryBuilder()
 			.select({ id: responses.id })
 			.from(responses)
 			.where(and(eq(responses.sessionId, session.id), eq(responses.questionId, questionId))),
 	);
-	if (pin) {
-		const [state] = await tx.select({ answered: answered.mapWith(Boolean) }).from(sessionQuestions).where(ofThisSession);
-		if (state.answered) {
-			return;
-		}
+	const [pin] = await tx
+		.select({ current: versionMatchesHead.mapWith(Boolean), answered: answered.mapWith(Boolean) })
+		.from(sessionQuestions)
+		.innerJoin(questionVersions, eq(questionVersions.id, sessionQuestions.questionVersionId))
+		.innerJoin(questions, eq(questions.id, sessionQuestions.questionId))
+		.where(ofThisSession);
+	if (pin && (pin.current || pin.answered)) {
+		return;
 	}
+	const [latest] = await tx
+		.select({ id: questionVersions.id, number: questionVersions.number, current: versionMatchesHead.mapWith(Boolean) })
+		.from(questionVersions)
+		.innerJoin(questions, eq(questions.id, questionVersions.questionId))
+		.where(eq(questionVersions.questionId, questionId))
+		.orderBy(desc(questionVersions.number))
+		.limit(1);
 	let versionId = latest?.current ? latest.id : undefined;
 	if (versionId === undefined) {
 		[{ id: versionId }] = await tx
