@@ -6,7 +6,7 @@ import { AnswerError, toStudentQuestion, validateAnswer } from "../question-type
 import { ownedCollection } from "./collections";
 import type { ParticipantClaims } from "./participant-tokens";
 import { driverError, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
-import { toQuestion } from "./questions";
+import { hasResponses, inUse, toQuestion } from "./questions";
 
 /** The question is not the open question of the participant's live session (ADR-009); nothing was stored. */
 export class QuestionClosedError extends Error {
@@ -44,7 +44,11 @@ export type ResponseStore = {
 	 * `AnswerError`, storing nothing.
 	 */
 	submit(claims: ParticipantClaims, questionId: string, answer: Answer): Promise<StoredAnswer>;
-	/** A question of the owner's session's collection, open or not; undefined otherwise. */
+	/**
+	 * A question of the owner's session's collection, open or not, as that
+	 * session shows it; undefined otherwise. `hasResponses` and `inUse` say
+	 * whether it has been answered in any session and is on screen now.
+	 */
 	question(ownerId: string, sessionId: string, questionId: string): Promise<Question | undefined>;
 	/**
 	 * The stored answers to that question in the owner's session (empty if it
@@ -201,11 +205,11 @@ export function createResponseStore(db: Db): ResponseStore {
 				"lookup",
 				async () => {
 					const [row] = await db
-						.select(questionColumns)
+						.select({ ...questionColumns, hasResponses, inUse })
 						.from(sessions)
 						.innerJoin(questions, eq(questions.collectionId, sessions.collectionId))
 						.where(and(ownedSession(ownerId, sessionId), eq(questions.id, questionId)));
-					return row && toStoredQuestion(row);
+					return row && toQuestion(row);
 				},
 				() => undefined,
 			);

@@ -12,16 +12,39 @@ describe("session rooms", () => {
 });
 
 describe("questionResultsResponseSchema", () => {
-	it("wraps one question's results", () => {
-		const results = {
-			sessionId: SESSION_ID,
-			questionId: QUESTION_ID,
-			version: 1,
-			responseCount: 0,
-			type: "mcq",
-			options: [],
-		};
-		expect(questionResultsResponseSchema.parse({ results })).toEqual({ results });
-		expect(questionResultsResponseSchema.safeParse({ results: { ...results, type: "essay" } }).success).toBe(false);
+	const results = {
+		sessionId: SESSION_ID,
+		questionId: QUESTION_ID,
+		version: 1,
+		responseCount: 0,
+		type: "mcq",
+		options: [],
+	};
+	const question = {
+		id: QUESTION_ID,
+		collectionId: "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+		position: 0,
+		prompt: "Which?",
+		type: "mcq",
+		content: {
+			allowMultiple: false,
+			options: [
+				{ id: "3c4d5e6f-7a8b-4c9d-8e1f-2a3b4c5d6e7f", text: "A", correct: true },
+				{ id: "4d5e6f7a-8b9c-4d0e-9f2a-3b4c5d6e7f8a", text: "B", correct: false },
+			],
+		},
+		hasResponses: false,
+		inUse: false,
+		createdAt: "2026-11-22T10:00:00.000Z",
+		updatedAt: "2026-11-22T10:00:00.000Z",
+	};
+
+	it("wraps one question's results with the question as the session showed it", () => {
+		expect(questionResultsResponseSchema.parse({ results, question })).toEqual({ results, question });
+		expect(questionResultsResponseSchema.safeParse({ results: { ...results, type: "essay" }, question }).success).toBe(false);
+	});
+
+	it("requires the question, so results are never drawn against another version's options", () => {
+		expect(questionResultsResponseSchema.safeParse({ results }).success).toBe(false);
 	});
 });
