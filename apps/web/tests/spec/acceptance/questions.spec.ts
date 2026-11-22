@@ -38,10 +38,8 @@ const listPath = `/collections/${week3.id}`;
 const newPath = `${listPath}/questions/new?type=mcq`;
 const editPath = (id: string) => `${listPath}/questions/${id}`;
 
-// The API's 409 messages (apps/api/src/routes/questions.ts).
-const ANSWERED_NO_EDIT = "This question has responses and can no longer be changed.";
+// The API's 409 messages (apps/api/src/routes/questions.ts). The has-responses ones are gone (ADR-010).
 const OPEN_NO_EDIT = "This question is open in a session and can no longer be changed.";
-const ANSWERED_NO_DELETE = "This question has responses and cannot be deleted.";
 const OPEN_NO_DELETE = "This question is open in a session and cannot be deleted.";
 const QUESTIONS_CHANGED = "The questions have changed. Reload and try again.";
 const LIMIT_REACHED = "A collection can have at most 200 questions.";
@@ -612,7 +610,6 @@ describe("AC11: editing a question", () => {
 	});
 
 	test.each([
-		["answered", ANSWERED_NO_EDIT],
 		["open in a session", OPEN_NO_EDIT],
 	])("a 409 (%s) is shown and the edits stay in the form", async (_label, message) => {
 		const { axios, router } = await boot(editPath(q1.id));
@@ -625,16 +622,16 @@ describe("AC11: editing a question", () => {
 		expect(router.currentRoute.value.path).toBe(editPath(q1.id));
 	});
 
-	test("a question with responses cannot be edited from the list, and says why in text", async () => {
-		const answered = { ...q1, hasResponses: true };
-		await boot(listPath, { questions: [answered, q2] });
+	test("a question on screen in a live session cannot be edited from the list, and says why in text", async () => {
+		const inUse = { ...q1, inUse: true };
+		await boot(listPath, { questions: [inUse, q2] });
 		const item = itemFor(q1.prompt);
 		const edit = control("Edit question 1", item) as HTMLButtonElement | HTMLAnchorElement;
 		const del = control("Delete question 1", item) as HTMLButtonElement;
 		const disabled = (el: HTMLElement) => (el as HTMLButtonElement).disabled || el.getAttribute("aria-disabled") === "true" || !el.hasAttribute("href") && el.tagName === "A";
 		expect(disabled(edit)).toBe(true);
 		expect(disabled(del)).toBe(true);
-		expect(item.textContent).toMatch(/answered|responses/i);
+		expect(item.textContent).toMatch(/live session/i);
 		expect((control("Move question 1 down", item) as HTMLButtonElement).disabled).toBe(false);
 	});
 });
@@ -674,7 +671,6 @@ describe("AC11: deleting a question after confirming", () => {
 	});
 
 	test.each([
-		["answered", ANSWERED_NO_DELETE],
 		["open in a session", OPEN_NO_DELETE],
 	])("a 409 (%s) keeps the question and shows the message in an alert", async (_label, message) => {
 		const { axios } = await boot(listPath);
