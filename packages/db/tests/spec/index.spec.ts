@@ -30,7 +30,16 @@ describe("@engageed/db", () => {
 // prototype and makes drizzle() throw, so the apps import this object instead.
 describe("schema", () => {
 	it("holds every table and nothing else", () => {
-		expect(Object.keys(db.schema).sort()).toEqual(["collections", "participants", "questions", "responses", "sessions", "users"]);
+		expect(Object.keys(db.schema).sort()).toEqual([
+			"collections",
+			"participants",
+			"questionVersions",
+			"questions",
+			"responses",
+			"sessionQuestions",
+			"sessions",
+			"users",
+		]);
 		for (const table of Object.values(db.schema)) {
 			expect(is(table, Table)).toBe(true);
 		}
