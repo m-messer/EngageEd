@@ -1,0 +1,103 @@
+import markdownItKatex from "@vscode/markdown-it-katex";
+import DOMPurify from "dompurify";
+import katex, { type KatexOptions } from "katex";
+import MarkdownIt from "markdown-it";
+
+// Question text is Markdown with maths (ADR-005). This module turns it into
+// sanitised HTML for RichText, synchronously; RichText colours fenced code
+// with Shiki afterwards.
+
+/**
+ * KaTeX never throws on bad input, never trusts a command that could make a
+ * link or a request, and caps sizes (in em) and macro expansions so a
+ * pathological expression cannot freeze a phone.
+ */
+const katexOptions: KatexOptions = {
+	throwOnError: false,
+	trust: false,
+	strict: "warn",
+	maxSize: 20,
+	maxExpand: 500,
+	output: "htmlAndMathml",
+};
+
+const allowedLink = /^(https?:|mailto:)/i;
+
+const { escapeHtml } = new MarkdownIt().utils;
+
+/**
+ * A box that holds a display equation or a code block and scrolls sideways
+ * instead of widening the page at 360px. It takes keyboard focus so it can
+ * be scrolled without a pointer, and a group role so it may carry a name.
+ * Display maths uses a span, because it can sit inside a paragraph.
+ */
+function scrollBox(tag: "div" | "span", label: string, content: string): string {
+	return `<${tag} class="rich-text-scroll" role="group" tabindex="0" aria-label="${label}">${content}</${tag}>`;
+}
+
+function renderMaths(expression: string, displayMode: boolean): string {
+	try {
+		return katex.renderToString(expression, { ...katexOptions, displayMode });
+	} catch {
+		// With throwOnError off KaTeX reports bad TeX itself; this catches anything else it throws.
+		return `<span class="katex-error">${escapeHtml(expression)}</span>`;
+	}
+}
+
+/**
+ * A markdown-it instance with raw HTML, images and every link scheme but the
+ * allowed ones turned off. The KaTeX plugin only parses the maths: its
+ * renderers are replaced so the options above apply and, in inline mode,
+ * display maths renders inline.
+ */
+function createMarkdown(inline: boolean) {
+	const markdown = new MarkdownIt({ html: false, linkify: false, typographer: false });
+	markdown.use(markdownItKatex);
+	markdown.disable("image");
+	markdown.validateLink = (url) => allowedLink.test(url.trim());
+
+	const rules = markdown.renderer.rules;
+	rules.math_inline = (tokens, index) => renderMaths(tokens[index].content, false);
+	for (const rule of ["math_block", "math_inline_block", "math_inline_bare_block"]) {
+		rules[rule] = (tokens, index) => {
+			if (inline) {
+				return renderMaths(tokens[index].content, false);
+			}
+			return scrollBox("span", "Equation", renderMaths(tokens[index].content, true));
+		};
+	}
+	const renderFence = rules.fence;
+	rules.fence = (tokens, index, options, environment, renderer) => {
+		const code = renderFence?.(tokens, index, options, environment, renderer) ?? "";
+		return scrollBox("div", "Code", code.trimEnd()) + "\n";
+	};
+	return markdown;
+}
+
+const blockMarkdown = createMarkdown(false);
+const inlineMarkdown = createMarkdown(true);
+
+// A second line of defence after markdown-it: a link that still names another
+// scheme loses its target, and every link opens in a new tab without an opener.
+DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+	if (node.tagName !== "A") {
+		return;
+	}
+	if (!allowedLink.test(node.getAttribute("href") ?? "")) {
+		node.removeAttribute("href");
+		return;
+	}
+	node.setAttribute("target", "_blank");
+	node.setAttribute("rel", "noopener noreferrer");
+});
+
+/**
+ * Renders question text to sanitised HTML.
+ * @param source The Markdown the instructor typed.
+ * @param options inline renders inline Markdown only, with no block elements, for an MCQ option.
+ * @return HTML that is safe for RichText to put in the page.
+ */
+export function renderMarkdown(source: string, options: { inline?: boolean } = {}): string {
+	const html = options.inline ? inlineMarkdown.renderInline(source) : blockMarkdown.render(source);
+	return DOMPurify.sanitize(html, { ADD_ATTR: ["target"] });
+}
