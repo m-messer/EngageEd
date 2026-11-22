@@ -12,10 +12,12 @@
 // drawing an outline under forced colours alone. currentColor keeps the ring
 // at the text's contrast in both themes, which holds for a text, outlined or
 // tonal button too: its label sits on the same background as the ring.
-// RichText's scroll boxes are tab stops so the keyboard can scroll them.
+// RichText's scroll boxes are tab stops so the keyboard can scroll them. The
+// student's prompt takes focus as the heading did before it could hold blocks.
 a:focus-visible,
 .v-btn:focus-visible,
 .rich-text-scroll:focus-visible,
+.student-question-prompt[tabindex="-1"]:focus-visible,
 :is(h1, h2, h3, h4, h5, h6)[tabindex="-1"]:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;

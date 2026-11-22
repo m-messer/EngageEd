@@ -267,8 +267,11 @@ describe("when a question opens", () => {
 		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: QUESTION.id, updatedAt: "2026-11-19T10:01:00.000Z" });
 		await settle();
 
-		expect(heading()?.textContent).toBe(QUESTION.prompt);
-		expect(document.activeElement).toBe(heading());
+		// The h1 is now "Question", and the prompt below it takes focus (ADR-005).
+		const prompt = byId(`student-question-${QUESTION.id}-prompt`);
+		expect(heading()?.textContent?.trim()).toBe("Question");
+		expect(prompt.textContent?.trim()).toBe(QUESTION.prompt);
+		expect(document.activeElement).toBe(prompt);
 		expect(byId("student-question-status").textContent?.trim()).toBe("A new question is open.");
 	});
 });

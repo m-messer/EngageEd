@@ -42,6 +42,10 @@ async function mountQuestion(openQuestionId: string | null = question.id, focusP
 const status = () => document.querySelector("[role=status]")?.textContent?.trim() ?? "";
 const alert = () => document.querySelector("[role=alert]")?.textContent?.trim() ?? "";
 const sendButton = () => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Send answer")!;
+/** The prompt: the focusable element under the "Question" h1, which holds the rendered Markdown (ADR-005). */
+const prompt = () => document.querySelector<HTMLElement>("[id^='student-question-'][id$='-prompt']");
+/** The prompt's text, without the line break that ends a rendered paragraph. */
+const promptText = () => prompt()?.textContent?.trim();
 const radio = (index: number) => document.querySelectorAll<HTMLInputElement>("input[type=radio]")[index];
 
 beforeEach(() => {
@@ -61,7 +65,7 @@ afterEach(() => {
 });
 
 describe("StudentQuestion", () => {
-	test("says who the student is in as, above the prompt, which stays the only h1", async () => {
+	test("says who the student is in as, above the Question heading, the only h1", async () => {
 		await mountQuestion();
 
 		const identity = [...document.querySelectorAll("p")].find((p) => /You[’']re in as Sam/.test(p.textContent ?? ""));
@@ -73,7 +77,7 @@ describe("StudentQuestion", () => {
 	test("with focusPrompt, focuses the prompt once the question has loaded", async () => {
 		await mountQuestion(question.id, true);
 
-		expect(document.activeElement).toBe(document.querySelector("h1"));
+		expect(document.activeElement).toBe(prompt());
 	});
 
 	test("never takes focus from a control that is still on the page", async () => {
@@ -88,14 +92,14 @@ describe("StudentQuestion", () => {
 		await wrapper!.setProps({ openQuestionId: next.id });
 		await settle();
 
-		expect(document.querySelector("h1")?.textContent).toBe("Next?");
+		expect(promptText()).toBe("Next?");
 		expect(document.activeElement).toBe(elsewhere);
 	});
 
 	test("with focus nowhere (on the body), focuses the prompt once the question has loaded", async () => {
 		await mountQuestion();
 
-		expect(document.activeElement).toBe(document.querySelector("h1"));
+		expect(document.activeElement).toBe(prompt());
 	});
 
 	test("focus on Send answer when the question closes and the next opens moves to the new prompt, which is announced", async () => {
@@ -110,8 +114,8 @@ describe("StudentQuestion", () => {
 		await w.setProps({ openQuestionId: next.id });
 		await settle();
 
-		expect(document.querySelector("h1")?.textContent).toBe("Next?");
-		expect(document.activeElement).toBe(document.querySelector("h1"));
+		expect(promptText()).toBe("Next?");
+		expect(document.activeElement).toBe(prompt());
 		expect(status()).toBe(NEW_QUESTION);
 	});
 
@@ -123,7 +127,7 @@ describe("StudentQuestion", () => {
 		await w.setProps({ openQuestionId: next.id });
 		await settle();
 
-		expect(document.activeElement).toBe(document.querySelector("h1"));
+		expect(document.activeElement).toBe(prompt());
 		expect(status()).toBe(NEW_QUESTION);
 	});
 
@@ -144,8 +148,8 @@ describe("StudentQuestion", () => {
 		expect(status()).toMatch(/loading/i);
 		pending.resolve({ status: 200, data: { question, answer: null } });
 		await settle();
-		expect(document.querySelector("h1")?.textContent).toBe(question.prompt);
-		expect(document.querySelector("h1")?.id).toBe(`student-question-${question.id}-prompt`);
+		expect(promptText()).toBe(question.prompt);
+		expect(prompt()?.id).toBe(`student-question-${question.id}-prompt`);
 	});
 
 	test("a question that failed to load says why and can be fetched again", async () => {
@@ -156,7 +160,7 @@ describe("StudentQuestion", () => {
 		[...document.querySelectorAll("button")].find((b) => /try again/i.test(b.textContent ?? ""))!.click();
 		await settle();
 		expect(mockedAxios.get).toHaveBeenCalledTimes(2);
-		expect(document.querySelector("h1")?.textContent).toBe(question.prompt);
+		expect(promptText()).toBe(question.prompt);
 	});
 
 	test("sends the chosen answer as JSON and says so politely", async () => {
@@ -222,7 +226,7 @@ describe("StudentQuestion", () => {
 		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question: next, answer: null } });
 		await w.setProps({ openQuestionId: next.id });
 		await settle();
-		expect(document.querySelector("h1")?.textContent).toBe("Next?");
+		expect(promptText()).toBe("Next?");
 		expect(status()).toBe(NEW_QUESTION);
 		expect(radio(0).checked || radio(1).checked).toBe(false);
 		expect(sendButton().disabled).toBe(false);
@@ -239,7 +243,7 @@ describe("StudentQuestion", () => {
 		await settle();
 
 		expect(mockedAxios.get).toHaveBeenCalledTimes(2);
-		expect(document.querySelector("h1")?.textContent).toBe("Favourite colour, really?");
+		expect(promptText()).toBe("Favourite colour, really?");
 		expect(sendButton().disabled).toBe(false);
 	});
 
@@ -262,6 +266,6 @@ describe("StudentQuestion", () => {
 		slow.resolve({ status: 200, data: { question, answer: null } });
 		await settle();
 
-		expect(document.querySelector("h1")?.textContent).toBe("Next?");
+		expect(promptText()).toBe("Next?");
 	});
 });
