@@ -547,6 +547,57 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 		});
 	});
 
+	// F10 "question versions", db-pinning slice, criterion 2 (ADR-010): the
+	// tally reads the version the session pins, not the question's head. An
+	// open question cannot be edited through the API, so these tests change
+	// the questions row directly, standing in for a head that has moved on
+	// since the session pinned its version.
+	describe("F10 criterion 2: the tally reads the version the session pins", () => {
+		const query = async (sql: string, params: unknown[] = []) => (await postgres.db.$client.query(sql, params)).rows;
+
+		/** Rewrites the head: a new prompt, the third option replaced by a new one, updated_at moved as touchUpdatedAt does. */
+		async function moveHead(question: McqQuestion) {
+			const [first, second] = question.content.options;
+			const content = {
+				allowMultiple: question.content.allowMultiple,
+				options: [first, { ...second, text: `${second.text} (edited)` }, { id: randomUUID(), text: "A new option", correct: false }],
+			};
+			await query(
+				"update questions set prompt = $2, content = $3, updated_at = greatest(now(), updated_at + interval '1 millisecond') where id = $1",
+				[question.id, `${question.prompt} (edited)`, JSON.stringify(content)],
+			);
+		}
+
+		it("pushes the pinned version's options when the question's row has changed since the session opened it", async () => {
+			const ada = await instructor("Ada");
+			const { session, questions: [question] } = await started(ada);
+			const sam = await joined(session, "Sam");
+			const onLeft = await instructorWatching(left, ada, session.id);
+			await moveHead(question);
+
+			await answer(right, sam, question, 0);
+
+			const pushed = await pushMatching(onLeft.pushes, (results) => results.version >= 1, PUSH_WITHIN_MS + 2000, "for the answer");
+			expect(pushed.results).toEqual({
+				sessionId: session.id,
+				questionId: question.id,
+				version: 1,
+				type: "mcq",
+				options: question.content.options.map((option, index) => ({ optionId: option.id, count: index === 0 ? 1 : 0 })),
+				responseCount: 1,
+			});
+		}, LIVE_TEST_MS);
+
+		it("reads the pinned version's type and content for the session's question, not the head's", async () => {
+			const resultsDatabase = seams.createResultsDatabase(pool);
+			const ada = await instructor("Ada");
+			const { session, questions: [question] } = await started(ada);
+			await moveHead(question);
+
+			expect(await resultsDatabase.question(session.id, question.id)).toEqual({ type: "mcq", content: question.content });
+		});
+	});
+
 	// Last: it stops the worker the other tests use.
 	describe("graceful stop", () => {
 		it("closes the BullMQ consumer, then the pool and both Valkey connections; a later job waits for the next worker", async () => {
