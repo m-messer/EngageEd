@@ -214,4 +214,50 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			expect(await store.answers(ownerId, sessionId, questionIds[0])).toEqual([]);
 		});
 	});
+
+	describe("through the version the session pins (ADR-010)", () => {
+		/** Moves the head on from the pin: a new prompt and the third option swapped for a new one. */
+		async function moveHead(questionId: string, optionIds: string[]) {
+			const options = [optionIds[0], optionIds[1], randomUUID()].map((id, i) => ({ id, text: `New ${i + 1}`, correct: i === 0 }));
+			await query("update questions set prompt = 'Moved on', content = $2, updated_at = now() where id = $1", [
+				questionId,
+				JSON.stringify({ allowMultiple: false, options }),
+			]);
+			return options.map((option) => option.id);
+		}
+
+		it("submit checks the answer against the pinned version and stores that version's id", async () => {
+			const store = createResponseStore(postgres.db);
+			const { claims, questionIds, optionIds, sessionId } = await live();
+			const headOptionIds = await moveHead(questionIds[0], optionIds);
+
+			await expect(store.submit(claims, questionIds[0], mcq(headOptionIds[2]))).rejects.toBeInstanceOf(AnswerError);
+			await store.submit(claims, questionIds[0], mcq(optionIds[2]));
+
+			expect(await query("select question_version_id from responses where session_id = $1", [sessionId])).toEqual(
+				await query("select question_version_id from session_questions where session_id = $1", [sessionId]),
+			);
+		});
+
+		it("current shows the pinned version's prompt and options", async () => {
+			const store = createResponseStore(postgres.db);
+			const { claims, questionIds, optionIds } = await live();
+			await moveHead(questionIds[0], optionIds);
+
+			const shown = await store.current(claims);
+
+			expect(shown?.question).toMatchObject({ id: questionIds[0], prompt: "Which?" });
+			expect(shown?.question?.content).toMatchObject({ options: optionIds.map((id) => ({ id })) });
+		});
+
+		it("question gives the pinned version for a question the session pins, and the head for one it has not opened", async () => {
+			const store = createResponseStore(postgres.db);
+			const { ownerId, questionIds, optionIds, sessionId } = await live();
+			await moveHead(questionIds[0], optionIds);
+			await moveHead(questionIds[1], optionIds);
+
+			expect(await store.question(ownerId, sessionId, questionIds[0])).toMatchObject({ id: questionIds[0], prompt: "Which?" });
+			expect(await store.question(ownerId, sessionId, questionIds[1])).toMatchObject({ id: questionIds[1], prompt: "Moved on" });
+		});
+	});
 });
