@@ -59,11 +59,11 @@ describe("sessions API client", () => {
 		expect(mockedAxios.post).toHaveBeenCalledWith(`/api/sessions/${session.id}/end`, {}, json);
 	});
 
-	test("getQuestionResults reads a question's results in the session and returns them parsed", async () => {
+	test("getQuestionResults reads a question's results in the session and returns them parsed, with the question as the session showed it", async () => {
 		const results = { sessionId: session.id, questionId: uuid(1), version: 3, responseCount: 2, type: "mcq", options: [{ optionId: uuid(11), count: 2 }] };
 		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { results, question: mcqQuestion(1) } });
 
-		await expect(getQuestionResults(session.id, uuid(1))).resolves.toEqual(results);
+		await expect(getQuestionResults(session.id, uuid(1))).resolves.toEqual({ results, question: mcqQuestion(1) });
 		expect(mockedAxios.get).toHaveBeenCalledWith(
 			`/api/sessions/${session.id}/questions/${uuid(1)}/results`,
 			expect.objectContaining({ headers: { Accept: "application/json" } }),

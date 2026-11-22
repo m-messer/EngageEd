@@ -17,7 +17,9 @@
  * its results are fetched and shown, and the instructor room's
  * `session:results` pushes keep them current; every successful watch
  * refetches them, since pushes sent before it were missed. They stay after
- * the question closes, until another opens (see `useLiveResults`).
+ * the question closes, until another opens (see `useLiveResults`). They are
+ * drawn against the question as this session showed it, which the results
+ * reply carries, not the question as it is now (ADR-010).
  *
  * Pins: while live, the session's pins are fetched on load and whenever the
  * open question changes, and a question edited since the session pinned it
@@ -241,10 +243,18 @@ watch(() => session.value?.currentQuestionId, (questionId) => {
   }
 });
 
-/** The question whose results are shown, with its number, once the questions have loaded. */
+/**
+ * The question whose results are shown, with its number, once the questions
+ * have loaded. It is drawn as the session showed it, from the results reply,
+ * since an edit since then may have changed its prompt or options; the
+ * question as it is now stands in only until that reply arrives.
+ */
 const resultsQuestion = computed(() => {
   const index = questions.value.findIndex((question) => question.id === liveResults.questionId.value);
-  return index === -1 ? null : { question: questions.value[index], number: index + 1 };
+  if (index === -1) {
+    return null;
+  }
+  return { question: liveResults.question.value ?? questions.value[index], number: index + 1 };
 });
 
 const isLive = computed(() => session.value?.status === "live");

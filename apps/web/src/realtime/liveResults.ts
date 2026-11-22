@@ -8,9 +8,16 @@
  * arrive in any order, so whichever has the highest `version` wins and an
  * equal or lower one is dropped. Pushes and replies for any other question
  * are ignored: the results shown stay until another question is shown.
+ *
+ * Each reply also carries the question as this session showed it (ADR-010):
+ * its prompt and options may differ from the question as it is now, so the
+ * results are drawn against it. Pushes carry only tallies and leave it alone.
+ * The latest fetch's question wins, since a reopen can move the session to a
+ * newer version without a newer tally; an older reply gives one only while
+ * none is held.
  */
 
-import type { QuestionResults } from "@engageed/shared";
+import type { Question, QuestionResults } from "@engageed/shared";
 import { ref } from "vue";
 import { errorMessage } from "@/api/client";
 import { getQuestionResults } from "@/api/sessions";
@@ -20,6 +27,8 @@ export function useLiveResults(sessionId: () => string | null) {
 	/** The question whose results are shown, or null before any. */
 	const questionId = ref<string | null>(null);
 	const results = ref<QuestionResults | null>(null);
+	/** The question shown as this session showed it, from the latest results reply; null before any. */
+	const question = ref<Question | null>(null);
 	/** A fetch is in flight. */
 	const loading = ref(false);
 	/** Why the latest fetch failed, as a sentence safe to show; "" when it did not. */
@@ -42,16 +51,19 @@ export function useLiveResults(sessionId: () => string | null) {
 	/** Fetches the results of the question shown. */
 	async function refetch() {
 		const session = sessionId();
-		const question = questionId.value;
-		if (!session || !question) {
+		const shown = questionId.value;
+		if (!session || !shown) {
 			return;
 		}
 		const thisFetch = ++latestFetch;
 		loading.value = true;
 		try {
-			const fetched = await getQuestionResults(session, question);
-			if (sessionId() === session) {
-				take(fetched);
+			const fetched = await getQuestionResults(session, shown);
+			if (sessionId() === session && questionId.value === shown) {
+				take(fetched.results);
+				if (thisFetch === latestFetch || question.value === null) {
+					question.value = fetched.question;
+				}
 			}
 			if (thisFetch === latestFetch) {
 				error.value = "";
@@ -72,6 +84,7 @@ export function useLiveResults(sessionId: () => string | null) {
 		if (id !== questionId.value) {
 			questionId.value = id;
 			results.value = null;
+			question.value = null;
 			error.value = "";
 		}
 		void refetch();
@@ -82,9 +95,10 @@ export function useLiveResults(sessionId: () => string | null) {
 		latestFetch++;
 		questionId.value = null;
 		results.value = null;
+		question.value = null;
 		loading.value = false;
 		error.value = "";
 	}
 
-	return { questionId, results, loading, error, take, refetch, show, reset };
+	return { questionId, results, question, loading, error, take, refetch, show, reset };
 }
