@@ -215,7 +215,9 @@ describe("AC2: the list returns every question in position order; one question c
 		const c = await collection(ada);
 		expect(await listed(ada, c.id)).toEqual([]);
 		const made5 = [];
-		for (let i = 0; i < 5; i++) made5.push(await made(ada, c.id, mcq(`Q${i}`, opts(2))));
+		for (let i = 0; i < 5; i++) {
+			made5.push(await made(ada, c.id, mcq(`Q${i}`, opts(2))));
+		}
 
 		const all = await listed(ada, c.id);
 		expect(all.map((q) => q.prompt)).toEqual(["Q0", "Q1", "Q2", "Q3", "Q4"]);
@@ -368,7 +370,9 @@ describe("AC4: reorder takes every question id exactly once and returns the list
 		const t = await setup();
 		const c = await t.collection(t.ada);
 		const qs = [];
-		for (const p of ["A", "B", "C"]) qs.push(await t.made(t.ada, c.id, mcq(p, opts(2))));
+		for (const p of ["A", "B", "C"]) {
+			qs.push(await t.made(t.ada, c.id, mcq(p, opts(2))));
+		}
 		return { ...t, c, qs };
 	}
 
@@ -451,7 +455,9 @@ describe("AC5: delete removes the question and the remaining positions close up"
 		const { app, ada, collection, made, listed } = await setup();
 		const c = await collection(ada);
 		const qs = [];
-		for (const p of ["A", "B", "C", "D"]) qs.push(await made(ada, c.id, mcq(p, opts(2))));
+		for (const p of ["A", "B", "C", "D"]) {
+			qs.push(await made(ada, c.id, mcq(p, opts(2))));
+		}
 
 		const res = await remove(app, c.id, qs[1].id, ada.cookie);
 		expect(res.status).toBe(204);
@@ -488,7 +494,9 @@ describe("AC6: a collection holds at most 200 questions", () => {
 		const { app, ada, collection, made, listed, questions } = await setup();
 		const c = await collection(ada);
 		let last: Question | undefined;
-		for (let i = 0; i < MAX_QUESTIONS_PER_COLLECTION; i++) last = await made(ada, c.id, mcq(`Q${i}`, opts(2)));
+		for (let i = 0; i < MAX_QUESTIONS_PER_COLLECTION; i++) {
+			last = await made(ada, c.id, mcq(`Q${i}`, opts(2)));
+		}
 		expect(last?.position).toBe(199);
 
 		const res = await create(app, c.id, mcq("One too many", opts(2)), ada.cookie);
@@ -504,7 +512,9 @@ describe("AC6: a collection holds at most 200 questions", () => {
 	it("the limit is per collection", async () => {
 		const { ada, collection, made } = await setup();
 		const full = await collection(ada, "Full");
-		for (let i = 0; i < MAX_QUESTIONS_PER_COLLECTION; i++) await made(ada, full.id, mcq(`Q${i}`, opts(2)));
+		for (let i = 0; i < MAX_QUESTIONS_PER_COLLECTION; i++) {
+			await made(ada, full.id, mcq(`Q${i}`, opts(2)));
+		}
 		const other = await collection(ada, "Other");
 		expect((await made(ada, other.id)).position).toBe(0);
 	});
@@ -654,7 +664,9 @@ describe("AC9: instructor A cannot reach instructor B's questions; signed-out re
 	it("a full collection of B's is a 404 to A on create, never 409", async () => {
 		const t = await setup();
 		const theirs = await t.collection(t.bob);
-		for (let i = 0; i < MAX_QUESTIONS_PER_COLLECTION; i++) await t.made(t.bob, theirs.id, mcq(`Q${i}`, opts(2)));
+		for (let i = 0; i < MAX_QUESTIONS_PER_COLLECTION; i++) {
+			await t.made(t.bob, theirs.id, mcq(`Q${i}`, opts(2)));
+		}
 		const res = await create(t.app, theirs.id, mcq("X", opts(2)), t.ada.cookie);
 		expectJsonError(res, 404, COLLECTION_NOT_FOUND);
 	});
@@ -685,7 +697,9 @@ describe("AC9: instructor A cannot reach instructor B's questions; signed-out re
 			expect(res.text, name).not.toContain("Ada's question");
 		}
 		// Even with an id that does not exist or is malformed: sign-in comes first.
-		for (const [, call] of routes("not-a-uuid", "nope")) expectJsonError(await call(t.app, cookie()), 401);
+		for (const [, call] of routes("not-a-uuid", "nope")) {
+			expectJsonError(await call(t.app, cookie()), 401);
+		}
 		expect(JSON.stringify(t.questions.all())).toBe(before);
 	});
 
@@ -694,7 +708,9 @@ describe("AC9: instructor A cannot reach instructor B's questions; signed-out re
 		const c = await t.collection(t.ada);
 		const q = await t.made(t.ada, c.id);
 		await request(t.app).post("/api/auth/logout").set("Cookie", t.ada.cookie).send({}).expect(204);
-		for (const [, call] of routes(c.id, q.id)) expectJsonError(await call(t.app, t.ada.cookie), 401);
+		for (const [, call] of routes(c.id, q.id)) {
+			expectJsonError(await call(t.app, t.ada.cookie), 401);
+		}
 		expect(t.questions.all()).toHaveLength(1);
 	});
 });

@@ -486,7 +486,9 @@ describe("AC11: adding a multiple-choice question", () => {
 		for (const remove of controls().filter((el) => /remove option/i.test(accessibleName(el)))) {
 			expect((remove as HTMLButtonElement).disabled).toBe(true);
 		}
-		for (let i = 0; i < 8; i++) await press(/add option/i);
+		for (let i = 0; i < 8; i++) {
+			await press(/add option/i);
+		}
 		expect(optionTexts()).toHaveLength(10);
 		expect((control(/add option/i) as HTMLButtonElement).disabled).toBe(true);
 		expect(controls().filter((el) => /remove option/i.test(accessibleName(el))).every((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
@@ -792,7 +794,9 @@ describe("AC11: accessibility", () => {
 		const name = dialog.getAttribute("aria-labelledby") ? accessibleName(dialog) : dialog.getAttribute("aria-label") ?? "";
 		expect(name).not.toBe("");
 		expect(dialog.getAttribute("aria-modal")).toBe("true");
-		for (const button of controls(dialog)) expect(accessibleName(button)).not.toBe("");
+		for (const button of controls(dialog)) {
+			expect(accessibleName(button)).not.toBe("");
+		}
 		expect(dialog.contains(document.activeElement), "focus moves into the dialog").toBe(true);
 	});
 

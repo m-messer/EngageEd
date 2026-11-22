@@ -83,7 +83,9 @@ const realtime = vi.hoisted(() => {
 			return [...(this.handlers.get(event) ?? [])];
 		}
 		fire(event: string, ...args: unknown[]) {
-			for (const handler of this.listeners(event)) handler(...args);
+			for (const handler of this.listeners(event)) {
+				handler(...args);
+			}
 		}
 	}
 
@@ -143,7 +145,9 @@ const realtime = vi.hoisted(() => {
 			socket.disconnected = false;
 			socket.id = `fake-${server.sockets.indexOf(socket)}-${Math.random().toString(36).slice(2)}`;
 			socket.fire("connect");
-			for (const [event, args] of socket.buffer.splice(0)) server.receive(socket, event, args);
+			for (const [event, args] of socket.buffer.splice(0)) {
+				server.receive(socket, event, args);
+			}
 		},
 		receive(socket: FakeSocket, event: string, args: unknown[]) {
 			if (event !== "session:watch") {
@@ -524,7 +528,9 @@ function resultsRegion(): HTMLElement {
 function text(el: Element): string {
 	const parts: string[] = [];
 	const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-	for (let node = walker.nextNode(); node; node = walker.nextNode()) parts.push(node.textContent ?? "");
+	for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+		parts.push(node.textContent ?? "");
+	}
 	return parts.join(" ").replace(/\s+/g, " ").trim();
 }
 

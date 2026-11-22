@@ -80,7 +80,9 @@ const realtime = vi.hoisted(() => {
 			return [...(this.handlers.get(event) ?? [])];
 		}
 		fire(event: string, ...args: unknown[]) {
-			for (const handler of this.listeners(event)) handler(...args);
+			for (const handler of this.listeners(event)) {
+				handler(...args);
+			}
 		}
 	}
 
@@ -133,7 +135,9 @@ const realtime = vi.hoisted(() => {
 			socket.disconnected = false;
 			socket.id = `fake-${server.sockets.indexOf(socket)}-${Math.random().toString(36).slice(2)}`;
 			socket.fire("connect");
-			for (const [event, args] of socket.buffer.splice(0)) server.receive(socket, event, args);
+			for (const [event, args] of socket.buffer.splice(0)) {
+				server.receive(socket, event, args);
+			}
 		},
 		receive(socket: FakeSocket, event: string, args: unknown[]) {
 			const ack = args.find((arg) => typeof arg === "function") as Handler | undefined;
@@ -400,7 +404,9 @@ function runInterceptors(axios: Axios) {
 				return await impl(...args);
 			} catch (error) {
 				let result: Promise<unknown> = Promise.reject(error);
-				for (const handler of onRejected()) result = result.catch(handler);
+				for (const handler of onRejected()) {
+					result = result.catch(handler);
+				}
 				return result;
 			}
 		});
@@ -411,7 +417,9 @@ async function boot(path: string, overrides: Partial<Server> = {}) {
 	vi.resetModules();
 	const axios = (await import("axios")).default as unknown as Axios;
 	const server: Server = { signedIn: false, sessions: [liveSession()], participant: null, ...overrides };
-	for (const s of server.sessions) realtime.server.states.set(s.id, stateOf(s));
+	for (const s of server.sessions) {
+		realtime.server.states.set(s.id, stateOf(s));
+	}
 	realtime.server.participantOf = server.participant?.sessionId ?? null;
 	serve(axios, server);
 	runInterceptors(axios);

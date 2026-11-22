@@ -22,7 +22,9 @@ const fake = vi.hoisted(() => {
 			return this;
 		}
 		fire(event: string, ...args: unknown[]) {
-			for (const handler of this.handlers.get(event) ?? []) handler(...args);
+			for (const handler of this.handlers.get(event) ?? []) {
+				handler(...args);
+			}
 		}
 		connect() {
 			this.connectCalls++;

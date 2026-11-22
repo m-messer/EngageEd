@@ -86,7 +86,9 @@ const realtime = vi.hoisted(() => {
 			return [...(this.handlers.get(event) ?? [])];
 		}
 		fire(event: string, ...args: unknown[]) {
-			for (const handler of this.listeners(event)) handler(...args);
+			for (const handler of this.listeners(event)) {
+				handler(...args);
+			}
 		}
 	}
 
@@ -139,7 +141,9 @@ const realtime = vi.hoisted(() => {
 			socket.disconnected = false;
 			socket.id = `fake-${server.sockets.indexOf(socket)}-${Math.random().toString(36).slice(2)}`;
 			socket.fire("connect");
-			for (const [event, args] of socket.buffer.splice(0)) server.receive(socket, event, args);
+			for (const [event, args] of socket.buffer.splice(0)) {
+				server.receive(socket, event, args);
+			}
 		},
 		receive(socket: FakeSocket, event: string, args: unknown[]) {
 			const ack = args.find((arg) => typeof arg === "function") as Handler | undefined;
@@ -390,7 +394,9 @@ function runInterceptors(axios: Axios) {
 				return await impl(...args);
 			} catch (error) {
 				let result: Promise<unknown> = Promise.reject(error);
-				for (const handler of onRejected()) result = result.catch(handler);
+				for (const handler of onRejected()) {
+					result = result.catch(handler);
+				}
 				return result;
 			}
 		});
@@ -607,7 +613,9 @@ async function expectCannotSend(axios: Axios) {
 		button.click();
 		await settle();
 	}
-	for (const input of choices()) expect(input.disabled, `option "${accessibleName(input)}" is disabled`).toBe(true);
+	for (const input of choices()) {
+		expect(input.disabled, `option "${accessibleName(input)}" is disabled`).toBe(true);
+	}
 	expect(responseCalls(axios), "nothing was sent").toHaveLength(before);
 }
 
