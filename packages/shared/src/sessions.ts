@@ -126,6 +126,36 @@ export const questionResultsResponseSchema = z.object({
 
 export type QuestionResultsResponse = z.infer<typeof questionResultsResponseSchema>;
 
+/**
+ * One question a session has pinned a version of (ADR-010), as its
+ * instructor's session page needs it to say what a reopen will show.
+ */
+export const sessionPinSchema = z.object({
+	/** The question's head id, as everywhere else. */
+	questionId: z.uuid(),
+	/** True when the question has changed since the version this session pins was made. */
+	editedSincePinned: z.boolean(),
+	/**
+	 * True when any participant of this session has answered the question, so
+	 * a reopen keeps the pinned version and an edit shows from the next session.
+	 */
+	answeredInSession: z.boolean(),
+});
+
+export type SessionPin = z.infer<typeof sessionPinSchema>;
+
+/**
+ * The 200 body of `GET /api/sessions/:sessionId/pins`: one entry for each
+ * question the session has pinned, live or ended, leaving out questions that
+ * have since been deleted (hidden). Owner only: another instructor's session,
+ * or one that does not exist, answers 404 like the other session routes.
+ */
+export const sessionPinsResponseSchema = z.object({
+	pins: z.array(sessionPinSchema),
+});
+
+export type SessionPinsResponse = z.infer<typeof sessionPinsResponseSchema>;
+
 /** The Socket.IO room of everyone watching a session: only what students may see (`session:state`). */
 export const sessionRoom = (sessionId: string) => `session:${sessionId.toLowerCase()}`;
 
