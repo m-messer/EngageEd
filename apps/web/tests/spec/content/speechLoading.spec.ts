@@ -172,6 +172,26 @@ describe("loading Speech Rule Engine", () => {
 		expect(await speakMathml(fraction)).toBeNull();
 	});
 
+	it("refuses rules for a locale it has not bundled, and returns null", async () => {
+		const asked: string[] = [];
+		vi.doMock("speech-rule-engine/mjs/index.js", () => ({
+			engineReady: vi.fn(async () => {
+				const loader = globalThis.SREfeature?.custom as (locale: string) => Promise<string>;
+				await loader("de").then(() => {
+					asked.push("de:loaded");
+				}, () => {
+					asked.push("de:refused");
+				});
+				return [];
+			}),
+			toSpeech: vi.fn((): string => "eine Hälfte"),
+		}));
+		const speakMathml = await importSpeech();
+
+		expect(await speakMathml(fraction)).toBeNull();
+		expect(asked).toEqual(["de:refused"]);
+	});
+
 	it("returns null when the engine throws on a formula", async () => {
 		const engine = fakeEngine();
 		vi.doMock("speech-rule-engine/mjs/index.js", () => {
