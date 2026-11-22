@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
@@ -115,6 +116,36 @@ describe.skipIf(!reachable)("session routes against a live Postgres", () => {
 			expect(closed.question.type === "mcq" && closed.question.content.options.map((option) => option.text)).toEqual(
 				question.content.options.map((option) => option.text),
 			);
+		});
+
+		it("sends the version a past session answered after the question is edited, and the head to a session that never opened it", async () => {
+			const { session: first, question, participantId } = await liveSession();
+			await setCurrent(first.id, question.id);
+			const removed = question.content.options[2];
+			await responses.submit({ participantId, sessionId: first.id }, question.id, { type: "mcq", optionIds: [removed.id] });
+			await request(app).post(`/api/sessions/${first.id}/end`).set("Cookie", ada.cookie).send({}).expect(200);
+			// This slice still refuses to edit an answered question, so the head
+			// changes here as a later edit would: a new prompt, the third option
+			// removed and a new one added.
+			const editedOptions = [...question.content.options.slice(0, 2), { id: randomUUID(), text: "A new option", correct: false }];
+			await query(
+				"update questions set prompt = 'Which is a vector?', content = $2, updated_at = greatest(now(), updated_at + interval '1 millisecond') where id = $1",
+				[question.id, JSON.stringify({ allowMultiple: false, options: editedOptions })],
+			);
+			const restarted = await request(app).post(`/api/collections/${question.collectionId}/sessions`).set("Cookie", ada.cookie).send({});
+			expect(restarted.status, restarted.text).toBe(201);
+			const second = sessionResponseSchema.parse(restarted.body).session;
+
+			const past = await results(first.id, question.id);
+			const unopened = await results(second.id, question.id);
+
+			expect(past.question).toMatchObject({ id: question.id, prompt: "Which is a scalar?", content: question.content, hasResponses: true });
+			expect(past.results.options).toContainEqual({ optionId: removed.id, count: 1 });
+			expect(unopened.question).toMatchObject({
+				id: question.id,
+				prompt: "Which is a vector?",
+				content: { allowMultiple: false, options: editedOptions },
+			});
 		});
 
 		it("sends a question nobody has answered or opened with both flags false", async () => {
