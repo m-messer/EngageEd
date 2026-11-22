@@ -8,7 +8,7 @@
  * Live updates come over Socket.IO instead: see `@/realtime/sessionSocket`.
  */
 
-import { type QuestionResults, questionResultsResponseSchema, type Session, sessionResponseSchema, type SetCurrentQuestionRequest } from "@engageed/shared";
+import { type QuestionResults, questionResultsResponseSchema, type Session, type SessionPin, sessionPinsResponseSchema, sessionResponseSchema, type SetCurrentQuestionRequest } from "@engageed/shared";
 import axios from "axios";
 import { JSON_READ, JSON_REQUEST } from "./client";
 import { collectionUrl } from "./collections";
@@ -57,6 +57,15 @@ export async function endSession(sessionId: string): Promise<Session> {
 export async function getQuestionResults(sessionId: string, questionId: string): Promise<QuestionResults> {
 	const response = await axios.get(`${sessionUrl(sessionId)}/questions/${encodeURIComponent(questionId)}/results`, JSON_READ);
 	return questionResultsResponseSchema.parse(response.data).results;
+}
+
+/**
+ * `GET …/pins`: each question the session has pinned a version of, with
+ * whether it has been edited since and whether anyone in the session answered it.
+ */
+export async function getSessionPins(sessionId: string): Promise<SessionPin[]> {
+	const response = await axios.get(`${sessionUrl(sessionId)}/pins`, JSON_READ);
+	return sessionPinsResponseSchema.parse(response.data).pins;
 }
 
 /**

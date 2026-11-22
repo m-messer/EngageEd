@@ -71,7 +71,7 @@ const serverError = ref("");
 const formError = ref("");
 
 const isEditing = computed(() => props.questionId !== undefined);
-const locked = computed(() => stored.value?.hasResponses === true);
+const locked = computed(() => stored.value?.inUse === true);
 const ready = computed(() => !loading.value && !loadError.value && !notFound.value && !unknownType.value && entry.value !== null);
 const canEdit = computed(() => ready.value && !locked.value);
 
@@ -361,7 +361,7 @@ const promptRules = [questionPromptRule];
 
     <div v-else-if="locked" id="question-editor-locked">
       <v-alert type="info" class="mb-4">
-        Students have answered this question, so it can no longer be changed.
+        This question is on screen in a live session, so it cannot be changed until you open another question or close it in the session.
       </v-alert>
       <v-btn variant="outlined" :to="backPath">{{ backLabel }}</v-btn>
     </div>

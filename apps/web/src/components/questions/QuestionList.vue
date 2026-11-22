@@ -147,7 +147,7 @@ function targetId(target: QuestionFocusTarget): string {
   if (!question) {
     return "add-question-btn";
   }
-  return target.kind === "edit" && !question.hasResponses ? editId(question) : headingId(question);
+  return target.kind === "edit" && !question.inUse ? editId(question) : headingId(question);
 }
 
 /** Applies what the editor left for this collection: a notice and where focus goes. */
@@ -275,7 +275,7 @@ function shortPrompt(prompt: string, max = 60): string {
 }
 
 function openDelete(question: Question, number: number) {
-  if (question.hasResponses || busyIds.has(question.id)) {
+  if (question.inUse || busyIds.has(question.id)) {
     return;
   }
   clearMessages();
@@ -315,6 +315,7 @@ function forget(question: Question) {
 async function confirmDelete() {
   const target = deleting.value;
   const button = opener;
+  deleting.value = null;
   confirming = true;
   deleteOpen.value = false;
   if (!target || busyIds.has(target.question.id)) {
@@ -343,7 +344,7 @@ async function confirmDelete() {
       notice.value = `Question ${number} no longer exists. It may have been deleted elsewhere, so it has been removed from the list.`;
     } else {
       actionError.value = toErrorMessage(error);
-      // A 409 means it was answered or opened since the list loaded: reload so it shows as locked.
+      // A 409 means it was opened in a live session since the list loaded: reload so it shows as locked.
       if (errorStatus(error) === 409) {
         await load({ quiet: true });
       }
@@ -359,7 +360,7 @@ async function confirmDelete() {
   } else {
     // Its delete button is disabled if the reload found it locked; the heading then takes focus.
     const reloaded = questions.value.find((q) => q.id === question.id);
-    await focusById(reloaded?.hasResponses ? headingId(reloaded) : (button?.id ?? null));
+    await focusById(reloaded?.inUse ? headingId(reloaded) : (button?.id ?? null));
   }
 }
 
@@ -428,9 +429,9 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
           ></component>
           <p v-else class="text-body-2">This app cannot show this type of question.</p>
 
-          <p v-if="question.hasResponses" :id="lockedNoteId(question)" class="text-body-2 text-break mt-3">
+          <p v-if="question.inUse" :id="lockedNoteId(question)" class="text-body-2 text-break mt-3">
             <v-icon icon="mdi-lock" size="small" class="me-1" aria-hidden="true"></v-icon>
-            Students have answered this question, so it can no longer be edited or deleted. You can still move it.
+            This question is on screen in a live session, so it cannot be edited or deleted until you open another question or close it in the session. You can still move it.
           </p>
 
           <div class="d-flex flex-wrap align-center ga-1 mt-3">
@@ -455,18 +456,18 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
               :id="editId(question)"
               variant="text"
               prepend-icon="mdi-pencil"
-              :to="question.hasResponses || !questionType(question.type) ? undefined : editQuestionPath(collectionId, question.id)"
+              :to="question.inUse || !questionType(question.type) ? undefined : editQuestionPath(collectionId, question.id)"
               :aria-label="`Edit question ${index + 1}`"
-              :aria-describedby="question.hasResponses ? lockedNoteId(question) : undefined"
-              :disabled="question.hasResponses || !questionType(question.type) || busyIds.has(question.id)"
+              :aria-describedby="question.inUse ? lockedNoteId(question) : undefined"
+              :disabled="question.inUse || !questionType(question.type) || busyIds.has(question.id)"
             >Edit</v-btn>
             <v-btn
               :id="`delete-question-${question.id}`"
               variant="text"
               prepend-icon="mdi-delete"
               :aria-label="`Delete question ${index + 1}`"
-              :aria-describedby="question.hasResponses ? lockedNoteId(question) : undefined"
-              :disabled="question.hasResponses"
+              :aria-describedby="question.inUse ? lockedNoteId(question) : undefined"
+              :disabled="question.inUse"
               :loading="busyIds.has(question.id)"
               @click="openDelete(question, index + 1)"
             >Delete</v-btn>
@@ -476,11 +477,15 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
     </ol>
 
     <v-dialog v-model="deleteOpen" max-width="560" aria-labelledby="delete-question-heading">
-      <v-card>
+      <!-- Cleared on confirming, so the deleted question's prompt does not stay in the page. -->
+      <v-card v-if="deleting">
         <v-card-title id="delete-question-heading" tag="h2" class="text-h6 text-wrap text-break">
-          Delete question {{ deleting?.number }}, “{{ deleting ? shortPrompt(deleting.question.prompt) : "" }}”?
+          Delete question {{ deleting.number }}, “{{ shortPrompt(deleting.question.prompt) }}”?
         </v-card-title>
-        <v-card-text>
+        <v-card-text v-if="deleting.question.hasResponses">
+          It will leave this collection and future sessions. Past sessions' results for it are kept.
+        </v-card-text>
+        <v-card-text v-else>
           The question and its options will be deleted. This cannot be undone.
         </v-card-text>
         <v-card-actions class="flex-wrap justify-end">

@@ -18,6 +18,10 @@
  * `session:results` pushes keep them current; every successful watch
  * refetches them, since pushes sent before it were missed. They stay after
  * the question closes, until another opens (see `useLiveResults`).
+ *
+ * Pins: while live, the session's pins are fetched on load and whenever the
+ * open question changes, and a question edited since the session pinned it
+ * says beside its Open button what reopening shows (see `useSessionPins`).
  */
 import {signInUrl} from "@/api/auth";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
@@ -27,6 +31,7 @@ import InstructorLayout from "@/components/InstructorLayout.vue";
 import QuestionResults from "@/components/QuestionResults.vue";
 import RichText from "@/components/RichText.vue";
 import {useLiveResults} from "@/realtime/liveResults";
+import {useSessionPins} from "@/realtime/sessionPins";
 import {type LiveUpdatesStop, watchSession} from "@/realtime/sessionSocket";
 import {setPageTitle} from "@/router/navigation";
 import {collectionPath} from "@/router/questionPaths";
@@ -65,6 +70,7 @@ const questionsHeading = ref<HTMLElement | null>(null);
 
 const liveResults = useLiveResults(() => session.value?.id ?? null);
 const {results: shownResults, loading: resultsLoading, error: resultsError} = liveResults;
+const sessionPins = useSessionPins(() => session.value?.id ?? null);
 
 let latestLoad = 0;
 let stopWatching: (() => void) | null = null;
@@ -86,6 +92,7 @@ async function load() {
   session.value = null;
   questions.value = [];
   liveResults.reset();
+  sessionPins.reset();
   try {
     const loaded = await getSession(id);
     if (thisLoad !== latestLoad) {
@@ -224,6 +231,7 @@ onBeforeUnmount(() => {
   latestLoad++;
   stopLiveUpdates();
   liveResults.reset();
+  sessionPins.reset();
 });
 
 // A question opening shows its results; closing it leaves them shown.
@@ -240,6 +248,13 @@ const resultsQuestion = computed(() => {
 });
 
 const isLive = computed(() => session.value?.status === "live");
+
+// Opening or closing a question can pin or move a version: fetch the pins again.
+watch(() => (isLive.value ? [session.value?.id, session.value?.currentQuestionId] : null), (live) => {
+  if (live) {
+    void sessionPins.refetch();
+  }
+});
 
 /** The absolute join link students open, while live. */
 const joinUrl = computed(() => (session.value && isLive.value ? `${window.location.origin}${joinPath(session.value.joinCode)}` : ""));
@@ -313,6 +328,10 @@ watch(() => [session.value?.status, session.value?.currentQuestionId], async () 
 
 function openId(question: Question) {
   return `open-question-${question.id}`;
+}
+
+function pinNoteId(question: Question) {
+  return `pin-note-${question.id}`;
 }
 
 async function changeCurrent(questionId: string | null, focusAfter: string) {
@@ -543,16 +562,21 @@ async function confirmEnd() {
                   @click="close(question)"
                 >Close question</v-btn>
               </template>
-              <v-btn
-                v-else-if="isLive"
-                :id="openId(question)"
-                color="primary"
-                variant="flat"
-                prepend-icon="mdi-play"
-                :aria-label="`Open question ${index + 1}`"
-                :disabled="busy"
-                @click="open(question)"
-              >Open</v-btn>
+              <template v-else-if="isLive">
+                <p v-if="sessionPins.noteFor(question.id)" :id="pinNoteId(question)" class="text-body-2 text-break mb-2">
+                  <v-icon icon="mdi-pencil" size="small" class="me-1" aria-hidden="true"></v-icon>{{ sessionPins.noteFor(question.id) }}
+                </p>
+                <v-btn
+                  :id="openId(question)"
+                  color="primary"
+                  variant="flat"
+                  prepend-icon="mdi-play"
+                  :aria-label="`Open question ${index + 1}`"
+                  :aria-describedby="sessionPins.noteFor(question.id) ? pinNoteId(question) : undefined"
+                  :disabled="busy"
+                  @click="open(question)"
+                >Open</v-btn>
+              </template>
             </v-sheet>
           </li>
         </ol>

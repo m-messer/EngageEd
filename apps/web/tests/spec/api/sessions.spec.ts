@@ -1,6 +1,6 @@
 import axios from "axios";
 import { describe, expect, test } from "vitest";
-import { endSession, getQuestionResults, getSession, setCurrentQuestion, startSession } from "../../../src/api/sessions";
+import { endSession, getQuestionResults, getSession, getSessionPins, setCurrentQuestion, startSession } from "../../../src/api/sessions";
 import { type MockedAxios, uuid, week3 } from "../../questionFixtures";
 import { httpError } from "../../utils";
 
@@ -70,6 +70,19 @@ describe("sessions API client", () => {
 		);
 		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { results: { ...results, version: -1 } } });
 		await expect(getQuestionResults(session.id, uuid(1))).rejects.toThrow();
+	});
+
+	test("getSessionPins reads the session's pins and returns them parsed", async () => {
+		const pins = [{ questionId: uuid(1), editedSincePinned: true, answeredInSession: false }];
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { pins } });
+
+		await expect(getSessionPins(session.id)).resolves.toEqual(pins);
+		expect(mockedAxios.get).toHaveBeenCalledWith(
+			`/api/sessions/${session.id}/pins`,
+			expect.objectContaining({ headers: { Accept: "application/json" } }),
+		);
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { pins: [{ questionId: uuid(1) }] } });
+		await expect(getSessionPins(session.id)).rejects.toThrow();
 	});
 
 	test("a body that is not the contract's shape rejects", async () => {
