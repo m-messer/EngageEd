@@ -401,10 +401,10 @@ function mainText(): string {
 	return (document.querySelector("main") ?? document.body).textContent?.replace(/\s+/g, " ") ?? "";
 }
 
-/** The page's h1, which is the question's prompt while a question is shown. */
+/** The question's prompt while a question is shown: the focusable element under the page's "Question" heading (ADR-005). */
 function promptHeading(): HTMLElement | null {
-	const h1 = document.querySelector<HTMLElement>("h1");
-	return h1?.textContent?.includes(question.prompt) ? h1 : null;
+	const prompt = document.querySelector<HTMLElement>("[id$='-prompt'][tabindex='-1']");
+	return prompt?.textContent?.includes(question.prompt) ? prompt : null;
 }
 
 async function joinFromJoinPage(name: string) {
