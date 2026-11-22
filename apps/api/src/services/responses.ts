@@ -1,4 +1,4 @@
-import { sql, type SQL } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, ne } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { type Answer, answerSchema, type CurrentQuestionResponse, type Question } from "@engageed/shared";
 import { participants, questions, responses, schema, sessions, touchUpdatedAt } from "@engageed/db";
@@ -57,35 +57,13 @@ const STORE = "responses";
 
 type Db = NodePgDatabase<typeof schema>;
 
-type QuestionColumns = {
-	question_id: string;
-	collection_id: string;
-	type: string;
-	position: number;
-	prompt: string;
-	content: unknown;
-	created_at: Date | string;
-	updated_at: Date | string;
-};
-
-/** The columns `toQuestionRow` reads, from the questions table as `q`. */
-const QUESTION_COLUMNS = sql`q.id as question_id, q.collection_id, q.type, q.position, q.prompt, q.content,
-	q.created_at, q.updated_at`;
+/** Every column of a question, which `toStoredQuestion` reads. */
+const questionColumns = getTableColumns(questions);
 
 /** Checked with the shared stored schema, so unvalidated content never reaches a student or a tally. */
-function toStoredQuestion(row: QuestionColumns): Question {
-	return toQuestion({
-		id: row.question_id,
-		collectionId: row.collection_id,
-		type: row.type,
-		position: row.position,
-		prompt: row.prompt,
-		content: row.content,
-		// Not read here, and never sent from this store.
-		hasResponses: false,
-		createdAt: new Date(row.created_at),
-		updatedAt: new Date(row.updated_at),
-	});
+function toStoredQuestion(row: typeof questions.$inferSelect): Question {
+	// hasResponses is not read here, and never sent from this store.
+	return toQuestion({ ...row, hasResponses: false });
 }
 
 /** A stored answer, or undefined when it no longer parses (its value is never logged). */
@@ -112,33 +90,55 @@ export function createResponseStore(db: Db): ResponseStore {
 		}
 	}
 
-	/** The owner's session `sessionId` (the sessions table, unaliased), in a WHERE that authorises itself. */
-	const ownedSession = (ownerId: string, sessionId: string): SQL =>
-		sql`${sessions.id} = ${sessionId} and ${sessions.ownerId} = ${ownerId}
-			and ${ownedCollection(ownerId, sessions.collectionId)} and ${sessions.status} <> 'draft'`;
+	/** The owner's session `sessionId`, in a WHERE that authorises itself. */
+	const ownedSession = (ownerId: string, sessionId: string) =>
+		and(
+			eq(sessions.id, sessionId),
+			eq(sessions.ownerId, ownerId),
+			ownedCollection(ownerId, sessions.collectionId),
+			ne(sessions.status, "draft"),
+		);
 
 	return {
 		current({ participantId, sessionId }) {
 			return attempt(
 				"lookup",
 				async () => {
-					const { rows } = await db.execute<Partial<QuestionColumns> & { answer: unknown }>(
-						sql`select ${QUESTION_COLUMNS}, r.answer
-							from ${participants} p join ${sessions} s on s.id = p.session_id
-								left join ${questions} q on s.status = 'live' and q.id = s.current_question_id
-									and q.collection_id = s.collection_id
-								left join ${responses} r on r.session_id = s.id and r.question_id = q.id and r.participant_id = p.id
-							where p.id = ${participantId} and p.session_id = ${sessionId} and s.status in ('live', 'ended')`,
-					);
-					const [row] = rows;
+					const [row] = await db
+						.select({ question: questionColumns, answer: responses.answer })
+						.from(participants)
+						.innerJoin(sessions, eq(sessions.id, participants.sessionId))
+						.leftJoin(
+							questions,
+							and(
+								eq(sessions.status, "live"),
+								eq(questions.id, sessions.currentQuestionId),
+								eq(questions.collectionId, sessions.collectionId),
+							),
+						)
+						.leftJoin(
+							responses,
+							and(
+								eq(responses.sessionId, sessions.id),
+								eq(responses.questionId, questions.id),
+								eq(responses.participantId, participants.id),
+							),
+						)
+						.where(
+							and(
+								eq(participants.id, participantId),
+								eq(participants.sessionId, sessionId),
+								inArray(sessions.status, ["live", "ended"]),
+							),
+						);
 					if (!row) {
 						return undefined;
 					}
-					if (row.question_id === null || row.question_id === undefined) {
+					if (row.question === null) {
 						return { question: null, answer: null };
 					}
 					return {
-						question: toStudentQuestion(toStoredQuestion(row as QuestionColumns)),
+						question: toStudentQuestion(toStoredQuestion(row.question)),
 						answer: row.answer === null ? null : (toAnswer(row.answer) ?? null),
 					};
 				},
@@ -154,36 +154,43 @@ export function createResponseStore(db: Db): ResponseStore {
 				"submit",
 				() =>
 					db.transaction(async (tx) => {
+						// The participant FOR KEY SHARE, so it cannot be deleted under the
+						// insert (a rename still goes ahead).
+						const [participant] = await tx
+							.select({ id: participants.id })
+							.from(participants)
+							.where(and(eq(participants.id, participantId), eq(participants.sessionId, sessionId)))
+							.for("key share");
+						if (!participant) {
+							throw new ParticipantNotFoundError();
+						}
 						// The session row FOR SHARE: opening, closing or ending it waits
 						// for this commit, and if one committed first, Postgres re-checks
-						// the WHERE against the changed row and this finds nothing. The
-						// participant FOR KEY SHARE, so it cannot be deleted under the
-						// insert (a rename still goes ahead).
-						const { rows } = await tx.execute<QuestionColumns>(
-							sql`select ${QUESTION_COLUMNS}
-								from ${sessions} s join ${participants} p on p.session_id = s.id
-									join ${questions} q on q.id = s.current_question_id and q.collection_id = s.collection_id
-								where s.id = ${sessionId} and p.id = ${participantId} and s.status = 'live'
-									and s.current_question_id = ${questionId}
-								for share of s for key share of p`,
-						);
-						const [row] = rows;
-						if (!row) {
-							const { rows: found } = await tx.execute(
-								sql`select 1 from ${participants} where id = ${participantId} and session_id = ${sessionId}`,
-							);
-							throw found.length === 0 ? new ParticipantNotFoundError() : new QuestionClosedError();
+						// the WHERE against the changed row and this finds nothing.
+						const [question] = await tx
+							.select(questionColumns)
+							.from(sessions)
+							.innerJoin(
+								questions,
+								and(eq(questions.id, sessions.currentQuestionId), eq(questions.collectionId, sessions.collectionId)),
+							)
+							.where(and(eq(sessions.id, sessionId), eq(sessions.status, "live"), eq(sessions.currentQuestionId, questionId)))
+							.for("share", { of: sessions });
+						if (!question) {
+							throw new QuestionClosedError();
 						}
 						// An open question cannot be edited, so this is the content until the commit.
-						validateAnswer(toStoredQuestion(row), answer);
-						const { rows: upserted } = await tx.execute<{ answer: unknown; updated_at: Date | string }>(
-							sql`insert into ${responses} (session_id, collection_id, participant_id, question_id, answer)
-								values (${sessionId}, ${row.collection_id}, ${participantId}, ${row.question_id}, ${JSON.stringify(answer)}::jsonb)
-								on conflict on constraint responses_session_id_question_id_participant_id_unique
-								do update set answer = excluded.answer, updated_at = ${touchUpdatedAt(responses)}
-								returning answer, updated_at`,
-						);
-						return { answer: answerSchema.parse(upserted[0].answer), updatedAt: new Date(upserted[0].updated_at).toISOString() };
+						validateAnswer(toStoredQuestion(question), answer);
+						const [stored] = await tx
+							.insert(responses)
+							.values({ sessionId, collectionId: question.collectionId, participantId, questionId: question.id, answer })
+							.onConflictDoUpdate({
+								target: [responses.sessionId, responses.questionId, responses.participantId],
+								// $onUpdate does not run for ON CONFLICT DO UPDATE.
+								set: { answer, updatedAt: touchUpdatedAt(responses) },
+							})
+							.returning({ answer: responses.answer, updatedAt: responses.updatedAt });
+						return { answer: answerSchema.parse(stored.answer), updatedAt: stored.updatedAt.toISOString() };
 					}),
 				closed,
 			);
@@ -193,12 +200,12 @@ export function createResponseStore(db: Db): ResponseStore {
 			return attempt(
 				"lookup",
 				async () => {
-					const { rows } = await db.execute<QuestionColumns>(
-						sql`select ${QUESTION_COLUMNS}
-							from ${sessions} join ${questions} q on q.collection_id = ${sessions.collectionId}
-							where ${ownedSession(ownerId, sessionId)} and q.id = ${questionId}`,
-					);
-					return rows[0] && toStoredQuestion(rows[0]);
+					const [row] = await db
+						.select(questionColumns)
+						.from(sessions)
+						.innerJoin(questions, eq(questions.collectionId, sessions.collectionId))
+						.where(and(ownedSession(ownerId, sessionId), eq(questions.id, questionId)));
+					return row && toStoredQuestion(row);
 				},
 				() => undefined,
 			);
@@ -208,10 +215,11 @@ export function createResponseStore(db: Db): ResponseStore {
 			return attempt(
 				"lookup",
 				async () => {
-					const { rows } = await db.execute<{ answer: unknown }>(
-						sql`select r.answer from ${responses} r join ${sessions} on ${sessions.id} = r.session_id
-							where ${ownedSession(ownerId, sessionId)} and r.question_id = ${questionId}`,
-					);
+					const rows = await db
+						.select({ answer: responses.answer })
+						.from(responses)
+						.innerJoin(sessions, eq(sessions.id, responses.sessionId))
+						.where(and(ownedSession(ownerId, sessionId), eq(responses.questionId, questionId)));
 					const answers = rows.map((row) => toAnswer(row.answer));
 					const parsed = answers.filter((value): value is Answer => value !== undefined);
 					if (parsed.length < answers.length) {

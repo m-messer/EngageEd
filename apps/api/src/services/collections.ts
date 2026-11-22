@@ -1,6 +1,6 @@
-import { and, desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, exists, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, QueryBuilder } from "drizzle-orm/pg-core";
 import type { Collection } from "@engageed/shared";
 import {
 	collections,
@@ -105,29 +105,22 @@ function requireOwner(ownerId: string): void {
  * `collectionId` is a value (the id from the URL) or a column of the table
  * being written.
  *
- * For a child table, tie the row to the URL's collection AND check that
- * collection's owner, through the row's own column:
- *
- *   // Update: a question of collection :cid, which must be the caller's.
- *   db.update(questions).set({ prompt, updatedAt: touchUpdatedAt(questions) }).where(and(
- *     eq(questions.id, questionId),
- *     eq(questions.collectionId, collectionId),
- *     ownedCollection(ownerId, questions.collectionId),
- *   ))
- *
- *   // Insert: only into a collection of the caller's (0 rows = 404).
- *   db.execute(sql`insert into questions (collection_id, type, position, prompt, content)
- *     select ${collectionId}::uuid, ${type}, ${position}, ${prompt}, ${content}
- *     where ${ownedCollection(ownerId, collectionId)} returning id`)
- *
- * Checking `ownedCollection(ownerId, :cid)` without `questions.collection_id
- * = :cid` (or the column form) would let instructor A change B's question by
- * pairing A's collection id with B's question id. A malformed id string makes
- * Postgres raise 22P02; treat that as not found.
+ * For a child table, tie the row to the URL's collection as well as checking
+ * that collection's owner through the row's own collection column: checking
+ * the URL's collection alone would let instructor A change B's question by
+ * pairing A's collection id with B's question id. An insert takes the check in
+ * the WHERE of its insert-select, so a collection of someone else's inserts no
+ * row (a 404). A malformed id string makes Postgres raise 22P02; treat that as
+ * not found.
  */
 export function ownedCollection(ownerId: string, collectionId: string | AnyPgColumn): SQL {
 	requireOwner(ownerId);
-	return sql`exists (select 1 from ${collections} where ${collections.id} = ${collectionId} and ${collections.ownerId} = ${ownerId})`;
+	return exists(
+		new QueryBuilder()
+			.select({ id: collections.id })
+			.from(collections)
+			.where(and(eq(collections.id, collectionId), eq(collections.ownerId, ownerId))),
+	);
 }
 
 const STORE = "collections";

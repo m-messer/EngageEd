@@ -1,5 +1,8 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "../../src/config";
+import { ENV_FILE, loadConfig, withEnvFile } from "../../src/config";
 
 /** PARTICIPANT_TOKEN_SECRET's default: fine for the compose stack and tests, refused with COOKIE_SECURE. */
 const DEV_PARTICIPANT_TOKEN_SECRET = "dev-only-participant-token-secret-not-for-production";
@@ -294,5 +297,38 @@ describe("loadConfig", () => {
 			);
 			expect(() => loadConfig({ RESULTS_BATCH_MS: "soon" })).toThrow("Invalid environment variables: RESULTS_BATCH_MS");
 		});
+	});
+});
+
+describe("withEnvFile", () => {
+	function envFile(text: string): string {
+		const path = join(mkdtempSync(join(tmpdir(), "engageed-env-")), ".env");
+		writeFileSync(path, text);
+		return path;
+	}
+
+	it("is the .env at the root of the repository", () => {
+		expect(ENV_FILE).toBe(resolve(__dirname, "../../../../.env"));
+	});
+
+	it("adds the variables in the file", () => {
+		const path = envFile("REDIS_URL=redis://from-file:6379\n# a comment\nDATABASE_URL=\"postgres://u:p@from-file:5432/db\"\n");
+
+		expect(withEnvFile({}, path)).toEqual({
+			REDIS_URL: "redis://from-file:6379",
+			DATABASE_URL: "postgres://u:p@from-file:5432/db",
+		});
+	});
+
+	it("keeps a variable already set over the file's", () => {
+		const path = envFile("REDIS_URL=redis://from-file:6379\n");
+
+		expect(withEnvFile({ REDIS_URL: "redis://from-shell:6379" }, path)).toEqual({ REDIS_URL: "redis://from-shell:6379" });
+	});
+
+	it("leaves the environment as it is when there is no file", () => {
+		const env = { REDIS_URL: "redis://from-shell:6379" };
+
+		expect(withEnvFile(env, join(tmpdir(), "no-such-dir-engageed", ".env"))).toEqual(env);
 	});
 });

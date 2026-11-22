@@ -1,9 +1,19 @@
 import { randomInt } from "node:crypto";
-import { sql, type SQL } from "drizzle-orm";
+import { and, eq, exists, getTableColumns, ne } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { type AnyPgColumn, QueryBuilder } from "drizzle-orm/pg-core";
 import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, type Session, type SessionState } from "@engageed/shared";
-import { collections, questions, schema, sessions, SESSIONS_COLLECTION_FK, SESSIONS_CURRENT_QUESTION_FK, touchUpdatedAt } from "@engageed/db";
-import { CollectionNotFoundError, ownedCollection } from "./collections";
+import {
+	collections,
+	databaseNow,
+	questions,
+	schema,
+	sessions,
+	SESSIONS_COLLECTION_FK,
+	SESSIONS_CURRENT_QUESTION_FK,
+	touchUpdatedAt,
+} from "@engageed/db";
+import { CollectionNotFoundError } from "./collections";
 import { driverError, FOREIGN_KEY_VIOLATION, INVALID_TEXT_REPRESENTATION, queryFailure, UNIQUE_VIOLATION } from "./pg-errors";
 
 /** The unique index that keeps join codes apart among sessions that have not ended. */
@@ -50,9 +60,10 @@ export class CollectionHasNoQuestionsError extends Error {
 /**
  * Live sessions of one instructor's collections. Like the collection store,
  * every method takes the owner's id first and treats another owner's session
- * exactly as one that does not exist. Every write is one statement that
- * authorises itself (the owner and, for a question, its collection are in
- * its WHERE), so nothing can change between a check and the write.
+ * exactly as one that does not exist. Every write authorises itself: the
+ * owner and, for a question, its collection are in the WHERE of the update,
+ * or of the locked read that a start's insert follows in one transaction, so
+ * nothing can change between a check and the write.
  */
 export type LiveSessionStore = {
 	/**
@@ -93,20 +104,10 @@ const STORE = "live-sessions";
 
 type Db = NodePgDatabase<typeof schema>;
 
-/** A sessions row joined to its collection's title, as the statements below return it. */
-type Row = {
-	id: string;
-	collection_id: string;
-	collection_title: string;
-	join_code: string;
-	status: string;
-	current_question_id: string | null;
-	started_at: Date | string;
-	ended_at: Date | string | null;
-	updated_at: Date | string;
-};
+/** A session's columns with its collection's title, as the statements below return them. */
+const sessionColumns = { ...getTableColumns(sessions), collectionTitle: collections.title };
 
-const iso = (value: Date | string) => new Date(value).toISOString();
+type Row = typeof sessions.$inferSelect & { collectionTitle: string };
 
 function toSession(row: Row): Session {
 	if (row.status !== "live" && row.status !== "ended") {
@@ -115,15 +116,15 @@ function toSession(row: Row): Session {
 	}
 	return {
 		id: row.id,
-		collectionId: row.collection_id,
-		collectionTitle: row.collection_title,
-		joinCode: row.join_code,
+		collectionId: row.collectionId,
+		collectionTitle: row.collectionTitle,
+		joinCode: row.joinCode,
 		status: row.status,
-		currentQuestionId: row.current_question_id,
-		startedAt: iso(row.started_at),
-		endedAt: row.ended_at === null ? null : iso(row.ended_at),
+		currentQuestionId: row.currentQuestionId,
+		startedAt: (row.startedAt ?? row.createdAt).toISOString(),
+		endedAt: row.endedAt === null ? null : row.endedAt.toISOString(),
 		// Milliseconds, as touchUpdatedAt moves it: every change shows in the string.
-		updatedAt: iso(row.updated_at),
+		updatedAt: row.updatedAt.toISOString(),
 	};
 }
 
@@ -142,33 +143,23 @@ function requireOwner(ownerId: string): void {
 	}
 }
 
+/** True when the collection (a value or a column) has at least one question. */
+const hasQuestions = (collectionId: string | AnyPgColumn) =>
+	exists(new QueryBuilder().select({ id: questions.id }).from(questions).where(eq(questions.collectionId, collectionId)));
+
 /**
- * Runs `statement` (which returns sessions rows as `changed`) and selects
- * what it returned with the collection's title, in one statement.
+ * The WHERE of an UPDATE of the owner's live session, joined FROM its
+ * collection so that the update returns the collection's title: the owner is
+ * checked on both rows in the update itself.
  */
-function withTitle(statement: SQL): SQL {
-	return sql`with changed as (${statement})
-		select changed.id, changed.collection_id, ${collections.title} as collection_title, changed.join_code,
-			changed.status, changed.current_question_id, coalesce(changed.started_at, changed.created_at) as started_at,
-			changed.ended_at, changed.updated_at
-		from changed join ${collections} on ${collections.id} = changed.collection_id`;
-}
-
-/** The owner's session `sessionId`, with its collection's title. A draft (never written by this store) is no session. */
-function selectOwned(ownerId: string, sessionId: string): SQL {
-	return withTitle(
-		sql`select * from ${sessions} where ${sessions.id} = ${sessionId} and ${sessions.ownerId} = ${ownerId}
-			and ${sessions.status} <> 'draft'`,
+const ownedLiveSession = (ownerId: string, sessionId: string) =>
+	and(
+		eq(sessions.id, sessionId),
+		eq(sessions.ownerId, ownerId),
+		eq(collections.id, sessions.collectionId),
+		eq(collections.ownerId, ownerId),
+		eq(sessions.status, "live"),
 	);
-}
-
-/** The collection's session that has not ended, if the collection is the owner's. */
-function selectUnended(ownerId: string, collectionId: string): SQL {
-	return withTitle(
-		sql`select * from ${sessions} where ${sessions.collectionId} = ${collectionId} and ${sessions.status} <> 'ended'
-			and ${ownedCollection(ownerId, sessions.collectionId)}`,
-	);
-}
 
 const isCode = (error: unknown, code: string, constraint?: string) => {
 	const fields = driverError(error);
@@ -177,10 +168,6 @@ const isCode = (error: unknown, code: string, constraint?: string) => {
 
 export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions = {}): LiveSessionStore {
 	const drawJoinCode = options.newJoinCode ?? newJoinCode;
-
-	async function rows(statement: SQL): Promise<Row[]> {
-		return (await db.execute<Row>(statement)).rows;
-	}
 
 	/** `run`, with a malformed id as `onMalformed` and every unexpected failure safe to log (or a 503). */
 	async function attempt<T>(operation: string, run: () => Promise<T>, onMalformed: () => T): Promise<T> {
@@ -203,31 +190,45 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 		}
 	}
 
+	/** The owner's session `sessionId`, with its collection's title. A draft (never written by this store) is no session. */
 	async function get(ownerId: string, sessionId: string): Promise<Session | undefined> {
-		const [row] = await rows(selectOwned(ownerId, sessionId));
+		const [row] = await db
+			.select(sessionColumns)
+			.from(sessions)
+			.innerJoin(collections, eq(collections.id, sessions.collectionId))
+			.where(and(eq(sessions.id, sessionId), eq(sessions.ownerId, ownerId), ne(sessions.status, "draft")));
 		return row && toSession(row);
 	}
 
 	/**
-	 * One INSERT that decides everything at once: the collection must be the
-	 * owner's and have a question, and ON CONFLICT on the one-unended-session
-	 * index turns a second start into "nothing inserted" (Postgres waits for a
-	 * racing start to commit before deciding). Any other unique violation is
-	 * the join code, which is drawn again. Undefined when nothing was inserted.
+	 * One transaction that decides everything at once. It reads the owner's
+	 * collection, if it has a question, FOR KEY SHARE (as the insert's foreign
+	 * key would), so the collection cannot be deleted before the commit. ON
+	 * CONFLICT on the one-unended-session index then turns a second start into
+	 * "nothing inserted" (Postgres waits for a racing start to commit before
+	 * deciding). Any other unique violation is the join code, which is drawn
+	 * again. Undefined when nothing was inserted.
 	 */
 	async function insertLive(ownerId: string, collectionId: string): Promise<Session | undefined> {
 		for (let draw = 1; ; draw++) {
 			const joinCode = drawJoinCode();
 			try {
-				const [row] = await rows(
-					withTitle(sql`insert into ${sessions} (owner_id, collection_id, join_code, status, started_at)
-						select ${collections.ownerId}, ${collections.id}, ${joinCode}, 'live', now() from ${collections}
-						where ${collections.id} = ${collectionId} and ${collections.ownerId} = ${ownerId}
-							and exists (select 1 from ${questions} where ${questions.collectionId} = ${collections.id})
-						on conflict (collection_id) where status <> 'ended' do nothing
-						returning *`),
-				);
-				return row && toSession(row);
+				return await db.transaction(async (tx) => {
+					const [collection] = await tx
+						.select({ title: collections.title })
+						.from(collections)
+						.where(and(eq(collections.id, collectionId), eq(collections.ownerId, ownerId), hasQuestions(collections.id)))
+						.for("key share");
+					if (!collection) {
+						return undefined;
+					}
+					const [row] = await tx
+						.insert(sessions)
+						.values({ ownerId, collectionId, joinCode, status: "live", startedAt: databaseNow() })
+						.onConflictDoNothing({ target: sessions.collectionId, where: ne(sessions.status, "ended") })
+						.returning();
+					return row && toSession({ ...row, collectionTitle: collection.title });
+				});
 			} catch (error) {
 				if (isCode(error, UNIQUE_VIOLATION, SESSIONS_JOIN_CODE_INDEX)) {
 					if (draw < JOIN_CODE_ATTEMPTS) {
@@ -246,14 +247,18 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 
 	/** Why nothing was inserted: the live session to return, or the error to throw. */
 	async function whyNotInserted(ownerId: string, collectionId: string): Promise<Session | undefined> {
-		const [found] = await db.execute<{ owned: boolean; has_questions: boolean }>(
-			sql`select ${ownedCollection(ownerId, collectionId)} as owned,
-				exists (select 1 from ${questions} where ${questions.collectionId} = ${collectionId}) as has_questions`,
-		).then((result) => result.rows);
-		if (!found?.owned) {
+		const [found] = await db
+			.select({ hasQuestions: hasQuestions(collections.id).mapWith(Boolean) })
+			.from(collections)
+			.where(and(eq(collections.id, collectionId), eq(collections.ownerId, ownerId)));
+		if (!found) {
 			throw new CollectionNotFoundError();
 		}
-		const [live] = await rows(selectUnended(ownerId, collectionId));
+		const [live] = await db
+			.select(sessionColumns)
+			.from(sessions)
+			.innerJoin(collections, eq(collections.id, sessions.collectionId))
+			.where(and(eq(sessions.collectionId, collectionId), ne(sessions.status, "ended"), eq(collections.ownerId, ownerId)));
 		if (live?.status === "draft") {
 			// Only a row written outside this store; it holds the one-unended
 			// index, so going round again could never insert.
@@ -262,7 +267,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 		if (live) {
 			return toSession(live);
 		}
-		if (!found.has_questions) {
+		if (!found.hasQuestions) {
 			throw new CollectionHasNoQuestionsError();
 		}
 		// It ended between the insert and this read: go round again.
@@ -320,19 +325,21 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 					// questionId closes the open question.
 					const questionOfSession =
 						questionId === null
-							? sql`true`
-							: sql`exists (select 1 from ${questions} where ${questions.id} = ${questionId}
-								and ${questions.collectionId} = ${sessions.collectionId})`;
+							? undefined
+							: exists(
+									new QueryBuilder()
+										.select({ id: questions.id })
+										.from(questions)
+										.where(and(eq(questions.id, questionId), eq(questions.collectionId, sessions.collectionId))),
+								);
 					let row: Row | undefined;
 					try {
-						[row] = await rows(
-							withTitle(sql`update ${sessions}
-								set current_question_id = ${questionId}, updated_at = ${touchUpdatedAt(sessions)}
-								where ${sessions.id} = ${sessionId} and ${sessions.ownerId} = ${ownerId}
-									and ${ownedCollection(ownerId, sessions.collectionId)}
-									and ${sessions.status} = 'live' and ${questionOfSession}
-								returning *`),
-						);
+						[row] = await db
+							.update(sessions)
+							.set({ currentQuestionId: questionId, updatedAt: touchUpdatedAt(sessions) })
+							.from(collections)
+							.where(and(ownedLiveSession(ownerId, sessionId), questionOfSession))
+							.returning(sessionColumns);
 					} catch (error) {
 						// The question was deleted while the update waited on it.
 						if (isCode(error, FOREIGN_KEY_VIOLATION, SESSIONS_CURRENT_QUESTION_FK)) {
@@ -358,15 +365,12 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			return attempt(
 				"end",
 				async () => {
-					const [row] = await rows(
-						withTitle(sql`update ${sessions}
-							set status = 'ended', ended_at = now(), current_question_id = null,
-								updated_at = ${touchUpdatedAt(sessions)}
-							where ${sessions.id} = ${sessionId} and ${sessions.ownerId} = ${ownerId}
-								and ${ownedCollection(ownerId, sessions.collectionId)}
-								and ${sessions.status} = 'live'
-							returning *`),
-					);
+					const [row] = await db
+						.update(sessions)
+						.set({ status: "ended", endedAt: databaseNow(), currentQuestionId: null, updatedAt: touchUpdatedAt(sessions) })
+						.from(collections)
+						.where(ownedLiveSession(ownerId, sessionId))
+						.returning(sessionColumns);
 					// Ending an ended session changes nothing and answers it as it is.
 					return row ? toSession(row) : whyNotUpdated(ownerId, sessionId);
 				},

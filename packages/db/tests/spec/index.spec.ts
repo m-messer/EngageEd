@@ -18,9 +18,10 @@ describe("@engageed/db", () => {
 		});
 	}
 
-	it("exports the updated_at helpers", () => {
+	it("exports the timestamp helpers", () => {
 		expect(db.touchUpdatedAt).toBeTypeOf("function");
 		expect(db.onUpdateUpdatedAt).toBeTypeOf("function");
+		expect(db.databaseNow).toBeTypeOf("function");
 	});
 });
 

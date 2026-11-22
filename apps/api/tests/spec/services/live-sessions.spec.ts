@@ -179,17 +179,17 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 		it("starts a new session when the live one it collided with ends before it can be read", async () => {
 			const { id } = await collection(ada);
 			const { session: first } = await createLiveSessionStore(postgres.db).start(ada, id);
-			// The start's first statement is its insert, which collides with the
+			// The start's first transaction is its insert, which collides with the
 			// live session; that session ends straight after, before the start reads it.
-			let statements = 0;
+			let inserts = 0;
 			const db = new Proxy(postgres.db, {
 				get(target, property, receiver) {
-					if (property !== "execute") {
+					if (property !== "transaction") {
 						return Reflect.get(target, property, receiver);
 					}
-					return async (statement: Parameters<typeof target.execute>[0]) => {
-						const result = await target.execute(statement);
-						if (++statements === 1) {
+					return async (...args: Parameters<typeof target.transaction>) => {
+						const result = await target.transaction(...args);
+						if (++inserts === 1) {
 							await query("update sessions set status = 'ended', ended_at = now() where id = $1", [first.id]);
 						}
 						return result;
@@ -202,7 +202,8 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			expect(created).toBe(true);
 			expect(session.id).not.toBe(first.id);
 			expect(session.status).toBe("live");
-			expect(statements).toBeGreaterThan(3);
+			// The collision, then the insert that went round again.
+			expect(inserts).toBe(2);
 		});
 
 		it("throws CollectionNotFoundError when the collection is deleted while the start waits on it", async () => {

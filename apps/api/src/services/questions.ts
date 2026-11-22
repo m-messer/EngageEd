@@ -1,5 +1,5 @@
-import { and, asc, eq, getTableName, gt, sql, type SQL } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { and, asc, count, eq, exists, getTableColumns, gt, sql } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { MAX_QUESTIONS_PER_COLLECTION, questionSchema, type Question, type QuestionInput } from "@engageed/shared";
 import {
@@ -152,16 +152,10 @@ const STORE = "questions";
 type Db = NodePgDatabase<typeof schema>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-/**
- * `"table"."column"`, always. In the select list or RETURNING of a
- * single-table query Drizzle renders `${column}` bare (`"id"`), which inside
- * a correlated subquery binds to the subquery's own table instead.
- */
-function qualified(column: AnyPgColumn): SQL {
-	return sql`${sql.identifier(getTableName(column.table))}.${sql.identifier(column.name)}`;
-}
-
-const hasResponses = sql<boolean>`exists (select 1 from ${responses} where ${qualified(responses.questionId)} = ${qualified(questions.id)})`;
+/** Whether anyone has answered the question, as a column of a select from `questions`. */
+const hasResponses = exists(
+	new QueryBuilder().select({ id: responses.id }).from(responses).where(eq(responses.questionId, questions.id)),
+).mapWith(Boolean);
 
 const columns = {
 	id: questions.id,
@@ -298,20 +292,24 @@ export function createQuestionStore(db: Db): QuestionStore {
 						}
 						// Positions are contiguous from 0, so the count is the next one. The
 						// lock above means no other write to this collection runs meanwhile.
-						const [{ count }] = await tx
-							.select({ count: sql<number>`count(*)::int` })
+						const [{ position }] = await tx
+							.select({ position: count() })
 							.from(questions)
 							.where(eq(questions.collectionId, collectionId));
-						if (count >= MAX_QUESTIONS_PER_COLLECTION) {
+						if (position >= MAX_QUESTIONS_PER_COLLECTION) {
 							throw new QuestionLimitError();
 						}
-						const content = toStoredContent(input, undefined);
-						const inserted = await tx.execute<{ id: string }>(sql`
-							insert into ${questions} (collection_id, type, position, prompt, content)
-							select ${collectionId}::uuid, ${input.type}::text, ${count}::int, ${input.prompt}::text, ${JSON.stringify(content)}::jsonb
-							where ${ownedCollection(ownerId, collectionId)}
-							returning id`);
-						const [{ id }] = inserted.rows;
+						// The owner's collection is locked above, so it is still theirs here.
+						const [{ id }] = await tx
+							.insert(questions)
+							.values({
+								collectionId,
+								type: input.type,
+								position,
+								prompt: input.prompt,
+								content: toStoredContent(input, undefined),
+							})
+							.returning({ id: questions.id });
 						const row = await selectOne(tx, ownerId, collectionId, id);
 						// Parsed inside the transaction: content that would not read back is never committed.
 						return toQuestion(row);
@@ -359,15 +357,20 @@ export function createQuestionStore(db: Db): QuestionStore {
 						}
 						// A separate statement after the lock, so under READ COMMITTED it
 						// sees anything committed while we waited for the lock.
-						const state = await tx.execute<{ has_responses: boolean; is_open: boolean }>(sql`
-							select
-								exists (select 1 from ${responses} where ${responses.questionId} = ${questionId}) as has_responses,
-								exists (select 1 from ${sessions} where ${sessions.currentQuestionId} = ${questionId}) as is_open`);
-						const [{ has_responses: answered, is_open: open }] = state.rows;
-						if (answered) {
+						const answered = await tx
+							.select({ id: responses.id })
+							.from(responses)
+							.where(eq(responses.questionId, questionId))
+							.limit(1);
+						if (answered.length > 0) {
 							throw new QuestionHasResponsesError();
 						}
-						if (open) {
+						const open = await tx
+							.select({ id: sessions.id })
+							.from(sessions)
+							.where(eq(sessions.currentQuestionId, questionId))
+							.limit(1);
+						if (open.length > 0) {
 							throw new QuestionOpenInSessionError();
 						}
 						const [updated] = await tx
@@ -378,8 +381,9 @@ export function createQuestionStore(db: Db): QuestionStore {
 								updatedAt: touchUpdatedAt(questions),
 							})
 							.where(questionIn(ownerId, collectionId, questionId))
-							.returning({ ...columns, hasResponses: sql<boolean>`false` });
-						return toQuestion(updated);
+							.returning(getTableColumns(questions));
+						// Checked above, under the lock: nobody has answered it.
+						return toQuestion({ ...updated, hasResponses: false });
 					}),
 				() => undefined,
 			);
@@ -423,9 +427,12 @@ export function createQuestionStore(db: Db): QuestionStore {
 						if (!(await lockOwnedCollection(tx, ownerId, collectionId))) {
 							throw new CollectionNotFoundError();
 						}
-						const current = await tx.select({ id: questions.id }).from(questions).where(questionsOf(ownerId, collectionId));
+						const current = await tx
+							.select({ id: questions.id, position: questions.position })
+							.from(questions)
+							.where(questionsOf(ownerId, collectionId));
 						const wanted = questionIds.map((id) => id.toLowerCase());
-						const known = new Set(current.map(({ id }) => id));
+						const known = new Map(current.map(({ id, position }) => [id, position]));
 						if (
 							wanted.length !== known.size ||
 							new Set(wanted).size !== wanted.length ||
@@ -433,19 +440,15 @@ export function createQuestionStore(db: Db): QuestionStore {
 						) {
 							throw new QuestionsChangedError();
 						}
-						if (wanted.length > 0) {
-							const ids = sql.join(
-								wanted.map((id) => sql`${id}`),
-								sql`, `,
-							);
-							// Only rows whose place changes are written, so only they get a new updated_at.
-							await tx.execute(sql`
-								update ${questions}
-								set position = o.ord - 1, updated_at = ${touchUpdatedAt(questions)}
-								from unnest(array[${ids}]::uuid[]) with ordinality as o(id, ord)
-								where ${questions.id} = o.id
-									and ${questionsOf(ownerId, collectionId)}
-									and ${questions.position} <> o.ord - 1`);
+						// Only rows whose place changes are written, so only they get a new
+						// updated_at. The collection is locked, so no other write interleaves.
+						for (const [position, id] of wanted.entries()) {
+							if (known.get(id) !== position) {
+								await tx
+									.update(questions)
+									.set({ position, updatedAt: touchUpdatedAt(questions) })
+									.where(and(eq(questions.id, id), questionsOf(ownerId, collectionId)));
+							}
 						}
 						return (await selectAll(tx, ownerId, collectionId)).map(toQuestion);
 					}),

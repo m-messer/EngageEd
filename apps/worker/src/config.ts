@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { parseEnv } from "node:util";
 import { z } from "zod";
 import { DEFAULT_RESULTS_RETENTION } from "./worker";
 
@@ -31,7 +34,28 @@ export type Config = {
 	resultsKeepFailedSeconds: number;
 };
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+/** The repository root's .env, for running the app outside the compose stack. */
+export const ENV_FILE = resolve(__dirname, "../../../.env");
+
+/**
+ * The environment with the variables of a dotenv file added beneath it: a
+ * variable already set keeps its value. Without the file, the environment as
+ * it is; a container has none, so it reads only what it was given.
+ */
+export function withEnvFile(env: NodeJS.ProcessEnv, path: string): NodeJS.ProcessEnv {
+	let text: string;
+	try {
+		text = readFileSync(path, "utf8");
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+			return env;
+		}
+		throw error;
+	}
+	return { ...parseEnv(text), ...env };
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV_FILE)): Config {
 	const parsed = envSchema.safeParse(env);
 	if (!parsed.success) {
 		// Name the variables only: their values may hold credentials.

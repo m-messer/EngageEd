@@ -1,7 +1,7 @@
-import { sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { type ParticipantSessionResponse, sessionStatusSchema } from "@engageed/shared";
-import { collections, participants, schema, sessions, sessionStatus } from "@engageed/db";
+import { collections, participants, schema, sessions } from "@engageed/db";
 import type { ParticipantClaims } from "./participant-tokens";
 import { queryFailure } from "./pg-errors";
 
@@ -14,8 +14,9 @@ export type ParticipantStore = {
 	 * Joins the live session with `joinCode` (already upper case) as
 	 * `displayName`. When `rejoin` names a participant of that same session,
 	 * renames them (`created: false`); otherwise adds a participant. Undefined
-	 * when no live session has the code. One statement each, which locks the
-	 * session row, so a join racing the session's end never lands in it.
+	 * when no live session has the code. Each is one transaction that locks
+	 * the session row first, so a join racing the session's end never lands
+	 * in it.
 	 */
 	join(
 		joinCode: string,
@@ -29,84 +30,97 @@ export type ParticipantStore = {
 const STORE = "participants";
 
 type Db = NodePgDatabase<typeof schema>;
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-type Row = {
-	participant_id: string;
-	display_name: string;
-	session_id: string;
-	join_code: string;
-	status: (typeof sessionStatus.enumValues)[number];
-	current_question_id: string | null;
-	updated_at: Date | string;
-	collection_title: string;
+/** The session as a participant sees it, with its collection's title. */
+const sessionColumns = {
+	sessionId: sessions.id,
+	joinCode: sessions.joinCode,
+	status: sessions.status,
+	currentQuestionId: sessions.currentQuestionId,
+	updatedAt: sessions.updatedAt,
+	collectionTitle: collections.title,
 };
 
-function toResponse(row: Row): ParticipantSessionResponse {
+type SessionRow = Pick<typeof sessions.$inferSelect, "joinCode" | "status" | "currentQuestionId" | "updatedAt"> & {
+	sessionId: string;
+	collectionTitle: string;
+};
+type ParticipantRow = { id: string; displayName: string };
+
+function toResponse(participant: ParticipantRow, session: SessionRow): ParticipantSessionResponse {
 	// The database's enum also has `draft`, which students never see.
-	const status = sessionStatusSchema.safeParse(row.status);
+	const status = sessionStatusSchema.safeParse(session.status);
 	if (!status.success) {
-		throw new Error(`${STORE}: session has status ${row.status}`);
+		throw new Error(`${STORE}: session has status ${session.status}`);
 	}
 	return {
-		participant: { id: row.participant_id, displayName: row.display_name },
-		session: {
-			sessionId: row.session_id,
-			status: status.data,
-			currentQuestionId: row.current_question_id,
-			updatedAt: new Date(row.updated_at).toISOString(),
-			joinCode: row.join_code,
-			collectionTitle: row.collection_title,
-		},
+		participant: { id: participant.id, displayName: participant.displayName },
+		session: { ...session, status: status.data, updatedAt: session.updatedAt.toISOString() },
 	};
 }
 
 /**
  * The live session with `joinCode` (and `sessionId`, when given) and its
- * collection's title, its row locked FOR SHARE: a concurrent end makes this
- * wait for its commit, and Postgres then re-checks `status = 'live'` against
- * the ended row. Every interpolated value is a bound parameter.
+ * collection's title, its row locked FOR SHARE until the transaction commits:
+ * a concurrent end waits for that, and if it committed first, Postgres
+ * re-checks `status = 'live'` against the ended row and this finds nothing.
  */
-function liveSession(joinCode: string, sessionId?: string): SQL {
-	const ofSession = sessionId === undefined ? sql`` : sql`and s.id = ${sessionId}`;
-	return sql`select s.id, s.join_code, s.status, s.current_question_id, s.updated_at, c.title as collection_title
-		from ${sessions} s join ${collections} c on c.id = s.collection_id
-		where s.join_code = ${joinCode} and s.status = 'live' ${ofSession}
-		for share of s`;
+async function liveSession(tx: Tx, joinCode: string, sessionId?: string): Promise<SessionRow | undefined> {
+	const [session] = await tx
+		.select(sessionColumns)
+		.from(sessions)
+		.innerJoin(collections, eq(collections.id, sessions.collectionId))
+		.where(
+			and(
+				eq(sessions.joinCode, joinCode),
+				eq(sessions.status, "live"),
+				sessionId === undefined ? undefined : eq(sessions.id, sessionId),
+			),
+		)
+		.for("share", { of: sessions });
+	return session;
 }
 
-/** Selects `changed` (participant rows) with the session in `live`. */
-const withSession = (changed: SQL) => sql`select changed.id as participant_id, changed.display_name,
-		live.id as session_id, live.join_code, live.status, live.current_question_id, live.updated_at, live.collection_title
-	from (${changed}) changed cross join live`;
-
 export function createParticipantStore(db: Db): ParticipantStore {
-	async function first(operation: string, statement: SQL): Promise<ParticipantSessionResponse | undefined> {
-		let rows: Row[];
+	async function attempt<T>(operation: string, run: () => Promise<T>): Promise<T> {
 		try {
-			rows = (await db.execute<Row>(statement)).rows;
+			return await run();
 		} catch (error) {
 			throw queryFailure(STORE, operation, error);
 		}
-		return rows[0] && toResponse(rows[0]);
 	}
 
 	function rename(joinCode: string, displayName: string, { participantId, sessionId }: ParticipantClaims) {
-		return first(
-			"rename",
-			sql`with live as (${liveSession(joinCode, sessionId)}),
-				renamed as (update ${participants} p set display_name = ${displayName} from live
-					where p.id = ${participantId} and p.session_id = live.id returning p.id, p.display_name)
-				${withSession(sql`select * from renamed`)}`,
+		return attempt("rename", () =>
+			db.transaction(async (tx) => {
+				const session = await liveSession(tx, joinCode, sessionId);
+				if (!session) {
+					return undefined;
+				}
+				const [renamed] = await tx
+					.update(participants)
+					.set({ displayName })
+					.where(and(eq(participants.id, participantId), eq(participants.sessionId, session.sessionId)))
+					.returning({ id: participants.id, displayName: participants.displayName });
+				return renamed && toResponse(renamed, session);
+			}),
 		);
 	}
 
 	function add(joinCode: string, displayName: string) {
-		return first(
-			"join",
-			sql`with live as (${liveSession(joinCode)}),
-				added as (insert into ${participants} (session_id, display_name) select id, ${displayName} from live
-					returning id, display_name)
-				${withSession(sql`select * from added`)}`,
+		return attempt("join", () =>
+			db.transaction(async (tx) => {
+				const session = await liveSession(tx, joinCode);
+				if (!session) {
+					return undefined;
+				}
+				const [added] = await tx
+					.insert(participants)
+					.values({ sessionId: session.sessionId, displayName })
+					.returning({ id: participants.id, displayName: participants.displayName });
+				return toResponse(added, session);
+			}),
 		);
 	}
 
@@ -123,14 +137,21 @@ export function createParticipantStore(db: Db): ParticipantStore {
 		},
 
 		current({ participantId, sessionId }) {
-			return first(
-				"lookup",
-				sql`select p.id as participant_id, p.display_name, s.id as session_id, s.join_code, s.status,
-						s.current_question_id, s.updated_at, c.title as collection_title
-					from ${participants} p join ${sessions} s on s.id = p.session_id
-						join ${collections} c on c.id = s.collection_id
-					where p.id = ${participantId} and p.session_id = ${sessionId} and s.status in ('live', 'ended')`,
-			);
+			return attempt("lookup", async () => {
+				const [row] = await db
+					.select({ participant: { id: participants.id, displayName: participants.displayName }, session: sessionColumns })
+					.from(participants)
+					.innerJoin(sessions, eq(sessions.id, participants.sessionId))
+					.innerJoin(collections, eq(collections.id, sessions.collectionId))
+					.where(
+						and(
+							eq(participants.id, participantId),
+							eq(participants.sessionId, sessionId),
+							inArray(sessions.status, ["live", "ended"]),
+						),
+					);
+				return row && toResponse(row.participant, row.session);
+			});
 		},
 	};
 }
