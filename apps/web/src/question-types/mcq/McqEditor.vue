@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * The options of a multiple-choice question: one row per option with its
- * text, whether it is correct and a remove button, then "Add option".
+ * text, a live preview of that text as students will see it, whether it is
+ * correct and a remove button, then "Add option".
  * Rendered inside the editor shell's form, so its fields' rules (the shared
  * `mcqOptionTextSchema`) take part in the shell's validation.
  *
@@ -9,6 +10,7 @@
  * to the option that took its place, or the new last one, and says which
  * option was removed in a status region.
  */
+import RichTextPreview from "@/components/RichTextPreview.vue";
 import {zodRule} from "@/validators/zodRule";
 import {normalisedLength} from "@/validators/QuestionValidator";
 import {MCQ_MAX_OPTIONS, MCQ_MIN_OPTIONS, MCQ_OPTION_MAX_LENGTH, mcqOptionTextSchema} from "@engageed/shared";
@@ -115,6 +117,7 @@ function removeOption(index: number) {
             auto-grow
             required
           ></v-textarea>
+          <RichTextPreview :source="option.text" :label="`Preview of option ${index + 1}`" inline></RichTextPreview>
           <div class="d-flex flex-wrap align-center ga-2">
             <v-checkbox
               :id="correctId(option)"
