@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import type { Redis } from "ioredis";
-import { questions, responses, schema, sessions } from "@engageed/db";
+import { questionVersions, responses, schema, sessionQuestions } from "@engageed/db";
 import {
 	type Answer,
 	answerSchema,
@@ -27,7 +27,7 @@ import {
 export type StoredQuestion = { type: string; content: unknown };
 
 export type ResultsDatabase = {
-	/** The question, if it is one of the session's collection's questions; else null. */
+	/** The version of the question the session pins (ADR-010); null when it pins none. */
 	question(sessionId: string, questionId: string): Promise<StoredQuestion | null>;
 	/** Every stored `answer` to the question in that session, unparsed. */
 	answers(sessionId: string, questionId: string): Promise<unknown[]>;
@@ -130,11 +130,12 @@ export function createResultsDatabase(pool: Pool): ResultsDatabase {
 	const db = drizzle(pool, { schema });
 	return {
 		async question(sessionId, questionId) {
+			// The pin ties the version to a question of the session's own collection.
 			const rows = await db
-				.select({ type: questions.type, content: questions.content })
-				.from(sessions)
-				.innerJoin(questions, eq(questions.collectionId, sessions.collectionId))
-				.where(and(eq(sessions.id, sessionId), eq(questions.id, questionId)));
+				.select({ type: questionVersions.type, content: questionVersions.content })
+				.from(sessionQuestions)
+				.innerJoin(questionVersions, eq(questionVersions.id, sessionQuestions.questionVersionId))
+				.where(and(eq(sessionQuestions.sessionId, sessionId), eq(sessionQuestions.questionId, questionId)));
 			return rows[0] ?? null;
 		},
 		async answers(sessionId, questionId) {
