@@ -101,7 +101,8 @@ describe("highlightCode", () => {
 // Criterion 2: highlighted code meets AA contrast in the light and dark themes.
 // Shiki's dual-theme output gives each token a light colour (as color or
 // --shiki-light) and a dark one (--shiki-dark), and the block a background for
-// each. The rendered page is checked again by the e2e theme spec.
+// each. The rendered page is checked again by the dark-theme test in
+// e2e/specs/rich-text.spec.ts.
 describe("the highlighting themes' contrast", () => {
 	/** Reads a CSS custom property or property from an inline style string. */
 	function styleValue(style: string, property: string): string | undefined {

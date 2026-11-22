@@ -64,6 +64,13 @@ async function labelFormula(math: Element, render: number) {
     return;
   }
   math.setAttribute("aria-label", speech);
+  // A display formula's scroll box has a name of its own, which would stand
+  // in for the formula wherever the prompt names something, such as the
+  // answer group; so the box's name carries the speech too.
+  const box = math.closest(".katex-display")?.closest(".rich-text-scroll");
+  if (box) {
+    box.setAttribute("aria-label", `Equation: ${speech}`);
+  }
 }
 
 function labelFormulas(render: number) {

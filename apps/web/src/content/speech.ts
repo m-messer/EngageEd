@@ -52,7 +52,15 @@ function loadEngine(): Promise<SpeechRuleEngine> {
 		}
 		return speechRuleEngine;
 	})();
-	return engine;
+	const loading = engine;
+	// A failed load is forgotten, so a later formula tries again. A rule file
+	// that failed stays failed: the engine never asks for it twice.
+	loading.catch(() => {
+		if (engine === loading) {
+			engine = undefined;
+		}
+	});
+	return loading;
 }
 
 /**
