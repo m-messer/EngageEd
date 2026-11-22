@@ -107,5 +107,7 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
  */
 export function renderMarkdown(source: string, options: { inline?: boolean } = {}): string {
 	const html = options.inline ? inlineMarkdown.renderInline(source) : blockMarkdown.render(source);
-	return DOMPurify.sanitize(html, { ADD_ATTR: ["target"] });
+	// DOMPurify drops KaTeX's <semantics> and <annotation> but would keep the
+	// annotation's TeX source as stray text in the <math>; its content goes too.
+	return DOMPurify.sanitize(html, { ADD_ATTR: ["target"], ADD_FORBID_CONTENTS: ["annotation"] });
 }
