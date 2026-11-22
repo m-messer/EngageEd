@@ -12,6 +12,7 @@ Question text is Markdown. Inline `$…$` and display maths render with KaTeX, a
 
 - A prompt is full Markdown: paragraphs, lists, emphasis, links, inline and display maths, and fenced code.
 - An MCQ option is inline Markdown only (emphasis, inline code, inline maths), because it is the label of a radio or checkbox and must stay one line of content on a 360px phone. Display maths in an option renders inline.
+- A single line break stays a line break (markdown-it's `breaks: true`), as in the plain prompts written before F9; a blank line starts a new paragraph. A Markdown heading renders as bold text, because a prompt sits under the page's own headings.
 - Raw HTML in the text is not HTML: markdown-it runs with `html: false`, so a typed tag shows as text. The rendered HTML then goes through DOMPurify all the same, as a second line of defence.
 - Links keep only `http:`, `https:` and `mailto:` targets and open in a new tab with `rel="noopener noreferrer"`. Images are not rendered; their alt text shows instead.
 

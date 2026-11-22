@@ -51,7 +51,7 @@ function renderMaths(expression: string, displayMode: boolean): string {
  * display maths renders inline.
  */
 function createMarkdown(inline: boolean) {
-	const markdown = new MarkdownIt({ html: false, linkify: false, typographer: false });
+	const markdown = new MarkdownIt({ html: false, breaks: true, linkify: false, typographer: false });
 	markdown.use(markdownItKatex);
 	markdown.disable("image");
 	markdown.validateLink = (url) => allowedLink.test(url.trim());
