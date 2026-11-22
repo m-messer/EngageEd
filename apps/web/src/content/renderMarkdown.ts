@@ -66,6 +66,9 @@ function createMarkdown(inline: boolean) {
 			return scrollBox("span", "Equation", renderMaths(tokens[index].content, true));
 		};
 	}
+	// A prompt sits under the page's own headings, so a heading in it stays bold text.
+	rules.heading_open = () => "<p><strong>";
+	rules.heading_close = () => "</strong></p>\n";
 	const renderFence = rules.fence;
 	rules.fence = (tokens, index, options, environment, renderer) => {
 		const code = renderFence?.(tokens, index, options, environment, renderer) ?? "";
