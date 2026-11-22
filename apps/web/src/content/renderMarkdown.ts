@@ -35,12 +35,17 @@ function scrollBox(tag: "div" | "span", label: string, content: string): string 
 	return `<${tag} class="rich-text-scroll" role="group" tabindex="0" aria-label="${label}">${content}</${tag}>`;
 }
 
+/** Starts invalid TeX with words a screen reader speaks, so the error is not shown by colour alone. */
+const invalidMathsPrefix = "<span class=\"d-sr-only\">Invalid maths: </span>";
+
 function renderMaths(expression: string, displayMode: boolean): string {
 	try {
-		return katex.renderToString(expression, { ...katexOptions, displayMode });
+		const html = katex.renderToString(expression, { ...katexOptions, displayMode });
+		// KaTeX renders bad TeX as one span of its source with the error class.
+		return html.replace(/^(<span class="katex-error"[^>]*>)/, `$1${invalidMathsPrefix}`);
 	} catch {
 		// With throwOnError off KaTeX reports bad TeX itself; this catches anything else it throws.
-		return `<span class="katex-error">${escapeHtml(expression)}</span>`;
+		return `<span class="katex-error">${invalidMathsPrefix}${escapeHtml(expression)}</span>`;
 	}
 }
 
