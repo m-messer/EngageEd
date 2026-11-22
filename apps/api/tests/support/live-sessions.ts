@@ -399,7 +399,9 @@ export async function watcher(url: string, options: ConnectOptions = {}): Promis
 			return new Promise((resolve, reject) => {
 				const timer = setTimeout(() => {
 					const index = waiting.indexOf(done);
-					if (index !== -1) waiting.splice(index, 1);
+					if (index !== -1) {
+						waiting.splice(index, 1);
+					}
 					reject(new Error(`no session:state within ${ms}ms`));
 				}, ms);
 				const done = (state: SessionState) => {

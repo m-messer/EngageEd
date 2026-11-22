@@ -289,7 +289,9 @@ describe.skipIf(!reachable)("questions acceptance against live Postgres and Valk
 		const bob = await signIn(two, oidc, "Bob");
 		const c = await collection(one1, ada);
 		const qs = [];
-		for (const p of ["A", "B", "C", "D"]) qs.push(await made(one1, ada, c.id, mcq(p, opts(2))));
+		for (const p of ["A", "B", "C", "D"]) {
+			qs.push(await made(one1, ada, c.id, mcq(p, opts(2))));
+		}
 		const [a, b, cc, d] = qs.map((q) => q.id);
 
 		const res = await reorder(two, c.id, [d.toUpperCase(), b, a.toUpperCase(), cc], ada.cookie);
@@ -318,7 +320,9 @@ describe.skipIf(!reachable)("questions acceptance against live Postgres and Valk
 			const refused = await reorder(one1, c.id, ids, ada.cookie);
 			expect([400, 409], refused.text).toContain(refused.status);
 			expectJsonError(refused, refused.status);
-			if (refused.status === 409) expect(refused.body.error).toBe(QUESTIONS_CHANGED);
+			if (refused.status === 409) {
+				expect(refused.body.error).toBe(QUESTIONS_CHANGED);
+			}
 		}
 		expect(await questionRows(c.id)).toEqual(before);
 		expect((await listed(two, bob, bobs.collectionId)).map((q) => q.position)).toEqual([0]);
@@ -362,7 +366,9 @@ describe.skipIf(!reachable)("questions acceptance against live Postgres and Valk
 			Array.from({ length: 5 }, (_, i) => create(i % 2 ? one1 : two, c.id, mcq(`Last ${i}`, opts(2)), ada.cookie)),
 		);
 		expect(racing.filter((r) => r.status === 201)).toHaveLength(3);
-		for (const r of racing.filter((x) => x.status !== 201)) expectJsonError(r, 409, QUESTION_LIMIT_REACHED);
+		for (const r of racing.filter((x) => x.status !== 201)) {
+			expectJsonError(r, 409, QUESTION_LIMIT_REACHED);
+		}
 		expect(await positions(c.id)).toEqual([...Array(200).keys()]);
 
 		expectJsonError(await create(two, c.id, mcq("201st", opts(2)), ada.cookie), 409, QUESTION_LIMIT_REACHED);

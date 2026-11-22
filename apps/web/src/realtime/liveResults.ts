@@ -29,8 +29,12 @@ export function useLiveResults(sessionId: () => string | null) {
 
 	/** Takes results from a push or a reply if they are for the question shown and newer than those held. */
 	function take(incoming: QuestionResults) {
-		if (incoming.questionId !== questionId.value) return;
-		if (results.value && incoming.version <= results.value.version) return;
+		if (incoming.questionId !== questionId.value) {
+			return;
+		}
+		if (results.value && incoming.version <= results.value.version) {
+			return;
+		}
 		results.value = incoming;
 		error.value = "";
 	}
@@ -39,17 +43,27 @@ export function useLiveResults(sessionId: () => string | null) {
 	async function refetch() {
 		const session = sessionId();
 		const question = questionId.value;
-		if (!session || !question) return;
+		if (!session || !question) {
+			return;
+		}
 		const thisFetch = ++latestFetch;
 		loading.value = true;
 		try {
 			const fetched = await getQuestionResults(session, question);
-			if (sessionId() === session) take(fetched);
-			if (thisFetch === latestFetch) error.value = "";
+			if (sessionId() === session) {
+				take(fetched);
+			}
+			if (thisFetch === latestFetch) {
+				error.value = "";
+			}
 		} catch (failure) {
-			if (thisFetch === latestFetch) error.value = errorMessage(failure);
+			if (thisFetch === latestFetch) {
+				error.value = errorMessage(failure);
+			}
 		} finally {
-			if (thisFetch === latestFetch) loading.value = false;
+			if (thisFetch === latestFetch) {
+				loading.value = false;
+			}
 		}
 	}
 

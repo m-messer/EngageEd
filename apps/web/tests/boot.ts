@@ -45,7 +45,9 @@ export function stubVisualViewport() {
 export function serveGets(axios: MockedAxios, server: FakeServer) {
 	axios.get.mockImplementation(async (url: string) => {
 		if (url === "/api/auth/me") {
-			if (!server.signedIn) throw httpError(401, { error: "You are not signed in." }, url);
+			if (!server.signedIn) {
+				throw httpError(401, { error: "You are not signed in." }, url);
+			}
 			return { status: 200, data: { user: instructor } };
 		}
 		if (url === "/api/collections") {
@@ -54,12 +56,16 @@ export function serveGets(axios: MockedAxios, server: FakeServer) {
 		const questions = /^\/api\/collections\/([^/]+)\/questions$/.exec(url);
 		if (questions) {
 			const owner = server.collections.find((c) => (c as { id: string }).id === decodeURIComponent(questions[1]));
-			if (!owner) throw httpError(404, { error: "Collection not found." }, url);
+			if (!owner) {
+				throw httpError(404, { error: "Collection not found." }, url);
+			}
 			return { status: 200, data: { questions: server.questions ?? [] } };
 		}
 		const match = /^\/api\/collections\/(.+)$/.exec(url);
 		const found = match && server.collections.find((c) => (c as { id: string }).id === decodeURIComponent(match[1]));
-		if (found) return { status: 200, data: { collection: found } };
+		if (found) {
+			return { status: 200, data: { collection: found } };
+		}
 		throw httpError(404, { error: "Collection not found." }, url);
 	});
 }

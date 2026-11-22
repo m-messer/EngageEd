@@ -30,13 +30,17 @@ afterEach(() => {
 
 function h1(): HTMLElement {
 	const el = document.querySelector<HTMLElement>("h1");
-	if (!el) throw new Error("no h1");
+	if (!el) {
+		throw new Error("no h1");
+	}
 	return el;
 }
 
 function linkTo(href: string): HTMLAnchorElement {
 	const link = document.querySelector<HTMLAnchorElement>(`a[href="${href}"]`);
-	if (!link) throw new Error(`no link to ${href}`);
+	if (!link) {
+		throw new Error(`no link to ${href}`);
+	}
 	return link;
 }
 

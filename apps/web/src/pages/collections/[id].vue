@@ -39,11 +39,15 @@ async function load() {
   collection.value = null;
   try {
     const loaded = await getCollection(id);
-    if (thisLoad !== latestLoad) return;
+    if (thisLoad !== latestLoad) {
+      return;
+    }
     collection.value = loaded;
     setPageTitle(loaded.title);
   } catch (error) {
-    if (thisLoad !== latestLoad) return;
+    if (thisLoad !== latestLoad) {
+      return;
+    }
     if (errorStatus(error) === 404) {
       notFound.value = true;
       setPageTitle("Collection not found");
@@ -76,7 +80,9 @@ const canStart = computed(() => (questionCount.value ?? 0) > 0 && !starting.valu
 /** Goes to the new session, or to the collection's live one when it already has one. */
 async function start() {
   const current = collection.value;
-  if (!current || !canStart.value) return;
+  if (!current || !canStart.value) {
+    return;
+  }
   starting.value = true;
   startError.value = "";
   try {
@@ -94,9 +100,15 @@ async function start() {
  * it straight away and stays on it when the content arrives.
  */
 const heading = computed(() => {
-  if (collection.value) return collection.value.title;
-  if (notFound.value) return NOT_FOUND_MESSAGE;
-  if (loading.value) return "Loading the collection…";
+  if (collection.value) {
+    return collection.value.title;
+  }
+  if (notFound.value) {
+    return NOT_FOUND_MESSAGE;
+  }
+  if (loading.value) {
+    return "Loading the collection…";
+  }
   return "Collection";
 });
 </script>

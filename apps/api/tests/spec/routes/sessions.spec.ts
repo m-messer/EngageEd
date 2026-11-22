@@ -64,7 +64,9 @@ function results({ versionFails = false } = {}) {
 		notify: async () => undefined,
 		version: async () => {
 			reads.push("version");
-			if (versionFails) throw new DependencyUnavailableError("valkey");
+			if (versionFails) {
+				throw new DependencyUnavailableError("valkey");
+			}
 			return 7;
 		},
 	};
@@ -76,11 +78,15 @@ const store: LiveSessionStore = {
 	start: async () => ({ session, created: true }),
 	get: async (_ownerId, sessionId) => (sessionId === session.id ? session : undefined),
 	setCurrentQuestion: async (_ownerId, sessionId) => {
-		if (sessionId !== session.id) throw new SessionNotFoundError();
+		if (sessionId !== session.id) {
+			throw new SessionNotFoundError();
+		}
 		return session;
 	},
 	end: async (_ownerId, sessionId) => {
-		if (sessionId !== session.id) throw new SessionNotFoundError();
+		if (sessionId !== session.id) {
+			throw new SessionNotFoundError();
+		}
 		return session;
 	},
 	state: async () => undefined,

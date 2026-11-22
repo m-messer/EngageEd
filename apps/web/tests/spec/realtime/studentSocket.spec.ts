@@ -21,7 +21,9 @@ const fake = vi.hoisted(() => {
 			return this;
 		}
 		fire(event: string, ...args: unknown[]) {
-			for (const handler of this.handlers.get(event) ?? []) handler(...args);
+			for (const handler of this.handlers.get(event) ?? []) {
+				handler(...args);
+			}
 		}
 		connect() {
 			return this;
@@ -75,7 +77,9 @@ function participantIn(sessionId: string) {
 }
 
 async function flush() {
-	for (let i = 0; i < 3; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+	for (let i = 0; i < 3; i++) {
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	}
 }
 
 function handlers() {

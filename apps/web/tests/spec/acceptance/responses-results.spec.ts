@@ -64,9 +64,13 @@ const realtime = vi.hoisted(() => {
 			return this.on(event, wrapped);
 		}
 		off(event?: string, handler?: Handler) {
-			if (event === undefined) this.handlers.clear();
-			else if (handler === undefined) this.handlers.delete(event);
-			else this.handlers.set(event, (this.handlers.get(event) ?? []).filter((h) => h !== handler));
+			if (event === undefined) {
+				this.handlers.clear();
+			} else if (handler === undefined) {
+				this.handlers.delete(event);
+			} else {
+				this.handlers.set(event, (this.handlers.get(event) ?? []).filter((h) => h !== handler));
+			}
 			return this;
 		}
 		removeListener(event: string, handler: Handler) {
@@ -79,7 +83,9 @@ const realtime = vi.hoisted(() => {
 			return [...(this.handlers.get(event) ?? [])];
 		}
 		fire(event: string, ...args: unknown[]) {
-			for (const handler of this.listeners(event)) handler(...args);
+			for (const handler of this.listeners(event)) {
+				handler(...args);
+			}
 		}
 	}
 
@@ -93,7 +99,9 @@ const realtime = vi.hoisted(() => {
 		push(state: { sessionId: string, status: string, currentQuestionId: string | null, updatedAt: string }) {
 			server.states.set(state.sessionId, state);
 			for (const socket of server.sockets) {
-				if (socket.connected && socket.rooms.has(state.sessionId)) socket.fire("session:state", { ...state });
+				if (socket.connected && socket.rooms.has(state.sessionId)) {
+					socket.fire("session:state", { ...state });
+				}
 			}
 		},
 		/**
@@ -102,13 +110,17 @@ const realtime = vi.hoisted(() => {
 		 */
 		pushResults(results: { sessionId: string }) {
 			for (const socket of server.sockets) {
-				if (socket.connected && socket.rooms.has(results.sessionId)) socket.fire("session:results", structuredClone(results));
+				if (socket.connected && socket.rooms.has(results.sessionId)) {
+					socket.fire("session:results", structuredClone(results));
+				}
 			}
 		},
 		/** The connection drops: every socket disconnects and loses its rooms. */
 		drop() {
 			for (const socket of server.sockets) {
-				if (!socket.connected) continue;
+				if (!socket.connected) {
+					continue;
+				}
 				socket.connected = false;
 				socket.disconnected = true;
 				socket.rooms.clear();
@@ -120,7 +132,9 @@ const realtime = vi.hoisted(() => {
 		/** The connection comes back: dropped sockets reconnect, as socket.io-client does by itself. */
 		reconnect() {
 			for (const socket of server.sockets) {
-				if (!socket.dropped) continue;
+				if (!socket.dropped) {
+					continue;
+				}
 				socket.dropped = false;
 				server.accept(socket);
 				socket.io.fire("reconnect", 1);
@@ -131,16 +145,22 @@ const realtime = vi.hoisted(() => {
 			socket.disconnected = false;
 			socket.id = `fake-${server.sockets.indexOf(socket)}-${Math.random().toString(36).slice(2)}`;
 			socket.fire("connect");
-			for (const [event, args] of socket.buffer.splice(0)) server.receive(socket, event, args);
+			for (const [event, args] of socket.buffer.splice(0)) {
+				server.receive(socket, event, args);
+			}
 		},
 		receive(socket: FakeSocket, event: string, args: unknown[]) {
-			if (event !== "session:watch") return;
+			if (event !== "session:watch") {
+				return;
+			}
 			const [payload] = args;
 			const ack = args.find((arg) => typeof arg === "function") as Handler | undefined;
 			server.watches.push(payload);
 			const id = (payload as { sessionId?: unknown } | null)?.sessionId;
 			const state = typeof id === "string" ? server.states.get(id) : undefined;
-			if (state) socket.rooms.add(state.sessionId);
+			if (state) {
+				socket.rooms.add(state.sessionId);
+			}
 			const reply = state ? { ok: true, state: { ...state } } : { ok: false, error: "Session not found." };
 			setTimeout(() => ack?.(reply), 0);
 		},
@@ -166,15 +186,20 @@ const realtime = vi.hoisted(() => {
 		}
 		connect() {
 			this.closed = false;
-			if (!this.connected) setTimeout(() => !this.closed && !this.connected && server.accept(this), 0);
+			if (!this.connected) {
+				setTimeout(() => !this.closed && !this.connected && server.accept(this), 0);
+			}
 			return this;
 		}
 		open() {
 			return this.connect();
 		}
 		emit(event: string, ...args: unknown[]) {
-			if (this.connected) server.receive(this, event, args);
-			else this.buffer.push([event, args]);
+			if (this.connected) {
+				server.receive(this, event, args);
+			} else {
+				this.buffer.push([event, args]);
+			}
 			return this;
 		}
 		emitWithAck(event: string, ...args: unknown[]) {
@@ -198,7 +223,9 @@ const realtime = vi.hoisted(() => {
 			this.connected = false;
 			this.disconnected = true;
 			this.rooms.clear();
-			if (was) this.fire("disconnect", "io client disconnect");
+			if (was) {
+				this.fire("disconnect", "io client disconnect");
+			}
 			return this;
 		}
 		close() {
@@ -214,7 +241,9 @@ vi.mock("socket.io-client", () => {
 		const socket = new realtime.FakeSocket(typeof url === "string" ? url : undefined, typeof url === "object" ? (url as Record<string, unknown>) : options);
 		realtime.server.sockets.push(socket);
 		const opts = (typeof url === "object" ? url : options) as { autoConnect?: boolean } | undefined;
-		if (opts?.autoConnect !== false) socket.connect();
+		if (opts?.autoConnect !== false) {
+			socket.connect();
+		}
 		return socket;
 	};
 	return { io, connect: io, default: io };
@@ -323,21 +352,35 @@ type Server = {
  */
 function serve(axios: Axios, server: Server) {
 	axios.get.mockImplementation(async (url: string) => {
-		if (url === "/api/auth/me") return { status: 200, data: { user: instructor } };
-		if (url === "/api/collections") return { status: 200, data: { collections: [week3], hasMore: false } };
-		if (url === `${COLLECTION}/questions`) return { status: 200, data: { questions: server.questions } };
-		if (url === COLLECTION) return { status: 200, data: { collection: week3 } };
-		if (url === SESSION) return { status: 200, data: { session: { ...server.session } } };
+		if (url === "/api/auth/me") {
+			return { status: 200, data: { user: instructor } };
+		}
+		if (url === "/api/collections") {
+			return { status: 200, data: { collections: [week3], hasMore: false } };
+		}
+		if (url === `${COLLECTION}/questions`) {
+			return { status: 200, data: { questions: server.questions } };
+		}
+		if (url === COLLECTION) {
+			return { status: 200, data: { collection: week3 } };
+		}
+		if (url === SESSION) {
+			return { status: 200, data: { session: { ...server.session } } };
+		}
 		const match = new RegExp(`^${SESSION}/questions/([^/]+)/results$`).exec(url);
 		const question = match && server.questions.find((q) => q.id === match[1]);
 		if (question) {
 			const held = server.holdResults.get(question.id);
 			// What the server held when the request arrived, even if it answers later.
 			const results = structuredClone(server.results.get(question.id) ?? resultsOf(question, 0, question.content.options.map(() => 0), 0));
-			if (held) await held;
+			if (held) {
+				await held;
+			}
 			return { status: 200, data: { results } };
 		}
-		if (url.startsWith("/api/sessions/")) throw httpError(404, { error: "Session not found." }, url);
+		if (url.startsWith("/api/sessions/")) {
+			throw httpError(404, { error: "Session not found." }, url);
+		}
 		throw httpError(404, { error: "Collection not found." }, url);
 	});
 	axios.put.mockImplementation(async (url: string, body: { questionId: string | null }) => {
@@ -392,9 +435,15 @@ async function settle() {
 
 function isHidden(el: Element): boolean {
 	for (let node: Element | null = el; node; node = node.parentElement) {
-		if (node.getAttribute("aria-hidden") === "true") return true;
-		if (node instanceof HTMLElement && (node.style.display === "none" || node.hidden)) return true;
-		if (node.classList.contains("v-overlay") && !node.classList.contains("v-overlay--active")) return true;
+		if (node.getAttribute("aria-hidden") === "true") {
+			return true;
+		}
+		if (node instanceof HTMLElement && (node.style.display === "none" || node.hidden)) {
+			return true;
+		}
+		if (node.classList.contains("v-overlay") && !node.classList.contains("v-overlay--active")) {
+			return true;
+		}
 	}
 	return false;
 }
@@ -407,10 +456,14 @@ function accessibleName(el: Element): string {
 			.map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
 			.join(" ")
 			.trim();
-		if (text) return text;
+		if (text) {
+			return text;
+		}
 	}
 	const ariaLabel = el.getAttribute("aria-label")?.trim();
-	if (ariaLabel) return ariaLabel;
+	if (ariaLabel) {
+		return ariaLabel;
+	}
 	return el.textContent?.replace(/\s+/g, " ").trim() ?? "";
 }
 
@@ -424,7 +477,9 @@ function names(scope: ParentNode = document): string {
 
 function control(name: RegExp | string, scope: ParentNode = document): HTMLElement {
 	const found = controls(scope).find((el) => (typeof name === "string" ? accessibleName(el) === name : name.test(accessibleName(el))));
-	if (!found) throw new Error(`no control named ${name}; have: ${names(scope)}`);
+	if (!found) {
+		throw new Error(`no control named ${name}; have: ${names(scope)}`);
+	}
 	return found;
 }
 
@@ -434,7 +489,9 @@ function openButton(n: number, question: McqFixture): HTMLElement {
 		const name = accessibleName(el);
 		return /^Open\b/i.test(name) && !/^Open now/i.test(name) && (new RegExp(`question ${n}\\b`, "i").test(name) || name.includes(question.prompt));
 	});
-	if (!found) throw new Error(`no Open button for question ${n}; have: ${names()}`);
+	if (!found) {
+		throw new Error(`no Open button for question ${n}; have: ${names()}`);
+	}
 	return found;
 }
 
@@ -471,7 +528,9 @@ function resultsRegion(): HTMLElement {
 function text(el: Element): string {
 	const parts: string[] = [];
 	const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-	for (let node = walker.nextNode(); node; node = walker.nextNode()) parts.push(node.textContent ?? "");
+	for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+		parts.push(node.textContent ?? "");
+	}
 	return parts.join(" ").replace(/\s+/g, " ").trim();
 }
 
@@ -486,11 +545,17 @@ function progressbars(scope: ParentNode): HTMLElement[] {
 function optionRow(region: HTMLElement, optionText: string): HTMLElement {
 	const holders = [...region.querySelectorAll<HTMLElement>("*")].filter((el) => !isHidden(el) && text(el).includes(optionText));
 	const innermost = holders.find((el) => ![...el.children].some((child) => text(child).includes(optionText)));
-	if (!innermost) throw new Error(`"${optionText}" is not shown in the results; they say: ${text(region)}`);
+	if (!innermost) {
+		throw new Error(`"${optionText}" is not shown in the results; they say: ${text(region)}`);
+	}
 	for (let node: HTMLElement | null = innermost; node && region.contains(node); node = node.parentElement) {
 		const bars = progressbars(node);
-		if (bars.length === 1) return node;
-		if (bars.length > 1) break;
+		if (bars.length === 1) {
+			return node;
+		}
+		if (bars.length > 1) {
+			break;
+		}
 	}
 	throw new Error(`"${optionText}" has no progress bar of its own in the results`);
 }
@@ -501,7 +566,9 @@ function barPercent(bar: HTMLElement): number {
 	const min = Number(bar.getAttribute("aria-valuemin") ?? 0);
 	const max = Number(bar.getAttribute("aria-valuemax") ?? 100);
 	expect(bar.hasAttribute("aria-valuenow"), "the bar has aria-valuenow").toBe(true);
-	if (now === min) return 0;
+	if (now === min) {
+		return 0;
+	}
 	return ((now - min) / (max - min)) * 100;
 }
 

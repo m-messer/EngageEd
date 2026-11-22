@@ -35,8 +35,12 @@ const limitsId = computed(() => `${props.idPrefix}-options-limits`);
 
 const limitsText = computed(() => {
   const range = `A multiple-choice question has ${MCQ_MIN_OPTIONS} to ${MCQ_MAX_OPTIONS} options.`;
-  if (atMax.value) return `${range} This one has the maximum, so no more can be added.`;
-  if (atMin.value) return `${range} This one has the minimum, so none can be removed.`;
+  if (atMax.value) {
+    return `${range} This one has the maximum, so no more can be added.`;
+  }
+  if (atMin.value) {
+    return `${range} This one has the minimum, so none can be removed.`;
+  }
   return range;
 });
 
@@ -49,13 +53,17 @@ function correctId(option: McqDraftOption) {
 }
 
 async function focusText(option: McqDraftOption | undefined) {
-  if (!option) return;
+  if (!option) {
+    return;
+  }
   await nextTick();
   document.getElementById(textId(option))?.focus();
 }
 
 function addOption() {
-  if (atMax.value || props.readonly) return;
+  if (atMax.value || props.readonly) {
+    return;
+  }
   const option = newMcqOption();
   draft.value.options.push(option);
   announcement.value = "";
@@ -63,7 +71,9 @@ function addOption() {
 }
 
 function removeOption(index: number) {
-  if (atMin.value || props.readonly) return;
+  if (atMin.value || props.readonly) {
+    return;
+  }
   draft.value.options.splice(index, 1);
   announcement.value = `Option ${index + 1} removed. ${draft.value.options.length} options left.`;
   const options = draft.value.options;

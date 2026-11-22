@@ -57,9 +57,15 @@ const idPrefix = computed(() => `student-question-${question.value?.id}`);
 const closed = computed(() => props.openQuestionId === null || (loaded.value !== null && question.value === null));
 
 const statusText = computed(() => {
-  if (loading.value) return "Loading the question…";
-  if (closed.value) return CLOSED;
-  if (sent.value) return SENT;
+  if (loading.value) {
+    return "Loading the question…";
+  }
+  if (closed.value) {
+    return CLOSED;
+  }
+  if (sent.value) {
+    return SENT;
+  }
   return fresh.value ? NEW_QUESTION : "";
 });
 
@@ -81,7 +87,9 @@ async function load() {
   error.value = "";
   try {
     const current = await currentQuestion();
-    if (thisLoad !== latestLoad) return;
+    if (thisLoad !== latestLoad) {
+      return;
+    }
     loaded.value = current;
     const loadedQuestion = current.question;
     draft.value = current.answer ?? (loadedQuestion ? questionType(loadedQuestion.type)?.emptyAnswer(loadedQuestion) : null);
@@ -89,13 +97,19 @@ async function load() {
     const takeFocus = focusPending;
     focusPending = false;
     await nextTick();
-    if (thisLoad === latestLoad && (takeFocus || focusIsNowhere())) promptHeading.value?.focus();
+    if (thisLoad === latestLoad && (takeFocus || focusIsNowhere())) {
+      promptHeading.value?.focus();
+    }
   } catch (failure) {
-    if (thisLoad !== latestLoad) return;
+    if (thisLoad !== latestLoad) {
+      return;
+    }
     loadFailed.value = true;
     error.value = errorMessage(failure);
   } finally {
-    if (thisLoad === latestLoad) loading.value = false;
+    if (thisLoad === latestLoad) {
+      loading.value = false;
+    }
   }
 }
 
@@ -109,7 +123,9 @@ watch(() => props.openQuestionId, (id) => {
 }, { immediate: true });
 
 function retry() {
-  if (props.openQuestionId !== null) void load();
+  if (props.openQuestionId !== null) {
+    void load();
+  }
 }
 
 /** The student changed their choice: an earlier confirmation or error no longer applies. */
@@ -122,7 +138,9 @@ function choose(value: unknown) {
 
 async function send() {
   const answeredQuestion = question.value;
-  if (!answeredQuestion || closed.value || sending.value) return;
+  if (!answeredQuestion || closed.value || sending.value) {
+    return;
+  }
   fresh.value = false;
   const request = submitResponseRequestSchema.safeParse({ questionId: answeredQuestion.id, answer: draft.value });
   if (!request.success) {
@@ -134,9 +152,13 @@ async function send() {
   error.value = "";
   try {
     await submitResponse(request.data);
-    if (question.value?.id === answeredQuestion.id) sent.value = true;
+    if (question.value?.id === answeredQuestion.id) {
+      sent.value = true;
+    }
   } catch (failure) {
-    if (question.value?.id === answeredQuestion.id) error.value = errorMessage(failure);
+    if (question.value?.id === answeredQuestion.id) {
+      error.value = errorMessage(failure);
+    }
   } finally {
     sending.value = false;
   }

@@ -11,7 +11,9 @@ const realm = JSON.parse(
 describe("dev identity provider realm", () => {
 	it("gives every user a fixed, distinct id", () => {
 		const ids = realm.users.map((user) => user.id);
-		for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+		for (const id of ids) {
+			expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+		}
 		expect(new Set(ids).size).toBe(ids.length);
 	});
 });

@@ -87,14 +87,22 @@ async function load() {
   liveResults.reset();
   try {
     const loaded = await getSession(id);
-    if (thisLoad !== latestLoad) return;
+    if (thisLoad !== latestLoad) {
+      return;
+    }
     session.value = loaded;
     setPageTitle(`Session: ${loaded.collectionTitle}`);
     await loadQuestions(thisLoad);
-    if (thisLoad !== latestLoad) return;
-    if (loaded.status === "live") startLiveUpdates(loaded.id, thisLoad);
+    if (thisLoad !== latestLoad) {
+      return;
+    }
+    if (loaded.status === "live") {
+      startLiveUpdates(loaded.id, thisLoad);
+    }
   } catch (error) {
-    if (thisLoad !== latestLoad) return;
+    if (thisLoad !== latestLoad) {
+      return;
+    }
     if (errorStatus(error) === 404) {
       notFound.value = true;
       setPageTitle("Session not found");
@@ -110,29 +118,41 @@ async function load() {
 
 async function loadQuestions(thisLoad = latestLoad) {
   const current = session.value;
-  if (!current) return;
+  if (!current) {
+    return;
+  }
   questionsError.value = "";
   try {
     const loaded = await listQuestions(current.collectionId);
-    if (thisLoad !== latestLoad) return;
+    if (thisLoad !== latestLoad) {
+      return;
+    }
     questions.value = loaded;
   } catch (error) {
-    if (thisLoad !== latestLoad) return;
+    if (thisLoad !== latestLoad) {
+      return;
+    }
     questionsError.value = toErrorMessage(error);
   }
 }
 
 /** Whether a state stamped `updatedAt` may replace the one held. Ended is final: a "live" never undoes it. */
 function supersedes(current: Session, status: SessionState["status"], updatedAt: string): boolean {
-  if (current.status === "ended" && status === "live") return false;
+  if (current.status === "ended" && status === "live") {
+    return false;
+  }
   return isNewer(updatedAt, current.updatedAt);
 }
 
 /** Takes a state from a push or an ack, if it is newer than the one held. */
 function applyState(state: SessionState) {
   const current = session.value;
-  if (!current || state.sessionId !== current.id) return;
-  if (!supersedes(current, state.status, state.updatedAt)) return;
+  if (!current || state.sessionId !== current.id) {
+    return;
+  }
+  if (!supersedes(current, state.status, state.updatedAt)) {
+    return;
+  }
   session.value = { ...current, status: state.status, currentQuestionId: state.currentQuestionId, updatedAt: state.updatedAt };
 }
 
@@ -153,13 +173,19 @@ function applySession(updated: Session) {
 /** After a reconnect: catch up on anything missed while disconnected. */
 async function refresh(thisLoad: number) {
   const current = session.value;
-  if (!current) return;
+  if (!current) {
+    return;
+  }
   try {
     const loaded = await getSession(current.id);
-    if (thisLoad !== latestLoad || !session.value) return;
+    if (thisLoad !== latestLoad || !session.value) {
+      return;
+    }
     applySession(loaded);
   } catch (error) {
-    if (thisLoad !== latestLoad) return;
+    if (thisLoad !== latestLoad) {
+      return;
+    }
     actionError.value = toErrorMessage(error);
   }
 }
@@ -170,10 +196,16 @@ function startLiveUpdates(sessionId: string, thisLoad: number) {
   stopWatching = watchSession(sessionId, {
     onState: applyState,
     onConnectionChange: (connected) => {
-      if (connection.value === "stopped") return;
-      if (connected) connection.value = "connected";
-      else if (connection.value === "connected") connection.value = "lost";
-      else if (connection.value === "connecting") connection.value = "unreachable";
+      if (connection.value === "stopped") {
+        return;
+      }
+      if (connected) {
+        connection.value = "connected";
+      } else if (connection.value === "connected") {
+        connection.value = "lost";
+      } else if (connection.value === "connecting") {
+        connection.value = "unreachable";
+      }
     },
     onReconnect: () => void refresh(thisLoad),
     onWatched: () => void liveResults.refetch(),
@@ -195,7 +227,9 @@ onBeforeUnmount(() => {
 
 // A question opening shows its results; closing it leaves them shown.
 watch(() => session.value?.currentQuestionId, (questionId) => {
-  if (questionId) liveResults.show(questionId);
+  if (questionId) {
+    liveResults.show(questionId);
+  }
 });
 
 /** The question whose results are shown, with its number, once the questions have loaded. */
@@ -213,10 +247,14 @@ const qrSrc = ref("");
 
 watch(joinUrl, async (url) => {
   qrSrc.value = "";
-  if (!url) return;
+  if (!url) {
+    return;
+  }
   try {
     const svg = await QRCode.toString(url, { type: "svg", margin: 4 });
-    if (joinUrl.value === url) qrSrc.value = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    if (joinUrl.value === url) {
+      qrSrc.value = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    }
   } catch {
     // No QR code: the join code and the link still show.
   }
@@ -232,9 +270,15 @@ watch(isLive, (live, wasLive) => {
 
 /** One h1 in every state, so the router's focus-on-navigation lands on it straight away. */
 const heading = computed(() => {
-  if (session.value) return session.value.collectionTitle;
-  if (notFound.value) return NOT_FOUND_MESSAGE;
-  if (loading.value) return "Loading the session…";
+  if (session.value) {
+    return session.value.collectionTitle;
+  }
+  if (notFound.value) {
+    return NOT_FOUND_MESSAGE;
+  }
+  if (loading.value) {
+    return "Loading the session…";
+  }
   return "Session";
 });
 
@@ -248,15 +292,20 @@ async function focusById(id: string) {
   await nextTick();
   await nextTick();
   const element = document.getElementById(id);
-  if (element && !(element as HTMLButtonElement).disabled) element.focus();
-  else questionsHeading.value?.focus();
+  if (element && !(element as HTMLButtonElement).disabled) {
+    element.focus();
+  } else {
+    questionsHeading.value?.focus();
+  }
 }
 
 // A change from elsewhere can remove the control that had focus: keep focus on the page.
 watch(() => [session.value?.status, session.value?.currentQuestionId], async () => {
   await nextTick();
   await nextTick();
-  if (focusLost() && !endOpen.value) (questionsHeading.value ?? pageHeading.value)?.focus();
+  if (focusLost() && !endOpen.value) {
+    (questionsHeading.value ?? pageHeading.value)?.focus();
+  }
 });
 
 // Open and close
@@ -267,26 +316,36 @@ function openId(question: Question) {
 
 async function changeCurrent(questionId: string | null, focusAfter: string) {
   const current = session.value;
-  if (!current || busy.value) return;
+  if (!current || busy.value) {
+    return;
+  }
   const thisLoad = latestLoad;
   busy.value = true;
   actionError.value = "";
   let changed = false;
   try {
     const updated = await setCurrentQuestion(current.id, questionId);
-    if (thisLoad !== latestLoad) return;
+    if (thisLoad !== latestLoad) {
+      return;
+    }
     applySession(updated);
     changed = true;
   } catch (error) {
-    if (thisLoad !== latestLoad) return;
+    if (thisLoad !== latestLoad) {
+      return;
+    }
     actionError.value = toErrorMessage(error);
     // 409: it ended elsewhere. Catch up so the controls go.
-    if (errorStatus(error) === 409) await refresh(thisLoad);
+    if (errorStatus(error) === 409) {
+      await refresh(thisLoad);
+    }
   } finally {
     busy.value = false;
   }
   // Only now: the target is disabled while the request is in flight.
-  if (changed) await focusById(focusAfter);
+  if (changed) {
+    await focusById(focusAfter);
+  }
 }
 
 function open(question: Question) {
@@ -304,7 +363,9 @@ const endOpen = ref(false);
 let confirming = false;
 
 function askToEnd() {
-  if (busy.value) return;
+  if (busy.value) {
+    return;
+  }
   confirming = false;
   endOpen.value = true;
 }
@@ -324,16 +385,22 @@ async function confirmEnd() {
   const current = session.value;
   confirming = true;
   endOpen.value = false;
-  if (!current || busy.value) return;
+  if (!current || busy.value) {
+    return;
+  }
   const thisLoad = latestLoad;
   busy.value = true;
   actionError.value = "";
   try {
     const ended = await endSession(current.id);
-    if (thisLoad !== latestLoad) return;
+    if (thisLoad !== latestLoad) {
+      return;
+    }
     applySession(ended);
   } catch (error) {
-    if (thisLoad !== latestLoad) return;
+    if (thisLoad !== latestLoad) {
+      return;
+    }
     actionError.value = toErrorMessage(error);
   } finally {
     busy.value = false;

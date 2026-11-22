@@ -34,11 +34,19 @@ let stored: McqFixture[];
 
 function serve() {
 	mockedAxios.get.mockImplementation(async (url: string) => {
-		if (url === `/api/collections/${week3.id}`) return { status: 200, data: { collection: week3 } };
-		if (url === LIST_URL) return { status: 200, data: { questions: stored } };
+		if (url === `/api/collections/${week3.id}`) {
+			return { status: 200, data: { collection: week3 } };
+		}
+		if (url === LIST_URL) {
+			return { status: 200, data: { questions: stored } };
+		}
 		const one = stored.find((q) => url === `${LIST_URL}/${q.id}`);
-		if (one) return { status: 200, data: { question: one } };
-		if (url.startsWith(`${LIST_URL}/`)) throw httpError(404, { error: "Question not found." }, url);
+		if (one) {
+			return { status: 200, data: { question: one } };
+		}
+		if (url.startsWith(`${LIST_URL}/`)) {
+			throw httpError(404, { error: "Question not found." }, url);
+		}
 		throw httpError(404, { error: "Collection not found." }, url);
 	});
 }

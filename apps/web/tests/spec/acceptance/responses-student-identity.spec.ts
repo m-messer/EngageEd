@@ -56,9 +56,13 @@ const realtime = vi.hoisted(() => {
 			return this.on(event, wrapped);
 		}
 		off(event?: string, handler?: Handler) {
-			if (event === undefined) this.handlers.clear();
-			else if (handler === undefined) this.handlers.delete(event);
-			else this.handlers.set(event, (this.handlers.get(event) ?? []).filter((h) => h !== handler));
+			if (event === undefined) {
+				this.handlers.clear();
+			} else if (handler === undefined) {
+				this.handlers.delete(event);
+			} else {
+				this.handlers.set(event, (this.handlers.get(event) ?? []).filter((h) => h !== handler));
+			}
 			return this;
 		}
 		removeListener(event: string, handler: Handler) {
@@ -71,7 +75,9 @@ const realtime = vi.hoisted(() => {
 			return [...(this.handlers.get(event) ?? [])];
 		}
 		fire(event: string, ...args: unknown[]) {
-			for (const handler of this.listeners(event)) handler(...args);
+			for (const handler of this.listeners(event)) {
+				handler(...args);
+			}
 		}
 	}
 
@@ -89,13 +95,17 @@ const realtime = vi.hoisted(() => {
 		push(state: FakeState) {
 			server.states.set(state.sessionId, state);
 			for (const socket of server.sockets) {
-				if (socket.connected && socket.rooms.has(state.sessionId)) socket.fire("session:state", { ...state });
+				if (socket.connected && socket.rooms.has(state.sessionId)) {
+					socket.fire("session:state", { ...state });
+				}
 			}
 		},
 		/** The connection drops: every socket disconnects and loses its rooms. */
 		drop() {
 			for (const socket of server.sockets) {
-				if (!socket.connected) continue;
+				if (!socket.connected) {
+					continue;
+				}
 				socket.connected = false;
 				socket.disconnected = true;
 				socket.rooms.clear();
@@ -107,7 +117,9 @@ const realtime = vi.hoisted(() => {
 		/** The connection comes back: dropped sockets reconnect, as socket.io-client does by itself. */
 		reconnect() {
 			for (const socket of server.sockets) {
-				if (!socket.dropped) continue;
+				if (!socket.dropped) {
+					continue;
+				}
 				socket.dropped = false;
 				server.accept(socket);
 				socket.io.fire("reconnect", 1);
@@ -118,7 +130,9 @@ const realtime = vi.hoisted(() => {
 			socket.disconnected = false;
 			socket.id = `fake-${server.sockets.indexOf(socket)}-${Math.random().toString(36).slice(2)}`;
 			socket.fire("connect");
-			for (const [event, args] of socket.buffer.splice(0)) server.receive(socket, event, args);
+			for (const [event, args] of socket.buffer.splice(0)) {
+				server.receive(socket, event, args);
+			}
 		},
 		receive(socket: FakeSocket, event: string, args: unknown[]) {
 			const ack = args.find((arg) => typeof arg === "function") as Handler | undefined;
@@ -130,7 +144,9 @@ const realtime = vi.hoisted(() => {
 			if (event === "student:watch") {
 				server.studentWatches++;
 				const state = server.participantOf ? server.states.get(server.participantOf) : undefined;
-				if (state) socket.rooms.add(state.sessionId);
+				if (state) {
+					socket.rooms.add(state.sessionId);
+				}
 				const reply = state ? { ok: true, state: { ...state } } : { ok: false, error: "You have not joined this session." };
 				setTimeout(() => ack?.(reply), 0);
 			}
@@ -162,15 +178,20 @@ const realtime = vi.hoisted(() => {
 		}
 		connect() {
 			this.closed = false;
-			if (!this.connected) setTimeout(() => !this.closed && !this.connected && server.accept(this), 0);
+			if (!this.connected) {
+				setTimeout(() => !this.closed && !this.connected && server.accept(this), 0);
+			}
 			return this;
 		}
 		open() {
 			return this.connect();
 		}
 		emit(event: string, ...args: unknown[]) {
-			if (this.connected) server.receive(this, event, args);
-			else this.buffer.push([event, args]);
+			if (this.connected) {
+				server.receive(this, event, args);
+			} else {
+				this.buffer.push([event, args]);
+			}
 			return this;
 		}
 		emitWithAck(event: string, ...args: unknown[]) {
@@ -194,7 +215,9 @@ const realtime = vi.hoisted(() => {
 			this.connected = false;
 			this.disconnected = true;
 			this.rooms.clear();
-			if (was) this.fire("disconnect", "io client disconnect");
+			if (was) {
+				this.fire("disconnect", "io client disconnect");
+			}
 			return this;
 		}
 		close() {
@@ -210,7 +233,9 @@ vi.mock("socket.io-client", () => {
 		const socket = new realtime.FakeSocket(typeof url === "string" ? url : undefined, typeof url === "object" ? (url as Record<string, unknown>) : options);
 		realtime.server.sockets.push(socket);
 		const opts = (typeof url === "object" ? url : options) as { autoConnect?: boolean } | undefined;
-		if (opts?.autoConnect !== false) socket.connect();
+		if (opts?.autoConnect !== false) {
+			socket.connect();
+		}
 		return socket;
 	};
 	return { io, connect: io, default: io };
@@ -260,17 +285,31 @@ function serve(axios: Axios, server: Server) {
 		session: { ...state, joinCode: CODE, collectionTitle: week3.title },
 	});
 	axios.get.mockImplementation(async (url: string) => {
-		if (url === "/api/auth/me") throw httpError(401, { error: "You are not signed in." }, url);
-		if (!server.name && (url === ME || url === ME_QUESTION)) throw httpError(401, { error: NOT_JOINED }, url);
-		if (url === ME) return { status: 200, data: response() };
-		if (url === ME_QUESTION) return { status: 200, data: { question, answer: null } };
+		if (url === "/api/auth/me") {
+			throw httpError(401, { error: "You are not signed in." }, url);
+		}
+		if (!server.name && (url === ME || url === ME_QUESTION)) {
+			throw httpError(401, { error: NOT_JOINED }, url);
+		}
+		if (url === ME) {
+			return { status: 200, data: response() };
+		}
+		if (url === ME_QUESTION) {
+			return { status: 200, data: { question, answer: null } };
+		}
 		throw httpError(404, { error: "Not found." }, url);
 	});
 	axios.post.mockImplementation(async (url: string, body: unknown) => {
-		if (url !== JOIN) throw httpError(404, { error: "Not found." }, url);
+		if (url !== JOIN) {
+			throw httpError(404, { error: "Not found." }, url);
+		}
 		const parsed = joinSessionRequestSchema.safeParse(body);
-		if (!parsed.success) throw httpError(400, { error: parsed.error.issues[0]?.message ?? "Invalid request." }, url);
-		if (parsed.data.joinCode !== CODE) throw httpError(404, { error: "No live session has that code." }, url);
+		if (!parsed.success) {
+			throw httpError(400, { error: parsed.error.issues[0]?.message ?? "Invalid request." }, url);
+		}
+		if (parsed.data.joinCode !== CODE) {
+			throw httpError(404, { error: "No live session has that code." }, url);
+		}
 		server.name = parsed.data.displayName;
 		realtime.server.participantOf = SESSION_ID;
 		return { status: 201, data: response() };
@@ -285,13 +324,17 @@ function runInterceptors(axios: Axios) {
 			.filter((handler): handler is (error: unknown) => unknown => typeof handler === "function");
 	for (const method of ["get", "post"] as const) {
 		const impl = axios[method].getMockImplementation() as ((...args: unknown[]) => Promise<unknown>) | undefined;
-		if (!impl) continue;
+		if (!impl) {
+			continue;
+		}
 		axios[method].mockImplementation(async (...args: unknown[]) => {
 			try {
 				return await impl(...args);
 			} catch (error) {
 				let result: Promise<unknown> = Promise.reject(error);
-				for (const handler of onRejected()) result = result.catch(handler);
+				for (const handler of onRejected()) {
+					result = result.catch(handler);
+				}
 				return result;
 			}
 		});
@@ -334,7 +377,9 @@ function field(label: RegExp): HTMLInputElement {
 	const found = [...document.querySelectorAll<HTMLInputElement>("input")].find((el) =>
 		[...(el.labels ?? [])].some((l) => label.test(l.textContent ?? "")),
 	);
-	if (!found) throw new Error(`no field labelled ${label}`);
+	if (!found) {
+		throw new Error(`no field labelled ${label}`);
+	}
 	return found;
 }
 
@@ -346,7 +391,9 @@ async function type(el: HTMLInputElement, value: string) {
 
 function joinButton(): HTMLButtonElement {
 	const found = [...document.querySelectorAll<HTMLButtonElement>("button")].find((el) => /^Join\b/i.test(el.textContent?.trim() ?? ""));
-	if (!found) throw new Error("no Join button");
+	if (!found) {
+		throw new Error("no Join button");
+	}
 	return found;
 }
 

@@ -65,9 +65,15 @@ let questionsReply: Reply;
 
 function serve() {
 	mockedAxios.get.mockImplementation(async (url: string) => {
-		if (url === `/api/sessions/${SESSION_ID}`) return sessionReply();
-		if (url === `/api/sessions/${OTHER_SESSION_ID}`) return { status: 200, data: { session: sessionOf({ id: OTHER_SESSION_ID, collectionTitle: "Other" }) } };
-		if (url === `/api/collections/${week3.id}/questions`) return questionsReply();
+		if (url === `/api/sessions/${SESSION_ID}`) {
+			return sessionReply();
+		}
+		if (url === `/api/sessions/${OTHER_SESSION_ID}`) {
+			return { status: 200, data: { session: sessionOf({ id: OTHER_SESSION_ID, collectionTitle: "Other" }) } };
+		}
+		if (url === `/api/collections/${week3.id}/questions`) {
+			return questionsReply();
+		}
 		throw httpError(404, { error: "Not found." }, url);
 	});
 }

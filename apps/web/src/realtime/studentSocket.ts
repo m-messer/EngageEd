@@ -23,12 +23,16 @@ export function watchAsStudent(sessionId: string, handlers: StudentWatchHandlers
 
 	/** Stops once this browser is no longer in the session; no answer leaves socket.io-client retrying. */
 	function checkStillJoined(stopSignedOut: () => void) {
-		if (checking) return;
+		if (checking) {
+			return;
+		}
 		checking = true;
 		fetchParticipant().then(
 			(participant) => {
 				checking = false;
-				if (participant?.session.sessionId !== sessionId) stopSignedOut();
+				if (participant?.session.sessionId !== sessionId) {
+					stopSignedOut();
+				}
 			},
 			() => {
 				checking = false;

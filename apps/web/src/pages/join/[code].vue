@@ -55,9 +55,13 @@ function stopLiveUpdates() {
 /** Takes a state from the socket. Ended is final, and the watch only passes on newer states. */
 function applyState(state: SessionState) {
   const current = joined.value;
-  if (!current || current.session.sessionId !== state.sessionId || current.session.status === "ended") return;
+  if (!current || current.session.sessionId !== state.sessionId || current.session.status === "ended") {
+    return;
+  }
   joined.value = { ...current, session: { ...current.session, ...state } };
-  if (state.status === "ended") stopLiveUpdates();
+  if (state.status === "ended") {
+    stopLiveUpdates();
+  }
 }
 
 function show(participant: ParticipantSessionResponse) {
@@ -66,7 +70,9 @@ function show(participant: ParticipantSessionResponse) {
   questionSeen.value = false;
   earlierEnded.value = false;
   liveUpdatesError.value = "";
-  if (participant.session.status !== "live") return;
+  if (participant.session.status !== "live") {
+    return;
+  }
   stopWatching = watchAsStudent(participant.session.sessionId, {
     onState: applyState,
     onStopped: (stop) => {
@@ -83,8 +89,12 @@ async function load() {
   loading.value = true;
   try {
     const participant = await fetchParticipant();
-    if (thisLoad !== latestLoad) return;
-    if (participant?.session.joinCode !== code.value) return;
+    if (thisLoad !== latestLoad) {
+      return;
+    }
+    if (participant?.session.joinCode !== code.value) {
+      return;
+    }
     if (participant.session.status === "ended") {
       // Codes are unique only among sessions that have not ended, so this code may
       // now be another live session's: offer the form rather than the old session.
@@ -93,12 +103,16 @@ async function load() {
       // The heading the router focused is about to go: put focus on the one that replaces it.
       const hadFocus = joinHeading.value !== null && document.activeElement === joinHeading.value;
       show(participant);
-      if (hadFocus) await focusOnArrival(() => thisLoad === latestLoad);
+      if (hadFocus) {
+        await focusOnArrival(() => thisLoad === latestLoad);
+      }
     }
   } catch {
     // Who this browser is could not be read: offer the form, and joining says what is wrong.
   } finally {
-    if (thisLoad === latestLoad) loading.value = false;
+    if (thisLoad === latestLoad) {
+      loading.value = false;
+    }
   }
 }
 
@@ -111,7 +125,9 @@ async function focusOnArrival(stillCurrent: () => boolean = () => true) {
   arrived.value = true;
   await nextTick();
   arrived.value = false;
-  if (stillCurrent() && !showQuestion.value) focusPageHeading();
+  if (stillCurrent() && !showQuestion.value) {
+    focusPageHeading();
+  }
 }
 
 /** Joined from the form on this page: the form, and the focused button, are gone. */
@@ -123,7 +139,9 @@ async function joinedHere(participant: ParticipantSessionResponse) {
 const showQuestion = computed(() => joined.value?.session.status === "live" && questionSeen.value);
 
 watch(() => joined.value?.session.currentQuestionId, (id) => {
-  if (id) questionSeen.value = true;
+  if (id) {
+    questionSeen.value = true;
+  }
 });
 
 watch(() => route.params.code, load, { immediate: true });

@@ -61,21 +61,31 @@ type Server = {
 function serve(axios: Axios, server: Server) {
 	axios.get.mockImplementation(async (url: string) => {
 		if (url === "/api/auth/me") {
-			if (!server.signedIn) throw httpError(401, { error: "You are not signed in." }, url);
+			if (!server.signedIn) {
+				throw httpError(401, { error: "You are not signed in." }, url);
+			}
 			return { status: 200, data: { user: instructor } };
 		}
-		if (url === "/api/collections") return { status: 200, data: { collections: [week3, week2], hasMore: false } };
+		if (url === "/api/collections") {
+			return { status: 200, data: { collections: [week3, week2], hasMore: false } };
+		}
 		if (url === QUESTIONS) {
-			if (server.questionsReply) return server.questionsReply();
+			if (server.questionsReply) {
+				return server.questionsReply();
+			}
 			return { status: 200, data: { questions: server.questions } };
 		}
 		const one = /^\/api\/collections\/[^/]+\/questions\/([^/]+)$/.exec(url);
 		if (one) {
 			const found = server.questions.find((q) => q.id === decodeURIComponent(one[1]));
-			if (!found) throw httpError(404, { error: "Question not found." }, url);
+			if (!found) {
+				throw httpError(404, { error: "Question not found." }, url);
+			}
 			return { status: 200, data: { question: found } };
 		}
-		if (url === COLLECTION) return { status: 200, data: { collection: week3 } };
+		if (url === COLLECTION) {
+			return { status: 200, data: { collection: week3 } };
+		}
 		throw httpError(404, { error: "Collection not found." }, url);
 	});
 }
@@ -118,20 +128,30 @@ function accessibleName(el: Element): string {
 			.map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
 			.join(" ")
 			.trim();
-		if (text) return text;
+		if (text) {
+			return text;
+		}
 	}
 	const ariaLabel = el.getAttribute("aria-label")?.trim();
-	if (ariaLabel) return ariaLabel;
+	if (ariaLabel) {
+		return ariaLabel;
+	}
 	if (el.id) {
 		const label = [...document.querySelectorAll("label")]
 			.filter((l) => l.htmlFor === el.id)
 			.map((l) => l.textContent?.trim() ?? "")
 			.find(Boolean);
-		if (label) return label;
+		if (label) {
+			return label;
+		}
 	}
 	const wrapping = el.closest("label")?.textContent?.trim();
-	if (wrapping) return wrapping;
-	if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return "";
+	if (wrapping) {
+		return wrapping;
+	}
+	if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+		return "";
+	}
 	return el.textContent?.replace(/\s+/g, " ").trim() ?? "";
 }
 
@@ -146,9 +166,15 @@ function description(el: Element): string {
 
 function isHidden(el: Element): boolean {
 	for (let node: Element | null = el; node; node = node.parentElement) {
-		if (node.getAttribute("aria-hidden") === "true") return true;
-		if (node instanceof HTMLElement && (node.style.display === "none" || node.hidden)) return true;
-		if (node.classList.contains("v-overlay") && !node.classList.contains("v-overlay--active")) return true;
+		if (node.getAttribute("aria-hidden") === "true") {
+			return true;
+		}
+		if (node instanceof HTMLElement && (node.style.display === "none" || node.hidden)) {
+			return true;
+		}
+		if (node.classList.contains("v-overlay") && !node.classList.contains("v-overlay--active")) {
+			return true;
+		}
 	}
 	return false;
 }
@@ -238,7 +264,9 @@ function questionItems(): HTMLLIElement[] {
 	const lists = [...document.querySelectorAll<HTMLElement>("ol, ul")].filter(
 		(list) => !isHidden(list) && [...list.children].some((li) => /^Question \d+$/.test(li.querySelector("h2, h3, h4")?.textContent?.trim() ?? "")),
 	);
-	if (lists.length === 0) return [];
+	if (lists.length === 0) {
+		return [];
+	}
 	return [...lists[0].children] as HTMLLIElement[];
 }
 
@@ -252,7 +280,9 @@ let extra: McqFixture[] = [];
 
 function itemFor(prompt: string): HTMLLIElement {
 	const item = questionItems().find((li) => li.textContent?.includes(prompt));
-	if (!item) throw new Error(`no question "${prompt}" in ${JSON.stringify(shownPrompts())}`);
+	if (!item) {
+		throw new Error(`no question "${prompt}" in ${JSON.stringify(shownPrompts())}`);
+	}
 	return item;
 }
 
@@ -340,7 +370,9 @@ describe("AC11: the collection page lists its questions", () => {
 		let fail = true;
 		const { axios } = await boot(listPath, {
 			questionsReply: async () => {
-				if (fail) throw httpError(500, { error: "Something went wrong on our side." }, QUESTIONS);
+				if (fail) {
+					throw httpError(500, { error: "Something went wrong on our side." }, QUESTIONS);
+				}
 				return { status: 200, data: { questions: [q1, q2, q3] } };
 			},
 		});
@@ -454,7 +486,9 @@ describe("AC11: adding a multiple-choice question", () => {
 		for (const remove of controls().filter((el) => /remove option/i.test(accessibleName(el)))) {
 			expect((remove as HTMLButtonElement).disabled).toBe(true);
 		}
-		for (let i = 0; i < 8; i++) await press(/add option/i);
+		for (let i = 0; i < 8; i++) {
+			await press(/add option/i);
+		}
 		expect(optionTexts()).toHaveLength(10);
 		expect((control(/add option/i) as HTMLButtonElement).disabled).toBe(true);
 		expect(controls().filter((el) => /remove option/i.test(accessibleName(el))).every((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
@@ -710,7 +744,9 @@ describe("AC11: accessibility", () => {
 			const html = el.outerHTML.slice(0, 160);
 			expect(accessibleName(el), html).not.toBe("");
 			expect(el.tagName === "BUTTON" || (el.tagName === "A" && el.hasAttribute("href")), html).toBe(true);
-			if (!(el as HTMLButtonElement).disabled) expect(el.tabIndex, html).toBeGreaterThanOrEqual(0);
+			if (!(el as HTMLButtonElement).disabled) {
+				expect(el.tabIndex, html).toBeGreaterThanOrEqual(0);
+			}
 		}
 		for (const el of fields(scope)) {
 			expect(accessibleName(el), el.outerHTML.slice(0, 160)).not.toBe("");
@@ -758,7 +794,9 @@ describe("AC11: accessibility", () => {
 		const name = dialog.getAttribute("aria-labelledby") ? accessibleName(dialog) : dialog.getAttribute("aria-label") ?? "";
 		expect(name).not.toBe("");
 		expect(dialog.getAttribute("aria-modal")).toBe("true");
-		for (const button of controls(dialog)) expect(accessibleName(button)).not.toBe("");
+		for (const button of controls(dialog)) {
+			expect(accessibleName(button)).not.toBe("");
+		}
 		expect(dialog.contains(document.activeElement), "focus moves into the dialog").toBe(true);
 	});
 
@@ -780,7 +818,9 @@ describe("F8 AC11: students can choose more than one option", () => {
 	/** The editor's labelled switch for `allowMultiple`, found by its accessible name. */
 	function allowMultipleSwitch(): HTMLInputElement {
 		const found = fields().find((el) => accessibleName(el) === ALLOW_MULTIPLE);
-		if (!found) throw new Error(`no field named "${ALLOW_MULTIPLE}"; have: ${fields().map((el) => JSON.stringify(accessibleName(el))).join(", ")}`);
+		if (!found) {
+			throw new Error(`no field named "${ALLOW_MULTIPLE}"; have: ${fields().map((el) => JSON.stringify(accessibleName(el))).join(", ")}`);
+		}
 		return found as HTMLInputElement;
 	}
 

@@ -38,7 +38,9 @@ function fakeStore() {
 	const store: ParticipantStore = {
 		async join(joinCode, displayName, rejoin) {
 			calls.push({ joinCode, displayName, rejoin });
-			if (joinCode !== "ABC234") return undefined;
+			if (joinCode !== "ABC234") {
+				return undefined;
+			}
 			return { body: body(displayName), created: rejoin?.sessionId !== sessionId };
 		},
 		async current(claims) {
@@ -57,7 +59,9 @@ function fakeResponses() {
 			return { question: null, answer: null };
 		},
 		async submit(claims, questionId, answer) {
-			if (state.failWith) throw state.failWith;
+			if (state.failWith) {
+				throw state.failWith;
+			}
 			submitted.push({ claims, questionId, answer });
 			return { answer, updatedAt: "2026-11-20T20:00:00.000Z" };
 		},
@@ -73,7 +77,9 @@ function fakeResultsQueue() {
 	const state = { failing: false };
 	const resultsQueue: ResultsQueue = {
 		async notify(session, question) {
-			if (state.failing) throw new DependencyUnavailableError("valkey");
+			if (state.failing) {
+				throw new DependencyUnavailableError("valkey");
+			}
 			notified.push([session, question]);
 		},
 		version: async () => 0,

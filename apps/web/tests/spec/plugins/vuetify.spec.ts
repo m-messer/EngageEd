@@ -129,11 +129,15 @@ describe("the theme follows the device's colour scheme", () => {
 		expect(theme.name.value).toBe("light");
 
 		prefersDark = true;
-		for (const listener of listeners) listener();
+		for (const listener of listeners) {
+			listener();
+		}
 		expect(theme.name.value).toBe("dark");
 
 		prefersDark = false;
-		for (const listener of listeners) listener();
+		for (const listener of listeners) {
+			listener();
+		}
 		expect(theme.name.value).toBe("light");
 	});
 });

@@ -130,7 +130,9 @@ beforeEach(() => {
 	resetAuth();
 	setUser(instructor);
 	mockedAxios.get.mockImplementation(async (url: string) => {
-		if (url === `/api/collections/${week3.id}`) return { status: 200, data: { collection: week3 } };
+		if (url === `/api/collections/${week3.id}`) {
+			return { status: 200, data: { collection: week3 } };
+		}
 		throw new Error(`unexpected GET ${url}`);
 	});
 	api.listQuestions.mockResolvedValue([mcqQuestion(1), shortQuestion] as never);
