@@ -250,3 +250,64 @@ test("an answered question stays editable, the next session shows the edit and p
 	expect((await storedQuestions(request, collection.id)).map((question) => question.id)).toEqual([colours.id]);
 	expect(await optionCounts(request, first.id, planets.id)).toEqual([{ optionId: jupiterId, count: 0 }, { optionId: marsId, count: 1 }]);
 });
+
+// Finding 1 of the F10 review: the session page drew results against the
+// question as it is now. Here the answered question is edited while closed in
+// a live session (an ended session's page shows no results to select), and
+// reopening it on that session's page, reached by its URL, shows the prompt
+// and options its student answered, with the removed option's count.
+test("a session's page shows its results against the question as that session showed it, after an edit", async ({ alice, browser }, testInfo) => {
+	test.setTimeout(90_000);
+	const { page, request } = alice;
+	const title = uniqueTitle(testInfo, "Pinned results");
+	const collection = await alice.createCollection(title);
+	const planets = await alice.createQuestion(collection.id, mcq("Which planet is largest?", ["Jupiter", "Mars"]));
+	const [jupiterId, marsId] = planets.content.options.map((option) => option.id);
+
+	// The student answers Mars, and the question is closed.
+	const session = await startFromCollection(page, request, collection.id, title);
+	await openButton(page, 1, planets.prompt).click();
+	await expect(page.getByRole("button", { name: "Close question" })).toBeVisible();
+	const phone = await joinOnPhone(browser, session, "Sam Student");
+	try {
+		const { student } = phone;
+		await expect(student.getByText(planets.prompt)).toBeVisible();
+		await student.getByRole("radio", { name: "Mars" }).check();
+		await sendButton(student).click();
+		await expect(student.getByText(SENT)).toBeVisible();
+	} finally {
+		await phone.context.close();
+	}
+	await expect
+		.poll(async () => optionCounts(request, session.id, planets.id), TALLY)
+		.toEqual([{ optionId: jupiterId, count: 0 }, { optionId: marsId, count: 1 }]);
+	await page.getByRole("button", { name: "Close question" }).click();
+	await expect(page.getByRole("button", { name: "Close question" })).toHaveCount(0);
+
+	// Edit it: a new prompt, and Mars replaced by Saturn.
+	const edit = await request.put(`/api/collections/${collection.id}/questions/${planets.id}`, {
+		data: {
+			type: "mcq",
+			prompt: "Which planet is largest of all?",
+			content: { options: [{ id: jupiterId, text: "Jupiter", correct: true }, { text: "Saturn", correct: false }] },
+		},
+	});
+	expect(edit.status(), await edit.text()).toBe(200);
+
+	// The session's page lists the question as it is now, and says the edit waits for the next session.
+	await page.goto(`/sessions/${session.id}`);
+	await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+	await expect(sessionItem(page, "Which planet is largest of all?").getByText(SHOWS_NEXT_SESSION)).toBeVisible();
+
+	// Its results, shown on reopening, are drawn against the version the student answered.
+	await openButton(page, 1, "Which planet is largest of all?").click();
+	await expect(page.getByRole("button", { name: "Close question" })).toBeVisible();
+	const resultsRegion = page.getByRole("region", { name: "Results" });
+	await expect(resultsRegion.getByText("Which planet is largest?", { exact: true })).toBeVisible();
+	await expect(resultsRegion.getByRole("progressbar", { name: /Mars.*1 \(100%\)/ })).toBeVisible(TALLY);
+	await expect(resultsRegion.getByText("Saturn")).toHaveCount(0);
+	await expect(resultsRegion.getByText("Which planet is largest of all?")).toHaveCount(0);
+	await expectAccessible(page);
+
+	await endFromSessionPage(page);
+});
