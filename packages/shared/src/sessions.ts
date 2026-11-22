@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { questionResultsSchema, type QuestionResults } from "./questions/index.js";
+import { questionResultsSchema, questionSchema, type QuestionResults } from "./questions/index.js";
 
 /**
  * Live sessions: an instructor runs one of their collections, opening one
@@ -122,6 +122,13 @@ export type SessionState = z.infer<typeof sessionStateSchema>;
  */
 export const questionResultsResponseSchema = z.object({
 	results: questionResultsSchema,
+	/**
+	 * The question as this session showed it, so its results are drawn against
+	 * the prompt and options students answered, not the question as it is now
+	 * (ADR-010). `id` is the question's own id, as in `results.questionId`;
+	 * `position`, `hasResponses` and `inUse` describe the question as it is now.
+	 */
+	question: questionSchema,
 });
 
 export type QuestionResultsResponse = z.infer<typeof questionResultsResponseSchema>;

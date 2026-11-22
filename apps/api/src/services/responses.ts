@@ -7,7 +7,7 @@ import { AnswerError, toStudentQuestion, validateAnswer } from "../question-type
 import { ownedCollection } from "./collections";
 import type { ParticipantClaims } from "./participant-tokens";
 import { driverError, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
-import { toQuestion } from "./questions";
+import { hasResponses, inUse, toQuestion } from "./questions";
 
 /** The question is not the open question of the participant's live session (ADR-009); nothing was stored. */
 export class QuestionClosedError extends Error {
@@ -49,6 +49,8 @@ export type ResponseStore = {
 	/**
 	 * A question of the owner's session's collection, open or not, as the
 	 * version the session pins (its head if it pins none); undefined otherwise.
+	 * `hasResponses` and `inUse` say whether it has been answered in any
+	 * session and is on screen now.
 	 */
 	question(ownerId: string, sessionId: string, questionId: string): Promise<Question | undefined>;
 	/**
@@ -76,7 +78,7 @@ type VersionRow = { type: string; prompt: string; content: unknown };
  * for the head's; the id stays the head's.
  */
 function toStoredQuestion(row: typeof questions.$inferSelect, version?: VersionRow | null): Question {
-	// hasResponses and inUse are not read here, and never sent from this store.
+	// Placeholders: neither the student view nor the answer check reads hasResponses or inUse.
 	return toQuestion({ ...row, ...version, hasResponses: false, inUse: false });
 }
 
@@ -230,14 +232,17 @@ export function createResponseStore(db: Db): ResponseStore {
 				"lookup",
 				async () => {
 					const [row] = await db
-						.select({ question: questionColumns, version: versionColumns })
+						.select({ question: questionColumns, version: versionColumns, hasResponses, inUse })
 						.from(sessions)
 						.innerJoin(questions, eq(questions.collectionId, sessions.collectionId))
 						.leftJoin(sessionQuestions, pinOf(sessions.id))
 						.leftJoin(questionVersions, eq(questionVersions.id, sessionQuestions.questionVersionId))
 						.where(and(ownedSession(ownerId, sessionId), eq(questions.id, questionId)));
+					if (!row) {
+						return undefined;
+					}
 					// A question the session has not opened has no answers; its head stands in.
-					return row && toStoredQuestion(row.question, row.version);
+					return toQuestion({ ...row.question, ...row.version, hasResponses: row.hasResponses, inUse: row.inUse });
 				},
 				() => undefined,
 			);

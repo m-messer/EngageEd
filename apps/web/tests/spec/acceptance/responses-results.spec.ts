@@ -376,7 +376,8 @@ function serve(axios: Axios, server: Server) {
 			if (held) {
 				await held;
 			}
-			return { status: 200, data: { results } };
+			// The results response carries the question as the session showed it (ADR-010).
+			return { status: 200, data: { results, question: structuredClone(question) } };
 		}
 		if (url.startsWith("/api/sessions/")) {
 			throw httpError(404, { error: "Session not found." }, url);
