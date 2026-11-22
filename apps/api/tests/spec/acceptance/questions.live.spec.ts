@@ -318,7 +318,9 @@ describe.skipIf(!reachable)("questions acceptance against live Postgres and Valk
 			const refused = await reorder(one1, c.id, ids, ada.cookie);
 			expect([400, 409], refused.text).toContain(refused.status);
 			expectJsonError(refused, refused.status);
-			if (refused.status === 409) expect(refused.body.error).toBe(QUESTIONS_CHANGED);
+			if (refused.status === 409) {
+				expect(refused.body.error).toBe(QUESTIONS_CHANGED);
+			}
 		}
 		expect(await questionRows(c.id)).toEqual(before);
 		expect((await listed(two, bob, bobs.collectionId)).map((q) => q.position)).toEqual([0]);

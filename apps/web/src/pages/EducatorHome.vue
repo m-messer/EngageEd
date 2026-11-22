@@ -110,7 +110,9 @@ async function create(title: string) {
 }
 
 watch(createOpen, (isOpen) => {
-  if (!isOpen) restoreFocus();
+  if (!isOpen) {
+    restoreFocus();
+  }
 });
 
 // Rename
@@ -144,7 +146,9 @@ async function rename(title: string) {
 }
 
 watch(renameOpen, (isOpen) => {
-  if (!isOpen) restoreFocus();
+  if (!isOpen) {
+    restoreFocus();
+  }
 });
 
 // Delete

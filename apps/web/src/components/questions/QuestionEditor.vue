@@ -74,7 +74,9 @@ const ready = computed(() => !loading.value && !loadError.value && !notFound.val
 const canEdit = computed(() => ready.value && !locked.value);
 
 function serialise(): string {
-  if (!entry.value) return "";
+  if (!entry.value) {
+    return "";
+  }
   return JSON.stringify({ prompt: prompt.value, content: entry.value.toContent(draft.value) });
 }
 
@@ -84,7 +86,9 @@ let latestLoad = 0;
 
 /** The type a new question gets: the `type` query, or the only registered type when there is just one. */
 function typeForNew(): AnyQuestionTypeDefinition | undefined {
-  if (props.type !== undefined) return questionType(props.type);
+  if (props.type !== undefined) {
+    return questionType(props.type);
+  }
   const types = questionTypes();
   return types.length === 1 ? types[0] : undefined;
 }
@@ -108,7 +112,9 @@ async function load() {
       getCollection(collectionId),
       questionId === undefined ? Promise.resolve(null) : getQuestion(collectionId, questionId),
     ]);
-    if (thisLoad !== latestLoad) return;
+    if (thisLoad !== latestLoad) {
+      return;
+    }
     if (collectionResult.status === "rejected") {
       throw Object.assign(new Error("collection"), { cause: collectionResult.reason, collection: true });
     }
@@ -130,7 +136,9 @@ async function load() {
     snapshot = serialise();
     setPageTitle(question ? `Edit question ${question.position + 1}` : `New ${definition.noun}`);
   } catch (wrapped) {
-    if (thisLoad !== latestLoad) return;
+    if (thisLoad !== latestLoad) {
+      return;
+    }
     const { cause, collection: isCollection } = wrapped as { cause: unknown, collection: boolean };
     if (errorStatus(cause) === 404) {
       missingCollection.value = isCollection;
@@ -149,17 +157,29 @@ async function load() {
 watch(() => [props.collectionId, props.questionId, props.type], load, { immediate: true });
 
 const heading = computed(() => {
-  if (loading.value) return "Loading the question…";
-  if (notFound.value) return notFound.value;
-  if (unknownType.value) return "Unknown question type";
-  if (stored.value) return `Edit question ${stored.value.position + 1}`;
-  if (entry.value) return `New ${entry.value.noun}`;
+  if (loading.value) {
+    return "Loading the question…";
+  }
+  if (notFound.value) {
+    return notFound.value;
+  }
+  if (unknownType.value) {
+    return "Unknown question type";
+  }
+  if (stored.value) {
+    return `Edit question ${stored.value.position + 1}`;
+  }
+  if (entry.value) {
+    return `New ${entry.value.noun}`;
+  }
   return isEditing.value ? "Edit question" : "New question";
 });
 
 const backPath = computed(() => (missingCollection.value ? INSTRUCTOR_HOME_PATH : collectionPath(props.collectionId)));
 const backLabel = computed(() => {
-  if (missingCollection.value) return "Back to your collections";
+  if (missingCollection.value) {
+    return "Back to your collections";
+  }
   return collection.value ? `Back to ${collection.value.title}` : "Back to the collection";
 });
 

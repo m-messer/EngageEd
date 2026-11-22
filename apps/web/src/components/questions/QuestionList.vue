@@ -74,12 +74,16 @@ async function load(options: { quiet?: boolean } = {}) {
   loadError.value = "";
   try {
     const loaded = await listQuestions(collectionId);
-    if (thisLoad !== latestLoad) return;
+    if (thisLoad !== latestLoad) {
+      return;
+    }
     questions.value = loaded;
     confirmed = loaded;
     applyFlash();
   } catch (error) {
-    if (thisLoad !== latestLoad) return;
+    if (thisLoad !== latestLoad) {
+      return;
+    }
     questions.value = [];
     confirmed = [];
     loadError.value = toErrorMessage(error);
@@ -135,18 +139,28 @@ async function focusById(id: string | null) {
 }
 
 function targetId(target: QuestionFocusTarget): string {
-  if (target.kind === "add") return "add-question-btn";
+  if (target.kind === "add") {
+    return "add-question-btn";
+  }
   const question = questions.value.find((q) => q.id === target.questionId);
-  if (!question) return "add-question-btn";
+  if (!question) {
+    return "add-question-btn";
+  }
   return target.kind === "edit" && !question.hasResponses ? editId(question) : headingId(question);
 }
 
 /** Applies what the editor left for this collection: a notice and where focus goes. */
 function applyFlash() {
   const flash = takeQuestionFlash(props.collectionId);
-  if (!flash) return;
-  if (flash.message) notice.value = flash.message;
-  if (flash.focus) void focusById(targetId(flash.focus));
+  if (!flash) {
+    return;
+  }
+  if (flash.message) {
+    notice.value = flash.message;
+  }
+  if (flash.focus) {
+    void focusById(targetId(flash.focus));
+  }
 }
 
 // Reorder
@@ -169,8 +183,11 @@ async function focusMoveButton(questionId: string, direction: "up" | "down") {
   const upEnabled = index > 0;
   const downEnabled = index < questions.value.length - 1;
   let id: string | null = null;
-  if (direction === "up") id = upEnabled ? moveId(question, "up") : downEnabled ? moveId(question, "down") : null;
-  else id = downEnabled ? moveId(question, "down") : upEnabled ? moveId(question, "up") : null;
+  if (direction === "up") {
+    id = upEnabled ? moveId(question, "up") : downEnabled ? moveId(question, "down") : null;
+  } else {
+    id = downEnabled ? moveId(question, "down") : upEnabled ? moveId(question, "up") : null;
+  }
   (id ? document.getElementById(id) : document.getElementById(headingId(question)))?.focus();
 }
 
@@ -199,18 +216,24 @@ function move(question: Question, direction: "up" | "down") {
 async function sendOrder(questionIds: string[], movedId: string, direction: "up" | "down", loadAtMove: number, generation: number) {
   const stale = () => loadAtMove !== latestLoad || generation !== reorderGeneration;
   try {
-    if (stale()) return;
+    if (stale()) {
+      return;
+    }
     const collectionId = props.collectionId;
     try {
       const saved = await reorderQuestions(collectionId, questionIds);
-      if (stale()) return;
+      if (stale()) {
+        return;
+      }
       confirmed = saved;
       // Show the server's copy unless newer moves are still waiting to be sent.
       if (queuedMoves === 1) {
         questions.value = saved;
       }
     } catch (error) {
-      if (stale()) return;
+      if (stale()) {
+        return;
+      }
       reorderGeneration++;
       const hadFocus = document.activeElement;
       if (errorStatus(error) === 409) {
@@ -242,14 +265,18 @@ let confirming = false;
 /** The prompt on one line, cut to `max` characters, for naming a question in a sentence. */
 function shortPrompt(prompt: string, max = 60): string {
   const flat = prompt.replace(/\s+/g, " ").trim();
-  if (flat.length <= max) return flat;
+  if (flat.length <= max) {
+    return flat;
+  }
   const cut = flat.slice(0, max);
   const space = cut.lastIndexOf(" ");
   return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
 function openDelete(question: Question, number: number) {
-  if (question.hasResponses || busyIds.has(question.id)) return;
+  if (question.hasResponses || busyIds.has(question.id)) {
+    return;
+  }
   clearMessages();
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   confirming = false;
@@ -299,12 +326,16 @@ async function confirmDelete() {
   let removed = false;
   try {
     await deleteQuestion(props.collectionId, question.id);
-    if (loadAtStart !== latestLoad) return;
+    if (loadAtStart !== latestLoad) {
+      return;
+    }
     forget(question);
     removed = true;
     notice.value = `Deleted question ${number}.`;
   } catch (error) {
-    if (loadAtStart !== latestLoad) return;
+    if (loadAtStart !== latestLoad) {
+      return;
+    }
     if (errorStatus(error) === 404) {
       forget(question);
       removed = true;
@@ -312,7 +343,9 @@ async function confirmDelete() {
     } else {
       actionError.value = toErrorMessage(error);
       // A 409 means it was answered or opened since the list loaded: reload so it shows as locked.
-      if (errorStatus(error) === 409) await load({ quiet: true });
+      if (errorStatus(error) === 409) {
+        await load({ quiet: true });
+      }
     }
   } finally {
     busyIds.delete(question.id);

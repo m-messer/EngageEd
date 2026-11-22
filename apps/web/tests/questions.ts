@@ -83,14 +83,18 @@ export function openDialog(headingId: string): HTMLElement | null {
 /** The accessible name from aria-label, aria-labelledby or an associated label, as tests need it. */
 export function accessibleName(el: Element): string {
 	const label = el.getAttribute("aria-label");
-	if (label) return label.trim();
+	if (label) {
+		return label.trim();
+	}
 	const labelledBy = el.getAttribute("aria-labelledby");
 	if (labelledBy) {
 		return labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent?.trim() ?? "").join(" ").trim();
 	}
 	if (el.id) {
 		const forLabel = document.querySelector(`label[for="${el.id}"]`);
-		if (forLabel) return forLabel.textContent?.trim() ?? "";
+		if (forLabel) {
+			return forLabel.textContent?.trim() ?? "";
+		}
 	}
 	return el.textContent?.trim() ?? "";
 }

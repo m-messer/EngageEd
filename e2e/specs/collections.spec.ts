@@ -68,7 +68,9 @@ test("the New collection dialog refuses an empty title and Cancel creates nothin
 	// Nothing may reach the server either, not just the page's list.
 	const writes: string[] = [];
 	page.on("request", (request) => {
-		if (request.method() !== "GET") writes.push(`${request.method()} ${request.url()}`);
+		if (request.method() !== "GET") {
+			writes.push(`${request.method()} ${request.url()}`);
+		}
 	});
 
 	const opener = page.getByRole("button", { name: "New collection" });

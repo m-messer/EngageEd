@@ -153,7 +153,9 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 	it("keeps a sent option id the question has, gives new options new ids, and refuses a duplicate", async () => {
 		const collection = await newCollection(ada);
 		const question = await createQuestion(app, ada, collection.id, mcqInput("Q", 3));
-		if (question.type !== "mcq") throw new Error("expected mcq");
+		if (question.type !== "mcq") {
+			throw new Error("expected mcq");
+		}
 		const [keep, , dropped] = question.content.options;
 
 		const res = await request(app)
@@ -172,7 +174,9 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			})
 			.expect(200);
 		const updated = questionResponseSchema.parse(res.body).question;
-		if (updated.type !== "mcq") throw new Error("expected mcq");
+		if (updated.type !== "mcq") {
+			throw new Error("expected mcq");
+		}
 		const [fresh, kept, alsoFresh] = updated.content.options;
 		expect(updated.prompt).toBe("Edited");
 		expect(updated.position).toBe(question.position);

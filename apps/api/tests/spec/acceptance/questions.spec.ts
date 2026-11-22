@@ -432,10 +432,14 @@ describe("AC4: reorder takes every question id exactly once and returns the list
 			const res = await reorder(app, c.id, body, ada.cookie);
 			expect({ label, refused: [400, 409].includes(res.status) }).toEqual({ label, refused: true });
 			expectJsonError(res, res.status);
-			if (res.status === 409) expect(res.body.error).toBe(QUESTIONS_CHANGED);
+			if (res.status === 409) {
+				expect(res.body.error).toBe(QUESTIONS_CHANGED);
+			}
 			if (res.status === 400) {
 				const parsed = reorderQuestionsRequestSchema.safeParse(body);
-				if (!parsed.success) expect(res.body.error).toBe(parsed.error.issues[0].message);
+				if (!parsed.success) {
+					expect(res.body.error).toBe(parsed.error.issues[0].message);
+				}
 			}
 		}
 		expect(await listed(ada, c.id)).toEqual(before);
@@ -727,7 +731,9 @@ describe("AC10: validation, Content-Type and malformed ids", () => {
 		const c = await collection(ada);
 		const res = await create(app, c.id, body, ada.cookie);
 		expectJsonError(res, 400, contractMessage(body));
-		if (literal) expect(res.body.error).toBe(literal);
+		if (literal) {
+			expect(res.body.error).toBe(literal);
+		}
 		expect(questions.all()).toEqual([]);
 	});
 
@@ -737,7 +743,9 @@ describe("AC10: validation, Content-Type and malformed ids", () => {
 		const q = await made(ada, c.id);
 		const res = await replace(app, c.id, q.id, body, ada.cookie);
 		expectJsonError(res, 400, contractMessage(body));
-		if (literal) expect(res.body.error).toBe(literal);
+		if (literal) {
+			expect(res.body.error).toBe(literal);
+		}
 		expect(strictQuestionResponse.parse((await read(app, c.id, q.id, ada.cookie).expect(200)).body).question).toEqual(q);
 	});
 

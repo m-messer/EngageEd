@@ -82,8 +82,12 @@ beforeEach(() => {
 		throw httpError(401, { error: "You have not joined a session." }, ME);
 	};
 	mockedAxios.get.mockImplementation(async (url: string) => {
-		if (url === ME) return meReply();
-		if (url === ME_QUESTION) return { status: 200, data: { question: QUESTION, answer: null } };
+		if (url === ME) {
+			return meReply();
+		}
+		if (url === ME_QUESTION) {
+			return { status: 200, data: { question: QUESTION, answer: null } };
+		}
 		throw httpError(404, { error: "Not found." }, url);
 	});
 });

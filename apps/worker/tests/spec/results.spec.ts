@@ -69,13 +69,17 @@ function world({
 		async question(s, q) {
 			calls.push(`db.question:${s}:${q}`);
 			await hooks.duringRead?.();
-			if (hooks.failWith?.question) throw hooks.failWith.question;
+			if (hooks.failWith?.question) {
+				throw hooks.failWith.question;
+			}
 			return question;
 		},
 		async answers(s, q) {
 			calls.push(`db.answers:${s}:${q}`);
 			await hooks.duringRead?.();
-			if (hooks.failWith?.answers) throw hooks.failWith.answers;
+			if (hooks.failWith?.answers) {
+				throw hooks.failWith.answers;
+			}
 			return answers;
 		},
 	};
@@ -211,7 +215,9 @@ describe("the results processor", () => {
 			let reads = 0;
 			w.hooks.duringRead = async () => {
 				// The first job's reads wait until the second job has finished.
-				if (++reads <= 2 && w.state.seq === 1) await slow;
+				if (++reads <= 2 && w.state.seq === 1) {
+					await slow;
+				}
 			};
 			const process = w.processor();
 

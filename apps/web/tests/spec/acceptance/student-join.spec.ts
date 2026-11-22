@@ -61,9 +61,13 @@ const realtime = vi.hoisted(() => {
 			return this.on(event, wrapped);
 		}
 		off(event?: string, handler?: Handler) {
-			if (event === undefined) this.handlers.clear();
-			else if (handler === undefined) this.handlers.delete(event);
-			else this.handlers.set(event, (this.handlers.get(event) ?? []).filter((h) => h !== handler));
+			if (event === undefined) {
+				this.handlers.clear();
+			} else if (handler === undefined) {
+				this.handlers.delete(event);
+			} else {
+				this.handlers.set(event, (this.handlers.get(event) ?? []).filter((h) => h !== handler));
+			}
 			return this;
 		}
 		removeListener(event: string, handler: Handler) {
@@ -94,13 +98,17 @@ const realtime = vi.hoisted(() => {
 		push(state: FakeState) {
 			server.states.set(state.sessionId, state);
 			for (const socket of server.sockets) {
-				if (socket.connected && socket.rooms.has(state.sessionId)) socket.fire("session:state", { ...state });
+				if (socket.connected && socket.rooms.has(state.sessionId)) {
+					socket.fire("session:state", { ...state });
+				}
 			}
 		},
 		/** The connection drops: every socket disconnects and loses its rooms. */
 		drop() {
 			for (const socket of server.sockets) {
-				if (!socket.connected) continue;
+				if (!socket.connected) {
+					continue;
+				}
 				socket.connected = false;
 				socket.disconnected = true;
 				socket.rooms.clear();
@@ -112,7 +120,9 @@ const realtime = vi.hoisted(() => {
 		/** The connection comes back: dropped sockets reconnect, as socket.io-client does by itself. */
 		reconnect() {
 			for (const socket of server.sockets) {
-				if (!socket.dropped) continue;
+				if (!socket.dropped) {
+					continue;
+				}
 				socket.dropped = false;
 				server.accept(socket);
 				socket.io.fire("reconnect", 1);
@@ -132,7 +142,9 @@ const realtime = vi.hoisted(() => {
 				server.watches.push(payload);
 				const id = (payload as { sessionId?: unknown } | null)?.sessionId;
 				const state = typeof id === "string" ? server.states.get(id) : undefined;
-				if (state) socket.rooms.add(state.sessionId);
+				if (state) {
+					socket.rooms.add(state.sessionId);
+				}
 				const reply = state ? { ok: true, state: { ...state } } : { ok: false, error: "Session not found." };
 				setTimeout(() => ack?.(reply), 0);
 				return;
@@ -140,7 +152,9 @@ const realtime = vi.hoisted(() => {
 			if (event === "student:watch") {
 				server.studentWatches++;
 				const state = server.participantOf ? server.states.get(server.participantOf) : undefined;
-				if (state) socket.rooms.add(state.sessionId);
+				if (state) {
+					socket.rooms.add(state.sessionId);
+				}
 				const reply = state ? { ok: true, state: { ...state } } : { ok: false, error: "You have not joined this session." };
 				setTimeout(() => ack?.(reply), 0);
 			}
@@ -172,15 +186,20 @@ const realtime = vi.hoisted(() => {
 		}
 		connect() {
 			this.closed = false;
-			if (!this.connected) setTimeout(() => !this.closed && !this.connected && server.accept(this), 0);
+			if (!this.connected) {
+				setTimeout(() => !this.closed && !this.connected && server.accept(this), 0);
+			}
 			return this;
 		}
 		open() {
 			return this.connect();
 		}
 		emit(event: string, ...args: unknown[]) {
-			if (this.connected) server.receive(this, event, args);
-			else this.buffer.push([event, args]);
+			if (this.connected) {
+				server.receive(this, event, args);
+			} else {
+				this.buffer.push([event, args]);
+			}
 			return this;
 		}
 		emitWithAck(event: string, ...args: unknown[]) {
@@ -204,7 +223,9 @@ const realtime = vi.hoisted(() => {
 			this.connected = false;
 			this.disconnected = true;
 			this.rooms.clear();
-			if (was) this.fire("disconnect", "io client disconnect");
+			if (was) {
+				this.fire("disconnect", "io client disconnect");
+			}
 			return this;
 		}
 		close() {
@@ -220,7 +241,9 @@ vi.mock("socket.io-client", () => {
 		const socket = new realtime.FakeSocket(typeof url === "string" ? url : undefined, typeof url === "object" ? (url as Record<string, unknown>) : options);
 		realtime.server.sockets.push(socket);
 		const opts = (typeof url === "object" ? url : options) as { autoConnect?: boolean } | undefined;
-		if (opts?.autoConnect !== false) socket.connect();
+		if (opts?.autoConnect !== false) {
+			socket.connect();
+		}
 		return socket;
 	};
 	return { io, connect: io, default: io };
@@ -306,29 +329,45 @@ function serve(axios: Axios, server: Server) {
 
 	axios.get.mockImplementation(async (url: string) => {
 		if (url === "/api/auth/me") {
-			if (!server.signedIn) throw httpError(401, { error: "Not signed in." }, url);
+			if (!server.signedIn) {
+				throw httpError(401, { error: "Not signed in." }, url);
+			}
 			return { status: 200, data: { user: instructor } };
 		}
 		if (url === ME) {
 			const session = server.participant && sessionFor(server.participant.sessionId);
-			if (!server.participant || !session) throw httpError(401, { error: NOT_JOINED }, url);
+			if (!server.participant || !session) {
+				throw httpError(401, { error: NOT_JOINED }, url);
+			}
 			return { status: 200, data: participantResponse(server.participant, session) };
 		}
-		if (url === "/api/collections") return { status: 200, data: { collections: [week3], hasMore: false } };
-		if (url === `/api/collections/${week3.id}/questions`) return { status: 200, data: { questions: [mcqQuestion(1)] } };
-		if (url === `/api/collections/${week3.id}`) return { status: 200, data: { collection: week3 } };
+		if (url === "/api/collections") {
+			return { status: 200, data: { collections: [week3], hasMore: false } };
+		}
+		if (url === `/api/collections/${week3.id}/questions`) {
+			return { status: 200, data: { questions: [mcqQuestion(1)] } };
+		}
+		if (url === `/api/collections/${week3.id}`) {
+			return { status: 200, data: { collection: week3 } };
+		}
 		const sessionPage = /^\/api\/sessions\/([^/]+)$/.exec(url);
 		const found = sessionPage && sessionFor(decodeURIComponent(sessionPage[1]));
-		if (found && server.signedIn) return { status: 200, data: { session: instructorSession(found) } };
+		if (found && server.signedIn) {
+			return { status: 200, data: { session: instructorSession(found) } };
+		}
 		throw httpError(404, { error: "Not found." }, url);
 	});
 
 	axios.post.mockImplementation(async (url: string, body: unknown) => {
 		if (url === JOIN) {
 			const parsed = joinSessionRequestSchema.safeParse(body);
-			if (!parsed.success) throw httpError(400, { error: parsed.error.issues[0]?.message ?? "Invalid request." }, url);
+			if (!parsed.success) {
+				throw httpError(400, { error: parsed.error.issues[0]?.message ?? "Invalid request." }, url);
+			}
 			const session = server.sessions.find((s) => s.joinCode === parsed.data.joinCode && s.status === "live");
-			if (!session) throw httpError(404, { error: NO_LIVE_SESSION }, url);
+			if (!session) {
+				throw httpError(404, { error: NO_LIVE_SESSION }, url);
+			}
 			const same = server.participant?.sessionId === session.id;
 			server.participant = {
 				id: same ? server.participant!.id : server.participant ? NEW_PARTICIPANT_ID : PARTICIPANT_ID,
@@ -353,7 +392,9 @@ function runInterceptors(axios: Axios) {
 			.filter((handler): handler is (error: unknown) => unknown => typeof handler === "function");
 	for (const method of ["get", "post"] as const) {
 		const impl = axios[method].getMockImplementation() as Handler | undefined;
-		if (!impl) continue;
+		if (!impl) {
+			continue;
+		}
 		axios[method].mockImplementation(async (...args: unknown[]) => {
 			try {
 				return await impl(...args);
@@ -418,11 +459,17 @@ function accessibleName(el: Element): string {
 			.map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
 			.join(" ")
 			.trim();
-		if (text) return text;
+		if (text) {
+			return text;
+		}
 	}
 	const ariaLabel = el.getAttribute("aria-label")?.trim();
-	if (ariaLabel) return ariaLabel;
-	if (el instanceof HTMLImageElement) return el.alt.trim();
+	if (ariaLabel) {
+		return ariaLabel;
+	}
+	if (el instanceof HTMLImageElement) {
+		return el.alt.trim();
+	}
 	if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
 		return [...(el.labels ?? [])].map((label) => label.textContent?.trim() ?? "").find(Boolean) ?? "";
 	}
@@ -441,9 +488,15 @@ function description(el: Element): string {
 
 function isHidden(el: Element): boolean {
 	for (let node: Element | null = el; node; node = node.parentElement) {
-		if (node.getAttribute("aria-hidden") === "true") return true;
-		if (node instanceof HTMLElement && (node.style.display === "none" || node.hidden)) return true;
-		if (node.classList.contains("v-overlay") && !node.classList.contains("v-overlay--active")) return true;
+		if (node.getAttribute("aria-hidden") === "true") {
+			return true;
+		}
+		if (node instanceof HTMLElement && (node.style.display === "none" || node.hidden)) {
+			return true;
+		}
+		if (node.classList.contains("v-overlay") && !node.classList.contains("v-overlay--active")) {
+			return true;
+		}
 	}
 	return false;
 }
@@ -462,7 +515,9 @@ function queryControl(name: RegExp | string, scope: ParentNode = document): HTML
 
 function control(name: RegExp | string, scope: ParentNode = document): HTMLElement {
 	const found = queryControl(name, scope);
-	if (!found) throw new Error(`no control named ${name}; have: ${names(scope)}`);
+	if (!found) {
+		throw new Error(`no control named ${name}; have: ${names(scope)}`);
+	}
 	return found;
 }
 
@@ -478,7 +533,9 @@ function queryField(name: RegExp): HTMLInputElement | undefined {
 
 function field(name: RegExp): HTMLInputElement {
 	const found = queryField(name);
-	if (!found) throw new Error(`no field named ${name}; have: ${fields().map((el) => JSON.stringify(accessibleName(el))).join(", ")}`);
+	if (!found) {
+		throw new Error(`no field named ${name}; have: ${fields().map((el) => JSON.stringify(accessibleName(el))).join(", ")}`);
+	}
 	return found;
 }
 
@@ -519,7 +576,9 @@ const joinCalls = (axios: Axios) => axios.post.mock.calls.filter(([url]) => url 
 const meCalls = (axios: Axios) => axios.get.mock.calls.filter(([url]) => url === ME).length;
 
 async function fillAndJoin(name: string, code?: string) {
-	if (code !== undefined) await type(field(CODE_FIELD), code);
+	if (code !== undefined) {
+		await type(field(CODE_FIELD), code);
+	}
 	await type(field(NAME_FIELD), name);
 	control(JOIN_BUTTON).click();
 	await settle();
@@ -815,7 +874,9 @@ describe("criterion 16: the instructor's session page shows a QR code", () => {
 		const images = [...document.querySelectorAll<HTMLElement>("img, [role=img]")].filter((el) => !isHidden(el));
 		const qr = images.find((el) => /QR/i.test(accessibleName(el)) && /join/i.test(accessibleName(el)));
 		expect(qr, `a QR code image named for the join link; have: ${images.map((el) => JSON.stringify(accessibleName(el))).join(", ")}`).toBeDefined();
-		if (qr instanceof HTMLImageElement) expect(qr.getAttribute("src")).toBeTruthy();
+		if (qr instanceof HTMLImageElement) {
+			expect(qr.getAttribute("src")).toBeTruthy();
+		}
 		expect(mainText()).toContain(url);
 		expect(mainText()).toContain(CODE);
 	});

@@ -69,19 +69,27 @@ type Server = {
 function serve(axios: Axios, server: Server) {
 	axios.get.mockImplementation(async (url: string) => {
 		if (url === "/api/auth/me") {
-			if (!server.signedIn) throw SIGNED_OUT();
+			if (!server.signedIn) {
+				throw SIGNED_OUT();
+			}
 			return { status: 200, data: { user: instructor } };
 		}
 		if (url === COLLECTIONS) {
-			if (server.listReply) return server.listReply();
+			if (server.listReply) {
+				return server.listReply();
+			}
 			return { status: 200, data: { collections: server.items, hasMore: false } };
 		}
 		// F5's question list on the collection page; these tests do not look at it.
-		if (/^\/api\/collections\/[^/]+\/questions$/.test(url)) return { status: 200, data: { questions: [] } };
+		if (/^\/api\/collections\/[^/]+\/questions$/.test(url)) {
+			return { status: 200, data: { questions: [] } };
+		}
 		const match = /^\/api\/collections\/(.+)$/.exec(url);
 		if (match) {
 			const found = server.items.find((c) => c.id === decodeURIComponent(match[1]));
-			if (!found) throw httpError(404, NOT_FOUND, url);
+			if (!found) {
+				throw httpError(404, NOT_FOUND, url);
+			}
 			return { status: 200, data: { collection: found } };
 		}
 		throw httpError(404, { error: "Not found." }, url);
@@ -130,28 +138,44 @@ function accessibleName(el: Element): string {
 			.map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
 			.join(" ")
 			.trim();
-		if (text) return text;
+		if (text) {
+			return text;
+		}
 	}
 	const ariaLabel = el.getAttribute("aria-label")?.trim();
-	if (ariaLabel) return ariaLabel;
+	if (ariaLabel) {
+		return ariaLabel;
+	}
 	if (el.id) {
 		const label = [...document.querySelectorAll("label")]
 			.filter((l) => l.htmlFor === el.id)
 			.map((l) => l.textContent?.trim() ?? "")
 			.find(Boolean);
-		if (label) return label;
+		if (label) {
+			return label;
+		}
 	}
 	const wrapping = el.closest("label")?.textContent?.trim();
-	if (wrapping) return wrapping;
-	if (el instanceof HTMLInputElement) return "";
+	if (wrapping) {
+		return wrapping;
+	}
+	if (el instanceof HTMLInputElement) {
+		return "";
+	}
 	return el.textContent?.replace(/\s+/g, " ").trim() ?? "";
 }
 
 function isHidden(el: Element): boolean {
 	for (let node: Element | null = el; node; node = node.parentElement) {
-		if (node.getAttribute("aria-hidden") === "true") return true;
-		if (node instanceof HTMLElement && node.style.display === "none") return true;
-		if (node.classList.contains("v-overlay") && !node.classList.contains("v-overlay--active")) return true;
+		if (node.getAttribute("aria-hidden") === "true") {
+			return true;
+		}
+		if (node instanceof HTMLElement && node.style.display === "none") {
+			return true;
+		}
+		if (node.classList.contains("v-overlay") && !node.classList.contains("v-overlay--active")) {
+			return true;
+		}
 	}
 	return false;
 }
@@ -231,7 +255,9 @@ function rowTitles(): string[] {
 
 function rowFor(title: string): HTMLLIElement {
 	const row = rows().find((li) => li.querySelector("a")?.textContent?.trim() === title);
-	if (!row) throw new Error(`no row "${title}" in ${JSON.stringify(rowTitles())}`);
+	if (!row) {
+		throw new Error(`no row "${title}" in ${JSON.stringify(rowTitles())}`);
+	}
 	return row;
 }
 
@@ -334,7 +360,9 @@ describe("AC13: the home page lists collections, has an empty state, and recover
 		let fail = true;
 		const { axios } = await boot("/EducatorHome", {
 			listReply: async () => {
-				if (fail) throw httpError(500, { error: "Something went wrong on our side." }, COLLECTIONS);
+				if (fail) {
+					throw httpError(500, { error: "Something went wrong on our side." }, COLLECTIONS);
+				}
 				return { status: 200, data: { collections: [week3, week2], hasMore: false } };
 			},
 		});

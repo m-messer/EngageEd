@@ -67,9 +67,13 @@ const realtime = vi.hoisted(() => {
 			return this.on(event, wrapped);
 		}
 		off(event?: string, handler?: Handler) {
-			if (event === undefined) this.handlers.clear();
-			else if (handler === undefined) this.handlers.delete(event);
-			else this.handlers.set(event, (this.handlers.get(event) ?? []).filter((h) => h !== handler));
+			if (event === undefined) {
+				this.handlers.clear();
+			} else if (handler === undefined) {
+				this.handlers.delete(event);
+			} else {
+				this.handlers.set(event, (this.handlers.get(event) ?? []).filter((h) => h !== handler));
+			}
 			return this;
 		}
 		removeListener(event: string, handler: Handler) {
@@ -100,13 +104,17 @@ const realtime = vi.hoisted(() => {
 		push(state: FakeState) {
 			server.states.set(state.sessionId, state);
 			for (const socket of server.sockets) {
-				if (socket.connected && socket.rooms.has(state.sessionId)) socket.fire("session:state", { ...state });
+				if (socket.connected && socket.rooms.has(state.sessionId)) {
+					socket.fire("session:state", { ...state });
+				}
 			}
 		},
 		/** The connection drops: every socket disconnects and loses its rooms. */
 		drop() {
 			for (const socket of server.sockets) {
-				if (!socket.connected) continue;
+				if (!socket.connected) {
+					continue;
+				}
 				socket.connected = false;
 				socket.disconnected = true;
 				socket.rooms.clear();
@@ -118,7 +126,9 @@ const realtime = vi.hoisted(() => {
 		/** The connection comes back: dropped sockets reconnect, as socket.io-client does by itself. */
 		reconnect() {
 			for (const socket of server.sockets) {
-				if (!socket.dropped) continue;
+				if (!socket.dropped) {
+					continue;
+				}
 				socket.dropped = false;
 				server.accept(socket);
 				socket.io.fire("reconnect", 1);
@@ -141,7 +151,9 @@ const realtime = vi.hoisted(() => {
 			if (event === "student:watch") {
 				server.studentWatches++;
 				const state = server.participantOf ? server.states.get(server.participantOf) : undefined;
-				if (state) socket.rooms.add(state.sessionId);
+				if (state) {
+					socket.rooms.add(state.sessionId);
+				}
 				const reply = state ? { ok: true, state: { ...state } } : { ok: false, error: "You have not joined this session." };
 				setTimeout(() => ack?.(reply), 0);
 			}
@@ -173,15 +185,20 @@ const realtime = vi.hoisted(() => {
 		}
 		connect() {
 			this.closed = false;
-			if (!this.connected) setTimeout(() => !this.closed && !this.connected && server.accept(this), 0);
+			if (!this.connected) {
+				setTimeout(() => !this.closed && !this.connected && server.accept(this), 0);
+			}
 			return this;
 		}
 		open() {
 			return this.connect();
 		}
 		emit(event: string, ...args: unknown[]) {
-			if (this.connected) server.receive(this, event, args);
-			else this.buffer.push([event, args]);
+			if (this.connected) {
+				server.receive(this, event, args);
+			} else {
+				this.buffer.push([event, args]);
+			}
 			return this;
 		}
 		emitWithAck(event: string, ...args: unknown[]) {
@@ -205,7 +222,9 @@ const realtime = vi.hoisted(() => {
 			this.connected = false;
 			this.disconnected = true;
 			this.rooms.clear();
-			if (was) this.fire("disconnect", "io client disconnect");
+			if (was) {
+				this.fire("disconnect", "io client disconnect");
+			}
 			return this;
 		}
 		close() {
@@ -221,7 +240,9 @@ vi.mock("socket.io-client", () => {
 		const socket = new realtime.FakeSocket(typeof url === "string" ? url : undefined, typeof url === "object" ? (url as Record<string, unknown>) : options);
 		realtime.server.sockets.push(socket);
 		const opts = (typeof url === "object" ? url : options) as { autoConnect?: boolean } | undefined;
-		if (opts?.autoConnect !== false) socket.connect();
+		if (opts?.autoConnect !== false) {
+			socket.connect();
+		}
 		return socket;
 	};
 	return { io, connect: io, default: io };
@@ -272,7 +293,9 @@ const multiple = studentMcq(2, ["Two", "Three", "Four", "Five"], true);
 const another = studentMcq(3, ["Yes", "No"]);
 const optionId = (q: StudentQuestion, text: string) => {
 	const found = (q.content as { options: { id: string, text: string }[] }).options.find((o) => o.text === text);
-	if (!found) throw new Error(`no option ${text}`);
+	if (!found) {
+		throw new Error(`no option ${text}`);
+	}
 	return found.id;
 };
 
@@ -300,8 +323,12 @@ let wrapper: VueWrapper | undefined;
  */
 function serve(axios: Axios, server: Server) {
 	axios.get.mockImplementation(async (url: string) => {
-		if (url === "/api/auth/me") throw httpError(401, { error: "You are not signed in." }, url);
-		if (!server.joined && (url === ME || url === ME_QUESTION)) throw httpError(401, { error: NOT_JOINED }, url);
+		if (url === "/api/auth/me") {
+			throw httpError(401, { error: "You are not signed in." }, url);
+		}
+		if (!server.joined && (url === ME || url === ME_QUESTION)) {
+			throw httpError(401, { error: NOT_JOINED }, url);
+		}
 		if (url === ME) {
 			return {
 				status: 200,
@@ -320,10 +347,16 @@ function serve(axios: Axios, server: Server) {
 	});
 
 	axios.put.mockImplementation(async (url: string, body: unknown) => {
-		if (url !== ME_RESPONSE) throw httpError(404, { error: "Not found." }, url);
-		if (!server.joined) throw httpError(401, { error: NOT_JOINED }, url);
+		if (url !== ME_RESPONSE) {
+			throw httpError(404, { error: "Not found." }, url);
+		}
+		if (!server.joined) {
+			throw httpError(401, { error: NOT_JOINED }, url);
+		}
 		const parsed = submitResponseRequestSchema.safeParse(body);
-		if (!parsed.success) throw httpError(400, { error: parsed.error.issues[0]?.message ?? "Invalid request." }, url);
+		if (!parsed.success) {
+			throw httpError(400, { error: parsed.error.issues[0]?.message ?? "Invalid request." }, url);
+		}
 		const { questionId, answer } = parsed.data;
 		if (server.state.status !== "live" || server.state.currentQuestionId !== questionId) {
 			throw httpError(409, { error: QUESTION_CLOSED }, url);
@@ -349,7 +382,9 @@ function runInterceptors(axios: Axios) {
 			.filter((handler): handler is (error: unknown) => unknown => typeof handler === "function");
 	for (const method of ["get", "post", "put"] as const) {
 		const impl = axios[method].getMockImplementation() as Handler | undefined;
-		if (!impl) continue;
+		if (!impl) {
+			continue;
+		}
 		axios[method].mockImplementation(async (...args: unknown[]) => {
 			try {
 				return await impl(...args);
@@ -437,11 +472,17 @@ function accessibleName(el: Element): string {
 			.map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
 			.join(" ")
 			.trim();
-		if (text) return text;
+		if (text) {
+			return text;
+		}
 	}
 	const ariaLabel = el.getAttribute("aria-label")?.trim();
-	if (ariaLabel) return ariaLabel;
-	if (el instanceof HTMLFieldSetElement) return el.querySelector("legend")?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+	if (ariaLabel) {
+		return ariaLabel;
+	}
+	if (el instanceof HTMLFieldSetElement) {
+		return el.querySelector("legend")?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+	}
 	if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
 		return [...(el.labels ?? [])].map((label) => label.textContent?.trim() ?? "").find(Boolean) ?? "";
 	}
@@ -450,9 +491,15 @@ function accessibleName(el: Element): string {
 
 function isHidden(el: Element): boolean {
 	for (let node: Element | null = el; node; node = node.parentElement) {
-		if (node.getAttribute("aria-hidden") === "true") return true;
-		if (node instanceof HTMLElement && (node.style.display === "none" || node.hidden)) return true;
-		if (node.classList.contains("v-overlay") && !node.classList.contains("v-overlay--active")) return true;
+		if (node.getAttribute("aria-hidden") === "true") {
+			return true;
+		}
+		if (node instanceof HTMLElement && (node.style.display === "none" || node.hidden)) {
+			return true;
+		}
+		if (node.classList.contains("v-overlay") && !node.classList.contains("v-overlay--active")) {
+			return true;
+		}
 	}
 	return false;
 }
@@ -467,7 +514,9 @@ function queryControl(name: RegExp, scope: ParentNode = document): HTMLElement |
 
 function control(name: RegExp, scope: ParentNode = document): HTMLElement {
 	const found = queryControl(name, scope);
-	if (!found) throw new Error(`no control named ${name}; have: ${controls(scope).map((el) => JSON.stringify(accessibleName(el))).join(", ")}`);
+	if (!found) {
+		throw new Error(`no control named ${name}; have: ${controls(scope).map((el) => JSON.stringify(accessibleName(el))).join(", ")}`);
+	}
 	return found;
 }
 
@@ -483,16 +532,22 @@ function choices(): HTMLInputElement[] {
 /** The option control named by its text. */
 function choice(text: string): HTMLInputElement {
 	const found = choices().find((el) => accessibleName(el) === text);
-	if (!found) throw new Error(`no option named "${text}"; have: ${choices().map((el) => JSON.stringify(accessibleName(el))).join(", ")}`);
+	if (!found) {
+		throw new Error(`no option named "${text}"; have: ${choices().map((el) => JSON.stringify(accessibleName(el))).join(", ")}`);
+	}
 	return found;
 }
 
 /** The group a control is in: a fieldset, or an element with role group or radiogroup. */
 function groupOf(el: Element): Element | null {
 	for (let node = el.parentElement; node; node = node.parentElement) {
-		if (node instanceof HTMLFieldSetElement) return node;
+		if (node instanceof HTMLFieldSetElement) {
+			return node;
+		}
 		const role = node.getAttribute("role");
-		if (role === "group" || role === "radiogroup") return node;
+		if (role === "group" || role === "radiogroup") {
+			return node;
+		}
 	}
 	return null;
 }
@@ -778,7 +833,9 @@ describe("criterion 13: sending an answer, and changing it", () => {
 
 		expect(responseCalls(axios)).toHaveLength(0);
 		// A button left enabled must say why nothing was sent: the contract's message.
-		if (!button.disabled) expectAnnounced("You must choose an option.");
+		if (!button.disabled) {
+			expectAnnounced("You must choose an option.");
+		}
 	});
 
 	test("pressing Send answer twice while the first is on its way sends once", async () => {

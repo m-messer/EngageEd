@@ -45,7 +45,9 @@ export async function fetchParticipant(): Promise<ParticipantSessionResponse | n
 		const response = await axios.get(PARTICIPANT_ME_URL, JSON_READ);
 		return participantSessionResponseSchema.parse(response.data);
 	} catch (error) {
-		if (errorStatus(error) === 401) return null;
+		if (errorStatus(error) === 401) {
+			return null;
+		}
 		throw error;
 	}
 }

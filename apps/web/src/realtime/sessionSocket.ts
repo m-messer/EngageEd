@@ -92,12 +92,16 @@ export function watchSession(sessionId: string, handlers: SessionWatchHandlers):
 	 * or no answer, leaves socket.io-client retrying.
 	 */
 	function checkSignedIn(stopSignedOut: () => void) {
-		if (checkingSignIn) return;
+		if (checkingSignIn) {
+			return;
+		}
 		checkingSignIn = true;
 		fetchCurrentUser().then(
 			(user) => {
 				checkingSignIn = false;
-				if (!user) stopSignedOut();
+				if (!user) {
+					stopSignedOut();
+				}
 			},
 			() => {
 				checkingSignIn = false;
@@ -142,7 +146,9 @@ export function followSession(
 	let newest: string | null = null;
 
 	function passOn(state: SessionState) {
-		if (!isNewer(state.updatedAt, newest)) return;
+		if (!isNewer(state.updatedAt, newest)) {
+			return;
+		}
 		newest = state.updatedAt;
 		handlers.onState(state);
 	}
@@ -157,18 +163,24 @@ export function followSession(
 		const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
 		attempt++;
 		retryTimer = setTimeout(() => {
-			if (!stopped) retry();
+			if (!stopped) {
+				retry();
+			}
 		}, delay);
 	}
 
 	function watch() {
 		sendWatch(socket, (error, reply) => {
-			if (stopped) return;
+			if (stopped) {
+				return;
+			}
 			// No answer in time, or the service is down: the session may well be fine, so ask again.
 			// Disconnected meanwhile: the connect handler watches again instead.
 			if (error || (reply as { error?: unknown } | null)?.error === SERVICE_UNAVAILABLE) {
 				retryLater(() => {
-					if (socket.connected) watch();
+					if (socket.connected) {
+						watch();
+					}
 				});
 				return;
 			}
@@ -193,7 +205,9 @@ export function followSession(
 
 	socket.on("connect", () => {
 		handlers.onConnectionChange(true);
-		if (connectedBefore) handlers.onReconnect();
+		if (connectedBefore) {
+			handlers.onReconnect();
+		}
 		connectedBefore = true;
 		watch();
 	});
@@ -201,7 +215,9 @@ export function followSession(
 	socket.on("disconnect", (reason) => {
 		handlers.onConnectionChange(false);
 		// socket.io-client retries by itself, except when the server closed the connection.
-		if (reason === "io server disconnect") socket.connect();
+		if (reason === "io server disconnect") {
+			socket.connect();
+		}
 	});
 
 	socket.on("connect_error", (error) => {
@@ -209,24 +225,34 @@ export function followSession(
 		// socket.active: the transport failed and socket.io-client retries by itself.
 		if (socket.active) {
 			options.onTransportFailure?.(() => {
-				if (!stopped) stopFor({ reason: "signed-out" });
+				if (!stopped) {
+					stopFor({ reason: "signed-out" });
+				}
 			});
 			return;
 		}
 		// The server refused the handshake, which socket.io-client never retries.
-		if (error.message === SERVICE_UNAVAILABLE) retryLater(() => socket.connect());
-		else if (error.message === NOT_SIGNED_IN) stopFor({ reason: "signed-out" });
-		else stopFor({ reason: "error", message: LIVE_UPDATES_UNAVAILABLE_MESSAGE });
+		if (error.message === SERVICE_UNAVAILABLE) {
+			retryLater(() => socket.connect());
+		} else if (error.message === NOT_SIGNED_IN) {
+			stopFor({ reason: "signed-out" });
+		} else {
+			stopFor({ reason: "error", message: LIVE_UPDATES_UNAVAILABLE_MESSAGE });
+		}
 	});
 
 	socket.on("session:state", (pushed) => {
 		const parsed = sessionStateSchema.safeParse(pushed);
-		if (parsed.success && parsed.data.sessionId === sessionId) passOn(parsed.data);
+		if (parsed.success && parsed.data.sessionId === sessionId) {
+			passOn(parsed.data);
+		}
 	});
 
 	socket.on("session:results", (pushed) => {
 		const parsed = questionResultsSchema.safeParse(pushed);
-		if (parsed.success && parsed.data.sessionId === sessionId) handlers.onResults?.(parsed.data);
+		if (parsed.success && parsed.data.sessionId === sessionId) {
+			handlers.onResults?.(parsed.data);
+		}
 	});
 
 	function stop() {

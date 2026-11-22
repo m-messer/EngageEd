@@ -38,10 +38,14 @@ let lists: Record<string, Reply>;
 function serve() {
 	mockedAxios.get.mockImplementation(async (url: string) => {
 		for (const collection of [week3, week2]) {
-			if (url === `/api/collections/${collection.id}`) return { status: 200, data: { collection } };
+			if (url === `/api/collections/${collection.id}`) {
+				return { status: 200, data: { collection } };
+			}
 			if (url === `/api/collections/${collection.id}/questions`) {
 				const reply = lists[collection.id];
-				if (typeof reply === "function") return reply();
+				if (typeof reply === "function") {
+					return reply();
+				}
 				return { status: 200, data: { questions: reply ?? [] } };
 			}
 		}

@@ -38,8 +38,11 @@ watch(joinCode, () => {
 
 /** Shows a failure at the code field when it is about the code typed there, otherwise in the alert. */
 function fail(message: string, aboutCode: boolean) {
-  if (aboutCode && !props.code) codeError.value = message;
-  else error.value = message;
+  if (aboutCode && !props.code) {
+    codeError.value = message;
+  } else {
+    error.value = message;
+  }
 }
 
 async function submit() {

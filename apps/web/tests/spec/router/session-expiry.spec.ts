@@ -52,7 +52,9 @@ function sessionEnded(axios: MockedAxios, url: string) {
 
 function click(id: string) {
 	const el = document.getElementById(id);
-	if (!el) throw new Error(`no #${id}`);
+	if (!el) {
+		throw new Error(`no #${id}`);
+	}
 	el.click();
 }
 

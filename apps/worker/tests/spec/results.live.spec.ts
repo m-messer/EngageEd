@@ -300,7 +300,9 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 		const deadline = Date.now() + ms;
 		for (;;) {
 			const found = pushes.find((push) => predicate(push.results));
-			if (found) return found;
+			if (found) {
+				return found;
+			}
 			if (Date.now() > deadline) {
 				throw new Error(`no session:results ${what} within ${ms}ms; got ${JSON.stringify(pushes.map((p) => p.results))}`);
 			}

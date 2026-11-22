@@ -164,8 +164,12 @@ describe.skipIf(!reachable)("the results worker after the counters were reset", 
 		const deadline = Date.now() + ms;
 		for (;;) {
 			const value = await read();
-			if (accept(value)) return value;
-			if (Date.now() > deadline) throw new Error(`${what} within ${ms}ms; last ${JSON.stringify(value)}`);
+			if (accept(value)) {
+				return value;
+			}
+			if (Date.now() > deadline) {
+				throw new Error(`${what} within ${ms}ms; last ${JSON.stringify(value)}`);
+			}
 			await new Promise((resolve) => setTimeout(resolve, 20));
 		}
 	}

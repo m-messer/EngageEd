@@ -57,9 +57,13 @@ const realtime = vi.hoisted(() => {
 			return this.on(event, wrapped);
 		}
 		off(event?: string, handler?: Handler) {
-			if (event === undefined) this.handlers.clear();
-			else if (handler === undefined) this.handlers.delete(event);
-			else this.handlers.set(event, (this.handlers.get(event) ?? []).filter((h) => h !== handler));
+			if (event === undefined) {
+				this.handlers.clear();
+			} else if (handler === undefined) {
+				this.handlers.delete(event);
+			} else {
+				this.handlers.set(event, (this.handlers.get(event) ?? []).filter((h) => h !== handler));
+			}
 			return this;
 		}
 		removeListener(event: string, handler: Handler) {
@@ -86,13 +90,17 @@ const realtime = vi.hoisted(() => {
 		push(state: { sessionId: string, status: string, currentQuestionId: string | null, updatedAt: string }) {
 			server.states.set(state.sessionId, state);
 			for (const socket of server.sockets) {
-				if (socket.connected && socket.rooms.has(state.sessionId)) socket.fire("session:state", { ...state });
+				if (socket.connected && socket.rooms.has(state.sessionId)) {
+					socket.fire("session:state", { ...state });
+				}
 			}
 		},
 		/** The connection drops: every socket disconnects and loses its rooms. */
 		drop() {
 			for (const socket of server.sockets) {
-				if (!socket.connected) continue;
+				if (!socket.connected) {
+					continue;
+				}
 				socket.connected = false;
 				socket.disconnected = true;
 				socket.rooms.clear();
@@ -104,7 +112,9 @@ const realtime = vi.hoisted(() => {
 		/** The connection comes back: dropped sockets reconnect, as socket.io-client does by itself. */
 		reconnect() {
 			for (const socket of server.sockets) {
-				if (!socket.dropped) continue;
+				if (!socket.dropped) {
+					continue;
+				}
 				socket.dropped = false;
 				server.accept(socket);
 				socket.io.fire("reconnect", 1);
@@ -118,13 +128,17 @@ const realtime = vi.hoisted(() => {
 			for (const [event, args] of socket.buffer.splice(0)) server.receive(socket, event, args);
 		},
 		receive(socket: FakeSocket, event: string, args: unknown[]) {
-			if (event !== "session:watch") return;
+			if (event !== "session:watch") {
+				return;
+			}
 			const [payload] = args;
 			const ack = args.find((arg) => typeof arg === "function") as Handler | undefined;
 			server.watches.push(payload);
 			const id = (payload as { sessionId?: unknown } | null)?.sessionId;
 			const state = typeof id === "string" ? server.states.get(id) : undefined;
-			if (state) socket.rooms.add(state.sessionId);
+			if (state) {
+				socket.rooms.add(state.sessionId);
+			}
 			const reply = state ? { ok: true, state: { ...state } } : { ok: false, error: "Session not found." };
 			setTimeout(() => ack?.(reply), 0);
 		},
@@ -150,15 +164,20 @@ const realtime = vi.hoisted(() => {
 		}
 		connect() {
 			this.closed = false;
-			if (!this.connected) setTimeout(() => !this.closed && !this.connected && server.accept(this), 0);
+			if (!this.connected) {
+				setTimeout(() => !this.closed && !this.connected && server.accept(this), 0);
+			}
 			return this;
 		}
 		open() {
 			return this.connect();
 		}
 		emit(event: string, ...args: unknown[]) {
-			if (this.connected) server.receive(this, event, args);
-			else this.buffer.push([event, args]);
+			if (this.connected) {
+				server.receive(this, event, args);
+			} else {
+				this.buffer.push([event, args]);
+			}
 			return this;
 		}
 		emitWithAck(event: string, ...args: unknown[]) {
@@ -182,7 +201,9 @@ const realtime = vi.hoisted(() => {
 			this.connected = false;
 			this.disconnected = true;
 			this.rooms.clear();
-			if (was) this.fire("disconnect", "io client disconnect");
+			if (was) {
+				this.fire("disconnect", "io client disconnect");
+			}
 			return this;
 		}
 		close() {
@@ -198,7 +219,9 @@ vi.mock("socket.io-client", () => {
 		const socket = new realtime.FakeSocket(typeof url === "string" ? url : undefined, typeof url === "object" ? (url as Record<string, unknown>) : options);
 		realtime.server.sockets.push(socket);
 		const opts = (typeof url === "object" ? url : options) as { autoConnect?: boolean } | undefined;
-		if (opts?.autoConnect !== false) socket.connect();
+		if (opts?.autoConnect !== false) {
+			socket.connect();
+		}
 		return socket;
 	};
 	return { io, connect: io, default: io };
@@ -269,23 +292,37 @@ type Server = {
 function serve(axios: Axios, server: Server) {
 	axios.get.mockImplementation(async (url: string) => {
 		if (url === "/api/auth/me") {
-			if (!server.signedIn) throw httpError(401, { error: "Not signed in." }, url);
+			if (!server.signedIn) {
+				throw httpError(401, { error: "Not signed in." }, url);
+			}
 			return { status: 200, data: { user: instructor } };
 		}
-		if (url === "/api/collections") return { status: 200, data: { collections: [week3], hasMore: false } };
-		if (url === `${COLLECTION}/questions`) return { status: 200, data: { questions: server.questions } };
-		if (url === COLLECTION) return { status: 200, data: { collection: week3 } };
+		if (url === "/api/collections") {
+			return { status: 200, data: { collections: [week3], hasMore: false } };
+		}
+		if (url === `${COLLECTION}/questions`) {
+			return { status: 200, data: { questions: server.questions } };
+		}
+		if (url === COLLECTION) {
+			return { status: 200, data: { collection: week3 } };
+		}
 		if (url === SESSION) {
-			if (!server.session) throw httpError(404, { error: "Session not found." }, url);
+			if (!server.session) {
+				throw httpError(404, { error: "Session not found." }, url);
+			}
 			return { status: 200, data: { session: { ...server.session } } };
 		}
-		if (/^\/api\/sessions\//.test(url)) throw httpError(404, { error: "Session not found." }, url);
+		if (/^\/api\/sessions\//.test(url)) {
+			throw httpError(404, { error: "Session not found." }, url);
+		}
 		throw httpError(404, { error: "Collection not found." }, url);
 	});
 	axios.post.mockImplementation(async (url: string, body: unknown) => {
 		if (url === START) {
 			expect(body).toEqual({});
-			if (server.questions.length === 0) throw httpError(409, { error: "Add a question before starting a session." }, url);
+			if (server.questions.length === 0) {
+				throw httpError(409, { error: "Add a question before starting a session." }, url);
+			}
 			server.session ??= liveSession();
 			realtime.server.states.set(SESSION_ID, stateOf(server.session));
 			return { status: server.startStatus, data: { session: { ...server.session } } };
@@ -308,7 +345,9 @@ function serve(axios: Axios, server: Server) {
 	});
 	axios.put.mockImplementation(async (url: string, body: { questionId: string | null }) => {
 		if (url === CURRENT && server.session) {
-			if (server.session.status === "ended") throw httpError(409, { error: "This session has ended." }, url);
+			if (server.session.status === "ended") {
+				throw httpError(409, { error: "This session has ended." }, url);
+			}
 			server.session = { ...server.session, currentQuestionId: body.questionId, updatedAt: later(server.session.updatedAt) };
 			realtime.server.push(stateOf(server.session));
 			return { status: 200, data: { session: { ...server.session } } };
@@ -321,7 +360,9 @@ async function boot(path: string, overrides: Partial<Server> = {}) {
 	vi.resetModules();
 	const axios = (await import("axios")).default as unknown as Axios;
 	const server: Server = { signedIn: true, questions: [q1, q2, q3], session: liveSession(), startStatus: 201, ...overrides };
-	if (server.session) realtime.server.states.set(server.session.id, stateOf(server.session));
+	if (server.session) {
+		realtime.server.states.set(server.session.id, stateOf(server.session));
+	}
 	serve(axios, server);
 	const { createVuetify } = await import("vuetify");
 	const components = await import("vuetify/components");
@@ -356,10 +397,14 @@ function accessibleName(el: Element): string {
 			.map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
 			.join(" ")
 			.trim();
-		if (text) return text;
+		if (text) {
+			return text;
+		}
 	}
 	const ariaLabel = el.getAttribute("aria-label")?.trim();
-	if (ariaLabel) return ariaLabel;
+	if (ariaLabel) {
+		return ariaLabel;
+	}
 	return el.textContent?.replace(/\s+/g, " ").trim() ?? "";
 }
 
@@ -375,9 +420,15 @@ function description(el: Element): string {
 
 function isHidden(el: Element): boolean {
 	for (let node: Element | null = el; node; node = node.parentElement) {
-		if (node.getAttribute("aria-hidden") === "true") return true;
-		if (node instanceof HTMLElement && (node.style.display === "none" || node.hidden)) return true;
-		if (node.classList.contains("v-overlay") && !node.classList.contains("v-overlay--active")) return true;
+		if (node.getAttribute("aria-hidden") === "true") {
+			return true;
+		}
+		if (node instanceof HTMLElement && (node.style.display === "none" || node.hidden)) {
+			return true;
+		}
+		if (node.classList.contains("v-overlay") && !node.classList.contains("v-overlay--active")) {
+			return true;
+		}
 	}
 	return false;
 }
@@ -396,7 +447,9 @@ function queryControl(name: RegExp | string, scope: ParentNode = document): HTML
 
 function control(name: RegExp | string, scope: ParentNode = document): HTMLElement {
 	const found = queryControl(name, scope);
-	if (!found) throw new Error(`no control named ${name}; have: ${names(scope)}`);
+	if (!found) {
+		throw new Error(`no control named ${name}; have: ${names(scope)}`);
+	}
 	return found;
 }
 
@@ -456,7 +509,9 @@ function itemFor(question: McqFixture): HTMLElement {
 		(li) => !isHidden(li) && li.textContent?.includes(question.prompt),
 	);
 	const item = items.find((li) => ![...li.querySelectorAll("li")].some((inner) => inner.textContent?.includes(question.prompt)));
-	if (!item) throw new Error(`no list item for "${question.prompt}"`);
+	if (!item) {
+		throw new Error(`no list item for "${question.prompt}"`);
+	}
 	return item;
 }
 
@@ -466,7 +521,9 @@ function openButton(n: number, question: McqFixture): HTMLElement {
 		const name = accessibleName(el);
 		return /^Open\b/i.test(name) && !/^Open now/i.test(name) && (new RegExp(`question ${n}\\b`, "i").test(name) || name.includes(question.prompt));
 	});
-	if (!found) throw new Error(`no Open button for question ${n}; have: ${names()}`);
+	if (!found) {
+		throw new Error(`no Open button for question ${n}; have: ${names()}`);
+	}
 	return found;
 }
 

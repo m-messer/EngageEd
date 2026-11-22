@@ -141,8 +141,12 @@ describe("collection page: title and stale responses", () => {
 		const a = deferred();
 		const b = deferred();
 		mockedAxios.get.mockImplementation((url: string) => {
-			if (url === `/api/collections/${week3.id}`) return a.promise;
-			if (url === `/api/collections/${week2.id}`) return b.promise;
+			if (url === `/api/collections/${week3.id}`) {
+				return a.promise;
+			}
+			if (url === `/api/collections/${week2.id}`) {
+				return b.promise;
+			}
 			return Promise.reject(new Error(`unexpected GET ${url}`));
 		});
 		const page = await openPage(week3.id);
@@ -167,8 +171,12 @@ describe("collection page: title and stale responses", () => {
 		let rejectA!: (error: unknown) => void;
 		const aPromise = new Promise((_, reject) => { rejectA = reject; });
 		mockedAxios.get.mockImplementation((url: string) => {
-			if (url === `/api/collections/${week3.id}`) return aPromise;
-			if (url === `/api/collections/${week2.id}`) return Promise.resolve({ status: 200, data: { collection: week2 } });
+			if (url === `/api/collections/${week3.id}`) {
+				return aPromise;
+			}
+			if (url === `/api/collections/${week2.id}`) {
+				return Promise.resolve({ status: 200, data: { collection: week2 } });
+			}
 			return Promise.reject(new Error(`unexpected GET ${url}`));
 		});
 		const page = await openPage(week3.id);
