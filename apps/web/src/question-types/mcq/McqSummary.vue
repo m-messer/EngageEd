@@ -1,8 +1,10 @@
 <script setup lang="ts">
 /**
- * A multiple-choice question's options in the question list. Correct options
- * say so in text ("Correct") beside an icon, never by colour alone.
+ * A multiple-choice question's options in the question list, each rendered as
+ * inline Markdown. Correct options say so in text ("Correct") beside an icon,
+ * never by colour alone.
  */
+import RichText from "@/components/RichText.vue";
 import type {McqQuestion} from "@engageed/shared";
 import {computed} from "vue";
 
@@ -28,7 +30,7 @@ const correctCount = computed(() => props.question.content.options.filter((optio
         ></v-icon>
         <span>
           <v-chip v-if="option.correct" size="x-small" variant="outlined" label class="text-caption font-weight-bold me-2">Correct<span class="d-sr-only">:</span></v-chip>
-          <span class="text-pre-wrap text-break">{{ option.text }}</span>
+          <RichText :source="option.text" inline class="text-break"></RichText>
         </span>
       </li>
     </ul>

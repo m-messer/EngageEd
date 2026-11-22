@@ -21,6 +21,7 @@
 import {deleteQuestion, listQuestions, reorderQuestions} from "@/api/questions";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import AddQuestionButton from "@/components/questions/AddQuestionButton.vue";
+import RichText from "@/components/RichText.vue";
 import {questionType} from "@/question-types";
 import {editQuestionPath} from "@/router/questionPaths";
 import {type QuestionFocusTarget, takeQuestionFlash} from "@/stores/questionFlash";
@@ -417,7 +418,7 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
             Question {{ index + 1 }}
           </h3>
           <p class="text-body-2 text-medium-emphasis mb-2">{{ questionType(question.type)?.label ?? "Unknown question type" }}</p>
-          <p class="question-prompt text-pre-wrap text-break text-body-1 mb-3">{{ question.prompt }}</p>
+          <RichText :source="question.prompt" class="question-prompt text-break text-body-1 mb-3"></RichText>
 
           <component
             :is="questionType(question.type)?.summary"

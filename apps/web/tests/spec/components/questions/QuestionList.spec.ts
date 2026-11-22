@@ -68,8 +68,9 @@ function headings(): string[] {
 	return items().map((li) => li.querySelector("h3")?.textContent?.trim() ?? "");
 }
 
+/** Each rendered prompt's text, without the line break that ends its Markdown paragraph. */
 function prompts(): string[] {
-	return items().map((li) => li.querySelector(".question-prompt")?.textContent ?? "");
+	return items().map((li) => li.querySelector(".question-prompt")?.textContent?.trim() ?? "");
 }
 
 function statusText(): string {
@@ -200,8 +201,9 @@ describe("question list: states", () => {
 		await openPage();
 
 		const element = items()[0].querySelector<HTMLElement>(".question-prompt");
-		// The text node keeps the "\n"; the `white-space: pre-wrap` that shows it is CSS, which jsdom does not apply here.
-		expect(element?.textContent).toBe(prompt);
+		// The prompt is Markdown: its single line break renders as a <br>, and the text comes through whole.
+		expect(element?.querySelector("p > br")).not.toBeNull();
+		expect(element?.textContent?.trim()).toBe(prompt);
 	});
 
 	test("an answered question's Edit and Delete are disabled and say why; it can still be moved", async () => {

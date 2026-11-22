@@ -25,6 +25,7 @@ import {listQuestions} from "@/api/questions";
 import {endSession, getSession, isNewer, setCurrentQuestion} from "@/api/sessions";
 import InstructorLayout from "@/components/InstructorLayout.vue";
 import QuestionResults from "@/components/QuestionResults.vue";
+import RichText from "@/components/RichText.vue";
 import {useLiveResults} from "@/realtime/liveResults";
 import {type LiveUpdatesStop, watchSession} from "@/realtime/sessionSocket";
 import {setPageTitle} from "@/router/navigation";
@@ -528,7 +529,7 @@ async function confirmEnd() {
             <!-- The mark is the "Open now" text; the thicker primary border only repeats it. -->
             <v-sheet :border="session.currentQuestionId === question.id ? 'primary opacity-100 lg' : true" rounded class="pa-3">
               <h3 class="text-subtitle-1 font-weight-bold">Question {{ index + 1 }}</h3>
-              <p class="text-pre-wrap text-break text-body-1 mb-2">{{ question.prompt }}</p>
+              <RichText :source="question.prompt" class="text-break text-body-1 mb-2"></RichText>
 
               <template v-if="isLive && session.currentQuestionId === question.id">
                 <p class="text-body-1 font-weight-bold mb-2">
