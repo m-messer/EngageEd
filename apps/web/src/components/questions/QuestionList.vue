@@ -431,7 +431,7 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
 
           <p v-if="question.inUse" :id="lockedNoteId(question)" class="text-body-2 text-break mt-3">
             <v-icon icon="mdi-lock" size="small" class="me-1" aria-hidden="true"></v-icon>
-            This question is on screen in a live session, so it cannot be edited or deleted until you open another question or close it in the session. You can still move it.
+            This question is on screen in a live session, so it cannot be edited or deleted until you open another question, close it in the session or end the session. You can still move it.
           </p>
 
           <div class="d-flex flex-wrap align-center ga-1 mt-3">

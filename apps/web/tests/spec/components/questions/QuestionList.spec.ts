@@ -206,6 +206,14 @@ describe("question list: states", () => {
 		expect(element?.textContent?.trim()).toBe(prompt);
 	});
 
+	test("the in-use note says ending the session unlocks it too", async () => {
+		const inUse = mcqQuestion(2, { inUse: true });
+		lists[week3.id] = [mcqQuestion(1), inUse];
+		await openPage();
+
+		expect(byId(`question-locked-${inUse.id}`).textContent).toMatch(/\bend (the|this) session\b/i);
+	});
+
 	test("a question in use in a live session has Edit and Delete disabled saying why; it can still be moved", async () => {
 		const answered = mcqQuestion(2, { inUse: true });
 		lists[week3.id] = [mcqQuestion(1), answered, mcqQuestion(3)];

@@ -374,6 +374,13 @@ describe("question editor: editing", () => {
 		expect(byId("question-editor-locked").textContent).toMatch(/live session/);
 	});
 
+	test("the in-use note says ending the session unlocks it too", async () => {
+		stored = [{ ...q2, inUse: true }];
+		await openEditor(editPage);
+
+		expect(byId("question-editor-locked").textContent).toMatch(/\bend (the|this) session\b/i);
+	});
+
 	test("a question that does not exist shows the server's message with a way back", async () => {
 		stored = [];
 		await openEditor(editPage);
