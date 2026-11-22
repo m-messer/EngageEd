@@ -66,7 +66,7 @@ const questionColumns = getTableColumns(questions);
 
 /** Checked with the shared stored schema, so unvalidated content never reaches a student or a tally. */
 function toStoredQuestion(row: typeof questions.$inferSelect): Question {
-	// hasResponses and inUse are not read here, and never sent from this store.
+	// Placeholders: neither the student view nor the answer check reads hasResponses or inUse.
 	return toQuestion({ ...row, hasResponses: false, inUse: false });
 }
 
