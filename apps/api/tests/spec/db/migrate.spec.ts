@@ -136,6 +136,21 @@ describe.skipIf(!reachable)("migrations", () => {
 			 returning id`,
 			[sessionId, participantId, questionId, collectionId ?? null],
 		);
+	/** A version of the question, a copy of its head. */
+	const addVersion = (questionId: string, number = 1) =>
+		one(
+			`insert into question_versions (question_id, collection_id, number, type, prompt, content)
+			 select id, collection_id, $2, type, prompt, content from questions where id = $1
+			 returning id`,
+			[questionId, number],
+		);
+	/** Pins the version to the session; the collection is the session's unless one is given. */
+	const addPin = (sessionId: string, questionId: string, versionId: string, collectionId?: string) =>
+		pool.query(
+			`insert into session_questions (session_id, collection_id, question_id, question_version_id)
+			 values ($1, coalesce($4, (select collection_id from sessions where id = $1)), $2, $3)`,
+			[sessionId, questionId, versionId, collectionId ?? null],
+		);
 	const endSession = (sessionId: string) =>
 		pool.query("update sessions set status = 'ended', ended_at = now() where id = $1", [sessionId]);
 	const openQuestion = (sessionId: string, questionId: string | null) =>
@@ -533,5 +548,78 @@ describe.skipIf(!reachable)("migrations", () => {
 		const { collectionId } = await addClassroom("a");
 
 		await expect(addQuestion(collectionId, -1)).rejects.toMatchObject({ code: CHECK_VIOLATION });
+	});
+
+	describe("question versions and pins (ADR-010)", () => {
+		/** An instructor's collection with one question, a session of it and a participant, without answers. */
+		async function addRoom(tag: string) {
+			const userId = await addUser(`${tag}@example.org`);
+			const collectionId = await addCollection(userId);
+			const questionId = await addQuestion(collectionId);
+			const sessionId = await addSession(userId, collectionId, `ROOM${tag.toUpperCase()}`);
+			return { userId, collectionId, questionId, sessionId };
+		}
+
+		it("deletes a session's pins with the session, and keeps the versions", async () => {
+			const { sessionId, questionId } = await addRoom("a");
+			await addPin(sessionId, questionId, await addVersion(questionId));
+
+			await pool.query("delete from sessions where id = $1", [sessionId]);
+
+			expect(await count("session_questions")).toBe(0);
+			expect(await count("question_versions")).toBe(1);
+		});
+
+		it("deletes a question that was shown but never answered, with its versions and pins", async () => {
+			const { sessionId, questionId } = await addRoom("a");
+			await addPin(sessionId, questionId, await addVersion(questionId));
+			await addVersion(questionId, 2);
+
+			await pool.query("delete from questions where id = $1", [questionId]);
+
+			expect(await count("question_versions")).toBe(0);
+			expect(await count("session_questions")).toBe(0);
+		});
+
+		it("deletes a never-run collection with its questions' versions", async () => {
+			const { collectionId, questionId, sessionId } = await addRoom("a");
+			await addVersion(questionId);
+			await pool.query("delete from sessions where id = $1", [sessionId]);
+
+			await pool.query("delete from collections where id = $1", [collectionId]);
+
+			expect(await count("question_versions")).toBe(0);
+		});
+
+		it("refuses a pin of another question's version, or of a version from another collection", async () => {
+			const a = await addRoom("a");
+			const b = await addRoom("b");
+			const second = await addQuestion(a.collectionId, 1);
+			const secondVersion = await addVersion(second);
+
+			await expect(addPin(a.sessionId, a.questionId, secondVersion)).rejects.toMatchObject({
+				code: FOREIGN_KEY_VIOLATION,
+				constraint: "session_questions_question_version_fk",
+			});
+			await expect(addPin(a.sessionId, b.questionId, await addVersion(b.questionId))).rejects.toMatchObject({
+				code: FOREIGN_KEY_VIOLATION,
+				constraint: "session_questions_question_version_fk",
+			});
+			await expect(
+				addPin(a.sessionId, b.questionId, await addVersion(b.questionId, 2), b.collectionId),
+			).rejects.toMatchObject({ code: FOREIGN_KEY_VIOLATION, constraint: "session_questions_session_fk" });
+		});
+
+		it("deletes an instructor's versions and pins with the instructor, and nothing else", async () => {
+			const a = await addRoom("a");
+			await addPin(a.sessionId, a.questionId, await addVersion(a.questionId));
+			const b = await addRoom("b");
+			await addPin(b.sessionId, b.questionId, await addVersion(b.questionId));
+
+			await pool.query("delete from users where id = $1", [a.userId]);
+
+			expect(await count("question_versions")).toBe(1);
+			expect(await count("session_questions")).toBe(1);
+		});
 	});
 });
