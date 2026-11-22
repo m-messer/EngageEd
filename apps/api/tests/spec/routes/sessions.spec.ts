@@ -141,7 +141,7 @@ describe("GET /api/sessions/:sessionId/questions/:questionId/results", () => {
 		return { app: test.app, ada };
 	}
 
-	it("tallies the answers with the shared summariser, reading the version after finding the question and before the answers", async () => {
+	it("tallies the answers with the shared summariser and sends the question it tallied, reading the version after finding the question and before the answers", async () => {
 		const tracked = results();
 		const { app: test, ada } = await app(tracked);
 
@@ -157,6 +157,7 @@ describe("GET /api/sessions/:sessionId/questions/:questionId/results", () => {
 				responseCount: 2,
 				options: [{ optionId: a, count: 1 }, { optionId: b, count: 2 }],
 			},
+			question,
 		});
 		expect(tracked.reads).toEqual(["question", "version", "answers"]);
 	});

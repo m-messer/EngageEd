@@ -677,7 +677,11 @@ describe.skipIf(!reachable)("responses acceptance against live Postgres and Valk
 							{ optionId: q.content.options[2].id, count: 1 },
 						],
 					},
+					// The question as this session showed it (ADR-010); answered, and open now.
+					// Its updatedAt is when the session's version was made, no earlier than the question's.
+					question: { ...q, hasResponses: true, inUse: true, updatedAt: res.body.question.updatedAt },
 				});
+				expect(Date.parse(res.body.question.updatedAt)).toBeGreaterThanOrEqual(Date.parse(q.updatedAt));
 			}
 		});
 
@@ -696,7 +700,9 @@ describe.skipIf(!reachable)("responses acceptance against live Postgres and Valk
 
 			for (const res of [closed, ended]) {
 				expect(res.status, res.text).toBe(200);
-				expect(res.body).toEqual(open.body);
+				expect(res.body.results).toEqual(open.body.results);
+				// The same question, no longer on screen.
+				expect(res.body.question).toEqual({ ...open.body.question, inUse: false });
 			}
 			expect(open.body.results).toMatchObject({ responseCount: 1, version: 1 });
 		});
@@ -717,6 +723,7 @@ describe.skipIf(!reachable)("responses acceptance against live Postgres and Valk
 					responseCount: 0,
 					options: questions[1].content.options.map((option) => ({ optionId: option.id, count: 0 })),
 				},
+				question: questions[1],
 			});
 		});
 

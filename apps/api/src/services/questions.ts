@@ -148,7 +148,7 @@ type Db = NodePgDatabase<typeof schema>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /** Whether anyone has answered the question, as a column of a select from `questions`. */
-const hasResponses = exists(
+export const hasResponses = exists(
 	new QueryBuilder().select({ id: responses.id }).from(responses).where(eq(responses.questionId, questions.id)),
 ).mapWith(Boolean);
 
@@ -157,7 +157,7 @@ const hasResponses = exists(
  * column of a select from `questions`. Ending a session clears its current
  * question, so an ended session never counts.
  */
-const inUse = exists(
+export const inUse = exists(
 	new QueryBuilder().select({ id: sessions.id }).from(sessions).where(eq(sessions.currentQuestionId, questions.id)),
 ).mapWith(Boolean);
 
