@@ -125,9 +125,18 @@ function hasReadableMathml(element: Element): boolean {
 	return [...element.querySelectorAll("math")].some((math) => math.closest("[aria-hidden='true']") === null);
 }
 
-/** The box around a display equation or code block, found by its role and name. */
+/**
+ * The box around a display equation or code block, found by its role and
+ * name. An equation's box adds the formula's speech once it has loaded
+ * ("Equation: x squared"), so its name only has to start with the word.
+ */
 function scrollBox(scope: Element, name: "Equation" | "Code"): HTMLElement | null {
-	return [...scope.querySelectorAll<HTMLElement>("[role='group']")].find((box) => box.getAttribute("aria-label") === name) ?? null;
+	return (
+		[...scope.querySelectorAll<HTMLElement>("[role='group']")].find((box) => {
+			const label = box.getAttribute("aria-label") ?? "";
+			return label === name || label.startsWith(`${name}: `);
+		}) ?? null
+	);
 }
 
 /** Criteria 1, 2 and 6: the prompt's maths render with KaTeX and MathML, and its display maths and code sit in keyboard-reachable boxes. */
