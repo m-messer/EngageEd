@@ -242,6 +242,66 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 		});
 	});
 
+	describe("setCurrentQuestion pinning a version (ADR-010)", () => {
+		const versions = (questionId: string) =>
+			query("select id, number, prompt from question_versions where question_id = $1 order by number", [questionId]);
+		const pins = (sessionId: string) =>
+			query("select question_id, question_version_id from session_questions where session_id = $1", [sessionId]);
+
+		it("pins version 1 on the first open, and a close and a reopen of the unchanged question keep it", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id, questions: [q1, q2] } = await collection(ada, 2);
+			const { session } = await store.start(ada, id);
+
+			await store.setCurrentQuestion(ada, session.id, q1);
+			const [first] = await versions(q1);
+			await store.setCurrentQuestion(ada, session.id, null);
+			await store.setCurrentQuestion(ada, session.id, q2);
+			await store.setCurrentQuestion(ada, session.id, q1);
+
+			expect(first).toMatchObject({ number: 1, prompt: "Q" });
+			expect(await versions(q1)).toEqual([first]);
+			expect(await pins(session.id)).toHaveLength(2);
+			expect(await pins(session.id)).toContainEqual({ question_id: q1, question_version_id: first.id });
+		});
+
+		it("makes no version and no pin when the open is refused", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id, questions: [q1] } = await collection(ada);
+			const other = await collection(ada);
+			const { session } = await store.start(ada, id);
+
+			await expect(store.setCurrentQuestion(ada, session.id, other.questions[0])).rejects.toBeInstanceOf(QuestionNotFoundError);
+			await expect(store.setCurrentQuestion(bob, session.id, q1)).rejects.toBeInstanceOf(SessionNotFoundError);
+			await store.end(ada, session.id);
+			await expect(store.setCurrentQuestion(ada, session.id, q1)).rejects.toBeInstanceOf(SessionEndedError);
+
+			expect(await versions(q1)).toEqual([]);
+			expect(await versions(other.questions[0])).toEqual([]);
+			expect(await pins(session.id)).toEqual([]);
+		});
+
+		it("waits for an uncommitted edit of the question, then snapshots the edited text", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id, questions: [q1] } = await collection(ada);
+			const { session } = await store.start(ada, id);
+			const editing = await postgres.db.$client.connect();
+			try {
+				await editing.query("begin");
+				await editing.query("update questions set prompt = 'Edited', updated_at = now() where id = $1", [q1]);
+				const opening = store.setCurrentQuestion(ada, session.id, q1);
+				await new Promise((resolve) => setTimeout(resolve, 200));
+				expect(await versions(q1)).toEqual([]);
+				await editing.query("commit");
+
+				await opening;
+				expect(await versions(q1)).toMatchObject([{ number: 1, prompt: "Edited" }]);
+			} finally {
+				editing.release();
+			}
+		});
+	});
+
 	describe("setCurrentQuestion racing a question delete", () => {
 		it("throws QuestionNotFoundError when the question is deleted while the update waits on it, and changes nothing", async () => {
 			const store = createLiveSessionStore(postgres.db);

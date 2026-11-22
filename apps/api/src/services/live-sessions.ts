@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { and, eq, exists, getTableColumns, ne } from "drizzle-orm";
+import { and, desc, eq, exists, getTableColumns, gte, ne, not } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { type AnyPgColumn, QueryBuilder } from "drizzle-orm/pg-core";
 import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, type Session, type SessionState } from "@engageed/shared";
@@ -7,13 +7,16 @@ import {
 	collections,
 	databaseNow,
 	questions,
+	questionVersions,
+	responses,
 	schema,
+	sessionQuestions,
 	sessions,
 	SESSIONS_COLLECTION_FK,
 	SESSIONS_CURRENT_QUESTION_FK,
 	touchUpdatedAt,
 } from "@engageed/db";
-import { CollectionNotFoundError } from "./collections";
+import { CollectionNotFoundError, ownedCollection } from "./collections";
 import { driverError, FOREIGN_KEY_VIOLATION, INVALID_TEXT_REPRESENTATION, queryFailure, UNIQUE_VIOLATION } from "./pg-errors";
 
 /** The unique index that keeps join codes apart among sessions that have not ended. */
@@ -165,6 +168,80 @@ const isCode = (error: unknown, code: string, constraint?: string) => {
 	const fields = driverError(error);
 	return fields.code === code && (constraint === undefined || fields.constraint === constraint);
 };
+
+type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/**
+ * Pins the version of `questionId` that the session shows (ADR-010), in the
+ * transaction that has just opened it and so holds the session row. The
+ * question row is locked first, so racing opens and an edit of the question
+ * queue on it and a question gets one version per change. The first open
+ * pins the latest version, or a new one when the question has changed since
+ * it was made. A reopen moves the pin to that version only while nobody in
+ * the session has answered the question; answers hold the session row FOR
+ * SHARE (ADR-009), so none can arrive meanwhile.
+ */
+async function pinVersion(tx: Transaction, ownerId: string, session: Row, questionId: string): Promise<void> {
+	const [head] = await tx
+		.select({ type: questions.type, prompt: questions.prompt, content: questions.content })
+		.from(questions)
+		.where(
+			and(
+				eq(questions.id, questionId),
+				eq(questions.collectionId, session.collectionId),
+				ownedCollection(ownerId, questions.collectionId),
+			),
+		)
+		.for("no key update");
+	if (!head) {
+		throw new QuestionNotFoundError();
+	}
+	const ofThisSession = and(eq(sessionQuestions.sessionId, session.id), eq(sessionQuestions.questionId, questionId));
+	const [pin] = await tx.select({ questionVersionId: sessionQuestions.questionVersionId }).from(sessionQuestions).where(ofThisSession);
+	const [latest] = await tx
+		.select({
+			id: questionVersions.id,
+			number: questionVersions.number,
+			current: gte(questionVersions.createdAt, questions.updatedAt).mapWith(Boolean),
+		})
+		.from(questionVersions)
+		.innerJoin(questions, eq(questions.id, questionVersions.questionId))
+		.where(eq(questionVersions.questionId, questionId))
+		.orderBy(desc(questionVersions.number))
+		.limit(1);
+	if (pin && latest?.current && latest.id === pin.questionVersionId) {
+		return;
+	}
+	const answered = exists(
+		new QueryBuilder()
+			.select({ id: responses.id })
+			.from(responses)
+			.where(and(eq(responses.sessionId, session.id), eq(responses.questionId, questionId))),
+	);
+	if (pin) {
+		const [state] = await tx.select({ answered: answered.mapWith(Boolean) }).from(sessionQuestions).where(ofThisSession);
+		if (state.answered) {
+			return;
+		}
+	}
+	let versionId = latest?.current ? latest.id : undefined;
+	if (versionId === undefined) {
+		[{ id: versionId }] = await tx
+			.insert(questionVersions)
+			.values({ questionId, collectionId: session.collectionId, number: (latest?.number ?? 0) + 1, ...head })
+			.returning({ id: questionVersions.id });
+	}
+	if (pin) {
+		await tx
+			.update(sessionQuestions)
+			.set({ questionVersionId: versionId })
+			.where(and(ofThisSession, not(answered)));
+	} else {
+		await tx
+			.insert(sessionQuestions)
+			.values({ sessionId: session.id, collectionId: session.collectionId, questionId, questionVersionId: versionId });
+	}
+}
 
 export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions = {}): LiveSessionStore {
 	const drawJoinCode = options.newJoinCode ?? newJoinCode;
@@ -332,21 +409,27 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 										.from(questions)
 										.where(and(eq(questions.id, questionId), eq(questions.collectionId, sessions.collectionId))),
 								);
-					let row: Row | undefined;
-					try {
-						[row] = await db
-							.update(sessions)
-							.set({ currentQuestionId: questionId, updatedAt: touchUpdatedAt(sessions) })
-							.from(collections)
-							.where(and(ownedLiveSession(ownerId, sessionId), questionOfSession))
-							.returning(sessionColumns);
-					} catch (error) {
-						// The question was deleted while the update waited on it.
-						if (isCode(error, FOREIGN_KEY_VIOLATION, SESSIONS_CURRENT_QUESTION_FK)) {
-							throw new QuestionNotFoundError();
+					const row = await db.transaction(async (tx) => {
+						let updated: Row | undefined;
+						try {
+							[updated] = await tx
+								.update(sessions)
+								.set({ currentQuestionId: questionId, updatedAt: touchUpdatedAt(sessions) })
+								.from(collections)
+								.where(and(ownedLiveSession(ownerId, sessionId), questionOfSession))
+								.returning(sessionColumns);
+						} catch (error) {
+							// The question was deleted while the update waited on it.
+							if (isCode(error, FOREIGN_KEY_VIOLATION, SESSIONS_CURRENT_QUESTION_FK)) {
+								throw new QuestionNotFoundError();
+							}
+							throw error;
 						}
-						throw error;
-					}
+						if (updated && questionId !== null) {
+							await pinVersion(tx, ownerId, updated, questionId);
+						}
+						return updated;
+					});
 					if (row) {
 						return toSession(row);
 					}
