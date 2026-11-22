@@ -26,13 +26,18 @@ const allowedLink = /^(https?:|mailto:)/i;
 const { escapeHtml } = new MarkdownIt().utils;
 
 /**
- * A box that holds a display equation or a code block and scrolls sideways
- * instead of widening the page at 360px. It takes keyboard focus so it can
- * be scrolled without a pointer, and a group role so it may carry a name.
- * Display maths uses a span, because it can sit inside a paragraph.
+ * The opening tag of a box that holds a display equation, a code block or a
+ * table and scrolls sideways instead of widening the page at 360px. It takes
+ * keyboard focus so it can be scrolled without a pointer, and a group role so
+ * it may carry a name. Display maths uses a span, because it can sit inside a
+ * paragraph.
  */
+function openScrollBox(tag: "div" | "span", label: string): string {
+	return `<${tag} class="rich-text-scroll" role="group" tabindex="0" aria-label="${label}">`;
+}
+
 function scrollBox(tag: "div" | "span", label: string, content: string): string {
-	return `<${tag} class="rich-text-scroll" role="group" tabindex="0" aria-label="${label}">${content}</${tag}>`;
+	return `${openScrollBox(tag, label)}${content}</${tag}>`;
 }
 
 /** Starts invalid TeX with words a screen reader speaks, so the error is not shown by colour alone. */
@@ -74,11 +79,16 @@ function createMarkdown(inline: boolean) {
 	// A prompt sits under the page's own headings, so a heading in it stays bold text.
 	rules.heading_open = () => "<p><strong>";
 	rules.heading_close = () => "</strong></p>\n";
-	const renderFence = rules.fence;
-	rules.fence = (tokens, index, options, environment, renderer) => {
-		const code = renderFence?.(tokens, index, options, environment, renderer) ?? "";
-		return scrollBox("div", "Code", code.trimEnd()) + "\n";
-	};
+	// Fenced and indented code alike; RichText highlights only a fence that names its language.
+	for (const rule of ["fence", "code_block"]) {
+		const renderCode = rules[rule];
+		rules[rule] = (tokens, index, options, environment, renderer) => {
+			const code = renderCode?.(tokens, index, options, environment, renderer) ?? "";
+			return scrollBox("div", "Code", code.trimEnd()) + "\n";
+		};
+	}
+	rules.table_open = (tokens, index, options, _environment, renderer) => openScrollBox("div", "Table") + renderer.renderToken(tokens, index, options);
+	rules.table_close = (tokens, index, options, _environment, renderer) => renderer.renderToken(tokens, index, options).trimEnd() + "</div>\n";
 	return markdown;
 }
 
