@@ -421,6 +421,25 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 		);
 	});
 
+	it("does not count hidden questions toward the cap, and positions a new question after the visible ones", async () => {
+		const collection = await newCollection(ada);
+		const visible = await createQuestion(app, ada, collection.id);
+		await query(
+			`insert into questions (collection_id, type, position, prompt, content, deleted_at)
+			 select $1, 'mcq', n, 'Hidden', $2::jsonb, now() from generate_series(1, $3::int) as n`,
+			[
+				collection.id,
+				JSON.stringify({ options: [{ id: randomUUID(), text: "A", correct: true }, { id: randomUUID(), text: "B", correct: false }] }),
+				MAX_QUESTIONS_PER_COLLECTION,
+			],
+		);
+
+		const added = await createQuestion(app, ada, collection.id, mcqInput("Fits"));
+
+		expect(added.position).toBe(1);
+		expect((await list(ada, collection.id)).map(({ id }) => id)).toEqual([visible.id, added.id]);
+	});
+
 	describe("once a question has been answered or opened", () => {
 		// Since F10 (ADR-010) responses no longer lock a question; a pinned one is hidden rather than deleted.
 		it("takes an edit of an answered question, reporting hasResponses, and hides it on delete", async () => {
