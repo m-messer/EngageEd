@@ -2,7 +2,9 @@
 /**
  * A multiple-choice question's results, for its instructor: a row per option,
  * its text rendered as inline Markdown, with its count and percentage as text
- * beside a bar named by that text. Correct options say so in text
+ * beside a bar named by that text and then the count. An option may be only
+ * maths, whose MathML not every accessibility checker reads, so the count
+ * keeps the bar's name from ever being empty. Correct options say so in text
  * ("Correct") beside an icon, never by colour alone. A percentage is of the
  * responses, so with several choices allowed they may pass 100% together.
  */
@@ -36,11 +38,11 @@ const rows = computed(() => {
         <v-chip v-if="option.correct" size="small" variant="outlined" label class="font-weight-bold">
           <span class="d-sr-only">, </span><v-icon icon="mdi-check-circle" start aria-hidden="true"></v-icon>Correct
         </v-chip>
-        <span class="text-body-1 font-weight-bold ms-auto"><span class="d-sr-only">, </span>{{ option.count }} ({{ option.percent }}%)</span>
+        <span :id="`${idPrefix}-option-${index}-count`" class="text-body-1 font-weight-bold ms-auto"><span class="d-sr-only">, </span>{{ option.count }} ({{ option.percent }}%)</span>
       </div>
       <v-progress-linear
         :model-value="option.percent"
-        :aria-labelledby="`${idPrefix}-option-${index}`"
+        :aria-labelledby="`${idPrefix}-option-${index} ${idPrefix}-option-${index}-count`"
         color="primary"
         height="12"
         rounded

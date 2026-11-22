@@ -59,8 +59,17 @@ describe("McqResults", () => {
 		const bars = rows(wrapper).map((row) => row.findAll("[role=progressbar]"));
 		expect(bars.map((b) => b.length)).toEqual([1, 1, 1]);
 		expect(bars.map(([bar]) => [bar.attributes("aria-valuenow"), bar.attributes("aria-valuemax")])).toEqual([["67", "100"], ["33", "100"], ["0", "100"]]);
-		const label = bars[0][0].attributes("aria-labelledby");
-		expect(label && document.getElementById(label)?.textContent?.trim()).toBe("Jupiter");
+		const [label] = (bars[0][0].attributes("aria-labelledby") ?? "").split(/\s+/);
+		expect(document.getElementById(label)?.textContent?.trim()).toBe("Jupiter");
+		wrapper.unmount();
+	});
+
+	test("each bar is also named by its count, so an option that is only maths still gives the bar words", () => {
+		const wrapper = mountResults(results([2, 1, 0], 3));
+
+		const [bar] = rows(wrapper)[0].findAll("[role=progressbar]");
+		const labels = (bar.attributes("aria-labelledby") ?? "").split(/\s+/).map((id) => document.getElementById(id)?.textContent?.trim());
+		expect(labels).toEqual(["Jupiter", ", 2 (67%)"]);
 		wrapper.unmount();
 	});
 
