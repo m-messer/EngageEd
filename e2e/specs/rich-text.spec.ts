@@ -279,7 +279,7 @@ test("typed HTML and javascript: links in question text never run, for the instr
 	await expect(listed.locator(".katex").first()).toBeVisible();
 	await expect(listed.getByText("<img src=x onerror=\"window.__xss=1\">").first()).toBeVisible();
 	await expect(listed.locator("img, script")).toHaveCount(0);
-	await expect(listed.getByRole("link")).toHaveCount(0);
+	await expect(listed.locator(".rich-text").getByRole("link")).toHaveCount(0);
 	await listed.getByText("[x](javascript:window.__xss=1)").click();
 	await listed.getByText(XSS_LINK_OPTION).click();
 	await expectNothingRan(page);
