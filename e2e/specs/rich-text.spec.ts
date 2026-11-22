@@ -101,8 +101,13 @@ async function watchContentSecurityPolicy(page: Page): Promise<() => Promise<str
 	return async () => [...fromConsole, ...(await page.evaluate<string[]>("window.__cspViolations ?? []"))];
 }
 
-/** Passes axe and has reported no Content-Security-Policy violation so far. */
+/**
+ * Passes axe and has reported no Content-Security-Policy violation so far.
+ * Each formula's spoken label arrives after the maths renders (ADR-005), so
+ * axe waits for every one: a control named only by maths has no name before.
+ */
 async function expectCleanPage(page: Page, violations: () => Promise<string[]>, what: string) {
+	await expect(page.locator(".katex-mathml math:not([aria-label])"), `${what}: every formula has its spoken label`).toHaveCount(0, HIGHLIGHT);
 	await expectAccessible(page);
 	expect(await violations(), `${what}: Content-Security-Policy violations`).toEqual([]);
 }
