@@ -3,8 +3,10 @@
  * A student's answer to a multiple-choice question: one radio per option in
  * a group, or, when the question allows several, checkboxes in a fieldset
  * headed "Select all that apply". Both are named by the prompt the shell
- * shows above them.
+ * shows above them. Each option's text renders as inline Markdown inside its
+ * input's own label, so the maths' MathML is part of the input's name.
  */
+import {LazyRichText} from "@/components/LazyRichText";
 import type {McqAnswer, McqStudentQuestion} from "@engageed/shared";
 import {computed} from "vue";
 
@@ -48,10 +50,13 @@ const chosen = computed({
       :key="option.id"
       v-model="optionIds"
       :value="option.id"
-      :label="option.text"
       :disabled="disabled"
       hide-details
-    ></v-checkbox>
+    >
+      <template #label>
+        <LazyRichText :source="option.text" inline></LazyRichText>
+      </template>
+    </v-checkbox>
   </fieldset>
   <v-radio-group
     v-else
@@ -65,7 +70,10 @@ const chosen = computed({
       :id="`${idPrefix}-option-${option.id}`"
       :key="option.id"
       :value="option.id"
-      :label="option.text"
-    ></v-radio>
+    >
+      <template #label>
+        <LazyRichText :source="option.text" inline></LazyRichText>
+      </template>
+    </v-radio>
   </v-radio-group>
 </template>
