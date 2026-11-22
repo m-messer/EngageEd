@@ -49,8 +49,9 @@ export type ResponseStore = {
 	/**
 	 * A question of the owner's session's collection, open or not, as the
 	 * version the session pins (its head if it pins none); undefined otherwise.
-	 * `hasResponses` and `inUse` say whether it has been answered in any
-	 * session and is on screen now.
+	 * `updatedAt` is then when that version was made. `position`,
+	 * `hasResponses` and `inUse` describe the question now: its place, whether
+	 * it has been answered in any session and whether it is on screen.
 	 */
 	question(ownerId: string, sessionId: string, questionId: string): Promise<Question | undefined>;
 	/**
@@ -71,6 +72,13 @@ const questionColumns = getTableColumns(questions);
 const versionColumns = { type: questionVersions.type, prompt: questionVersions.prompt, content: questionVersions.content };
 
 type VersionRow = { type: string; prompt: string; content: unknown };
+
+/**
+ * The version as the results show it: when it was made stands in for the
+ * head's `updatedAt`, so later edits of the head, and the bumps from
+ * reordering or hiding, leave a past session's results unchanged.
+ */
+const shownVersionColumns = { ...versionColumns, updatedAt: questionVersions.createdAt };
 
 /**
  * Checked with the shared stored schema, so unvalidated content never reaches
@@ -232,7 +240,7 @@ export function createResponseStore(db: Db): ResponseStore {
 				"lookup",
 				async () => {
 					const [row] = await db
-						.select({ question: questionColumns, version: versionColumns, hasResponses, inUse })
+						.select({ question: questionColumns, version: shownVersionColumns, hasResponses, inUse })
 						.from(sessions)
 						.innerJoin(questions, eq(questions.collectionId, sessions.collectionId))
 						.leftJoin(sessionQuestions, pinOf(sessions.id))

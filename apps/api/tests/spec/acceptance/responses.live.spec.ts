@@ -678,8 +678,10 @@ describe.skipIf(!reachable)("responses acceptance against live Postgres and Valk
 						],
 					},
 					// The question as this session showed it (ADR-010); answered, and open now.
-					question: { ...q, hasResponses: true, inUse: true },
+					// Its updatedAt is when the session's version was made, no earlier than the question's.
+					question: { ...q, hasResponses: true, inUse: true, updatedAt: res.body.question.updatedAt },
 				});
+				expect(Date.parse(res.body.question.updatedAt)).toBeGreaterThanOrEqual(Date.parse(q.updatedAt));
 			}
 		});
 
