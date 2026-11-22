@@ -56,14 +56,18 @@ function renderMaths(expression: string, displayMode: boolean): string {
 
 /**
  * A markdown-it instance with raw HTML, images and every link scheme but the
- * allowed ones turned off. The KaTeX plugin only parses the maths: its
- * renderers are replaced so the options above apply and, in inline mode,
- * display maths renders inline.
+ * allowed ones turned off, and in inline mode links of any kind. The KaTeX
+ * plugin only parses the maths: its renderers are replaced so the options
+ * above apply and, in inline mode, display maths renders inline.
  */
 function createMarkdown(inline: boolean) {
 	const markdown = new MarkdownIt({ html: false, breaks: true, linkify: false, typographer: false });
 	markdown.use(markdownItKatex);
 	markdown.disable("image");
+	if (inline) {
+		// An option is a radio's or checkbox's label, where a link would be a second control.
+		markdown.disable(["link", "autolink"]);
+	}
 	markdown.validateLink = (url) => allowedLink.test(url.trim());
 
 	const rules = markdown.renderer.rules;
