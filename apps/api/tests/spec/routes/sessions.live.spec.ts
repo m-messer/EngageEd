@@ -124,6 +124,7 @@ describe.skipIf(!reachable)("session routes against a live Postgres", () => {
 			const removed = question.content.options[2];
 			await responses.submit({ participantId, sessionId: first.id }, question.id, { type: "mcq", optionIds: [removed.id] });
 			await request(app).post(`/api/sessions/${first.id}/end`).set("Cookie", ada.cookie).send({}).expect(200);
+			const beforeEdit = await results(first.id, question.id);
 			// This slice still refuses to edit an answered question, so the head
 			// changes here as a later edit would: a new prompt, the third option
 			// removed and a new one added.
@@ -141,6 +142,8 @@ describe.skipIf(!reachable)("session routes against a live Postgres", () => {
 
 			expect(past.question).toMatchObject({ id: question.id, prompt: "Which is a scalar?", content: question.content, hasResponses: true });
 			expect(past.results.options).toContainEqual({ optionId: removed.id, count: 1 });
+			// Nothing the session showed changed, so neither does the question it sends.
+			expect(past).toEqual(beforeEdit);
 			expect(unopened.question).toMatchObject({
 				id: question.id,
 				prompt: "Which is a vector?",
