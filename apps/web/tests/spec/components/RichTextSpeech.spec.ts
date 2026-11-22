@@ -67,6 +67,42 @@ describe("RichText's spoken maths", () => {
 		expect(labels(wrapper)).toEqual(["spoken z"]);
 	});
 
+	// The answer group is named by the prompt, and a box's label replaces its
+	// content in that name, so "Equation" alone would hide the formula.
+	test("names a display formula's scroll box with its speech", async () => {
+		const wrapper = mountRichText({ source: "Which value satisfies\n\n$$z = 4$$" });
+
+		await flushPromises();
+		expect(wrapper.find(".rich-text-scroll").attributes("aria-label")).toBe("Equation: spoken z");
+	});
+
+	test("keeps a display formula's scroll box named Equation until speech arrives", async () => {
+		const speech = deferred<string | null>();
+		speak.mockImplementationOnce(() => speech.promise);
+		const wrapper = mountRichText({ source: "$$z = 4$$" });
+
+		await flushPromises();
+		expect(wrapper.find(".rich-text-scroll").attributes("aria-label")).toBe("Equation");
+		speech.resolve("spoken z");
+		await flushPromises();
+		expect(wrapper.find(".rich-text-scroll").attributes("aria-label")).toBe("Equation: spoken z");
+	});
+
+	test("keeps a display formula's scroll box named Equation when the engine cannot speak", async () => {
+		speak.mockResolvedValue(null);
+		const wrapper = mountRichText({ source: "$$z = 4$$" });
+
+		await flushPromises();
+		expect(wrapper.find(".rich-text-scroll").attributes("aria-label")).toBe("Equation");
+	});
+
+	test("leaves a code block's scroll box named Code", async () => {
+		const wrapper = mountRichText({ source: "Is $y$ odd?\n\n```\nprint(y)\n```" });
+
+		await flushPromises();
+		expect(wrapper.find(".rich-text-scroll").attributes("aria-label")).toBe("Code");
+	});
+
 	test("labels each formula with its own speech", async () => {
 		const wrapper = mountRichText({ source: "From $a$ to $b$" });
 

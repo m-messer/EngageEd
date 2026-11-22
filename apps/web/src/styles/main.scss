@@ -85,6 +85,16 @@ a:focus-visible,
   border-radius: 4px;
 }
 
+// KaTeX writes invalid TeX in its own red, inline, which misses AA contrast
+// on the dark theme; !important beats that inline style. The wavy underline
+// marks the error by more than colour, beside renderMarkdown's hidden
+// "Invalid maths" prefix for screen readers.
+.rich-text .katex-error {
+  color: rgb(var(--v-theme-error)) !important;
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+}
+
 // Shiki writes each token's light colour inline and its dark one as
 // --shiki-dark, so the dark theme swaps them over here (with !important to
 // beat the inline style) and code follows the device without re-rendering.

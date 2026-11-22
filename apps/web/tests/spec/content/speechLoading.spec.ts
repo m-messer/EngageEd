@@ -129,6 +129,69 @@ describe("loading Speech Rule Engine", () => {
 		expect(engine.loaded).toContain("en:failed");
 	});
 
+	it("tries again on a later formula after the engine failed to load", async () => {
+		const engine = fakeEngine();
+		let attempts = 0;
+		vi.doMock("speech-rule-engine/mjs/index.js", () => {
+			attempts += 1;
+			if (attempts === 1) {
+				throw new Error("chunk failed to load");
+			}
+			return engine.evaluate();
+		});
+		const speakMathml = await importSpeech();
+
+		expect(await speakMathml(fraction)).toBeNull();
+		expect(await speakMathml(fraction)).toBe("one half");
+	});
+
+	it("tries again on a later formula after the engine failed to set up", async () => {
+		const engine = fakeEngine();
+		vi.doMock("speech-rule-engine/mjs/index.js", () => {
+			const module = engine.evaluate();
+			module.engineReady.mockRejectedValueOnce(new Error("setup failed"));
+			return module;
+		});
+		const speakMathml = await importSpeech();
+
+		expect(await speakMathml(fraction)).toBeNull();
+		expect(await speakMathml(fraction)).toBe("one half");
+	});
+
+	// The engine marks a locale whose rules failed as loaded and never asks
+	// for them again, so trying again would only speak without its rules.
+	it("keeps returning null after the English rules failed to load", async () => {
+		const engine = fakeEngine();
+		vi.doMock("speech-rule-engine/mjs/index.js", () => engine.evaluate());
+		vi.doMock("speech-rule-engine/lib/mathmaps/en.json?raw", () => {
+			throw new Error("chunk failed to load");
+		});
+		const speakMathml = await importSpeech();
+
+		expect(await speakMathml(fraction)).toBeNull();
+		expect(await speakMathml(fraction)).toBeNull();
+	});
+
+	it("refuses rules for a locale it has not bundled, and returns null", async () => {
+		const asked: string[] = [];
+		vi.doMock("speech-rule-engine/mjs/index.js", () => ({
+			engineReady: vi.fn(async () => {
+				const loader = globalThis.SREfeature?.custom as (locale: string) => Promise<string>;
+				await loader("de").then(() => {
+					asked.push("de:loaded");
+				}, () => {
+					asked.push("de:refused");
+				});
+				return [];
+			}),
+			toSpeech: vi.fn((): string => "eine Hälfte"),
+		}));
+		const speakMathml = await importSpeech();
+
+		expect(await speakMathml(fraction)).toBeNull();
+		expect(asked).toEqual(["de:refused"]);
+	});
+
 	it("returns null when the engine throws on a formula", async () => {
 		const engine = fakeEngine();
 		vi.doMock("speech-rule-engine/mjs/index.js", () => {

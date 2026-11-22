@@ -53,15 +53,28 @@ function loadHighlighter(): Promise<HighlighterCore> {
 			engine: createJavaScriptRegexEngine(),
 		});
 	})();
-	return highlighter;
+	const loading = highlighter;
+	// A failed load is forgotten, so the next block tries again rather than failing for the page's life.
+	loading.catch(() => {
+		if (highlighter === loading) {
+			highlighter = undefined;
+		}
+	});
+	return loading;
 }
 
-/** Loads a language once, however many blocks ask for it at the same time. */
+/** Loads a language once, however many blocks ask for it at the same time, and again after a failure. */
 function loadLanguage(core: HighlighterCore, language: string, loader: () => LanguageInput): Promise<void> {
 	let loading = loadedLanguages.get(language);
 	if (!loading) {
-		loading = core.loadLanguage(loader());
-		loadedLanguages.set(language, loading);
+		const attempt = core.loadLanguage(loader());
+		loadedLanguages.set(language, attempt);
+		attempt.catch(() => {
+			if (loadedLanguages.get(language) === attempt) {
+				loadedLanguages.delete(language);
+			}
+		});
+		loading = attempt;
 	}
 	return loading;
 }
