@@ -30,18 +30,22 @@ async function loadRules(locale: string): Promise<string> {
 	}
 }
 
+declare global {
+	/** Settings Speech Rule Engine merges into every setup, including the one it starts on import. */
+	// eslint-disable-next-line no-var
+	var SREfeature: Record<string, unknown> | undefined;
+}
+
 /**
  * Loads and sets up the engine once, however many formulas ask at the same
- * time. On import the engine starts setting itself up and asks for its rule
- * files after a 10 ms timer; the setup here runs straight after the import,
- * before that timer, so the custom loader is in place when it asks.
+ * time. Importing the engine starts a setup that asks for its rule files
+ * before any code after the import can run, so the settings, custom loader
+ * included, go in the global it reads first.
  */
 function loadEngine(): Promise<SpeechRuleEngine> {
 	engine ??= (async () => {
+		globalThis.SREfeature = { locale: "en", domain: "clearspeak", style: "default", custom: loadRules };
 		const speechRuleEngine = await import("speech-rule-engine/mjs/index.js");
-		const features = { locale: "en", domain: "clearspeak", style: "default", custom: loadRules };
-		// The engine's declared feature type leaves out the custom loader, which it accepts.
-		await speechRuleEngine.setupEngine(features as unknown as Record<string, string>);
 		await speechRuleEngine.engineReady();
 		if (rulesFailed) {
 			throw new Error("Speech rules failed to load");
