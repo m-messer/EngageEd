@@ -6,7 +6,7 @@
  * ("Correct") beside an icon, never by colour alone. A percentage is of the
  * responses, so with several choices allowed they may pass 100% together.
  */
-import RichText from "@/components/RichText.vue";
+import {LazyRichText} from "@/components/LazyRichText";
 import type {McqQuestion, McqResults} from "@engageed/shared";
 import {computed} from "vue";
 
@@ -32,7 +32,7 @@ const rows = computed(() => {
     <li v-for="(option, index) in rows" :key="option.id">
       <!-- The hidden commas keep the parts apart when read out: Vue drops the spaces between tags. -->
       <div class="d-flex flex-wrap align-center gc-2 mb-1">
-        <RichText :id="`${idPrefix}-option-${index}`" :source="option.text" inline class="text-body-1 text-break"></RichText>
+        <LazyRichText :id="`${idPrefix}-option-${index}`" :source="option.text" inline class="text-body-1 text-break"></LazyRichText>
         <v-chip v-if="option.correct" size="small" variant="outlined" label class="font-weight-bold">
           <span class="d-sr-only">, </span><v-icon icon="mdi-check-circle" start aria-hidden="true"></v-icon>Correct
         </v-chip>

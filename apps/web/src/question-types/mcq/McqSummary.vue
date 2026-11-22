@@ -4,7 +4,7 @@
  * inline Markdown. Correct options say so in text ("Correct") beside an icon,
  * never by colour alone.
  */
-import RichText from "@/components/RichText.vue";
+import {LazyRichText} from "@/components/LazyRichText";
 import type {McqQuestion} from "@engageed/shared";
 import {computed} from "vue";
 
@@ -30,7 +30,7 @@ const correctCount = computed(() => props.question.content.options.filter((optio
         ></v-icon>
         <span>
           <v-chip v-if="option.correct" size="x-small" variant="outlined" label class="text-caption font-weight-bold me-2">Correct<span class="d-sr-only">:</span></v-chip>
-          <RichText :source="option.text" inline class="text-break"></RichText>
+          <LazyRichText :source="option.text" inline class="text-break"></LazyRichText>
         </span>
       </li>
     </ul>
