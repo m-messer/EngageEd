@@ -265,6 +265,47 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			expect(await pins(session.id)).toContainEqual({ question_id: q1, question_version_id: first.id });
 		});
 
+		// Reordering writes each moved question's position and moves its
+		// updated_at, as the question store's reorder does; the text stays the same.
+		const swapPositions = (first: string, second: string) =>
+			query(
+				`update questions set position = case when id = $1 then (select position from questions where id = $2)
+					else (select position from questions where id = $1) end,
+					updated_at = greatest(now(), updated_at + interval '1 millisecond') where id in ($1, $2)`,
+				[first, second],
+			);
+
+		it("makes no new version for a later session when the collection was only reordered (ADR-010)", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id, questions: [q1, q2] } = await collection(ada, 2);
+			const { session: first } = await store.start(ada, id);
+			await store.setCurrentQuestion(ada, first.id, q1);
+			await store.end(ada, first.id);
+			const [version] = await versions(q1);
+
+			await swapPositions(q1, q2);
+			const { session: second } = await store.start(ada, id);
+			await store.setCurrentQuestion(ada, second.id, q1);
+
+			expect(await versions(q1)).toEqual([version]);
+			expect(await pins(second.id)).toEqual([{ question_id: q1, question_version_id: version.id }]);
+		});
+
+		it("keeps the pin on a reopen when the collection was only reordered since the open (ADR-010)", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id, questions: [q1, q2] } = await collection(ada, 2);
+			const { session } = await store.start(ada, id);
+			await store.setCurrentQuestion(ada, session.id, q1);
+			await store.setCurrentQuestion(ada, session.id, q2);
+			const [version] = await versions(q1);
+
+			await swapPositions(q1, q2);
+			await store.setCurrentQuestion(ada, session.id, q1);
+
+			expect(await versions(q1)).toEqual([version]);
+			expect(await pins(session.id)).toContainEqual({ question_id: q1, question_version_id: version.id });
+		});
+
 		it("makes no version and no pin when the open is refused", async () => {
 			const store = createLiveSessionStore(postgres.db);
 			const { id, questions: [q1] } = await collection(ada);
