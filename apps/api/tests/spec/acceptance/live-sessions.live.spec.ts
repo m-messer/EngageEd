@@ -33,6 +33,7 @@ import {
 	resolveTestRedisUrl,
 	servicesRequired,
 } from "../../support/services";
+import { INSERT_PINNED_RESPONSE } from "../../support/pins";
 
 // Acceptance tests for F6 "live sessions" (REST, rules 1-15), written from the
 // acceptance criteria and packages/shared/src/sessions.ts before any
@@ -577,7 +578,7 @@ describe.skipIf(!reachable)("live sessions acceptance against live Postgres and 
 			parsedSession(await end(two, second.id, ada), 200);
 			const [participant] = await query("insert into participants (session_id, display_name) values ($1, 'Sam') returning id", [session.id]);
 			await query(
-				"insert into responses (session_id, collection_id, participant_id, question_id, answer) values ($1, $2, $3, $4, $5)",
+				INSERT_PINNED_RESPONSE,
 				[session.id, collection.id, participant.id, q1.id, JSON.stringify({ optionIds: [q1.content.options[0].id] })],
 			);
 			const { collection: kept, session: keptSession } = await started(ada, 1, "Kept");

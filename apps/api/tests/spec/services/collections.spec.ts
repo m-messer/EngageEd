@@ -21,6 +21,7 @@ import {
 	resolveTestDatabaseUrl,
 	servicesRequired,
 } from "../../support/services";
+import { INSERT_PINNED_RESPONSE } from "../../support/pins";
 
 // Integration test: creates and drops a throwaway database.
 const ISSUER = "https://idp.example.test/realms/engageed";
@@ -256,8 +257,8 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 			[session.id],
 		);
 		await query(
-			"insert into responses (session_id, collection_id, participant_id, question_id, answer) values ($1, $2, $3, $4, '{}')",
-			[session.id, created.id, participant.id, question.id],
+			INSERT_PINNED_RESPONSE,
+			[session.id, created.id, participant.id, question.id, "{}"],
 		);
 
 		expect(await store.delete(ada, created.id)).toBe(true);
@@ -322,8 +323,8 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 			[session.id],
 		);
 		await query(
-			"insert into responses (session_id, collection_id, participant_id, question_id, answer) values ($1, $2, $3, $4, '{}')",
-			[session.id, created.id, participant.id, question.id],
+			INSERT_PINNED_RESPONSE,
+			[session.id, created.id, participant.id, question.id, "{}"],
 		);
 
 		await expect(store.delete(ada, created.id)).rejects.toBeInstanceOf(CollectionInUseError);

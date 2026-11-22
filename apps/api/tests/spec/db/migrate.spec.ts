@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Client, Pool } from "pg";
 import { runMigrations } from "../../../src/db/migrate";
+import { INSERT_PINNED_RESPONSE } from "../../support/pins";
 import {
 	postgresAnswers,
 	resolveTestDatabaseUrl,
@@ -122,20 +123,18 @@ describe.skipIf(!reachable)("migrations", () => {
 			sessionId,
 			displayName,
 		]);
-	/** Takes collection_id from the session unless one is given. */
+	/** Takes collection_id from the session unless one is given; pins the question first, as its first open would. */
 	const addResponse = (
 		sessionId: string,
 		participantId: string,
 		questionId: string,
 		collectionId?: string,
 	) =>
-		one(
-			`insert into responses (session_id, collection_id, participant_id, question_id, answer)
-			 values ($1, coalesce($4, (select collection_id from sessions where id = $1)), $2, $3,
-			         '{"selected":[0]}')
-			 returning id`,
-			[sessionId, participantId, questionId, collectionId ?? null],
-		);
+		pool
+			.query(`select coalesce($2::uuid, collection_id) as id from sessions where id = $1`, [sessionId, collectionId ?? null])
+			.then(({ rows: [collection] }) =>
+				one(`${INSERT_PINNED_RESPONSE} returning id`, [sessionId, collection.id, participantId, questionId, '{"selected":[0]}']),
+			);
 	/** A version of the question, a copy of its head. */
 	const addVersion = (questionId: string, number = 1) =>
 		one(
@@ -187,7 +186,7 @@ describe.skipIf(!reachable)("migrations", () => {
 		await pool.query("truncate users cascade");
 	});
 
-	it("creates exactly the six tables", async () => {
+	it("creates exactly the eight tables", async () => {
 		const result = await pool.query(
 			"select table_name from information_schema.tables where table_schema = 'public' order by 1",
 		);
@@ -195,8 +194,10 @@ describe.skipIf(!reachable)("migrations", () => {
 		expect(result.rows.map((row) => row.table_name)).toEqual([
 			"collections",
 			"participants",
+			"question_versions",
 			"questions",
 			"responses",
+			"session_questions",
 			"sessions",
 			"users",
 		]);
@@ -212,7 +213,8 @@ describe.skipIf(!reachable)("migrations", () => {
 			 where table_schema = 'public' and column_name like '%\\_at'`,
 		);
 
-		expect(ids.rows).toHaveLength(6);
+		// Every table but session_questions, which is keyed by (session, question).
+		expect(ids.rows).toHaveLength(7);
 		expect(new Set(ids.rows.map((row) => row.data_type))).toEqual(new Set(["uuid"]));
 		expect(times.rows).toEqual([{ data_type: "timestamp with time zone" }]);
 	});
@@ -378,8 +380,10 @@ describe.skipIf(!reachable)("migrations", () => {
 		const { sessionId, participantId, questionId } = await addClassroom("a");
 
 		await pool.query(
-			`insert into responses (session_id, collection_id, participant_id, question_id, answer)
-			 values ($1, (select collection_id from sessions where id = $1), $2, $3, '{"selected":[1]}')
+			`insert into responses (session_id, collection_id, participant_id, question_id, question_version_id, answer)
+			 values ($1, (select collection_id from sessions where id = $1), $2, $3,
+			         (select question_version_id from session_questions where session_id = $1 and question_id = $3),
+			         '{"selected":[1]}')
 			 on conflict (session_id, question_id, participant_id)
 			 do update set answer = excluded.answer, updated_at = now()`,
 			[sessionId, participantId, questionId],

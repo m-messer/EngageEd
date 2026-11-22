@@ -32,6 +32,7 @@ import {
 	resolveTestDatabaseUrl,
 	servicesRequired,
 } from "../../support/services";
+import { INSERT_PINNED_RESPONSE } from "../../support/pins";
 
 // Integration test: the question routes over the real user, collection and
 // question stores in a throwaway Postgres database. Sessions stay in memory.
@@ -369,8 +370,8 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			const b = await createQuestion(app, ada, collection.id);
 			const { sessionId, participantId } = await sessionFor(ada, collection.id);
 			await query(
-				"insert into responses (session_id, collection_id, participant_id, question_id, answer) values ($1, $2, $3, $4, '{}')",
-				[sessionId, collection.id, participantId, a.id],
+				INSERT_PINNED_RESPONSE,
+				[sessionId, collection.id, participantId, a.id, "{}"],
 			);
 			const res = await request(app)
 				.put(`/api/collections/${collection.id}/questions/order`)
@@ -428,8 +429,8 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			const question = await createQuestion(app, ada, collection.id);
 			const { sessionId, participantId } = await sessionFor(ada, collection.id);
 			await query(
-				"insert into responses (session_id, collection_id, participant_id, question_id, answer) values ($1, $2, $3, $4, '{}')",
-				[sessionId, collection.id, participantId, question.id],
+				INSERT_PINNED_RESPONSE,
+				[sessionId, collection.id, participantId, question.id, "{}"],
 			);
 			const path = `/api/collections/${collection.id}/questions/${question.id}`;
 			const got = await request(app).get(path).set("Cookie", ada.cookie).expect(200);
@@ -453,8 +454,8 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			try {
 				await client.query("begin");
 				await client.query(
-					"insert into responses (session_id, collection_id, participant_id, question_id, answer) values ($1, $2, $3, $4, '{}')",
-					[sessionId, collection.id, participantId, question.id],
+					INSERT_PINNED_RESPONSE,
+					[sessionId, collection.id, participantId, question.id, "{}"],
 				);
 				let settled = false;
 				const pending = (
