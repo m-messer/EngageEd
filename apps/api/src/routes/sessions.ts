@@ -146,7 +146,7 @@ export function createSessionsRouter({ sessions, events, responses, resultsQueue
 			const version = await resultsQueue.version(sessionId, questionId);
 			const answers = await responses.answers(req.instructor.id, sessionId, questionId);
 			const results = { sessionId, questionId, version, ...summariseResponses(question, answers) };
-			res.status(200).json({ results } satisfies QuestionResultsResponse);
+			res.status(200).json({ results, question } satisfies QuestionResultsResponse);
 		}),
 	);
 
