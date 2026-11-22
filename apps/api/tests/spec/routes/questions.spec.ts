@@ -9,8 +9,6 @@ import {
 } from "@engageed/shared";
 import { COLLECTION_NOT_FOUND } from "../../../src/routes/collections";
 import {
-	QUESTION_ANSWERED_NO_DELETE,
-	QUESTION_ANSWERED_NO_EDIT,
 	QUESTION_LIMIT_REACHED,
 	QUESTION_NOT_FOUND,
 	QUESTION_OPEN_NO_DELETE,
@@ -325,15 +323,15 @@ describe("PUT /api/collections/:collectionId/questions/:questionId", () => {
 		expect(res.body).toEqual({ error: "Each option can appear only once." });
 	});
 
-	it("answers 409 once the question has responses or is open in a session", async () => {
+	it("answers 409 while the question is open in a session, and takes the edit of one that only has responses", async () => {
 		const { app, ada, adas, questions } = await setup();
 		const answered = await createQuestion(app, ada, adas.id);
 		const open = await createQuestion(app, ada, adas.id);
 		questions.addResponse(answered.id);
 		questions.openInSession(open.id);
 
-		const one = await request(app).put(`${base(adas.id)}/${answered.id}`).set("Cookie", ada.cookie).send(mcqInput("X")).expect(409);
-		expect(one.body).toEqual({ error: QUESTION_ANSWERED_NO_EDIT });
+		const one = await request(app).put(`${base(adas.id)}/${answered.id}`).set("Cookie", ada.cookie).send(mcqInput("X")).expect(200);
+		expect(questionResponseSchema.parse(one.body).question).toMatchObject({ prompt: "X", hasResponses: true, inUse: false });
 		const two = await request(app).put(`${base(adas.id)}/${open.id}`).set("Cookie", ada.cookie).send(mcqInput("X")).expect(409);
 		expect(two.body).toEqual({ error: QUESTION_OPEN_NO_EDIT });
 	});
@@ -366,18 +364,18 @@ describe("DELETE /api/collections/:collectionId/questions/:questionId", () => {
 		]);
 	});
 
-	it("answers 409 once the question has responses or is open in a session", async () => {
+	it("answers 409 while the question is open in a session, and deletes one that only has responses", async () => {
 		const { app, ada, adas, questions } = await setup();
 		const answered = await createQuestion(app, ada, adas.id);
 		const open = await createQuestion(app, ada, adas.id);
 		questions.addResponse(answered.id);
 		questions.openInSession(open.id);
 
-		const one = await request(app).delete(`${base(adas.id)}/${answered.id}`).set("Cookie", ada.cookie).set(json).expect(409);
-		expect(one.body).toEqual({ error: QUESTION_ANSWERED_NO_DELETE });
+		await request(app).delete(`${base(adas.id)}/${answered.id}`).set("Cookie", ada.cookie).set(json).expect(204);
 		const two = await request(app).delete(`${base(adas.id)}/${open.id}`).set("Cookie", ada.cookie).set(json).expect(409);
 		expect(two.body).toEqual({ error: QUESTION_OPEN_NO_DELETE });
-		expect(questions.all()).toHaveLength(2);
+		const res = await request(app).get(base(adas.id)).set("Cookie", ada.cookie).expect(200);
+		expect(questionListResponseSchema.parse(res.body).questions.map(({ id, position }) => [id, position])).toEqual([[open.id, 0]]);
 	});
 });
 

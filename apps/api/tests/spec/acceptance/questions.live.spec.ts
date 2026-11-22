@@ -19,8 +19,6 @@ import { participants, sessions } from "@engageed/db";
 import { COLLECTION_NOT_FOUND, createCollectionsRouter } from "../../../src/routes/collections";
 import {
 	createQuestionsRouter,
-	QUESTION_ANSWERED_NO_DELETE,
-	QUESTION_ANSWERED_NO_EDIT,
 	QUESTION_LIMIT_REACHED,
 	QUESTION_NOT_FOUND,
 	QUESTION_OPEN_NO_DELETE,
@@ -381,27 +379,24 @@ describe.skipIf(!reachable)("questions acceptance against live Postgres and Valk
 		expect((await made(two, ada, c.id, mcq("Fits", opts(2)))).position).toBe(199);
 	});
 
-	it("AC7: an answered question cannot be replaced or deleted, is unchanged, and can still be reordered", async () => {
+	// Since F10 (ADR-010) having responses no longer locks a question: only being open in a session does.
+	it("AC7: an answered question can be reordered, replaced and then deleted", async () => {
 		const ada = await signIn(one1, oidc, "Ada");
 		const c = await collection(one1, ada);
 		const q = await made(one1, ada, c.id, mcq("Answered", opts(3)));
 		const other = await made(one1, ada, c.id, mcq("Other", opts(2)));
 		await addResponse(ada.id, q);
-		const before = await questionRows(c.id);
 		expect((await got(two, ada, c.id, q.id)).hasResponses).toBe(true);
-
-		expectJsonError(await replace(two, c.id, q.id, mcq("Changed", opts(2)), ada.cookie), 409, QUESTION_ANSWERED_NO_EDIT);
-		expectJsonError(await replace(one1, c.id, q.id, mcq(q.prompt, q.content.options), ada.cookie), 409, QUESTION_ANSWERED_NO_EDIT);
-		expectJsonError(await remove(one1, c.id, q.id, ada.cookie), 409, QUESTION_ANSWERED_NO_DELETE);
-		expect(await questionRows(c.id)).toEqual(before);
 
 		const res = await reorder(two, c.id, [other.id, q.id], ada.cookie).expect(200);
 		expect(strictListResponse.parse(res.body).questions.map((x) => [x.id, x.position, x.hasResponses])).toEqual([
 			[other.id, 0, false],
 			[q.id, 1, true],
 		]);
-		const after = await got(one1, ada, c.id, q.id);
-		expect({ prompt: after.prompt, content: after.content }).toEqual({ prompt: q.prompt, content: q.content });
+		const replaced = await replace(two, c.id, q.id, mcq("Changed", opts(2)), ada.cookie).expect(200);
+		expect(strictQuestionResponse.parse(replaced.body).question).toMatchObject({ prompt: "Changed", position: 1, hasResponses: true });
+		await remove(one1, c.id, q.id, ada.cookie).expect(204);
+		expect((await listed(two, ada, c.id)).map((x) => x.id)).toEqual([other.id]);
 	});
 
 	it("AC7: the open question of a session cannot be replaced or deleted; once closed it can", async () => {
@@ -421,18 +416,14 @@ describe.skipIf(!reachable)("questions acceptance against live Postgres and Valk
 		await remove(one1, c.id, q.id, ada.cookie).expect(204);
 	});
 
-	it("AC7: a question both answered and open refuses PUT and DELETE with one of the matching messages", async () => {
+	it("AC7: a question both answered and open refuses PUT and DELETE with the open-in-a-session messages", async () => {
 		const ada = await signIn(one1, oidc, "Ada");
 		const c = await collection(one1, ada);
 		const q = await made(one1, ada, c.id);
 		await addResponse(ada.id, q);
 		await addSession(ada.id, c.id, q.id, "live");
-		const put = await replace(one1, c.id, q.id, mcq("X", opts(2)), ada.cookie);
-		const del = await remove(one1, c.id, q.id, ada.cookie);
-		expectJsonError(put, 409);
-		expectJsonError(del, 409);
-		expect([QUESTION_ANSWERED_NO_EDIT, QUESTION_OPEN_NO_EDIT]).toContain(put.body.error);
-		expect([QUESTION_ANSWERED_NO_DELETE, QUESTION_OPEN_NO_DELETE]).toContain(del.body.error);
+		expectJsonError(await replace(one1, c.id, q.id, mcq("X", opts(2)), ada.cookie), 409, QUESTION_OPEN_NO_EDIT);
+		expectJsonError(await remove(one1, c.id, q.id, ada.cookie), 409, QUESTION_OPEN_NO_DELETE);
 	});
 
 	it("AC8: creating, replacing, reordering and deleting each move the collection's updatedAt forward", async () => {
@@ -457,7 +448,7 @@ describe.skipIf(!reachable)("questions acceptance against live Postgres and Valk
 		await forward("delete");
 
 		// Refused writes do not move it.
-		await addResponse(ada.id, a);
+		await addSession(ada.id, c.id, a.id, "live");
 		expectJsonError(await replace(two, c.id, a.id, mcq("No", opts(2)), ada.cookie), 409);
 		expectJsonError(await remove(two, c.id, a.id, ada.cookie), 409);
 		expectJsonError(await remove(two, c.id, randomUUID(), ada.cookie), 404);

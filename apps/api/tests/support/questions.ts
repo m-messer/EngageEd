@@ -12,7 +12,6 @@ import { createCollectionsRouter } from "../../src/routes/collections";
 import { createQuestionsRouter } from "../../src/routes/questions";
 import { CollectionNotFoundError, type CollectionStore } from "../../src/services/collections";
 import {
-	QuestionHasResponsesError,
 	QuestionLimitError,
 	QuestionOpenInSessionError,
 	QuestionsChangedError,
@@ -42,9 +41,11 @@ type StoredQuestion = {
  * only through its own collection and only for that collection's owner;
  * contiguous positions; the cap; option ids from the real question-type
  * registry; stored content validated on the way out with the real
- * `toQuestion`; edits and deletes refused while `addResponse` or
- * `openInSession` mark the question; the collection's `updatedAt` bumped on
- * every successful write. It checks in JavaScript, so the live tests are what
+ * `toQuestion`; edits and deletes refused while `openInSession` marks the
+ * question, and `addResponse` only reported as `hasResponses` (ADR-010); the
+ * collection's `updatedAt` bumped on every successful write. A delete always
+ * removes the row: hiding a pinned question needs the versions only the
+ * Postgres store has. It checks in JavaScript, so the live tests are what
  * prove the SQL.
  */
 export function createMemoryQuestionStore(collections: MemoryCollections, now: () => number = Date.now) {
@@ -119,9 +120,6 @@ export function createMemoryQuestionStore(collections: MemoryCollections, now: (
 			if (previous.type !== input.type) {
 				throw new QuestionTypeChangeError();
 			}
-			if (answered.has(row.id)) {
-				throw new QuestionHasResponsesError();
-			}
 			if (open.has(row.id)) {
 				throw new QuestionOpenInSessionError();
 			}
@@ -140,9 +138,6 @@ export function createMemoryQuestionStore(collections: MemoryCollections, now: (
 			const row = find(ownerId, collectionId, questionId);
 			if (!row) {
 				return false;
-			}
-			if (answered.has(row.id)) {
-				throw new QuestionHasResponsesError();
 			}
 			if (open.has(row.id)) {
 				throw new QuestionOpenInSessionError();

@@ -11,8 +11,6 @@ import {
 } from "@engageed/shared";
 import { COLLECTION_NOT_FOUND } from "../../../src/routes/collections";
 import {
-	QUESTION_ANSWERED_NO_DELETE,
-	QUESTION_ANSWERED_NO_EDIT,
 	QUESTION_LIMIT_REACHED,
 	QUESTION_NOT_FOUND,
 	QUESTION_OPEN_NO_DELETE,
@@ -424,7 +422,8 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 	});
 
 	describe("once a question has been answered or opened", () => {
-		it("refuses edits and deletes of an answered question, with nothing changed, and reports hasResponses", async () => {
+		// Since F10 (ADR-010) responses no longer lock a question; a pinned one is hidden rather than deleted.
+		it("takes an edit of an answered question, reporting hasResponses, and hides it on delete", async () => {
 			const collection = await newCollection(ada);
 			const question = await createQuestion(app, ada, collection.id);
 			const { sessionId, participantId } = await sessionFor(ada, collection.id);
@@ -435,16 +434,16 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			const path = `/api/collections/${collection.id}/questions/${question.id}`;
 			const got = await request(app).get(path).set("Cookie", ada.cookie).expect(200);
 			expect(got.body.question.hasResponses).toBe(true);
-			const before = await snapshot();
 
-			const edit = await request(app).put(path).set("Cookie", ada.cookie).send(mcqInput("Changed")).expect(409);
-			expect(edit.body).toEqual({ error: QUESTION_ANSWERED_NO_EDIT });
-			const remove = await request(app).delete(path).set("Cookie", ada.cookie).set(json).expect(409);
-			expect(remove.body).toEqual({ error: QUESTION_ANSWERED_NO_DELETE });
-			expect(await snapshot()).toEqual(before);
+			const edit = await request(app).put(path).set("Cookie", ada.cookie).send(mcqInput("Changed")).expect(200);
+			expect(questionResponseSchema.parse(edit.body).question).toMatchObject({ prompt: "Changed", hasResponses: true });
+			await request(app).delete(path).set("Cookie", ada.cookie).set(json).expect(204);
+			expect(await list(ada, collection.id)).toEqual([]);
+			const stored = await query("select prompt, deleted_at from questions where id = $1", [question.id]);
+			expect(stored.rows).toEqual([{ prompt: "Changed", deleted_at: expect.any(Date) }]);
 		});
 
-		it.each(["PUT", "DELETE"])("makes a %s wait for a response being inserted concurrently, then refuses it", async (method) => {
+		it.each(["PUT", "DELETE"])("makes a %s wait for a response being inserted concurrently, then takes it", async (method) => {
 			const collection = await newCollection(ada);
 			const question = await createQuestion(app, ada, collection.id);
 			const { sessionId, participantId } = await sessionFor(ada, collection.id);
@@ -471,13 +470,16 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 				await client.query("commit");
 
 				const res = await pending;
-				expect(res.status).toBe(409);
-				expect(res.body).toEqual({ error: method === "PUT" ? QUESTION_ANSWERED_NO_EDIT : QUESTION_ANSWERED_NO_DELETE });
+				expect(res.status).toBe(method === "PUT" ? 200 : 204);
+				if (method === "PUT") {
+					expect(questionResponseSchema.parse(res.body).question).toMatchObject({ prompt: "Raced", hasResponses: true });
+				}
 			} finally {
 				client.release();
 			}
-			const stored = await query("select prompt from questions where id = $1", [question.id]);
-			expect(stored.rows).toEqual([{ prompt: question.prompt }]);
+			// The response went in first, so the delete hides the question rather than removing it.
+			const stored = await query("select prompt, deleted_at is not null as hidden from questions where id = $1", [question.id]);
+			expect(stored.rows).toEqual([method === "PUT" ? { prompt: "Raced", hidden: false } : { prompt: question.prompt, hidden: true }]);
 		});
 
 		it("reports inUse only while the question is on screen in a live session", async () => {
