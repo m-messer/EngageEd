@@ -17,6 +17,7 @@ declare module 'vue' {
     QuestionEditor: typeof import('./components/questions/QuestionEditor.vue')['default']
     QuestionList: typeof import('./components/questions/QuestionList.vue')['default']
     QuestionResults: typeof import('./components/QuestionResults.vue')['default']
+    RichText: typeof import('./components/RichText.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     StudentLayout: typeof import('./components/StudentLayout.vue')['default']

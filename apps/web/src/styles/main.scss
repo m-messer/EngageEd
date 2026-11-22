@@ -12,8 +12,10 @@
 // drawing an outline under forced colours alone. currentColor keeps the ring
 // at the text's contrast in both themes, which holds for a text, outlined or
 // tonal button too: its label sits on the same background as the ring.
+// RichText's scroll boxes are tab stops so the keyboard can scroll them.
 a:focus-visible,
 .v-btn:focus-visible,
+.rich-text-scroll:focus-visible,
 :is(h1, h2, h3, h4, h5, h6)[tabindex="-1"]:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
@@ -54,4 +56,38 @@ a:focus-visible,
 // colour-inherit utility.
 .text-inherit {
   color: inherit;
+}
+
+// Question text (RichText). Vuetify's reset zeroes every margin and padding,
+// so blocks in a prompt would run together and list bullets would hang
+// outside the card. Inline text (an MCQ option) has no such blocks.
+.rich-text > :not(:first-child):is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6, hr, .rich-text-scroll) {
+  margin-block-start: 0.75em;
+}
+
+.rich-text :is(ul, ol) {
+  padding-inline-start: 1.5em;
+}
+
+// A display equation or code block scrolls sideways inside its own box
+// rather than widening the page on a 360px phone.
+.rich-text-scroll {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.rich-text-scroll > pre {
+  padding: 12px 16px;
+  border: thin solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 4px;
+}
+
+// Shiki writes each token's light colour inline and its dark one as
+// --shiki-dark, so the dark theme swaps them over here (with !important to
+// beat the inline style) and code follows the device without re-rendering.
+.v-theme--dark .shiki,
+.v-theme--dark .shiki span {
+  color: var(--shiki-dark) !important;
+  background-color: var(--shiki-dark-bg) !important;
 }
