@@ -368,6 +368,31 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 		});
 	});
 
+	describe("setCurrentQuestion racing a question being hidden (ADR-010)", () => {
+		it("throws QuestionNotFoundError when the question is hidden while the open waits on it, and changes nothing", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id, questions: [q1] } = await collection(ada);
+			const { session } = await store.start(ada, id);
+			const hiding = await postgres.db.$client.connect();
+			try {
+				await hiding.query("begin");
+				await hiding.query("select id from questions where id = $1 for update", [q1]);
+				await hiding.query("update questions set deleted_at = now() where id = $1", [q1]);
+				const opening = expect(store.setCurrentQuestion(ada, session.id, q1)).rejects.toBeInstanceOf(QuestionNotFoundError);
+				await new Promise((resolve) => setTimeout(resolve, 200));
+				await hiding.query("commit");
+
+				await opening;
+				expect(await query("select current_question_id from sessions where id = $1", [session.id])).toEqual([
+					{ current_question_id: null },
+				]);
+				expect(await query("select id from question_versions where question_id = $1", [q1])).toEqual([]);
+			} finally {
+				hiding.release();
+			}
+		});
+	});
+
 	describe("end", () => {
 		it("ends once and then returns the ended session unchanged; another owner gets SessionNotFoundError", async () => {
 			const store = createLiveSessionStore(postgres.db);

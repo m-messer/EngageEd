@@ -1,8 +1,8 @@
 import { randomInt } from "node:crypto";
-import { and, desc, eq, exists, getTableColumns, ne, not, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, exists, getTableColumns, isNull, ne, not, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { type AnyPgColumn, QueryBuilder } from "drizzle-orm/pg-core";
-import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, type Session, type SessionState } from "@engageed/shared";
+import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, type Session, type SessionPin, type SessionState } from "@engageed/shared";
 import {
 	collections,
 	databaseNow,
@@ -87,6 +87,12 @@ export type LiveSessionStore = {
 	end(ownerId: string, sessionId: string): Promise<Session>;
 	/** What watchers are told: undefined if there is no such session of this owner. */
 	state(ownerId: string, sessionId: string): Promise<SessionState | undefined>;
+	/**
+	 * Each visible question the session has pinned, in collection order, with
+	 * whether its head differs from the pinned version and whether anyone in
+	 * the session has answered it (ADR-010). Throws `SessionNotFoundError`.
+	 */
+	pins(ownerId: string, sessionId: string): Promise<SessionPin[]>;
 };
 
 export type LiveSessionStoreOptions = {
@@ -146,9 +152,17 @@ function requireOwner(ownerId: string): void {
 	}
 }
 
-/** True when the collection (a value or a column) has at least one question. */
+/** A question still in its collection; a hidden one (ADR-010) cannot be opened and does not count. */
+const visible = isNull(questions.deletedAt);
+
+/** True when the collection (a value or a column) has at least one visible question. */
 const hasQuestions = (collectionId: string | AnyPgColumn) =>
-	exists(new QueryBuilder().select({ id: questions.id }).from(questions).where(eq(questions.collectionId, collectionId)));
+	exists(
+		new QueryBuilder()
+			.select({ id: questions.id })
+			.from(questions)
+			.where(and(eq(questions.collectionId, collectionId), visible)),
+	);
 
 /**
  * The WHERE of an UPDATE of the owner's live session, joined FROM its
@@ -202,6 +216,8 @@ async function pinVersion(tx: Transaction, ownerId: string, session: Row, questi
 				eq(questions.id, questionId),
 				eq(questions.collectionId, session.collectionId),
 				ownedCollection(ownerId, questions.collectionId),
+				// Read after the lock is granted, so a hide committed meanwhile refuses the open.
+				visible,
 			),
 		)
 		.for("no key update");
@@ -414,7 +430,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 									new QueryBuilder()
 										.select({ id: questions.id })
 										.from(questions)
-										.where(and(eq(questions.id, questionId), eq(questions.collectionId, sessions.collectionId))),
+										.where(and(eq(questions.id, questionId), eq(questions.collectionId, sessions.collectionId), visible)),
 								);
 					const row = await db.transaction(async (tx) => {
 						let updated: Row | undefined;
@@ -467,6 +483,40 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 				() => {
 					throw new SessionNotFoundError();
 				},
+			);
+		},
+
+		async pins(ownerId, sessionId) {
+			requireOwner(ownerId);
+			const notFound = () => {
+				throw new SessionNotFoundError();
+			};
+			return attempt(
+				"pins",
+				async () => {
+					if (!(await get(ownerId, sessionId))) {
+						throw new SessionNotFoundError();
+					}
+					const answeredInSession = exists(
+						new QueryBuilder()
+							.select({ id: responses.id })
+							.from(responses)
+							.where(and(eq(responses.sessionId, sessionQuestions.sessionId), eq(responses.questionId, sessionQuestions.questionId))),
+					);
+					return db
+						.select({
+							questionId: sessionQuestions.questionId,
+							editedSincePinned: not(versionMatchesHead).mapWith(Boolean),
+							answeredInSession: answeredInSession.mapWith(Boolean),
+						})
+						.from(sessionQuestions)
+						.innerJoin(sessions, eq(sessions.id, sessionQuestions.sessionId))
+						.innerJoin(questionVersions, eq(questionVersions.id, sessionQuestions.questionVersionId))
+						.innerJoin(questions, eq(questions.id, sessionQuestions.questionId))
+						.where(and(eq(sessionQuestions.sessionId, sessionId), eq(sessions.ownerId, ownerId), visible))
+						.orderBy(asc(questions.position), asc(questions.id));
+				},
+				notFound,
 			);
 		},
 
