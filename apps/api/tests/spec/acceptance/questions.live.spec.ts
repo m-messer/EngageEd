@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request, { type Response } from "supertest";
 import type { Express } from "express";
 import type { Redis } from "ioredis";
-import { eq } from "drizzle-orm";
+import { asc, count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
 	collectionSchema,
@@ -15,7 +15,7 @@ import {
 	type Question,
 } from "@engageed/shared";
 import { createApp } from "../../../src/app";
-import { participants, sessions } from "@engageed/db";
+import { collections, participants, questions, sessions } from "@engageed/db";
 import { COLLECTION_NOT_FOUND, createCollectionsRouter } from "../../../src/routes/collections";
 import {
 	createQuestionsRouter,
@@ -130,13 +130,26 @@ describe.skipIf(!reachable)("questions acceptance against live Postgres and Valk
 		});
 	}
 
-	const query = async (sql: string, params: unknown[] = []) => (await postgres.db.$client.query(sql, params)).rows;
-	/** Every column of a collection's question rows, as text, in id order: for byte-for-byte comparisons. */
+	/**
+	 * Every column of a collection's question rows, as text, in id order: for byte-for-byte comparisons.
+	 * Postgres's whole-row text has no builder, and keeps the timestamps' microseconds that a Date would drop.
+	 */
 	const questionRows = async (collectionId: string) =>
-		query("select q::text as row from questions q where collection_id = $1 order by id", [collectionId]);
-	const collectionRow = async (id: string) => (await query("select c::text as row from collections c where id = $1", [id]))[0];
+		postgres.db
+			.select({ row: sql<string>`${questions}::text` })
+			.from(questions)
+			.where(eq(questions.collectionId, collectionId))
+			.orderBy(asc(questions.id));
+	const collectionRow = async (id: string) =>
+		(await postgres.db.select({ row: sql<string>`${collections}::text` }).from(collections).where(eq(collections.id, id)))[0];
 	const positions = async (collectionId: string) =>
-		(await query("select position from questions where collection_id = $1 order by position", [collectionId])).map((r) => r.position);
+		(
+			await postgres.db
+				.select({ position: questions.position })
+				.from(questions)
+				.where(eq(questions.collectionId, collectionId))
+				.orderBy(asc(questions.position))
+		).map((r) => r.position);
 
 	let one1: Express;
 	let two: Express;
@@ -246,7 +259,8 @@ describe.skipIf(!reachable)("questions acceptance against live Postgres and Valk
 		expect(replaced.content.options.map((o) => o.id)).toEqual([o3.id, expect.any(String), o1.id]);
 		expect([o1.id, o2.id, o3.id]).not.toContain(replaced.content.options[1].id);
 		expect(await got(one1, ada, c.id, a.id)).toEqual(replaced);
-		const stored = (await query("select content from questions where id = $1", [a.id]))[0].content;
+		const stored = (await postgres.db.select({ content: questions.content }).from(questions).where(eq(questions.id, a.id)))[0]
+			.content as { options: { id: string }[] };
 		expect(stored.options.map((o: { id: string }) => o.id)).toEqual(replaced.content.options.map((o) => o.id));
 
 		const del = await remove(one1, c.id, b.id, ada.cookie);
@@ -356,10 +370,13 @@ describe.skipIf(!reachable)("questions acceptance against live Postgres and Valk
 		const ada = await signIn(one1, oidc, "Ada");
 		const c = await collection(one1, ada);
 		for (let i = 0; i < MAX_QUESTIONS_PER_COLLECTION - 3; i++) {
-			await query(
-				"insert into questions (collection_id, type, position, prompt, content) values ($1, 'mcq', $2, $3, $4)",
-				[c.id, i, `Q${i}`, JSON.stringify({ options: [{ id: randomUUID(), text: "a", correct: true }, { id: randomUUID(), text: "b", correct: false }] })],
-			);
+			await postgres.db.insert(questions).values({
+				collectionId: c.id,
+				type: "mcq",
+				position: i,
+				prompt: `Q${i}`,
+				content: { options: [{ id: randomUUID(), text: "a", correct: true }, { id: randomUUID(), text: "b", correct: false }] },
+			});
 		}
 		// Five at once on two replicas for the last three places.
 		const racing = await Promise.all(
@@ -372,7 +389,7 @@ describe.skipIf(!reachable)("questions acceptance against live Postgres and Valk
 		expect(await positions(c.id)).toEqual([...Array(200).keys()]);
 
 		expectJsonError(await create(two, c.id, mcq("201st", opts(2)), ada.cookie), 409, QUESTION_LIMIT_REACHED);
-		expect(Number((await query("select count(*)::int as n from questions where collection_id = $1", [c.id]))[0].n)).toBe(200);
+		expect(Number((await postgres.db.select({ n: count() }).from(questions).where(eq(questions.collectionId, c.id)))[0].n)).toBe(200);
 
 		const last = (await listed(one1, ada, c.id)).at(-1)!;
 		await remove(one1, c.id, last.id, ada.cookie).expect(204);
@@ -545,10 +562,13 @@ describe.skipIf(!reachable)("questions acceptance against live Postgres and Valk
 			expect((await remove(two, bobs.id, q.id, ada.cookie)).text).toBe(missingDelete.text);
 		}
 		for (let i = 2; i < MAX_QUESTIONS_PER_COLLECTION; i++) {
-			await query(
-				"insert into questions (collection_id, type, position, prompt, content) values ($1, 'mcq', $2, 'Q', $3)",
-				[bobs.id, i, JSON.stringify({ options: [{ id: randomUUID(), text: "a", correct: true }, { id: randomUUID(), text: "b", correct: false }] })],
-			);
+			await postgres.db.insert(questions).values({
+				collectionId: bobs.id,
+				type: "mcq",
+				position: i,
+				prompt: "Q",
+				content: { options: [{ id: randomUUID(), text: "a", correct: true }, { id: randomUUID(), text: "b", correct: false }] },
+			});
 		}
 		expectJsonError(await create(one1, bobs.id, mcq("X", opts(2)), ada.cookie), 404, COLLECTION_NOT_FOUND);
 		expectJsonError(await create(two, bobs.id, mcq("X", opts(2)), bob.cookie), 409, QUESTION_LIMIT_REACHED);

@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Response } from "supertest";
 import type { Redis } from "ioredis";
 import { z } from "zod";
+import { and, asc, count, eq, ne, sql } from "drizzle-orm";
+import { collections, databaseNow, participants, questions, responses, sessions } from "@engageed/db";
 import {
 	collectionResponseSchema,
 	errorResponseSchema,
@@ -125,15 +127,32 @@ describe.skipIf(!reachable)("live sessions acceptance against live Postgres and 
 		await database?.drop();
 	});
 
-	const query = async (sql: string, params: unknown[] = []) => (await postgres.db.$client.query(sql, params)).rows;
+	// Postgres's whole-row text, which has no builder: it keeps the timestamps' microseconds that a Date would drop.
+	const sessionText = sql<string>`${sessions}::text`;
 	/** Every column of a session row as text: for "unchanged" comparisons. */
-	const sessionRow = async (id: string) => (await query("select s::text as row from sessions s where id = $1", [id]))[0]?.row;
+	const sessionRow = async (id: string) =>
+		(await postgres.db.select({ row: sessionText }).from(sessions).where(eq(sessions.id, id)))[0]?.row;
 	const sessionsOf = async (collectionId: string) =>
-		query("select id, status from sessions where collection_id = $1 order by created_at", [collectionId]);
+		postgres.db
+			.select({ id: sessions.id, status: sessions.status })
+			.from(sessions)
+			.where(eq(sessions.collectionId, collectionId))
+			.orderBy(asc(sessions.createdAt));
 	const everyRowOf = async (collectionId: string) => ({
-		collection: await query("select c::text as row from collections c where id = $1", [collectionId]),
-		questions: await query("select q::text as row from questions q where collection_id = $1 order by id", [collectionId]),
-		sessions: await query("select s::text as row from sessions s where collection_id = $1 order by id", [collectionId]),
+		collection: await postgres.db
+			.select({ row: sql<string>`${collections}::text` })
+			.from(collections)
+			.where(eq(collections.id, collectionId)),
+		questions: await postgres.db
+			.select({ row: sql<string>`${questions}::text` })
+			.from(questions)
+			.where(eq(questions.collectionId, collectionId))
+			.orderBy(asc(questions.id)),
+		sessions: await postgres.db
+			.select({ row: sessionText })
+			.from(sessions)
+			.where(eq(sessions.collectionId, collectionId))
+			.orderBy(asc(sessions.id)),
 	});
 
 	// REST calls, each through whichever replica is given.
@@ -194,7 +213,12 @@ describe.skipIf(!reachable)("live sessions acceptance against live Postgres and 
 			expect(Date.parse(session.startedAt)).toBeLessThanOrEqual(Date.now() + 5000);
 			expect(Date.parse(session.updatedAt)).toBeGreaterThanOrEqual(before - 5000);
 			expect(Date.parse(session.updatedAt)).toBeLessThanOrEqual(Date.now() + 5000);
-			expect(await query("select owner_id, status from sessions where id = $1", [session.id])).toEqual([
+			expect(
+				await postgres.db
+					.select({ owner_id: sessions.ownerId, status: sessions.status })
+					.from(sessions)
+					.where(eq(sessions.id, session.id)),
+			).toEqual([
 				{ owner_id: ada.id, status: "live" },
 			]);
 		});
@@ -246,7 +270,12 @@ describe.skipIf(!reachable)("live sessions acceptance against live Postgres and 
 				expect(statuses, results.map((res) => res.text).join("\n")).toEqual([200, 200, 200, 200, 200, 200, 200, 201]);
 				const ids = new Set(results.map((res) => strictSessionResponse.parse(res.body).session.id));
 				expect(ids.size).toBe(1);
-				expect(await query("select count(*)::int as n from sessions where collection_id = $1 and status <> 'ended'", [collection.id])).toEqual([{ n: 1 }]);
+				expect(
+					await postgres.db
+						.select({ n: count() })
+						.from(sessions)
+						.where(and(eq(sessions.collectionId, collection.id), ne(sessions.status, "ended"))),
+				).toEqual([{ n: 1 }]);
 			}
 		});
 	});
@@ -308,10 +337,9 @@ describe.skipIf(!reachable)("live sessions acceptance against live Postgres and 
 		it("retries with a new code when the one drawn is held by a session that has not ended", async () => {
 			const ada = await instructor("Ada");
 			const { collection: other } = await collectionWith(ada, 1, "Holds TAKEN2");
-			await query("insert into sessions (owner_id, collection_id, join_code, status, started_at) values ($1, $2, 'TAKEN2', 'live', now())", [
-				ada.id,
-				other.id,
-			]);
+			await postgres.db
+				.insert(sessions)
+				.values({ ownerId: ada.id, collectionId: other.id, joinCode: "TAKEN2", status: "live", startedAt: databaseNow() });
 			const drawn: string[] = [];
 			const queue = ["TAKEN2", "FRESH3"];
 			const rigged = await replica({
@@ -327,16 +355,20 @@ describe.skipIf(!reachable)("live sessions acceptance against live Postgres and 
 
 			expect(session.joinCode).toBe("FRESH3");
 			expect(drawn.slice(0, 2)).toEqual(["TAKEN2", "FRESH3"]);
-			expect(await query("select count(*)::int as n from sessions where join_code = 'TAKEN2'")).toEqual([{ n: 1 }]);
+			expect(await postgres.db.select({ n: count() }).from(sessions).where(eq(sessions.joinCode, "TAKEN2"))).toEqual([{ n: 1 }]);
 		});
 
 		it("reuses a code that only an ended session holds", async () => {
 			const ada = await instructor("Ada");
 			const { collection: other } = await collectionWith(ada, 1, "Held REUSE4");
-			await query("insert into sessions (owner_id, collection_id, join_code, status, started_at, ended_at) values ($1, $2, 'REUSE4', 'ended', now(), now())", [
-				ada.id,
-				other.id,
-			]);
+			await postgres.db.insert(sessions).values({
+				ownerId: ada.id,
+				collectionId: other.id,
+				joinCode: "REUSE4",
+				status: "ended",
+				startedAt: databaseNow(),
+				endedAt: databaseNow(),
+			});
 			const rigged = await replica({ newJoinCode: () => "REUSE4" });
 			const { collection } = await collectionWith(ada, 1);
 
@@ -385,7 +417,12 @@ describe.skipIf(!reachable)("live sessions acceptance against live Postgres and 
 			const replaced = parsedSession(await setCurrent(two, session.id, ada, { questionId: q2.id }), 200);
 			expect(replaced.currentQuestionId).toBe(q2.id);
 			expect(Date.parse(replaced.updatedAt)).toBeGreaterThan(Date.parse(opened.updatedAt));
-			expect(await query("select current_question_id from sessions where id = $1", [session.id])).toEqual([
+			expect(
+				await postgres.db
+					.select({ current_question_id: sessions.currentQuestionId })
+					.from(sessions)
+					.where(eq(sessions.id, session.id)),
+			).toEqual([
 				{ current_question_id: q2.id },
 			]);
 
@@ -526,8 +563,18 @@ describe.skipIf(!reachable)("live sessions acceptance against live Postgres and 
 		it("moves strictly forward on opening, closing and ending, even when the stored value is ahead of the clock", async () => {
 			const ada = await instructor("Ada");
 			const { questions: [q1], session } = await started(ada, 1);
-			const updatedAt = async () => (await query("select to_char(updated_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS') as t from sessions where id = $1", [session.id]))[0].t;
-			await query("update sessions set updated_at = '2099-01-01T00:00:00Z' where id = $1", [session.id]);
+			// The stored value as Postgres formats it in UTC to the millisecond; a formatting function with no builder.
+			const updatedAt = async () =>
+				(
+					await postgres.db
+						.select({ t: sql<string>`to_char(${sessions.updatedAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS')` })
+						.from(sessions)
+						.where(eq(sessions.id, session.id))
+				)[0].t;
+			await postgres.db
+				.update(sessions)
+				.set({ updatedAt: new Date("2099-01-01T00:00:00Z") })
+				.where(eq(sessions.id, session.id));
 
 			// The session each change answers with carries the stored value.
 			const opened = parsedSession(await setCurrent(one, session.id, ada, { questionId: q1.id }), 200);
@@ -576,7 +623,10 @@ describe.skipIf(!reachable)("live sessions acceptance against live Postgres and 
 			parsedSession(await end(one, session.id, ada), 200);
 			const second = parsedSession(await start(one, collection.id, ada), 201);
 			parsedSession(await end(two, second.id, ada), 200);
-			const [participant] = await query("insert into participants (session_id, display_name) values ($1, 'Sam') returning id", [session.id]);
+			const [participant] = await postgres.db
+				.insert(participants)
+				.values({ sessionId: session.id, displayName: "Sam" })
+				.returning({ id: participants.id });
 			await insertPinnedResponse(postgres.db, {
 				sessionId: session.id,
 				collectionId: collection.id,
@@ -591,8 +641,10 @@ describe.skipIf(!reachable)("live sessions acceptance against live Postgres and 
 			expect(res.status, res.text).toBe(204);
 
 			expect(await everyRowOf(collection.id)).toEqual({ collection: [], questions: [], sessions: [] });
-			expect(await query("select 1 from participants where session_id = $1", [session.id])).toEqual([]);
-			expect(await query("select 1 from responses where session_id = $1", [session.id])).toEqual([]);
+			expect(
+				await postgres.db.select({ id: participants.id }).from(participants).where(eq(participants.sessionId, session.id)),
+			).toEqual([]);
+			expect(await postgres.db.select({ id: responses.id }).from(responses).where(eq(responses.sessionId, session.id))).toEqual([]);
 			expectJsonError(await read(one, session.id, ada), 404, SESSION_NOT_FOUND);
 			expect(parsedSession(await read(one, keptSession.id, ada), 200).collectionId).toBe(kept.id);
 		});

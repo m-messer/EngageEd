@@ -2,6 +2,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Response } from "supertest";
 import type { Redis } from "ioredis";
+import { asc, eq } from "drizzle-orm";
+import { participants, responses as responsesTable } from "@engageed/db";
 import {
 	collectionResponseSchema,
 	errorResponseSchema,
@@ -180,14 +182,20 @@ describe.skipIf(!reachable)("responses acceptance against live Postgres and Valk
 		await database?.drop();
 	});
 
-	const query = async (sql: string, params: unknown[] = []) => (await postgres.db.$client.query(sql, params)).rows;
 	/** Every stored response of a session, as plain values. */
 	const responsesOf = async (sessionId: string) =>
-		query(
-			`select participant_id, question_id, collection_id, answer, created_at, updated_at
-				from responses where session_id = $1 order by participant_id, question_id`,
-			[sessionId],
-		);
+		postgres.db
+			.select({
+				participant_id: responsesTable.participantId,
+				question_id: responsesTable.questionId,
+				collection_id: responsesTable.collectionId,
+				answer: responsesTable.answer,
+				created_at: responsesTable.createdAt,
+				updated_at: responsesTable.updatedAt,
+			})
+			.from(responsesTable)
+			.where(eq(responsesTable.sessionId, sessionId))
+			.orderBy(asc(responsesTable.participantId), asc(responsesTable.questionId));
 	const jobsFor = (sessionId: string, questionId: string) =>
 		jobs.jobs.filter((job) => job.data.sessionId === sessionId && job.data.questionId === questionId);
 
@@ -340,7 +348,7 @@ describe.skipIf(!reachable)("responses acceptance against live Postgres and Valk
 			const sam = await joined(session, "Sam");
 			const kim = await joined(session, "Kim");
 			const crossed = mintToken({ p: kim.participant.id, s: other.id, e: nowSeconds() + 3600 }, TEST_PARTICIPANT_TOKEN.secret);
-			await query("delete from participants where id = $1", [sam.participant.id]);
+			await postgres.db.delete(participants).where(eq(participants.id, sam.participant.id));
 
 			for (const cookie of [sam.cookie, `${PARTICIPANT_COOKIE_NAME}=${crossed}`]) {
 				for (const res of [await currentQuestion(one, cookie), await respond(one, cookie, answer(questions[0], 0))]) {
