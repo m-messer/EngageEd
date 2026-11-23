@@ -3,9 +3,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Client, Pool } from "pg";
 import { and, asc, eq, getTableName, like } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
 	collections,
 	databaseNow,
+	MIGRATIONS_FOLDER,
 	participants,
 	questions,
 	questionVersions,
@@ -18,7 +20,7 @@ import {
 import type { PgTable } from "drizzle-orm/pg-core";
 import { runMigrations } from "../../../src/db/migrate";
 import { driverError } from "../../../src/services/pg-errors";
-import { catalogColumns, catalogTables } from "../../support/catalog";
+import { appliedMigrations, catalogColumns, catalogTables } from "../../support/catalog";
 import { insertPinnedResponse } from "../../support/pins";
 import {
 	postgresAnswers,
@@ -275,6 +277,18 @@ describe.skipIf(!reachable)("migrations", () => {
 		expect(ids).toHaveLength(7);
 		expect(new Set(ids.map((row) => row.data_type))).toEqual(new Set(["uuid"]));
 		expect(times).toEqual([{ data_type: "timestamp with time zone" }]);
+	});
+
+	it("applies every migration @engageed/db ships, and records each by its hash and journal time", async () => {
+		const shipped = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
+
+		const applied = await db
+			.select({ hash: appliedMigrations.hash, createdAt: appliedMigrations.createdAt })
+			.from(appliedMigrations)
+			.orderBy(asc(appliedMigrations.id));
+
+		expect(shipped.length).toBeGreaterThan(0);
+		expect(applied).toEqual(shipped.map((migration) => ({ hash: migration.hash, createdAt: migration.folderMillis })));
 	});
 
 	it("is a no-op when run again", async () => {

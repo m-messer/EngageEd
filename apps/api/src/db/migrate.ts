@@ -1,18 +1,16 @@
-import path from "node:path";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Client } from "pg";
-
-/** The generated SQL in apps/api/drizzle, from both src/db and dist/db. */
-export const MIGRATIONS_FOLDER = path.resolve(__dirname, "../../drizzle");
+import { MIGRATIONS_FOLDER } from "@engageed/db";
 
 // Arbitrary but fixed: every EngageEd migrator must ask for the same lock.
 const MIGRATION_LOCK_ID = 4_536_101;
 
 /**
- * Applies every pending migration. A session-level advisory lock makes
- * concurrent callers queue: the first applies the migrations, the others
- * wait, then find nothing left to do.
+ * Applies every pending migration in `migrationsFolder`, by default the one
+ * `@engageed/db` generates beside its schema. A session-level advisory lock
+ * makes concurrent callers queue: the first applies the migrations, the
+ * others wait, then find nothing left to do.
  */
 export async function runMigrations(
 	databaseUrl: string,

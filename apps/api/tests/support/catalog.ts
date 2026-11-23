@@ -1,4 +1,4 @@
-import { pgSchema, text } from "drizzle-orm/pg-core";
+import { bigint, integer, pgSchema, text } from "drizzle-orm/pg-core";
 
 /*
  * The parts of Postgres's information_schema the schema tests read, declared
@@ -21,4 +21,15 @@ export const catalogColumns = informationSchema.table("columns", {
 	columnName: text("column_name").notNull(),
 	dataType: text("data_type").notNull(),
 	isNullable: text("is_nullable").notNull(),
+});
+
+/*
+ * The table in which Drizzle's migrator records each migration it applied:
+ * the SHA-256 of its SQL and the journal's timestamp for it. The migrator
+ * creates it in its own schema; nothing of ours writes to it.
+ */
+export const appliedMigrations = pgSchema("drizzle").table("__drizzle_migrations", {
+	id: integer().notNull(),
+	hash: text().notNull(),
+	createdAt: bigint("created_at", { mode: "number" }),
 });

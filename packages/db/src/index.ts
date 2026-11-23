@@ -1,5 +1,6 @@
 import { collections, participants, questions, questionVersions, responses, sessionQuestions, sessions, users } from "./schema.js";
 
+export * from "./migrations.js";
 export * from "./schema.js";
 export * from "./timestamps.js";
 

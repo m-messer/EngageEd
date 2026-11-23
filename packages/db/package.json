@@ -14,14 +14,17 @@
 		}
 	},
 	"files": [
-		"dist"
+		"dist",
+		"drizzle"
 	],
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json",
 		"type-check": "tsc --noEmit",
-		"test": "vitest run"
+		"test": "vitest run",
+		"db:generate": "drizzle-kit generate"
 	},
 	"devDependencies": {
+		"drizzle-kit": "^0.31.11",
 		"typescript": "^5.9.3",
 		"vitest": "^5.1.0"
 	},

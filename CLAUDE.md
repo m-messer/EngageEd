@@ -10,7 +10,7 @@ TypeScript end to end. The reasons are in `docs/adr/`.
 - **api**: Express 5 + Socket.IO (Redis adapter), zod validation, Drizzle ORM on Postgres 16, openid-client for OpenID Connect sign-in.
 - **worker**: BullMQ consumers on Valkey (Redis-compatible). They read Postgres and emit live results to the instructor room through `@socket.io/redis-emitter` (ADR-009). Results are versioned per question, and clients keep the highest version.
 - **shared**: zod schemas and types for questions, responses and socket events.
-- **db**: the Drizzle schema, which the API and the worker both query through. No workspace writes raw SQL.
+- **db**: the Drizzle schema, which the API and the worker both query through, and the migrations drizzle-kit generates from it. No workspace writes raw SQL.
 - Tests: Vitest everywhere, supertest for the API, Vue Test Utils for components, Playwright with axe for end-to-end.
 
 ## Layout
@@ -19,10 +19,10 @@ npm workspaces.
 
 ```
 apps/web/          Vue app
-apps/api/          Express + Socket.IO; generated migrations in drizzle/
+apps/api/          Express + Socket.IO; the migration runner (src/db/migrate.ts)
 apps/worker/       BullMQ consumers (@engageed/worker)
 packages/shared/   zod schemas, types, question-type registry (@engageed/shared)
-packages/db/       Drizzle schema and updated_at helpers, src/schema.ts (@engageed/db)
+packages/db/       Drizzle schema and updated_at helpers, src/schema.ts, and its generated migrations in drizzle/ (@engageed/db)
 deploy/compose/    docker-compose.yml: dev stack and single-box install; keycloak/realm.json: the dev identity provider's realm
 docs/adr/          decision records
 e2e/               Playwright end-to-end suite against the running stack (@engageed/e2e); see e2e/README.md
@@ -39,8 +39,8 @@ Run from the repo root.
 - `npm run <script> -w @engageed/api` (or `@engageed/web`, `@engageed/shared`) — one workspace
 - `docker build -f apps/api/Containerfile .` — images build from the repo root (also `apps/web`, `apps/worker`)
 - `docker compose -f deploy/compose/docker-compose.yml --profile dev-idp up --build -d` — web (8080), api (3000), worker, Postgres (5432), Valkey (6379) and, with the `dev-idp` profile (or `COMPOSE_PROFILES=dev-idp`), a dev Keycloak identity provider `idp` (8180; instructors alice@example.org / alice-dev-only and bob@example.org / bob-dev-only). Without the profile there is nothing to sign in with unless `OIDC_*` points at a real provider; leave it off in production. A one-shot `migrate` service applies the migrations before the API starts. Add `down -v` (with the same `--profile`) to stop it and drop the data
-- `npm run db:generate` — write a new migration to `apps/api/drizzle/` after changing `packages/db/src/schema.ts`
-- `npm run db:migrate` — apply pending migrations to `DATABASE_URL` (default: the compose Postgres on localhost)
+- `npm run db:generate` — write a new migration to `packages/db/drizzle/` after changing `packages/db/src/schema.ts`
+- `npm run db:migrate` — apply pending migrations to `DATABASE_URL` (default: the compose Postgres on localhost). The runner is the API's; it applies the folder `@engageed/db` exports as `MIGRATIONS_FOLDER`, which the api image ships
 - `npm run test:integration` — the database and probe tests, and the worker's live results spec, against live Postgres and Valkey, failing instead of skipping when either is unreachable
 - `npm run e2e` — build the packages, then run the Playwright suite in Chromium against the stack that is already up (the compose stack with `--profile dev-idp`; it never starts one). The first time, run `npx -w @engageed/e2e playwright install chromium`. `E2E_BASE_URL` (default `http://localhost:8080`; keep `localhost`, and match `WEB_PORT`) and `E2E_IDP_URL` point it elsewhere
 
