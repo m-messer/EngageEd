@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
 import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import {
 	collectionResponseSchema,
 	MAX_QUESTIONS_PER_COLLECTION,
@@ -10,7 +11,7 @@ import {
 	questionResponseSchema,
 	type Question,
 } from "@engageed/shared";
-import { databaseNow, sessions } from "@engageed/db";
+import { databaseNow, schema, sessions } from "@engageed/db";
 import { COLLECTION_NOT_FOUND } from "../../../src/routes/collections";
 import {
 	QUESTION_ANSWERED_NO_DELETE,
@@ -34,7 +35,7 @@ import {
 	resolveTestDatabaseUrl,
 	servicesRequired,
 } from "../../support/services";
-import { INSERT_PINNED_RESPONSE } from "../../support/pins";
+import { insertPinnedResponse } from "../../support/pins";
 
 // Integration test: the question routes over the real user, collection and
 // question stores in a throwaway Postgres database. Sessions stay in memory.
@@ -371,10 +372,13 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			const a = await createQuestion(app, ada, collection.id);
 			const b = await createQuestion(app, ada, collection.id);
 			const { sessionId, participantId } = await sessionFor(ada, collection.id);
-			await query(
-				INSERT_PINNED_RESPONSE,
-				[sessionId, collection.id, participantId, a.id, "{}"],
-			);
+			await insertPinnedResponse(postgres.db, {
+				sessionId,
+				collectionId: collection.id,
+				participantId,
+				questionId: a.id,
+				answer: {},
+			});
 			const res = await request(app)
 				.put(`/api/collections/${collection.id}/questions/order`)
 				.set("Cookie", ada.cookie)
@@ -430,10 +434,13 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			const collection = await newCollection(ada);
 			const question = await createQuestion(app, ada, collection.id);
 			const { sessionId, participantId } = await sessionFor(ada, collection.id);
-			await query(
-				INSERT_PINNED_RESPONSE,
-				[sessionId, collection.id, participantId, question.id, "{}"],
-			);
+			await insertPinnedResponse(postgres.db, {
+				sessionId,
+				collectionId: collection.id,
+				participantId,
+				questionId: question.id,
+				answer: {},
+			});
 			const path = `/api/collections/${collection.id}/questions/${question.id}`;
 			const got = await request(app).get(path).set("Cookie", ada.cookie).expect(200);
 			expect(got.body.question.hasResponses).toBe(true);
@@ -455,10 +462,13 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			const client = await postgres.db.$client.connect();
 			try {
 				await client.query("begin");
-				await client.query(
-					INSERT_PINNED_RESPONSE,
-					[sessionId, collection.id, participantId, question.id, "{}"],
-				);
+				await insertPinnedResponse(drizzle(client, { schema }), {
+					sessionId,
+					collectionId: collection.id,
+					participantId,
+					questionId: question.id,
+					answer: {},
+				});
 				let settled = false;
 				const pending = (
 					method === "PUT"

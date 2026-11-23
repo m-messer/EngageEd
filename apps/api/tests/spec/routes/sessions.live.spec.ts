@@ -2,13 +2,14 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
+import { eq } from "drizzle-orm";
 import {
 	collectionResponseSchema,
 	type McqQuestion,
 	questionResultsResponseSchema,
 	sessionResponseSchema,
 } from "@engageed/shared";
-import { participants } from "@engageed/db";
+import { participants, questions, touchUpdatedAt } from "@engageed/db";
 import { createCollectionsRouter } from "../../../src/routes/collections";
 import { createQuestionsRouter } from "../../../src/routes/questions";
 import { createCollectionSessionsRouter, createSessionsRouter } from "../../../src/routes/sessions";
@@ -130,10 +131,14 @@ describe.skipIf(!reachable)("session routes against a live Postgres", () => {
 			// changes here as a later edit would: a new prompt, the third option
 			// removed and a new one added.
 			const editedOptions = [...question.content.options.slice(0, 2), { id: randomUUID(), text: "A new option", correct: false }];
-			await query(
-				"update questions set prompt = 'Which is a vector?', content = $2, updated_at = greatest(now(), updated_at + interval '1 millisecond') where id = $1",
-				[question.id, JSON.stringify({ allowMultiple: false, options: editedOptions })],
-			);
+			await postgres.db
+				.update(questions)
+				.set({
+					prompt: "Which is a vector?",
+					content: { allowMultiple: false, options: editedOptions },
+					updatedAt: touchUpdatedAt(questions),
+				})
+				.where(eq(questions.id, question.id));
 			const restarted = await request(app).post(`/api/collections/${question.collectionId}/sessions`).set("Cookie", ada.cookie).send({});
 			expect(restarted.status, restarted.text).toBe(201);
 			const second = sessionResponseSchema.parse(restarted.body).session;

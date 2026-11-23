@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
 import type { Answer } from "@engageed/shared";
+import { databaseNow, questions, responses, sessionQuestions } from "@engageed/db";
 import { AnswerError } from "../../../src/question-types";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
@@ -16,7 +18,7 @@ import {
 	resolveTestDatabaseUrl,
 	servicesRequired,
 } from "../../support/services";
-import { PIN_HEAD } from "../../support/pins";
+import { pinHead } from "../../support/pins";
 
 // Integration test: creates and drops a throwaway database. The REST
 // behaviour is in tests/spec/acceptance/responses*.spec.ts, and the race with
@@ -77,7 +79,7 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			[ownerId, collectionId, randomUUID().replace(/[^A-Z0-9]/gi, "").slice(0, 8).toUpperCase(), questionIds[0]],
 		);
 		// Opened as the live-session store opens it, with the question's version pinned (F10).
-		await query(PIN_HEAD, [sessionId, questionIds[0]]);
+		await pinHead(postgres.db, sessionId, questionIds[0]);
 		const [{ id: participantId }] = await query(
 			"insert into participants (session_id, display_name) values ($1, 'Sam') returning id",
 			[sessionId],
@@ -219,10 +221,10 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 		/** Moves the head on from the pin: a new prompt and the third option swapped for a new one. */
 		async function moveHead(questionId: string, optionIds: string[]) {
 			const options = [optionIds[0], optionIds[1], randomUUID()].map((id, i) => ({ id, text: `New ${i + 1}`, correct: i === 0 }));
-			await query("update questions set prompt = 'Moved on', content = $2, updated_at = now() where id = $1", [
-				questionId,
-				JSON.stringify({ allowMultiple: false, options }),
-			]);
+			await postgres.db
+				.update(questions)
+				.set({ prompt: "Moved on", content: { allowMultiple: false, options }, updatedAt: databaseNow() })
+				.where(eq(questions.id, questionId));
 			return options.map((option) => option.id);
 		}
 
@@ -234,8 +236,16 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			await expect(store.submit(claims, questionIds[0], mcq(headOptionIds[2]))).rejects.toBeInstanceOf(AnswerError);
 			await store.submit(claims, questionIds[0], mcq(optionIds[2]));
 
-			expect(await query("select question_version_id from responses where session_id = $1", [sessionId])).toEqual(
-				await query("select question_version_id from session_questions where session_id = $1", [sessionId]),
+			expect(
+				await postgres.db
+					.select({ questionVersionId: responses.questionVersionId })
+					.from(responses)
+					.where(eq(responses.sessionId, sessionId)),
+			).toEqual(
+				await postgres.db
+					.select({ questionVersionId: sessionQuestions.questionVersionId })
+					.from(sessionQuestions)
+					.where(eq(sessionQuestions.sessionId, sessionId)),
 			);
 		});
 

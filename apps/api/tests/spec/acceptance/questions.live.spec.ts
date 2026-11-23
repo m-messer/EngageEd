@@ -38,7 +38,7 @@ import { createRedisSignInFlowStore } from "../../../src/services/sign-in-flows"
 import { createUserStore } from "../../../src/services/users";
 import { createFakeOidc, DEFAULT_LIMITS, TEST_COOKIE } from "../../support/auth";
 import { signIn, type SignedInInstructor } from "../../support/collections";
-import { INSERT_PINNED_RESPONSE } from "../../support/pins";
+import { insertPinnedResponse } from "../../support/pins";
 import {
 	createMigratedTestDatabase,
 	postgresAnswers,
@@ -185,13 +185,13 @@ describe.skipIf(!reachable)("questions acceptance against live Postgres and Valk
 		const session = await addSession(ownerId, question.collectionId, undefined, "ended");
 		const [participant] = await postgres.db.insert(participants).values({ sessionId: session.id, displayName: "Student" }).returning();
 		// On a version pinned to the session, as its first open would make (F10).
-		await postgres.db.$client.query(INSERT_PINNED_RESPONSE, [
-			session.id,
-			question.collectionId,
-			participant.id,
-			question.id,
-			JSON.stringify({ optionIds: [question.content.options[0].id] }),
-		]);
+		await insertPinnedResponse(postgres.db, {
+			sessionId: session.id,
+			collectionId: question.collectionId,
+			participantId: participant.id,
+			questionId: question.id,
+			answer: { optionIds: [question.content.options[0].id] },
+		});
 		return session;
 	}
 

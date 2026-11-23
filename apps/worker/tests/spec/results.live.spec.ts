@@ -60,7 +60,7 @@ import {
 	servicesRequired,
 } from "../../../api/tests/support/services";
 import { loadResultsSeams, resultsSeamProblems, type ResultsSeams, type StartedWorker } from "../support/results";
-import { INSERT_PINNED_RESPONSE } from "../../../api/tests/support/pins";
+import { insertPinnedResponse } from "../../../api/tests/support/pins";
 
 // Acceptance tests for F8 "responses", worker slice, criteria 8-10 end to
 // end (ADR-009): the real worker (startWorker with its BullMQ consumer, see
@@ -502,10 +502,7 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 					[sessionId],
 				);
 				const answer = { type: "mcq", optionIds: [content.options[optionIndex].id] };
-				await query(
-					INSERT_PINNED_RESPONSE,
-					[sessionId, collectionId, participantId, questionId, JSON.stringify(answer)],
-				);
+				await insertPinnedResponse(postgres.db, { sessionId, collectionId, participantId, questionId, answer });
 				return answer;
 			};
 			const [ended, live] = sessionIdsHere;

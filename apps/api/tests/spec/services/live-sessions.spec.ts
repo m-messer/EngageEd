@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { asc, eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, sessionSchema } from "@engageed/shared";
+import { databaseNow, questions, questionVersions, schema, sessionQuestions, touchUpdatedAt } from "@engageed/db";
 import { CollectionNotFoundError } from "../../../src/services/collections";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import {
@@ -244,9 +247,16 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 
 	describe("setCurrentQuestion pinning a version (ADR-010)", () => {
 		const versions = (questionId: string) =>
-			query("select id, number, prompt from question_versions where question_id = $1 order by number", [questionId]);
+			postgres.db
+				.select({ id: questionVersions.id, number: questionVersions.number, prompt: questionVersions.prompt })
+				.from(questionVersions)
+				.where(eq(questionVersions.questionId, questionId))
+				.orderBy(asc(questionVersions.number));
 		const pins = (sessionId: string) =>
-			query("select question_id, question_version_id from session_questions where session_id = $1", [sessionId]);
+			postgres.db
+				.select({ question_id: sessionQuestions.questionId, question_version_id: sessionQuestions.questionVersionId })
+				.from(sessionQuestions)
+				.where(eq(sessionQuestions.sessionId, sessionId));
 
 		it("pins version 1 on the first open, and a close and a reopen of the unchanged question keep it", async () => {
 			const store = createLiveSessionStore(postgres.db);
@@ -268,12 +278,25 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 		// Reordering writes each moved question's position and moves its
 		// updated_at, as the question store's reorder does; the text stays the same.
 		const swapPositions = (first: string, second: string) =>
-			query(
-				`update questions set position = case when id = $1 then (select position from questions where id = $2)
-					else (select position from questions where id = $1) end,
-					updated_at = greatest(now(), updated_at + interval '1 millisecond') where id in ($1, $2)`,
-				[first, second],
-			);
+			postgres.db.transaction(async (transaction) => {
+				const positionOf = async (questionId: string) => {
+					const [row] = await transaction
+						.select({ position: questions.position })
+						.from(questions)
+						.where(eq(questions.id, questionId));
+					return row.position;
+				};
+				const [firstPosition, secondPosition] = [await positionOf(first), await positionOf(second)];
+				for (const [questionId, position] of [
+					[first, secondPosition],
+					[second, firstPosition],
+				] as const) {
+					await transaction
+						.update(questions)
+						.set({ position, updatedAt: touchUpdatedAt(questions) })
+						.where(eq(questions.id, questionId));
+				}
+			});
 
 		it("makes no new version for a later session when the collection was only reordered (ADR-010)", async () => {
 			const store = createLiveSessionStore(postgres.db);
@@ -327,13 +350,15 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			const { id, questions: [q1] } = await collection(ada);
 			const { session } = await store.start(ada, id);
 			const editing = await postgres.db.$client.connect();
+			const editingDb = drizzle(editing, { schema });
 			try {
-				await editing.query("begin");
-				await editing.query("update questions set prompt = 'Edited', updated_at = now() where id = $1", [q1]);
+				// Held open across the open below, so it cannot be a db.transaction callback.
+				await editingDb.execute(sql`begin`);
+				await editingDb.update(questions).set({ prompt: "Edited", updatedAt: databaseNow() }).where(eq(questions.id, q1));
 				const opening = store.setCurrentQuestion(ada, session.id, q1);
 				await new Promise((resolve) => setTimeout(resolve, 200));
 				expect(await versions(q1)).toEqual([]);
-				await editing.query("commit");
+				await editingDb.execute(sql`commit`);
 
 				await opening;
 				expect(await versions(q1)).toMatchObject([{ number: 1, prompt: "Edited" }]);

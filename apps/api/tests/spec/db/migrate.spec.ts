@@ -1,8 +1,22 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Client, Pool } from "pg";
+import { and, eq } from "drizzle-orm";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import {
+	collections,
+	databaseNow,
+	questions,
+	questionVersions,
+	responses,
+	schema,
+	sessionQuestions,
+	sessions,
+	users,
+} from "@engageed/db";
 import { runMigrations } from "../../../src/db/migrate";
-import { INSERT_PINNED_RESPONSE } from "../../support/pins";
+import { driverError } from "../../../src/services/pg-errors";
+import { insertPinnedResponse } from "../../support/pins";
 import {
 	postgresAnswers,
 	resolveTestDatabaseUrl,
@@ -89,6 +103,7 @@ describe.runIf(servicesRequired && !reachable)("migrations (database required)",
 describe.skipIf(!reachable)("migrations", () => {
 	let database: { name: string; url: string };
 	let pool: Pool;
+	let db: NodePgDatabase<typeof schema>;
 
 	async function one(sql: string, params: unknown[] = []): Promise<string> {
 		const result = await pool.query(sql, params);
@@ -123,33 +138,62 @@ describe.skipIf(!reachable)("migrations", () => {
 			sessionId,
 			displayName,
 		]);
+	/** Awaits a Drizzle query and, if it fails, rethrows the driver's error that Drizzle wrapped, with its code and constraint. */
+	async function withDriverError<Result>(pending: PromiseLike<Result>): Promise<Result> {
+		try {
+			return await pending;
+		} catch (error) {
+			throw driverError(error);
+		}
+	}
+	const sessionCollectionId = async (sessionId: string) => {
+		const [session] = await db
+			.select({ collectionId: sessions.collectionId })
+			.from(sessions)
+			.where(eq(sessions.id, sessionId));
+		return session.collectionId;
+	};
 	/** Takes collection_id from the session unless one is given; pins the question first, as its first open would. */
-	const addResponse = (
+	const addResponse = async (
 		sessionId: string,
 		participantId: string,
 		questionId: string,
 		collectionId?: string,
-	) =>
-		pool
-			.query(`select coalesce($2::uuid, collection_id) as id from sessions where id = $1`, [sessionId, collectionId ?? null])
-			.then(({ rows: [collection] }) =>
-				one(`${INSERT_PINNED_RESPONSE} returning id`, [sessionId, collection.id, participantId, questionId, '{"selected":[0]}']),
-			);
+	) => {
+		const responseCollectionId = collectionId ?? (await sessionCollectionId(sessionId));
+		return withDriverError(
+			db.transaction((transaction) =>
+				insertPinnedResponse(transaction, {
+					sessionId,
+					collectionId: responseCollectionId,
+					participantId,
+					questionId,
+					answer: { selected: [0] },
+				}),
+			),
+		);
+	};
 	/** A version of the question, a copy of its head. */
-	const addVersion = (questionId: string, number = 1) =>
-		one(
-			`insert into question_versions (question_id, collection_id, number, type, prompt, content)
-			 select id, collection_id, $2, type, prompt, content from questions where id = $1
-			 returning id`,
-			[questionId, number],
-		);
+	const addVersion = async (questionId: string, number = 1) => {
+		const [head] = await db
+			.select({ collectionId: questions.collectionId, type: questions.type, prompt: questions.prompt, content: questions.content })
+			.from(questions)
+			.where(eq(questions.id, questionId));
+		const [version] = await db
+			.insert(questionVersions)
+			.values({ questionId, ...head, number })
+			.returning({ id: questionVersions.id });
+		return version.id;
+	};
 	/** Pins the version to the session; the collection is the session's unless one is given. */
-	const addPin = (sessionId: string, questionId: string, versionId: string, collectionId?: string) =>
-		pool.query(
-			`insert into session_questions (session_id, collection_id, question_id, question_version_id)
-			 values ($1, coalesce($4, (select collection_id from sessions where id = $1)), $2, $3)`,
-			[sessionId, questionId, versionId, collectionId ?? null],
+	const addPin = async (sessionId: string, questionId: string, versionId: string, collectionId?: string) => {
+		const pinCollectionId = collectionId ?? (await sessionCollectionId(sessionId));
+		await withDriverError(
+			db
+				.insert(sessionQuestions)
+				.values({ sessionId, collectionId: pinCollectionId, questionId, questionVersionId: versionId }),
 		);
+	};
 	const endSession = (sessionId: string) =>
 		pool.query("update sessions set status = 'ended', ended_at = now() where id = $1", [sessionId]);
 	const openQuestion = (sessionId: string, questionId: string | null) =>
@@ -173,6 +217,7 @@ describe.skipIf(!reachable)("migrations", () => {
 		database = await createDatabase();
 		await runMigrations(database.url);
 		pool = new Pool({ connectionString: database.url });
+		db = drizzle(pool, { schema });
 	});
 
 	afterAll(async () => {
@@ -379,15 +424,25 @@ describe.skipIf(!reachable)("migrations", () => {
 	it("lets a response be overwritten by an upsert on that constraint", async () => {
 		const { sessionId, participantId, questionId } = await addClassroom("a");
 
-		await pool.query(
-			`insert into responses (session_id, collection_id, participant_id, question_id, question_version_id, answer)
-			 values ($1, (select collection_id from sessions where id = $1), $2, $3,
-			         (select question_version_id from session_questions where session_id = $1 and question_id = $3),
-			         '{"selected":[1]}')
-			 on conflict (session_id, question_id, participant_id)
-			 do update set answer = excluded.answer, updated_at = now()`,
-			[sessionId, participantId, questionId],
-		);
+		const [pin] = await db
+			.select({ questionVersionId: sessionQuestions.questionVersionId })
+			.from(sessionQuestions)
+			.where(and(eq(sessionQuestions.sessionId, sessionId), eq(sessionQuestions.questionId, questionId)));
+		const answer = { selected: [1] };
+		await db
+			.insert(responses)
+			.values({
+				sessionId,
+				collectionId: await sessionCollectionId(sessionId),
+				participantId,
+				questionId,
+				questionVersionId: pin.questionVersionId,
+				answer,
+			})
+			.onConflictDoUpdate({
+				target: [responses.sessionId, responses.questionId, responses.participantId],
+				set: { answer, updatedAt: databaseNow() },
+			});
 
 		const result = await pool.query("select answer from responses");
 		expect(result.rows).toEqual([{ answer: { selected: [1] } }]);
@@ -568,7 +623,7 @@ describe.skipIf(!reachable)("migrations", () => {
 			const { sessionId, questionId } = await addRoom("a");
 			await addPin(sessionId, questionId, await addVersion(questionId));
 
-			await pool.query("delete from sessions where id = $1", [sessionId]);
+			await db.delete(sessions).where(eq(sessions.id, sessionId));
 
 			expect(await count("session_questions")).toBe(0);
 			expect(await count("question_versions")).toBe(1);
@@ -579,7 +634,7 @@ describe.skipIf(!reachable)("migrations", () => {
 			await addPin(sessionId, questionId, await addVersion(questionId));
 			await addVersion(questionId, 2);
 
-			await pool.query("delete from questions where id = $1", [questionId]);
+			await db.delete(questions).where(eq(questions.id, questionId));
 
 			expect(await count("question_versions")).toBe(0);
 			expect(await count("session_questions")).toBe(0);
@@ -588,9 +643,9 @@ describe.skipIf(!reachable)("migrations", () => {
 		it("deletes a never-run collection with its questions' versions", async () => {
 			const { collectionId, questionId, sessionId } = await addRoom("a");
 			await addVersion(questionId);
-			await pool.query("delete from sessions where id = $1", [sessionId]);
+			await db.delete(sessions).where(eq(sessions.id, sessionId));
 
-			await pool.query("delete from collections where id = $1", [collectionId]);
+			await db.delete(collections).where(eq(collections.id, collectionId));
 
 			expect(await count("question_versions")).toBe(0);
 		});
@@ -620,7 +675,7 @@ describe.skipIf(!reachable)("migrations", () => {
 			const b = await addRoom("b");
 			await addPin(b.sessionId, b.questionId, await addVersion(b.questionId));
 
-			await pool.query("delete from users where id = $1", [a.userId]);
+			await db.delete(users).where(eq(users.id, a.userId));
 
 			expect(await count("question_versions")).toBe(1);
 			expect(await count("session_questions")).toBe(1);
