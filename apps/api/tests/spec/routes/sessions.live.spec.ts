@@ -8,6 +8,7 @@ import {
 	questionResultsResponseSchema,
 	sessionResponseSchema,
 } from "@engageed/shared";
+import { participants } from "@engageed/db";
 import { createCollectionsRouter } from "../../../src/routes/collections";
 import { createQuestionsRouter } from "../../../src/routes/questions";
 import { createCollectionSessionsRouter, createSessionsRouter } from "../../../src/routes/sessions";
@@ -49,7 +50,6 @@ describe.skipIf(!reachable)("session routes against a live Postgres", () => {
 	let responses: ResponseStore;
 	let ada: SignedInInstructor;
 
-	const query = async (text: string, params: unknown[] = []) => (await postgres.db.$client.query(text, params)).rows;
 	const resultsQueue: ResultsQueue = { notify: async () => undefined, version: async () => 0 };
 
 	/** A live session of a new collection of Ada's with one MCQ, and one participant of it. */
@@ -60,10 +60,11 @@ describe.skipIf(!reachable)("session routes against a live Postgres", () => {
 		const started = await request(app).post(`/api/collections/${collection.id}/sessions`).set("Cookie", ada.cookie).send({});
 		expect(started.status, started.text).toBe(201);
 		const session = sessionResponseSchema.parse(started.body).session;
-		const [{ id: participantId }] = await query("insert into participants (session_id, display_name) values ($1, 'Sam') returning id", [
-			session.id,
-		]);
-		return { session, question, participantId: participantId as string };
+		const [{ id: participantId }] = await postgres.db
+			.insert(participants)
+			.values({ sessionId: session.id, displayName: "Sam" })
+			.returning({ id: participants.id });
+		return { session, question, participantId };
 	}
 
 	const setCurrent = (sessionId: string, questionId: string | null) =>

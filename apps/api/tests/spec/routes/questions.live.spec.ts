@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
+import { eq } from "drizzle-orm";
 import {
 	collectionResponseSchema,
 	MAX_QUESTIONS_PER_COLLECTION,
@@ -9,6 +10,7 @@ import {
 	questionResponseSchema,
 	type Question,
 } from "@engageed/shared";
+import { databaseNow, sessions } from "@engageed/db";
 import { COLLECTION_NOT_FOUND } from "../../../src/routes/collections";
 import {
 	QUESTION_ANSWERED_NO_DELETE,
@@ -486,7 +488,7 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			const other = await createQuestion(app, ada, collection.id, mcqInput("Other?"));
 			expect(question.inUse).toBe(false);
 			const { sessionId } = await sessionFor(ada, collection.id);
-			await query("update sessions set current_question_id = $1 where id = $2", [question.id, sessionId]);
+			await postgres.db.update(sessions).set({ currentQuestionId: question.id }).where(eq(sessions.id, sessionId));
 			const path = `/api/collections/${collection.id}/questions/${question.id}`;
 
 			const got = await request(app).get(path).set("Cookie", ada.cookie).expect(200);
@@ -496,7 +498,10 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 				[other.id, false],
 			]);
 
-			await query("update sessions set status = 'ended', ended_at = now(), current_question_id = null where id = $1", [sessionId]);
+			await postgres.db
+				.update(sessions)
+				.set({ status: "ended", endedAt: databaseNow(), currentQuestionId: null })
+				.where(eq(sessions.id, sessionId));
 			const after = await request(app).get(path).set("Cookie", ada.cookie).expect(200);
 			expect(questionResponseSchema.parse(after.body).question.inUse).toBe(false);
 		});
