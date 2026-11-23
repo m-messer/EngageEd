@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import type { Response } from "supertest";
 import type { Redis } from "ioredis";
 import {
@@ -14,6 +16,17 @@ import {
 	sessionSchema,
 	type Session,
 } from "@engageed/shared";
+import {
+	type NewResponse,
+	questions as questionsTable,
+	questionVersions,
+	responses,
+	schema,
+	sessionQuestions,
+	sessions,
+	touchUpdatedAt,
+} from "@engageed/db";
+import { driverError } from "../../../src/services/pg-errors";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
 import { createRedisRateLimiter } from "../../../src/services/rate-limit";
 import { createRequestRedisConnection } from "../../../src/services/redis";
@@ -162,7 +175,7 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 
 	afterEach(async () => {
 		for (const client of heldClients.splice(0)) {
-			await client.query("rollback").catch(() => undefined);
+			await heldDb(client).execute(sql`rollback`).catch(() => undefined);
 			await client.end().catch(() => undefined);
 		}
 	});
@@ -181,38 +194,69 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 		await database?.drop();
 	});
 
-	const query = async (sql: string, params: unknown[] = []) => (await postgres.db.$client.query(sql, params)).rows;
+	/** A Drizzle database on one held connection, so its statements run in that connection's transaction. */
+	const heldDb = (client: Client) => drizzle(client, { schema });
 
 	/** Every version of a question, oldest first. */
 	const versionsOf = (questionId: string) =>
-		query(
-			`select id, question_id, collection_id, number, type, prompt, content, created_at
-				from question_versions where question_id = $1 order by number`,
-			[questionId],
-		);
+		postgres.db
+			.select({
+				id: questionVersions.id,
+				question_id: questionVersions.questionId,
+				collection_id: questionVersions.collectionId,
+				number: questionVersions.number,
+				type: questionVersions.type,
+				prompt: questionVersions.prompt,
+				content: questionVersions.content,
+				created_at: questionVersions.createdAt,
+			})
+			.from(questionVersions)
+			.where(eq(questionVersions.questionId, questionId))
+			.orderBy(asc(questionVersions.number));
 
 	/** The version a session pins for a question, with its number and text; undefined when it pins none. */
 	const pinOf = async (sessionId: string, questionId: string) => {
-		const rows = await query(
-			`select session_questions.question_version_id, question_versions.number, question_versions.prompt, question_versions.content
-				from session_questions join question_versions on question_versions.id = session_questions.question_version_id
-				where session_questions.session_id = $1 and session_questions.question_id = $2`,
-			[sessionId, questionId],
-		);
+		const rows = await postgres.db
+			.select({
+				question_version_id: sessionQuestions.questionVersionId,
+				number: questionVersions.number,
+				prompt: questionVersions.prompt,
+				content: questionVersions.content,
+			})
+			.from(sessionQuestions)
+			.innerJoin(questionVersions, eq(questionVersions.id, sessionQuestions.questionVersionId))
+			.where(and(eq(sessionQuestions.sessionId, sessionId), eq(sessionQuestions.questionId, questionId)));
 		expect(rows.length, "one pin per session and question").toBeLessThanOrEqual(1);
 		return rows[0];
 	};
 
 	/** Every pin a session holds. */
 	const pinsOf = (sessionId: string) =>
-		query("select question_id, question_version_id from session_questions where session_id = $1 order by question_id", [sessionId]);
+		postgres.db
+			.select({ question_id: sessionQuestions.questionId, question_version_id: sessionQuestions.questionVersionId })
+			.from(sessionQuestions)
+			.where(eq(sessionQuestions.sessionId, sessionId))
+			.orderBy(asc(sessionQuestions.questionId));
 
 	/** Every stored response of a session with the version it answered. */
 	const responsesOf = (sessionId: string) =>
-		query(
-			"select participant_id, question_id, question_version_id, answer from responses where session_id = $1 order by participant_id",
-			[sessionId],
-		);
+		postgres.db
+			.select({
+				participant_id: responses.participantId,
+				question_id: responses.questionId,
+				question_version_id: responses.questionVersionId,
+				answer: responses.answer,
+			})
+			.from(responses)
+			.where(eq(responses.sessionId, sessionId))
+			.orderBy(asc(responses.participantId));
+
+	/** The question a session has open, as its row holds it. */
+	const currentQuestionIdOf = (sessionId: string) =>
+		postgres.db
+			.select({ current_question_id: sessions.currentQuestionId })
+			.from(sessions)
+			.where(eq(sessions.id, sessionId));
 
 	const setCurrent = (target: Replica, sessionId: string, who: SignedInInstructor, questionId: string | null) =>
 		http(target).put(`/api/sessions/${sessionId}/current-question`).set("Cookie", who.cookie).send({ questionId });
@@ -315,10 +359,10 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 			options: [first, { ...second, text: `${second.text}${EDITED_PROMPT_SUFFIX}` }, { id: randomUUID(), text: "A new option", correct: false }],
 		};
 		const prompt = `${question.prompt}${EDITED_PROMPT_SUFFIX}`;
-		await query(
-			"update questions set prompt = $2, content = $3, updated_at = greatest(now(), updated_at + interval '1 millisecond') where id = $1",
-			[question.id, prompt, JSON.stringify(content)],
-		);
+		await postgres.db
+			.update(questionsTable)
+			.set({ prompt, content, updatedAt: touchUpdatedAt(questionsTable) })
+			.where(eq(questionsTable.id, question.id));
 		return { ...question, prompt, content };
 	}
 
@@ -327,20 +371,21 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 		const client = new Client({ connectionString: database.url });
 		await client.connect();
 		heldClients.push(client);
-		await client.query("begin");
+		// Left open across requests, so it cannot be a db.transaction callback.
+		await heldDb(client).execute(sql`begin`);
 		return client;
 	}
 
 	async function finishHeld(client: Client, how: "commit" | "rollback") {
 		heldClients.splice(heldClients.indexOf(client), 1);
-		await client.query(how);
+		await heldDb(client).execute(how === "commit" ? sql`commit` : sql`rollback`);
 		await client.end();
 	}
 
 	/** A transaction left open holding the session row for update, as any change to the session does mid-flight. */
 	async function lockingTransaction(sessionId: string) {
 		const client = await heldTransaction();
-		await client.query("select id from sessions where id = $1 for update", [sessionId]);
+		await heldDb(client).select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).for("update");
 		return { finish: (how: "commit" | "rollback") => finishHeld(client, how) };
 	}
 
@@ -357,33 +402,32 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 		optionIndex: number,
 	) {
 		const client = await heldTransaction();
-		const locked = await client.query(
-			"select id from sessions where id = $1 and status = 'live' and current_question_id = $2 for share",
-			[session.id, question.id],
-		);
-		expect(locked.rowCount, "the question is open while the answer is in flight").toBe(1);
-		await client.query(
-			`insert into responses (session_id, collection_id, participant_id, question_id, question_version_id, answer)
-				values ($1, $2, $3, $4, $5, $6)`,
-			[
-				session.id,
-				session.collectionId,
+		const locked = await heldDb(client)
+			.select({ id: sessions.id })
+			.from(sessions)
+			.where(and(eq(sessions.id, session.id), eq(sessions.status, "live"), eq(sessions.currentQuestionId, question.id)))
+			.for("share");
+		expect(locked.length, "the question is open while the answer is in flight").toBe(1);
+		await heldDb(client)
+			.insert(responses)
+			.values({
+				sessionId: session.id,
+				collectionId: session.collectionId,
 				participantId,
-				question.id,
+				questionId: question.id,
 				questionVersionId,
-				JSON.stringify(answer(question, optionIndex).answer),
-			],
-		);
+				answer: answer(question, optionIndex).answer,
+			});
 		return { finish: (how: "commit" | "rollback") => finishHeld(client, how) };
 	}
 
 	/** Runs `statement` and returns the Postgres error code it fails with, or undefined if it succeeds. */
-	async function failureCode(statement: string, params: unknown[]): Promise<string | undefined> {
+	async function failureCode(statement: () => PromiseLike<unknown>): Promise<string | undefined> {
 		try {
-			await query(statement, params);
+			await statement();
 			return undefined;
 		} catch (error) {
-			return (error as { code?: string }).code;
+			return (driverError(error) as { code?: string }).code;
 		}
 	}
 
@@ -392,7 +436,10 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 			const ada = await instructor("Ada");
 			const { questions } = await started(ada, [mcq("Q1")], { open: false });
 
-			const rows = await query("select deleted_at from questions where id = $1", [questions[0].id]);
+			const rows = await postgres.db
+				.select({ deleted_at: questionsTable.deletedAt })
+				.from(questionsTable)
+				.where(eq(questionsTable.id, questions[0].id));
 
 			expect(rows).toEqual([{ deleted_at: null }]);
 		});
@@ -404,15 +451,25 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 			const [version] = await versionsOf(questions[0].id);
 			expect(version, "the open made version 1").toBeDefined();
 
-			const duplicateNumber = await failureCode(
-				`insert into question_versions (question_id, collection_id, number, type, prompt, content)
-					values ($1, $2, 1, 'mcq', 'Again', $3)`,
-				[questions[0].id, questions[0].collectionId, JSON.stringify(questions[0].content)],
+			const duplicateNumber = await failureCode(() =>
+				postgres.db.insert(questionVersions).values({
+					questionId: questions[0].id,
+					collectionId: questions[0].collectionId,
+					number: 1,
+					type: "mcq",
+					prompt: "Again",
+					content: questions[0].content,
+				}),
 			);
-			const withoutVersion = await failureCode(
-				`insert into responses (session_id, collection_id, participant_id, question_id, answer)
-					values ($1, $2, $3, $4, $5)`,
-				[session.id, session.collectionId, participant.id, questions[0].id, JSON.stringify(answer(questions[0], 0).answer)],
+			// Without question_version_id, which the types require, so the row is cast to reach the database's check.
+			const withoutVersion = await failureCode(() =>
+				postgres.db.insert(responses).values({
+					sessionId: session.id,
+					collectionId: session.collectionId,
+					participantId: participant.id,
+					questionId: questions[0].id,
+					answer: answer(questions[0], 0).answer,
+				} as NewResponse),
 			);
 
 			// unique_violation and not_null_violation.
@@ -568,21 +625,20 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 			const secondPin = await pinOf(second.id, questions[0].id);
 			expect(firstPin?.question_version_id).toBeDefined();
 			expect(secondPin?.question_version_id).not.toBe(firstPin?.question_version_id);
-			const insert = `insert into responses (session_id, collection_id, participant_id, question_id, question_version_id, answer)
-				values ($1, $2, $3, $4, $5, $6)`;
-			const values = (questionVersionId: string) => [
-				second.id,
-				collection.id,
-				participant.id,
-				questions[0].id,
-				questionVersionId,
-				JSON.stringify(answer(questions[0], 0).answer),
-			];
+			const insert = (questionVersionId: string) => () =>
+				postgres.db.insert(responses).values({
+					sessionId: second.id,
+					collectionId: collection.id,
+					participantId: participant.id,
+					questionId: questions[0].id,
+					questionVersionId,
+					answer: answer(questions[0], 0).answer,
+				});
 
 			// foreign_key_violation: session_questions has no (second, question, version 1).
-			expect(await failureCode(insert, values(firstPin?.question_version_id))).toBe("23503");
+			expect(await failureCode(insert(firstPin?.question_version_id))).toBe("23503");
 			expect(await responsesOf(second.id)).toEqual([]);
-			expect(await failureCode(insert, values(secondPin?.question_version_id))).toBeUndefined();
+			expect(await failureCode(insert(secondPin?.question_version_id))).toBeUndefined();
 		});
 	});
 
@@ -704,7 +760,7 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 					return setCurrent(two, session.id, ada, questions[0].id);
 				})();
 				await sleep(HOLD_MS);
-				const [whileHeld] = await query("select current_question_id from sessions where id = $1", [session.id]);
+				const [whileHeld] = await currentQuestionIdOf(session.id);
 				expect(whileHeld.current_question_id, "nothing moved while the answer held the session").toBe(questions[0].id);
 				await inFlight.finish(how);
 				const reopened = await reopening;
@@ -796,7 +852,7 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 			expect(snapshot(theirs)).toEqual(snapshot(unknown));
 			expect(await versionsOf(adas.questions[0].id)).toEqual([]);
 			expect(await pinsOf(bobs.session.id)).toEqual([]);
-			const [bobsSession] = await query("select current_question_id from sessions where id = $1", [bobs.session.id]);
+			const [bobsSession] = await currentQuestionIdOf(bobs.session.id);
 			expect(bobsSession.current_question_id).toBeNull();
 			// Ada's own first open still makes her version 1.
 			expect((await setCurrent(one, adas.session.id, ada, adas.questions[0].id)).status).toBe(200);
@@ -817,7 +873,7 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 			expect(snapshot(theirs)).toEqual(snapshot(unknown));
 			expect(await versionsOf(questions[1].id)).toEqual([]);
 			expect(await pinsOf(session.id)).toEqual(pinsBefore);
-			const [adasSession] = await query("select current_question_id from sessions where id = $1", [session.id]);
+			const [adasSession] = await currentQuestionIdOf(session.id);
 			expect(adasSession.current_question_id).toBe(questions[0].id);
 		});
 	});
