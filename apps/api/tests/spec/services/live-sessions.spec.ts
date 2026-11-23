@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, sessionSchema } from "@engageed/shared";
-import { databaseNow, questions, questionVersions, schema, sessionQuestions, touchUpdatedAt } from "@engageed/db";
+import { databaseNow, questions, questionVersions, schema, sessionQuestions, sessions, touchUpdatedAt } from "@engageed/db";
 import { CollectionNotFoundError } from "../../../src/services/collections";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import {
@@ -399,19 +399,29 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			const { id, questions: [q1] } = await collection(ada);
 			const { session } = await store.start(ada, id);
 			const hiding = await postgres.db.$client.connect();
+			const hidingDb = drizzle(hiding, { schema });
 			try {
-				await hiding.query("begin");
-				await hiding.query("select id from questions where id = $1 for update", [q1]);
-				await hiding.query("update questions set deleted_at = now() where id = $1", [q1]);
+				// Held open across the open below, so it cannot be a db.transaction callback.
+				await hidingDb.execute(sql`begin`);
+				await hidingDb.select({ id: questions.id }).from(questions).where(eq(questions.id, q1)).for("update");
+				await hidingDb.update(questions).set({ deletedAt: databaseNow() }).where(eq(questions.id, q1));
 				const opening = expect(store.setCurrentQuestion(ada, session.id, q1)).rejects.toBeInstanceOf(QuestionNotFoundError);
 				await new Promise((resolve) => setTimeout(resolve, 200));
-				await hiding.query("commit");
+				await hidingDb.execute(sql`commit`);
 
 				await opening;
-				expect(await query("select current_question_id from sessions where id = $1", [session.id])).toEqual([
-					{ current_question_id: null },
-				]);
-				expect(await query("select id from question_versions where question_id = $1", [q1])).toEqual([]);
+				expect(
+					await postgres.db
+						.select({ current_question_id: sessions.currentQuestionId })
+						.from(sessions)
+						.where(eq(sessions.id, session.id)),
+				).toEqual([{ current_question_id: null }]);
+				expect(
+					await postgres.db
+						.select({ id: questionVersions.id })
+						.from(questionVersions)
+						.where(eq(questionVersions.questionId, q1)),
+				).toEqual([]);
 			} finally {
 				hiding.release();
 			}
