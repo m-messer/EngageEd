@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
-import { eq, isNotNull } from "drizzle-orm";
+import { asc, eq, getTableColumns, isNotNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import {
 	collectionResponseSchema,
@@ -11,7 +11,7 @@ import {
 	questionResponseSchema,
 	type Question,
 } from "@engageed/shared";
-import { databaseNow, questions, schema, sessions } from "@engageed/db";
+import { collections, databaseNow, participants, questions, schema, sessions } from "@engageed/db";
 import { COLLECTION_NOT_FOUND } from "../../../src/routes/collections";
 import {
 	QUESTION_LIMIT_REACHED,
@@ -56,7 +56,6 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 	let bob: SignedInInstructor;
 	const logged: string[] = [];
 
-	const query = (text: string, params: unknown[] = []) => postgres.db.$client.query(text, params);
 	const json = { "Content-Type": "application/json" };
 
 	async function newCollection(who: SignedInInstructor, title = "Collection") {
@@ -69,6 +68,14 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 		return Date.parse(collectionResponseSchema.parse(res.body).collection.updatedAt);
 	}
 
+	async function storedPositions(collectionId: string) {
+		return postgres.db
+			.select({ position: questions.position })
+			.from(questions)
+			.where(eq(questions.collectionId, collectionId))
+			.orderBy(asc(questions.position));
+	}
+
 	async function list(who: SignedInInstructor, collectionId: string): Promise<Question[]> {
 		const res = await request(app).get(`/api/collections/${collectionId}/questions`).set("Cookie", who.cookie).expect(200);
 		return questionListResponseSchema.parse(res.body).questions;
@@ -76,23 +83,27 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 
 	/** Both tables in full, for proving a refused request changed nothing. */
 	async function snapshot() {
-		const questions = await query("select *, content::text as content_text from questions order by id");
-		const collections = await query("select * from collections order by id");
-		return { questions: questions.rows, collections: collections.rows };
+		const questionRows = await postgres.db
+			// The content's jsonb text as well as its parsed value, as the stored row has it.
+			.select({ ...getTableColumns(questions), content_text: sql<string>`${questions.content}::text` })
+			.from(questions)
+			.orderBy(asc(questions.id));
+		const collectionRows = await postgres.db.select().from(collections).orderBy(asc(collections.id));
+		return { questions: questionRows, collections: collectionRows };
 	}
 
 	/** A session of the collection with one participant, for inserting responses and opening questions. */
 	async function sessionFor(owner: SignedInInstructor, collectionId: string) {
 		const code = `S${randomUUID().slice(0, 6).toUpperCase().replace(/-/g, "Z")}`;
-		const session = await query(
-			"insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, $3, 'live') returning id",
-			[owner.id, collectionId, code],
-		);
-		const sessionId = session.rows[0].id as string;
-		const participant = await query("insert into participants (session_id, display_name) values ($1, 'Sam') returning id", [
-			sessionId,
-		]);
-		return { sessionId, participantId: participant.rows[0].id as string };
+		const [session] = await postgres.db
+			.insert(sessions)
+			.values({ ownerId: owner.id, collectionId, joinCode: code, status: "live" })
+			.returning({ id: sessions.id });
+		const [participant] = await postgres.db
+			.insert(participants)
+			.values({ sessionId: session.id, displayName: "Sam" })
+			.returning({ id: participants.id });
+		return { sessionId: session.id, participantId: participant.id };
 	}
 
 	beforeAll(async () => {
@@ -395,20 +406,21 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			Array.from({ length: 20 }, (_, index) => createQuestion(app, ada, collection.id, mcqInput(`Q${index}`))),
 		);
 		expect(created.map(({ position }) => position).sort((x, y) => x - y)).toEqual(Array.from({ length: 20 }, (_, i) => i));
-		const stored = await query("select position from questions where collection_id = $1 order by position", [collection.id]);
-		expect(stored.rows.map(({ position }) => position)).toEqual(Array.from({ length: 20 }, (_, i) => i));
+		const stored = await storedPositions(collection.id);
+		expect(stored.map(({ position }) => position)).toEqual(Array.from({ length: 20 }, (_, i) => i));
 	});
 
 	it("holds the cap of 200 questions under concurrent creates", async () => {
 		const collection = await newCollection(ada);
-		await query(
-			`insert into questions (collection_id, type, position, prompt, content)
-			 select $1, 'mcq', n, 'Filler', $2::jsonb from generate_series(0, $3::int - 1) as n`,
-			[
-				collection.id,
-				JSON.stringify({ options: [{ id: randomUUID(), text: "A", correct: true }, { id: randomUUID(), text: "B", correct: false }] }),
-				MAX_QUESTIONS_PER_COLLECTION - 3,
-			],
+		const content = { options: [{ id: randomUUID(), text: "A", correct: true }, { id: randomUUID(), text: "B", correct: false }] };
+		await postgres.db.insert(questions).values(
+			Array.from({ length: MAX_QUESTIONS_PER_COLLECTION - 3 }, (_, position) => ({
+				collectionId: collection.id,
+				type: "mcq",
+				position,
+				prompt: "Filler",
+				content,
+			})),
 		);
 		const results = await Promise.all(
 			Array.from({ length: 8 }, () =>
@@ -421,8 +433,8 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 		for (const res of refused) {
 			expect(res.body).toEqual({ error: QUESTION_LIMIT_REACHED });
 		}
-		const stored = await query("select position from questions where collection_id = $1 order by position", [collection.id]);
-		expect(stored.rows.map(({ position }) => position)).toEqual(
+		const stored = await storedPositions(collection.id);
+		expect(stored.map(({ position }) => position)).toEqual(
 			Array.from({ length: MAX_QUESTIONS_PER_COLLECTION }, (_, i) => i),
 		);
 	});
@@ -483,9 +495,11 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			const path = `/api/collections/${collection.id}/questions/${question.id}`;
 
 			const client = await postgres.db.$client.connect();
+			const clientDb = drizzle(client, { schema });
 			try {
-				await client.query("begin");
-				await insertPinnedResponse(drizzle(client, { schema }), {
+				// Held open across the request below, so it cannot be a db.transaction callback.
+				await clientDb.execute(sql`begin`);
+				await insertPinnedResponse(clientDb, {
 					sessionId,
 					collectionId: collection.id,
 					participantId,
@@ -503,7 +517,7 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 				});
 				await new Promise((resolve) => setTimeout(resolve, 300));
 				expect(settled, "the write should wait for the uncommitted response").toBe(false);
-				await client.query("commit");
+				await clientDb.execute(sql`commit`);
 
 				const res = await pending;
 				expect(res.status).toBe(method === "PUT" ? 200 : 204);
@@ -549,7 +563,7 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			const collection = await newCollection(ada);
 			const question = await createQuestion(app, ada, collection.id);
 			const { sessionId } = await sessionFor(ada, collection.id);
-			await query("update sessions set current_question_id = $1 where id = $2", [question.id, sessionId]);
+			await postgres.db.update(sessions).set({ currentQuestionId: question.id }).where(eq(sessions.id, sessionId));
 			const path = `/api/collections/${collection.id}/questions/${question.id}`;
 			const before = await snapshot();
 
@@ -560,7 +574,7 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			expect(await snapshot()).toEqual(before);
 
 			// Closed again (as F6 must do), it can be edited and deleted.
-			await query("update sessions set current_question_id = null where id = $1", [sessionId]);
+			await postgres.db.update(sessions).set({ currentQuestionId: null }).where(eq(sessions.id, sessionId));
 			await request(app).put(path).set("Cookie", ada.cookie).send(mcqInput("Changed")).expect(200);
 			await request(app).delete(path).set("Cookie", ada.cookie).set(json).expect(204);
 		});
@@ -569,20 +583,26 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 	it("answers 500 for a stored row whose content does not parse, logging the id but not the content", async () => {
 		const collection = await newCollection(ada);
 		const good = await createQuestion(app, ada, collection.id);
-		const corrupt = await query(
-			"insert into questions (collection_id, type, position, prompt, content) values ($1, 'mcq', 1, 'Corrupt', $2::jsonb) returning id",
-			[collection.id, JSON.stringify({ options: [{ text: "SECRET-CONTENT", correct: "yes" }] })],
-		);
-		const corruptId = corrupt.rows[0].id as string;
-		const future = await query(
-			"insert into questions (collection_id, type, position, prompt, content) values ($1, 'hologram', 2, 'Future', '{}') returning id",
-			[collection.id],
-		);
+		const [corrupt] = await postgres.db
+			.insert(questions)
+			.values({
+				collectionId: collection.id,
+				type: "mcq",
+				position: 1,
+				prompt: "Corrupt",
+				content: { options: [{ text: "SECRET-CONTENT", correct: "yes" }] },
+			})
+			.returning({ id: questions.id });
+		const corruptId = corrupt.id;
+		const [future] = await postgres.db
+			.insert(questions)
+			.values({ collectionId: collection.id, type: "hologram", position: 2, prompt: "Future", content: {} })
+			.returning({ id: questions.id });
 		logged.length = 0;
 
 		for (const path of [
 			`/api/collections/${collection.id}/questions/${corruptId}`,
-			`/api/collections/${collection.id}/questions/${future.rows[0].id as string}`,
+			`/api/collections/${collection.id}/questions/${future.id}`,
 			`/api/collections/${collection.id}/questions`,
 		]) {
 			const res = await request(app).get(path).set("Cookie", ada.cookie);

@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
 import type { Redis } from "ioredis";
+import { eq } from "drizzle-orm";
+import { users } from "@engageed/db";
 import type { RateLimitConfig } from "../../../src/config";
 import { createApp } from "../../../src/app";
 import { createAuthService } from "../../../src/services/auth";
@@ -133,8 +135,11 @@ describe.skipIf(!reachable)("auth flow against live Postgres and Valkey", () => 
 		const second = await signIn(app, oidc, { subject, email: `${subject}@new.example.org`, name: "Lin N." });
 
 		expect(second.id).toBe(first.id);
-		const rows = await postgres.db.$client.query("select email, display_name from users where oidc_subject = $1", [subject]);
-		expect(rows.rows).toEqual([{ email: `${subject}@new.example.org`, display_name: "Lin N." }]);
+		const rows = await postgres.db
+			.select({ email: users.email, display_name: users.displayName })
+			.from(users)
+			.where(eq(users.oidcSubject, subject));
+		expect(rows).toEqual([{ email: `${subject}@new.example.org`, display_name: "Lin N." }]);
 	});
 
 	it("holds the sign-in rate limit across two replicas sharing Valkey", async () => {

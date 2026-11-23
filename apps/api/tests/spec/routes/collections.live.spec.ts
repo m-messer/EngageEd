@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
+import { count, eq } from "drizzle-orm";
 import { collectionListResponseSchema, collectionResponseSchema } from "@engageed/shared";
+import { collections, questions, sessions } from "@engageed/db";
 import { COLLECTION_IN_USE, COLLECTION_NOT_FOUND } from "../../../src/routes/collections";
 import { createCollectionStore } from "../../../src/services/collections";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
@@ -35,7 +37,6 @@ describe.skipIf(!reachable)("collection routes against a live Postgres", () => {
 	let ada: SignedInInstructor;
 	let bob: SignedInInstructor;
 
-	const query = (sql: string, params: unknown[] = []) => postgres.db.$client.query(sql, params);
 
 	async function create(who: SignedInInstructor, title: string) {
 		const res = await request(app).post("/api/collections").set("Cookie", who.cookie).send({ title }).expect(201);
@@ -85,7 +86,7 @@ describe.skipIf(!reachable)("collection routes against a live Postgres", () => {
 
 	it("gives Ada the unknown-id response for Bob's collection and leaves his row untouched", async () => {
 		const bobs = await create(bob, "Bob's");
-		const before = await query("select * from collections where id = $1", [bobs.id]);
+		const before = await postgres.db.select().from(collections).where(eq(collections.id, bobs.id));
 		const unknown = randomUUID();
 
 		const list = await request(app).get("/api/collections").set("Cookie", ada.cookie).expect(200);
@@ -105,8 +106,8 @@ describe.skipIf(!reachable)("collection routes against a live Postgres", () => {
 			expect(theirs.headers["content-length"]).toBe(nobodys.headers["content-length"]);
 		}
 
-		const after = await query("select * from collections where id = $1", [bobs.id]);
-		expect(after.rows).toEqual(before.rows);
+		const after = await postgres.db.select().from(collections).where(eq(collections.id, bobs.id));
+		expect(after).toEqual(before);
 	});
 
 	it("answers 404 for a non-UUID id rather than a database error", async () => {
@@ -116,10 +117,9 @@ describe.skipIf(!reachable)("collection routes against a live Postgres", () => {
 
 	it("deletes the questions with the collection", async () => {
 		const doomed = await create(ada, "Doomed");
-		await query(
-			"insert into questions (collection_id, type, position, prompt, content) values ($1, 'mcq', 0, 'Q', '{}')",
-			[doomed.id],
-		);
+		await postgres.db
+			.insert(questions)
+			.values({ collectionId: doomed.id, type: "mcq", position: 0, prompt: "Q", content: {} });
 
 		await request(app)
 			.delete(`/api/collections/${doomed.id}`)
@@ -127,14 +127,14 @@ describe.skipIf(!reachable)("collection routes against a live Postgres", () => {
 			.set("Content-Type", "application/json")
 			.expect(204);
 
-		expect((await query("select count(*)::int as n from questions where collection_id = $1", [doomed.id])).rows).toEqual([
-			{ n: 0 },
-		]);
+		expect(
+			await postgres.db.select({ n: count() }).from(questions).where(eq(questions.collectionId, doomed.id)),
+		).toEqual([{ n: 0 }]);
 	});
 
 	it("answers 409 when a session references the collection, and keeps it", async () => {
 		const used = await create(ada, "Used");
-		await query("insert into sessions (owner_id, collection_id, join_code) values ($1, $2, 'WXYZ34')", [ada.id, used.id]);
+		await postgres.db.insert(sessions).values({ ownerId: ada.id, collectionId: used.id, joinCode: "WXYZ34" });
 
 		const res = await request(app)
 			.delete(`/api/collections/${used.id}`)

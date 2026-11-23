@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Redis } from "ioredis";
+import { eq } from "drizzle-orm";
+import { participants } from "@engageed/db";
 import {
 	collectionResponseSchema,
 	PARTICIPANT_SOCKET_ERRORS,
@@ -573,7 +575,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 			const w = await student(single, sam.cookie);
 			expect((await w.studentWatch()).ok).toBe(true);
 
-			await postgres.db.$client.query("delete from participants where id = $1", [sam.participant.id]);
+			await postgres.db.delete(participants).where(eq(participants.id, sam.participant.id));
 
 			expect(await w.studentWatch()).toEqual({ ok: false, error: NOT_JOINED });
 			expect(["refused", NOT_JOINED]).toContain(await studentWatchOrRefusal(single, sam.cookie));
