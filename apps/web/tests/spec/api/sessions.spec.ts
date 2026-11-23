@@ -1,7 +1,7 @@
 import axios from "axios";
 import { describe, expect, test } from "vitest";
-import { endSession, getQuestionResults, getSession, setCurrentQuestion, startSession } from "../../../src/api/sessions";
-import { type MockedAxios, uuid, week3 } from "../../questionFixtures";
+import { endSession, getQuestionResults, getSession, getSessionPins, setCurrentQuestion, startSession } from "../../../src/api/sessions";
+import { type MockedAxios, mcqQuestion, uuid, week3 } from "../../questionFixtures";
 import { httpError } from "../../utils";
 
 const mockedAxios = axios as unknown as MockedAxios;
@@ -59,17 +59,30 @@ describe("sessions API client", () => {
 		expect(mockedAxios.post).toHaveBeenCalledWith(`/api/sessions/${session.id}/end`, {}, json);
 	});
 
-	test("getQuestionResults reads a question's results in the session and returns them parsed", async () => {
+	test("getQuestionResults reads a question's results in the session and returns them parsed, with the question as the session showed it", async () => {
 		const results = { sessionId: session.id, questionId: uuid(1), version: 3, responseCount: 2, type: "mcq", options: [{ optionId: uuid(11), count: 2 }] };
-		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { results } });
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { results, question: mcqQuestion(1) } });
 
-		await expect(getQuestionResults(session.id, uuid(1))).resolves.toEqual(results);
+		await expect(getQuestionResults(session.id, uuid(1))).resolves.toEqual({ results, question: mcqQuestion(1) });
 		expect(mockedAxios.get).toHaveBeenCalledWith(
 			`/api/sessions/${session.id}/questions/${uuid(1)}/results`,
 			expect.objectContaining({ headers: { Accept: "application/json" } }),
 		);
-		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { results: { ...results, version: -1 } } });
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { results: { ...results, version: -1 }, question: mcqQuestion(1) } });
 		await expect(getQuestionResults(session.id, uuid(1))).rejects.toThrow();
+	});
+
+	test("getSessionPins reads the session's pins and returns them parsed", async () => {
+		const pins = [{ questionId: uuid(1), editedSincePinned: true, answeredInSession: false }];
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { pins } });
+
+		await expect(getSessionPins(session.id)).resolves.toEqual(pins);
+		expect(mockedAxios.get).toHaveBeenCalledWith(
+			`/api/sessions/${session.id}/pins`,
+			expect.objectContaining({ headers: { Accept: "application/json" } }),
+		);
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { pins: [{ questionId: uuid(1) }] } });
+		await expect(getSessionPins(session.id)).rejects.toThrow();
 	});
 
 	test("a body that is not the contract's shape rejects", async () => {

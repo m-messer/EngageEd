@@ -1,7 +1,27 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Client, Pool } from "pg";
+import { and, asc, eq, getTableName, like } from "drizzle-orm";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { readMigrationFiles } from "drizzle-orm/migrator";
+import {
+	collections,
+	databaseNow,
+	MIGRATIONS_FOLDER,
+	participants,
+	questions,
+	questionVersions,
+	responses,
+	schema,
+	sessionQuestions,
+	sessions,
+	users,
+} from "@engageed/db";
+import type { PgTable } from "drizzle-orm/pg-core";
 import { runMigrations } from "../../../src/db/migrate";
+import { driverError } from "../../../src/services/pg-errors";
+import { appliedMigrations, catalogColumns, catalogTables } from "../../support/catalog";
+import { insertPinnedResponse } from "../../support/pins";
 import {
 	postgresAnswers,
 	resolveTestDatabaseUrl,
@@ -30,6 +50,7 @@ async function onServer<T>(run: (client: Client) => Promise<T>): Promise<T> {
 
 async function createDatabase(): Promise<{ name: string; url: string }> {
 	const name = `engageed_test_${randomBytes(6).toString("hex")}`;
+	// Creating a database has no Drizzle builder, and runs outside any database of ours.
 	await onServer((client) => client.query(`create database ${name}`));
 	const url = new URL(serverUrl);
 	url.pathname = `/${name}`;
@@ -37,6 +58,7 @@ async function createDatabase(): Promise<{ name: string; url: string }> {
 }
 
 async function dropDatabase(name: string): Promise<void> {
+	// Dropping a database has no Drizzle builder either.
 	await onServer((client) => client.query(`drop database if exists ${name} with (force)`));
 }
 
@@ -88,61 +110,109 @@ describe.runIf(servicesRequired && !reachable)("migrations (database required)",
 describe.skipIf(!reachable)("migrations", () => {
 	let database: { name: string; url: string };
 	let pool: Pool;
+	let db: NodePgDatabase<typeof schema>;
 
-	async function one(sql: string, params: unknown[] = []): Promise<string> {
-		const result = await pool.query(sql, params);
-		return result.rows[0].id;
+	/** Awaits a Drizzle query and, if it fails, rethrows the driver's error that Drizzle wrapped, with its code and constraint. */
+	async function withDriverError<Result>(pending: PromiseLike<Result>): Promise<Result> {
+		try {
+			return await pending;
+		} catch (error) {
+			throw driverError(error);
+		}
 	}
 
-	async function count(table: string): Promise<number> {
-		const result = await pool.query(`select count(*)::int as n from ${table}`);
-		return result.rows[0].n;
+	/** The id of the one row an insert returned. */
+	async function insertedId(pending: PromiseLike<{ id: string }[]>): Promise<string> {
+		const [row] = await withDriverError(pending);
+		return row.id;
 	}
 
-	const addUser = (email: string, subject: string = randomUUID()) =>
-		one(
-			"insert into users (oidc_issuer, oidc_subject, email, display_name) values ('https://idp.example.test', $2, $1, 'Name') returning id",
-			[email, subject],
+	async function count(table: PgTable): Promise<number> {
+		return db.$count(table);
+	}
+
+	const addUser = (email: string, subject: string = randomUUID(), issuer = "https://idp.example.test") =>
+		insertedId(
+			db
+				.insert(users)
+				.values({ oidcIssuer: issuer, oidcSubject: subject, email, displayName: "Name" })
+				.returning({ id: users.id }),
 		);
 	const addCollection = (ownerId: string, title = "Week 1") =>
-		one("insert into collections (owner_id, title) values ($1, $2) returning id", [ownerId, title]);
+		insertedId(db.insert(collections).values({ ownerId, title }).returning({ id: collections.id }));
 	const addQuestion = (collectionId: string, position = 0) =>
-		one(
-			`insert into questions (collection_id, type, position, prompt, content)
-			 values ($1, 'mcq', $2, 'Pick one', $3) returning id`,
-			[collectionId, position, JSON.stringify({ options: [{ text: "A", correct: true }] })],
+		insertedId(
+			db
+				.insert(questions)
+				.values({
+					collectionId,
+					type: "mcq",
+					position,
+					prompt: "Pick one",
+					content: { options: [{ text: "A", correct: true }] },
+				})
+				.returning({ id: questions.id }),
 		);
 	const addSession = (ownerId: string, collectionId: string, joinCode: string) =>
-		one(
-			"insert into sessions (owner_id, collection_id, join_code) values ($1, $2, $3) returning id",
-			[ownerId, collectionId, joinCode],
-		);
+		insertedId(db.insert(sessions).values({ ownerId, collectionId, joinCode }).returning({ id: sessions.id }));
 	const addParticipant = (sessionId: string, displayName = "Sam") =>
-		one("insert into participants (session_id, display_name) values ($1, $2) returning id", [
-			sessionId,
-			displayName,
-		]);
-	/** Takes collection_id from the session unless one is given. */
-	const addResponse = (
+		insertedId(db.insert(participants).values({ sessionId, displayName }).returning({ id: participants.id }));
+	const sessionCollectionId = async (sessionId: string) => {
+		const [session] = await db
+			.select({ collectionId: sessions.collectionId })
+			.from(sessions)
+			.where(eq(sessions.id, sessionId));
+		return session.collectionId;
+	};
+	/** Takes collection_id from the session unless one is given; pins the question first, as its first open would. */
+	const addResponse = async (
 		sessionId: string,
 		participantId: string,
 		questionId: string,
 		collectionId?: string,
-	) =>
-		one(
-			`insert into responses (session_id, collection_id, participant_id, question_id, answer)
-			 values ($1, coalesce($4, (select collection_id from sessions where id = $1)), $2, $3,
-			         '{"selected":[0]}')
-			 returning id`,
-			[sessionId, participantId, questionId, collectionId ?? null],
+	) => {
+		const responseCollectionId = collectionId ?? (await sessionCollectionId(sessionId));
+		return withDriverError(
+			db.transaction((transaction) =>
+				insertPinnedResponse(transaction, {
+					sessionId,
+					collectionId: responseCollectionId,
+					participantId,
+					questionId,
+					answer: { selected: [0] },
+				}),
+			),
 		);
+	};
+	/** A version of the question, a copy of its head. */
+	const addVersion = async (questionId: string, number = 1) => {
+		const [head] = await db
+			.select({ collectionId: questions.collectionId, type: questions.type, prompt: questions.prompt, content: questions.content })
+			.from(questions)
+			.where(eq(questions.id, questionId));
+		const [version] = await db
+			.insert(questionVersions)
+			.values({ questionId, ...head, number })
+			.returning({ id: questionVersions.id });
+		return version.id;
+	};
+	/** Pins the version to the session; the collection is the session's unless one is given. */
+	const addPin = async (sessionId: string, questionId: string, versionId: string, collectionId?: string) => {
+		const pinCollectionId = collectionId ?? (await sessionCollectionId(sessionId));
+		await withDriverError(
+			db
+				.insert(sessionQuestions)
+				.values({ sessionId, collectionId: pinCollectionId, questionId, questionVersionId: versionId }),
+		);
+	};
+	const setStatus = (sessionId: string, status: "draft" | "live" | "ended") =>
+		withDriverError(db.update(sessions).set({ status }).where(eq(sessions.id, sessionId)));
 	const endSession = (sessionId: string) =>
-		pool.query("update sessions set status = 'ended', ended_at = now() where id = $1", [sessionId]);
+		withDriverError(
+			db.update(sessions).set({ status: "ended", endedAt: databaseNow() }).where(eq(sessions.id, sessionId)),
+		);
 	const openQuestion = (sessionId: string, questionId: string | null) =>
-		pool.query("update sessions set current_question_id = $1 where id = $2", [
-			questionId,
-			sessionId,
-		]);
+		withDriverError(db.update(sessions).set({ currentQuestionId: questionId }).where(eq(sessions.id, sessionId)));
 
 	/** An instructor with a one-question collection, a session, a participant and a response. */
 	async function addClassroom(tag: string) {
@@ -159,6 +229,7 @@ describe.skipIf(!reachable)("migrations", () => {
 		database = await createDatabase();
 		await runMigrations(database.url);
 		pool = new Pool({ connectionString: database.url });
+		db = drizzle(pool, { schema });
 	});
 
 	afterAll(async () => {
@@ -169,37 +240,55 @@ describe.skipIf(!reachable)("migrations", () => {
 	});
 
 	beforeEach(async () => {
-		await pool.query("truncate users cascade");
+		// Everything else belongs to an instructor and goes with them.
+		await db.delete(users);
 	});
 
-	it("creates exactly the six tables", async () => {
-		const result = await pool.query(
-			"select table_name from information_schema.tables where table_schema = 'public' order by 1",
-		);
+	it("creates exactly the eight tables", async () => {
+		const rows = await db
+			.select({ table_name: catalogTables.tableName })
+			.from(catalogTables)
+			.where(eq(catalogTables.tableSchema, "public"))
+			.orderBy(asc(catalogTables.tableName));
 
-		expect(result.rows.map((row) => row.table_name)).toEqual([
+		expect(rows.map((row) => row.table_name)).toEqual([
 			"collections",
 			"participants",
+			"question_versions",
 			"questions",
 			"responses",
+			"session_questions",
 			"sessions",
 			"users",
 		]);
 	});
 
 	it("uses uuid keys and timestamptz columns throughout", async () => {
-		const ids = await pool.query(
-			`select table_name, data_type from information_schema.columns
-			 where table_schema = 'public' and column_name = 'id'`,
-		);
-		const times = await pool.query(
-			`select distinct data_type from information_schema.columns
-			 where table_schema = 'public' and column_name like '%\\_at'`,
-		);
+		const ids = await db
+			.select({ table_name: catalogColumns.tableName, data_type: catalogColumns.dataType })
+			.from(catalogColumns)
+			.where(and(eq(catalogColumns.tableSchema, "public"), eq(catalogColumns.columnName, "id")));
+		const times = await db
+			.selectDistinct({ data_type: catalogColumns.dataType })
+			.from(catalogColumns)
+			.where(and(eq(catalogColumns.tableSchema, "public"), like(catalogColumns.columnName, "%\\_at")));
 
-		expect(ids.rows).toHaveLength(6);
-		expect(new Set(ids.rows.map((row) => row.data_type))).toEqual(new Set(["uuid"]));
-		expect(times.rows).toEqual([{ data_type: "timestamp with time zone" }]);
+		// Every table but session_questions, which is keyed by (session, question).
+		expect(ids).toHaveLength(7);
+		expect(new Set(ids.map((row) => row.data_type))).toEqual(new Set(["uuid"]));
+		expect(times).toEqual([{ data_type: "timestamp with time zone" }]);
+	});
+
+	it("applies every migration @engageed/db ships, and records each by its hash and journal time", async () => {
+		const shipped = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
+
+		const applied = await db
+			.select({ hash: appliedMigrations.hash, createdAt: appliedMigrations.createdAt })
+			.from(appliedMigrations)
+			.orderBy(asc(appliedMigrations.id));
+
+		expect(shipped.length).toBeGreaterThan(0);
+		expect(applied).toEqual(shipped.map((migration) => ({ hash: migration.hash, createdAt: migration.folderMillis })));
 	});
 
 	it("is a no-op when run again", async () => {
@@ -233,11 +322,9 @@ describe.skipIf(!reachable)("migrations", () => {
 			code: UNIQUE_VIOLATION,
 			constraint: "users_oidc_issuer_oidc_subject_unique",
 		});
-		await expect(
-			one(
-				"insert into users (oidc_issuer, oidc_subject, email, display_name) values ('https://other.example.test', 'subject-1', 'ada3@example.org', 'Ada') returning id",
-			),
-		).resolves.toEqual(expect.any(String));
+		await expect(addUser("ada3@example.org", "subject-1", "https://other.example.test")).resolves.toEqual(
+			expect.any(String),
+		);
 	});
 
 	it("rejects a second session with the same join code while the first has not ended", async () => {
@@ -247,7 +334,7 @@ describe.skipIf(!reachable)("migrations", () => {
 			constraint: "sessions_join_code_not_ended_unique",
 		});
 
-		await pool.query("update sessions set status = 'live' where id = $1", [sessionId]);
+		await setStatus(sessionId, "live");
 		await expect(addSession(userId, collectionId, "CODEA")).rejects.toMatchObject({
 			code: UNIQUE_VIOLATION,
 			constraint: "sessions_join_code_not_ended_unique",
@@ -261,11 +348,9 @@ describe.skipIf(!reachable)("migrations", () => {
 		const reused = await addSession(userId, collectionId, "CODEA");
 
 		// And the ended session cannot be brought back while the code is taken.
-		await expect(
-			pool.query("update sessions set status = 'live' where id = $1", [sessionId]),
-		).rejects.toMatchObject({ code: UNIQUE_VIOLATION });
+		await expect(setStatus(sessionId, "live")).rejects.toMatchObject({ code: UNIQUE_VIOLATION });
 		await endSession(reused);
-		expect(await count("sessions")).toBe(2);
+		expect(await count(sessions)).toBe(2);
 	});
 
 	it("rejects a second session of a collection while the first has not ended", async () => {
@@ -279,7 +364,7 @@ describe.skipIf(!reachable)("migrations", () => {
 		const next = await addSession(userId, collectionId, "CODEB");
 		await endSession(next);
 		await addSession(userId, collectionId, "CODEC");
-		expect(await count("sessions")).toBe(3);
+		expect(await count(sessions)).toBe(3);
 	});
 
 	it("refuses a join code that is not upper-case", async () => {
@@ -319,11 +404,11 @@ describe.skipIf(!reachable)("migrations", () => {
 			[() => addUser("empty-subject@example.org", ""), "users_oidc_subject_length"],
 			[() => addUser("long-subject@example.org", "s".repeat(256)), "users_oidc_subject_length"],
 			[
-				() => pool.query("update users set display_name = '' where id = $1", [userId]),
+				() => withDriverError(db.update(users).set({ displayName: "" }).where(eq(users.id, userId))),
 				"users_display_name_length",
 			],
 			[
-				() => pool.query("update users set display_name = $2 where id = $1", [userId, "n".repeat(81)]),
+				() => withDriverError(db.update(users).set({ displayName: "n".repeat(81) }).where(eq(users.id, userId))),
 				"users_display_name_length",
 			],
 			[() => addCollection(userId, ""), "collections_title_length"],
@@ -362,47 +447,52 @@ describe.skipIf(!reachable)("migrations", () => {
 	it("lets a response be overwritten by an upsert on that constraint", async () => {
 		const { sessionId, participantId, questionId } = await addClassroom("a");
 
-		await pool.query(
-			`insert into responses (session_id, collection_id, participant_id, question_id, answer)
-			 values ($1, (select collection_id from sessions where id = $1), $2, $3, '{"selected":[1]}')
-			 on conflict (session_id, question_id, participant_id)
-			 do update set answer = excluded.answer, updated_at = now()`,
-			[sessionId, participantId, questionId],
-		);
+		const [pin] = await db
+			.select({ questionVersionId: sessionQuestions.questionVersionId })
+			.from(sessionQuestions)
+			.where(and(eq(sessionQuestions.sessionId, sessionId), eq(sessionQuestions.questionId, questionId)));
+		const answer = { selected: [1] };
+		await db
+			.insert(responses)
+			.values({
+				sessionId,
+				collectionId: await sessionCollectionId(sessionId),
+				participantId,
+				questionId,
+				questionVersionId: pin.questionVersionId,
+				answer,
+			})
+			.onConflictDoUpdate({
+				target: [responses.sessionId, responses.questionId, responses.participantId],
+				set: { answer, updatedAt: databaseNow() },
+			});
 
-		const result = await pool.query("select answer from responses");
-		expect(result.rows).toEqual([{ answer: { selected: [1] } }]);
+		const rows = await db.select({ answer: responses.answer }).from(responses);
+		expect(rows).toEqual([{ answer: { selected: [1] } }]);
 	});
 
 	it("deletes participants and responses with their session", async () => {
 		const { sessionId } = await addClassroom("a");
 
-		await pool.query("delete from sessions where id = $1", [sessionId]);
+		await db.delete(sessions).where(eq(sessions.id, sessionId));
 
-		expect(await count("participants")).toBe(0);
-		expect(await count("responses")).toBe(0);
-		expect(await count("questions")).toBe(1);
+		expect(await count(participants)).toBe(0);
+		expect(await count(responses)).toBe(0);
+		expect(await count(questions)).toBe(1);
 	});
 
 	it("deletes everything an instructor owns with the instructor, and nothing else", async () => {
 		const { userId, sessionId, questionId } = await addClassroom("a");
 		// A question open in a live session, as during a class.
-		await pool.query("update sessions set status = 'live' where id = $1", [sessionId]);
+		await setStatus(sessionId, "live");
 		await openQuestion(sessionId, questionId);
 		const b = await addClassroom("b");
 		await openQuestion(b.sessionId, b.questionId);
 
-		await pool.query("delete from users where id = $1", [userId]);
+		await db.delete(users).where(eq(users.id, userId));
 
-		for (const table of [
-			"users",
-			"collections",
-			"questions",
-			"sessions",
-			"participants",
-			"responses",
-		]) {
-			expect(await count(table), table).toBe(1);
+		for (const table of [users, collections, questions, sessions, participants, responses]) {
+			expect(await count(table), getTableName(table)).toBe(1);
 		}
 	});
 
@@ -410,9 +500,9 @@ describe.skipIf(!reachable)("migrations", () => {
 		const { collectionId } = await addClassroom("a");
 
 		await expect(
-			pool.query("delete from collections where id = $1", [collectionId]),
+			withDriverError(db.delete(collections).where(eq(collections.id, collectionId))),
 		).rejects.toMatchObject({ code: FOREIGN_KEY_VIOLATION });
-		expect(await count("questions")).toBe(1);
+		expect(await count(questions)).toBe(1);
 	});
 
 	it("deletes a collection and its questions when it was never run", async () => {
@@ -420,16 +510,16 @@ describe.skipIf(!reachable)("migrations", () => {
 		const collectionId = await addCollection(userId);
 		await addQuestion(collectionId);
 
-		await pool.query("delete from collections where id = $1", [collectionId]);
+		await db.delete(collections).where(eq(collections.id, collectionId));
 
-		expect(await count("questions")).toBe(0);
+		expect(await count(questions)).toBe(0);
 	});
 
 	it("refuses to delete a question that has responses", async () => {
 		const { questionId } = await addClassroom("a");
 
 		await expect(
-			pool.query("delete from questions where id = $1", [questionId]),
+			withDriverError(db.delete(questions).where(eq(questions.id, questionId))),
 		).rejects.toMatchObject({
 			code: FOREIGN_KEY_VIOLATION,
 			constraint: "responses_question_id_collection_id_questions_fk",
@@ -442,15 +532,15 @@ describe.skipIf(!reachable)("migrations", () => {
 		await openQuestion(sessionId, unanswered);
 
 		await expect(
-			pool.query("delete from questions where id = $1", [unanswered]),
+			withDriverError(db.delete(questions).where(eq(questions.id, unanswered))),
 		).rejects.toMatchObject({
 			code: FOREIGN_KEY_VIOLATION,
 			constraint: "sessions_current_question_id_collection_id_questions_fk",
 		});
 
 		await openQuestion(sessionId, null);
-		await pool.query("delete from questions where id = $1", [unanswered]);
-		expect(await count("questions")).toBe(1);
+		await db.delete(questions).where(eq(questions.id, unanswered));
+		expect(await count(questions)).toBe(1);
 	});
 
 	it("lets a session open a question of its own collection", async () => {
@@ -459,8 +549,8 @@ describe.skipIf(!reachable)("migrations", () => {
 
 		await openQuestion(sessionId, second);
 
-		const result = await pool.query("select current_question_id from sessions");
-		expect(result.rows).toEqual([{ current_question_id: second }]);
+		const rows = await db.select({ current_question_id: sessions.currentQuestionId }).from(sessions);
+		expect(rows).toEqual([{ current_question_id: second }]);
 	});
 
 	it("refuses a session's open question from another collection", async () => {
@@ -524,8 +614,14 @@ describe.skipIf(!reachable)("migrations", () => {
 	it("refuses a session status outside draft, live and ended", async () => {
 		const { sessionId } = await addClassroom("a");
 
+		// Cast past the enum's type, so the value reaches the database's own check.
 		await expect(
-			pool.query("update sessions set status = 'paused' where id = $1", [sessionId]),
+			withDriverError(
+				db
+					.update(sessions)
+					.set({ status: "paused" as "live" })
+					.where(eq(sessions.id, sessionId)),
+			),
 		).rejects.toMatchObject({ code: "22P02" });
 	});
 
@@ -533,5 +629,78 @@ describe.skipIf(!reachable)("migrations", () => {
 		const { collectionId } = await addClassroom("a");
 
 		await expect(addQuestion(collectionId, -1)).rejects.toMatchObject({ code: CHECK_VIOLATION });
+	});
+
+	describe("question versions and pins (ADR-010)", () => {
+		/** An instructor's collection with one question, a session of it and a participant, without answers. */
+		async function addRoom(tag: string) {
+			const userId = await addUser(`${tag}@example.org`);
+			const collectionId = await addCollection(userId);
+			const questionId = await addQuestion(collectionId);
+			const sessionId = await addSession(userId, collectionId, `ROOM${tag.toUpperCase()}`);
+			return { userId, collectionId, questionId, sessionId };
+		}
+
+		it("deletes a session's pins with the session, and keeps the versions", async () => {
+			const { sessionId, questionId } = await addRoom("a");
+			await addPin(sessionId, questionId, await addVersion(questionId));
+
+			await db.delete(sessions).where(eq(sessions.id, sessionId));
+
+			expect(await count(sessionQuestions)).toBe(0);
+			expect(await count(questionVersions)).toBe(1);
+		});
+
+		it("deletes a question that was shown but never answered, with its versions and pins", async () => {
+			const { sessionId, questionId } = await addRoom("a");
+			await addPin(sessionId, questionId, await addVersion(questionId));
+			await addVersion(questionId, 2);
+
+			await db.delete(questions).where(eq(questions.id, questionId));
+
+			expect(await count(questionVersions)).toBe(0);
+			expect(await count(sessionQuestions)).toBe(0);
+		});
+
+		it("deletes a never-run collection with its questions' versions", async () => {
+			const { collectionId, questionId, sessionId } = await addRoom("a");
+			await addVersion(questionId);
+			await db.delete(sessions).where(eq(sessions.id, sessionId));
+
+			await db.delete(collections).where(eq(collections.id, collectionId));
+
+			expect(await count(questionVersions)).toBe(0);
+		});
+
+		it("refuses a pin of another question's version, or of a version from another collection", async () => {
+			const a = await addRoom("a");
+			const b = await addRoom("b");
+			const second = await addQuestion(a.collectionId, 1);
+			const secondVersion = await addVersion(second);
+
+			await expect(addPin(a.sessionId, a.questionId, secondVersion)).rejects.toMatchObject({
+				code: FOREIGN_KEY_VIOLATION,
+				constraint: "session_questions_question_version_fk",
+			});
+			await expect(addPin(a.sessionId, b.questionId, await addVersion(b.questionId))).rejects.toMatchObject({
+				code: FOREIGN_KEY_VIOLATION,
+				constraint: "session_questions_question_version_fk",
+			});
+			await expect(
+				addPin(a.sessionId, b.questionId, await addVersion(b.questionId, 2), b.collectionId),
+			).rejects.toMatchObject({ code: FOREIGN_KEY_VIOLATION, constraint: "session_questions_session_fk" });
+		});
+
+		it("deletes an instructor's versions and pins with the instructor, and nothing else", async () => {
+			const a = await addRoom("a");
+			await addPin(a.sessionId, a.questionId, await addVersion(a.questionId));
+			const b = await addRoom("b");
+			await addPin(b.sessionId, b.questionId, await addVersion(b.questionId));
+
+			await db.delete(users).where(eq(users.id, a.userId));
+
+			expect(await count(questionVersions)).toBe(1);
+			expect(await count(sessionQuestions)).toBe(1);
+		});
 	});
 });

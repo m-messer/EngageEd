@@ -1,20 +1,20 @@
-import { and, asc, count, eq, exists, getTableColumns, gt, sql } from "drizzle-orm";
+import { and, asc, count, eq, exists, gt, isNull, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { MAX_QUESTIONS_PER_COLLECTION, questionSchema, type Question, type QuestionInput } from "@engageed/shared";
 import {
 	collections,
+	databaseNow,
 	questions,
 	responses,
-	RESPONSES_QUESTION_FK,
 	schema,
+	sessionQuestions,
 	sessions,
-	SESSIONS_CURRENT_QUESTION_FK,
 	touchUpdatedAt,
 } from "@engageed/db";
 import { QuestionContentError, toStoredContent } from "../question-types";
 import { CollectionNotFoundError, ownedCollection } from "./collections";
-import { driverError, FOREIGN_KEY_VIOLATION, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
+import { driverError, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
 
 /** An expected refusal from the question store; the route maps each subclass to a response. */
 export class QuestionStoreError extends Error {}
@@ -24,14 +24,6 @@ export class QuestionLimitError extends QuestionStoreError {
 	constructor() {
 		super("question limit reached");
 		this.name = "QuestionLimitError";
-	}
-}
-
-/** A response references the question, so it can no longer be changed or deleted. */
-export class QuestionHasResponsesError extends QuestionStoreError {
-	constructor() {
-		super("question has responses");
-		this.name = "QuestionHasResponsesError";
 	}
 }
 
@@ -84,6 +76,7 @@ export type QuestionRow = {
 	prompt: string;
 	content: unknown;
 	hasResponses: boolean;
+	inUse: boolean;
 	createdAt: Date;
 	updatedAt: Date;
 };
@@ -101,6 +94,7 @@ export function toQuestion(row: QuestionRow): Question {
 		prompt: row.prompt,
 		content: row.content,
 		hasResponses: row.hasResponses,
+		inUse: row.inUse,
 		createdAt: row.createdAt.toISOString(),
 		updatedAt: row.updatedAt.toISOString(),
 	});
@@ -130,13 +124,14 @@ export type QuestionStore = {
 	get(ownerId: string, collectionId: string, questionId: string): Promise<Question | undefined>;
 	/**
 	 * Replaces prompt and content; position is unchanged. Undefined if not
-	 * found. Throws `QuestionTypeChangeError`, `QuestionContentError`,
-	 * `QuestionHasResponsesError` or `QuestionOpenInSessionError`.
+	 * found. Throws `QuestionTypeChangeError`, `QuestionContentError` or
+	 * `QuestionOpenInSessionError`.
 	 */
 	update(ownerId: string, collectionId: string, questionId: string, input: QuestionInput): Promise<Question | undefined>;
 	/**
-	 * Deletes the question and closes the gap in positions. False if not
-	 * found. Throws `QuestionHasResponsesError` or `QuestionOpenInSessionError`.
+	 * Deletes the question, or hides it when a session has pinned it
+	 * (ADR-010), and closes the gap in positions. False if not found. Throws
+	 * `QuestionOpenInSessionError`.
 	 */
 	delete(ownerId: string, collectionId: string, questionId: string): Promise<boolean>;
 	/**
@@ -153,8 +148,17 @@ type Db = NodePgDatabase<typeof schema>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /** Whether anyone has answered the question, as a column of a select from `questions`. */
-const hasResponses = exists(
+export const hasResponses = exists(
 	new QueryBuilder().select({ id: responses.id }).from(responses).where(eq(responses.questionId, questions.id)),
+).mapWith(Boolean);
+
+/**
+ * Whether the question is on students' screens in a live session, as a
+ * column of a select from `questions`. Ending a session clears its current
+ * question, so an ended session never counts.
+ */
+export const inUse = exists(
+	new QueryBuilder().select({ id: sessions.id }).from(sessions).where(eq(sessions.currentQuestionId, questions.id)),
 ).mapWith(Boolean);
 
 const columns = {
@@ -165,9 +169,13 @@ const columns = {
 	prompt: questions.prompt,
 	content: questions.content,
 	hasResponses,
+	inUse,
 	createdAt: questions.createdAt,
 	updatedAt: questions.updatedAt,
 };
+
+/** A question still in its collection: a hidden one (ADR-010) is to every route an unknown question. */
+const visible = isNull(questions.deletedAt);
 
 /** `questions.id = :qid AND questions.collection_id = :cid AND` the collection is the owner's: one condition, never split. */
 const questionIn = (ownerId: string, collectionId: string, questionId: string) =>
@@ -175,11 +183,20 @@ const questionIn = (ownerId: string, collectionId: string, questionId: string) =
 		eq(questions.id, questionId),
 		eq(questions.collectionId, collectionId),
 		ownedCollection(ownerId, questions.collectionId),
+		visible,
 	);
 
-/** Every question of collection :cid, if it is the owner's. */
+/** Every visible question of collection :cid, if it is the owner's. */
 const questionsOf = (ownerId: string, collectionId: string) =>
-	and(eq(questions.collectionId, collectionId), ownedCollection(ownerId, questions.collectionId));
+	and(eq(questions.collectionId, collectionId), ownedCollection(ownerId, questions.collectionId), visible);
+
+/** Whether a session has pinned a version of the question, as a column of a select from `questions`. */
+const pinned = exists(
+	new QueryBuilder()
+		.select({ questionId: sessionQuestions.questionId })
+		.from(sessionQuestions)
+		.where(eq(sessionQuestions.questionId, questions.id)),
+).mapWith(Boolean);
 
 /**
  * The first statement of every write: bumps the collection's `updatedAt` if
@@ -195,6 +212,18 @@ async function lockOwnedCollection(tx: Tx, ownerId: string, collectionId: string
 		.where(and(eq(collections.id, collectionId), eq(collections.ownerId, ownerId)))
 		.returning({ id: collections.id });
 	return locked.length > 0;
+}
+
+/**
+ * Throws `QuestionOpenInSessionError` while a session shows the question. A
+ * separate statement after the caller has locked the question row, so under
+ * READ COMMITTED it sees an open committed while the lock was awaited.
+ */
+async function refuseIfOpen(tx: Tx, questionId: string): Promise<void> {
+	const open = await tx.select({ id: sessions.id }).from(sessions).where(eq(sessions.currentQuestionId, questionId)).limit(1);
+	if (open.length > 0) {
+		throw new QuestionOpenInSessionError();
+	}
 }
 
 function requireOwner(ownerId: string): void {
@@ -215,7 +244,6 @@ async function attempt<T>(
 	operation: string,
 	run: () => Promise<T>,
 	onNotFound: () => T,
-	refusal: (error: unknown) => QuestionStoreError | undefined = () => undefined,
 ): Promise<T> {
 	try {
 		return await run();
@@ -235,7 +263,7 @@ async function attempt<T>(
 		if (driverError(error).code === INVALID_TEXT_REPRESENTATION) {
 			return onNotFound();
 		}
-		throw refusal(error) ?? queryFailure(STORE, operation, error);
+		throw queryFailure(STORE, operation, error);
 	}
 }
 
@@ -290,12 +318,13 @@ export function createQuestionStore(db: Db): QuestionStore {
 						if (!(await lockOwnedCollection(tx, ownerId, collectionId))) {
 							throw new CollectionNotFoundError();
 						}
-						// Positions are contiguous from 0, so the count is the next one. The
-						// lock above means no other write to this collection runs meanwhile.
+						// Visible positions are contiguous from 0, so their count is the next
+						// one, and hidden questions do not count toward the cap. The lock
+						// above means no other write to this collection runs meanwhile.
 						const [{ position }] = await tx
 							.select({ position: count() })
 							.from(questions)
-							.where(eq(questions.collectionId, collectionId));
+							.where(and(eq(questions.collectionId, collectionId), visible));
 						if (position >= MAX_QUESTIONS_PER_COLLECTION) {
 							throw new QuestionLimitError();
 						}
@@ -339,10 +368,10 @@ export function createQuestionStore(db: Db): QuestionStore {
 						if (!(await lockOwnedCollection(tx, ownerId, collectionId))) {
 							throw new RollbackNotFound();
 						}
-						// FOR UPDATE conflicts with the KEY SHARE lock that inserting a
-						// response or opening the question in a session takes on this row
-						// through their foreign keys. So: a writer already in flight makes
-						// this wait until it commits, and one arriving later waits for us.
+						// FOR UPDATE conflicts with the KEY SHARE lock that opening the
+						// question in a session takes on this row through its foreign key.
+						// So an open already in flight makes this wait until it commits,
+						// and one arriving later waits for us.
 						const [locked] = await tx
 							.select(columns)
 							.from(questions)
@@ -355,35 +384,16 @@ export function createQuestionStore(db: Db): QuestionStore {
 						if (previous.type !== input.type) {
 							throw new QuestionTypeChangeError();
 						}
-						// A separate statement after the lock, so under READ COMMITTED it
-						// sees anything committed while we waited for the lock.
-						const answered = await tx
-							.select({ id: responses.id })
-							.from(responses)
-							.where(eq(responses.questionId, questionId))
-							.limit(1);
-						if (answered.length > 0) {
-							throw new QuestionHasResponsesError();
-						}
-						const open = await tx
-							.select({ id: sessions.id })
-							.from(sessions)
-							.where(eq(sessions.currentQuestionId, questionId))
-							.limit(1);
-						if (open.length > 0) {
-							throw new QuestionOpenInSessionError();
-						}
-						const [updated] = await tx
+						await refuseIfOpen(tx, questionId);
+						await tx
 							.update(questions)
 							.set({
 								prompt: input.prompt,
 								content: toStoredContent(input, previous),
 								updatedAt: touchUpdatedAt(questions),
 							})
-							.where(questionIn(ownerId, collectionId, questionId))
-							.returning(getTableColumns(questions));
-						// Checked above, under the lock: nobody has answered it.
-						return toQuestion({ ...updated, hasResponses: false });
+							.where(questionIn(ownerId, collectionId, questionId));
+						return toQuestion(await selectOne(tx, ownerId, collectionId, questionId));
 					}),
 				() => undefined,
 			);
@@ -398,23 +408,38 @@ export function createQuestionStore(db: Db): QuestionStore {
 						if (!(await lockOwnedCollection(tx, ownerId, collectionId))) {
 							throw new RollbackNotFound();
 						}
-						// Refused by the NO ACTION foreign keys, not by a prior check: the
-						// delete locks the row, so nothing can start referencing it meanwhile.
-						const [deleted] = await tx
-							.delete(questions)
+						// FOR UPDATE waits for an open or a first pin in flight, which hold
+						// this row FOR KEY SHARE through their foreign keys, and makes any
+						// that arrive later wait for us.
+						const [locked] = await tx
+							.select({ position: questions.position })
+							.from(questions)
 							.where(questionIn(ownerId, collectionId, questionId))
-							.returning({ position: questions.position });
-						if (!deleted) {
+							.for("update");
+						if (!locked) {
 							throw new RollbackNotFound();
+						}
+						await refuseIfOpen(tx, questionId);
+						// Separate statements after the lock, so they see a pin committed while we waited.
+						const [{ isPinned }] = await tx
+							.select({ isPinned: pinned })
+							.from(questions)
+							.where(eq(questions.id, questionId));
+						if (isPinned) {
+							await tx
+								.update(questions)
+								.set({ deletedAt: databaseNow(), updatedAt: touchUpdatedAt(questions) })
+								.where(questionIn(ownerId, collectionId, questionId));
+						} else {
+							await tx.delete(questions).where(questionIn(ownerId, collectionId, questionId));
 						}
 						await tx
 							.update(questions)
 							.set({ position: sql`${questions.position} - 1`, updatedAt: touchUpdatedAt(questions) })
-							.where(and(questionsOf(ownerId, collectionId), gt(questions.position, deleted.position)));
+							.where(and(questionsOf(ownerId, collectionId), gt(questions.position, locked.position)));
 						return true;
 					}),
 				() => false,
-				deleteConflict,
 			);
 		},
 
@@ -456,20 +481,4 @@ export function createQuestionStore(db: Db): QuestionStore {
 			);
 		},
 	};
-}
-
-/** The refusal a failed delete stands for, decided by which foreign key refused it. */
-function deleteConflict(error: unknown): QuestionStoreError | undefined {
-	const { code, constraint } = driverError(error);
-	if (code !== FOREIGN_KEY_VIOLATION) {
-		return undefined;
-	}
-	if (constraint === RESPONSES_QUESTION_FK) {
-		return new QuestionHasResponsesError();
-	}
-	if (constraint === SESSIONS_CURRENT_QUESTION_FK) {
-		return new QuestionOpenInSessionError();
-	}
-	// Any other foreign key refusing a question delete is a bug: a logged 500.
-	return undefined;
 }

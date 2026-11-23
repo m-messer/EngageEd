@@ -1,12 +1,13 @@
 import { and, eq, getTableColumns, inArray, ne } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { type Answer, answerSchema, type CurrentQuestionResponse, type Question } from "@engageed/shared";
-import { participants, questions, responses, schema, sessions, touchUpdatedAt } from "@engageed/db";
+import { participants, questions, questionVersions, responses, schema, sessionQuestions, sessions, touchUpdatedAt } from "@engageed/db";
 import { AnswerError, toStudentQuestion, validateAnswer } from "../question-types";
 import { ownedCollection } from "./collections";
 import type { ParticipantClaims } from "./participant-tokens";
 import { driverError, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
-import { toQuestion } from "./questions";
+import { hasResponses, inUse, toQuestion } from "./questions";
 
 /** The question is not the open question of the participant's live session (ADR-009); nothing was stored. */
 export class QuestionClosedError extends Error {
@@ -34,17 +35,24 @@ export type StoredAnswer = { answer: Answer; updatedAt: string };
  * that does not exist.
  */
 export type ResponseStore = {
-	/** The open question as the participant sees it and their answer to it; undefined if the participant is gone. */
+	/** The open question as the participant sees it (the version the session pins) and their answer to it; undefined if the participant is gone. */
 	current(claims: ParticipantClaims): Promise<CurrentQuestionResponse | undefined>;
 	/**
-	 * Stores the participant's answer to `questionId`, replacing any earlier
-	 * one, in one transaction that holds the session row FOR SHARE, so a close
+	 * Stores the participant's answer to `questionId`, checked against and
+	 * recorded on the version the session pins, replacing any earlier one, in
+	 * one transaction that holds the session row FOR SHARE, so a close
 	 * racing it either waits for the commit or makes it throw. Throws
 	 * `ParticipantNotFoundError`, `QuestionClosedError` or the type's
 	 * `AnswerError`, storing nothing.
 	 */
 	submit(claims: ParticipantClaims, questionId: string, answer: Answer): Promise<StoredAnswer>;
-	/** A question of the owner's session's collection, open or not; undefined otherwise. */
+	/**
+	 * A question of the owner's session's collection, open or not, as the
+	 * version the session pins (its head if it pins none); undefined otherwise.
+	 * `updatedAt` is then when that version was made. `position`,
+	 * `hasResponses` and `inUse` describe the question now: its place, whether
+	 * it has been answered in any session and whether it is on screen.
+	 */
 	question(ownerId: string, sessionId: string, questionId: string): Promise<Question | undefined>;
 	/**
 	 * The stored answers to that question in the owner's session (empty if it
@@ -60,11 +68,31 @@ type Db = NodePgDatabase<typeof schema>;
 /** Every column of a question, which `toStoredQuestion` reads. */
 const questionColumns = getTableColumns(questions);
 
-/** Checked with the shared stored schema, so unvalidated content never reaches a student or a tally. */
-function toStoredQuestion(row: typeof questions.$inferSelect): Question {
-	// hasResponses is not read here, and never sent from this store.
-	return toQuestion({ ...row, hasResponses: false });
+/** What a pinned version replaces in the question's head (ADR-010). */
+const versionColumns = { type: questionVersions.type, prompt: questionVersions.prompt, content: questionVersions.content };
+
+type VersionRow = { type: string; prompt: string; content: unknown };
+
+/**
+ * The version as the results show it: when it was made stands in for the
+ * head's `updatedAt`, so later edits of the head, and the bumps from
+ * reordering or hiding, leave a past session's results unchanged.
+ */
+const shownVersionColumns = { ...versionColumns, updatedAt: questionVersions.createdAt };
+
+/**
+ * Checked with the shared stored schema, so unvalidated content never reaches
+ * a student or a tally. With a version, its type, prompt and content stand in
+ * for the head's; the id stays the head's.
+ */
+function toStoredQuestion(row: typeof questions.$inferSelect, version?: VersionRow | null): Question {
+	// Placeholders: neither the student view nor the answer check reads hasResponses or inUse.
+	return toQuestion({ ...row, ...version, hasResponses: false, inUse: false });
 }
+
+/** The pin of the session's question: joins session_questions and its version to a question in the query. */
+const pinOf = (sessionId: AnyPgColumn | string) =>
+	and(eq(sessionQuestions.sessionId, sessionId), eq(sessionQuestions.questionId, questions.id));
 
 /** A stored answer, or undefined when it no longer parses (its value is never logged). */
 function toAnswer(value: unknown): Answer | undefined {
@@ -105,7 +133,7 @@ export function createResponseStore(db: Db): ResponseStore {
 				"lookup",
 				async () => {
 					const [row] = await db
-						.select({ question: questionColumns, answer: responses.answer })
+						.select({ question: questionColumns, version: versionColumns, answer: responses.answer })
 						.from(participants)
 						.innerJoin(sessions, eq(sessions.id, participants.sessionId))
 						.leftJoin(
@@ -116,6 +144,8 @@ export function createResponseStore(db: Db): ResponseStore {
 								eq(questions.collectionId, sessions.collectionId),
 							),
 						)
+						.leftJoin(sessionQuestions, pinOf(sessions.id))
+						.leftJoin(questionVersions, eq(questionVersions.id, sessionQuestions.questionVersionId))
 						.leftJoin(
 							responses,
 							and(
@@ -134,11 +164,12 @@ export function createResponseStore(db: Db): ResponseStore {
 					if (!row) {
 						return undefined;
 					}
-					if (row.question === null) {
+					// An open question is always pinned: the open writes the pin.
+					if (row.question === null || row.version === null) {
 						return { question: null, answer: null };
 					}
 					return {
-						question: toStudentQuestion(toStoredQuestion(row.question)),
+						question: toStudentQuestion(toStoredQuestion(row.question, row.version)),
 						answer: row.answer === null ? null : (toAnswer(row.answer) ?? null),
 					};
 				},
@@ -167,23 +198,31 @@ export function createResponseStore(db: Db): ResponseStore {
 						// The session row FOR SHARE: opening, closing or ending it waits
 						// for this commit, and if one committed first, Postgres re-checks
 						// the WHERE against the changed row and this finds nothing.
-						const [question] = await tx
-							.select(questionColumns)
+						const [open] = await tx
+							.select({ id: sessions.id })
 							.from(sessions)
-							.innerJoin(
-								questions,
-								and(eq(questions.id, sessions.currentQuestionId), eq(questions.collectionId, sessions.collectionId)),
-							)
 							.where(and(eq(sessions.id, sessionId), eq(sessions.status, "live"), eq(sessions.currentQuestionId, questionId)))
-							.for("share", { of: sessions });
-						if (!question) {
+							.for("share");
+						if (!open) {
 							throw new QuestionClosedError();
 						}
-						// An open question cannot be edited, so this is the content until the commit.
-						validateAnswer(toStoredQuestion(question), answer);
+						// The pin in a statement of its own, so it is read after any open
+						// this waited for, which may have moved it. Only an open moves a
+						// pin, and it waits for this commit, so this is the version until then.
+						const [pinned] = await tx
+							.select({ question: questionColumns, version: versionColumns, questionVersionId: questionVersions.id })
+							.from(questions)
+							.innerJoin(sessionQuestions, pinOf(sessionId))
+							.innerJoin(questionVersions, eq(questionVersions.id, sessionQuestions.questionVersionId))
+							.where(eq(questions.id, questionId));
+						if (!pinned) {
+							throw new QuestionClosedError();
+						}
+						const { question, questionVersionId } = pinned;
+						validateAnswer(toStoredQuestion(question, pinned.version), answer);
 						const [stored] = await tx
 							.insert(responses)
-							.values({ sessionId, collectionId: question.collectionId, participantId, questionId: question.id, answer })
+							.values({ sessionId, collectionId: question.collectionId, participantId, questionId: question.id, questionVersionId, answer })
 							.onConflictDoUpdate({
 								target: [responses.sessionId, responses.questionId, responses.participantId],
 								// $onUpdate does not run for ON CONFLICT DO UPDATE.
@@ -201,11 +240,17 @@ export function createResponseStore(db: Db): ResponseStore {
 				"lookup",
 				async () => {
 					const [row] = await db
-						.select(questionColumns)
+						.select({ question: questionColumns, version: shownVersionColumns, hasResponses, inUse })
 						.from(sessions)
 						.innerJoin(questions, eq(questions.collectionId, sessions.collectionId))
+						.leftJoin(sessionQuestions, pinOf(sessions.id))
+						.leftJoin(questionVersions, eq(questionVersions.id, sessionQuestions.questionVersionId))
 						.where(and(ownedSession(ownerId, sessionId), eq(questions.id, questionId)));
-					return row && toStoredQuestion(row);
+					if (!row) {
+						return undefined;
+					}
+					// A question the session has not opened has no answers; its head stands in.
+					return toQuestion({ ...row.question, ...row.version, hasResponses: row.hasResponses, inUse: row.inUse });
 				},
 				() => undefined,
 			);

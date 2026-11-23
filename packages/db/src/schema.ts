@@ -8,6 +8,7 @@ import {
 	jsonb,
 	pgEnum,
 	pgTable,
+	primaryKey,
 	text,
 	timestamp,
 	unique,
@@ -29,6 +30,9 @@ export const SESSIONS_CURRENT_QUESTION_FK = "sessions_current_question_id_collec
 
 /** The foreign key each response holds on its question: deleting an answered question fails on it. */
 export const RESPONSES_QUESTION_FK = "responses_question_id_collection_id_questions_fk";
+
+/** The foreign key each response holds on its session's pin: an answer is only for the version its session pins. */
+export const RESPONSES_SESSION_QUESTION_FK = "responses_session_question_version_fk";
 
 const id = () => uuid().primaryKey().defaultRandom();
 const instant = (name: string) => timestamp(name, { withTimezone: true });
@@ -113,6 +117,8 @@ export const questions = pgTable(
 		position: integer().notNull(),
 		prompt: text().notNull(),
 		content: jsonb().notNull(),
+		// Null while the question is in its collection (ADR-010).
+		deletedAt: instant("deleted_at"),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
 	},
@@ -123,6 +129,38 @@ export const questions = pgTable(
 		// Target of the composite foreign keys from sessions and responses, which
 		// only accept a question of the session's own collection.
 		unique("questions_id_collection_id_unique").on(table.id, table.collectionId),
+	],
+);
+
+/**
+ * Immutable snapshots of a question (ADR-010): what a session showed and its
+ * students answered. Made when a session first opens a question that has
+ * changed since its latest version; nothing ever updates one.
+ */
+export const questionVersions = pgTable(
+	"question_versions",
+	{
+		id: id(),
+		questionId: uuid("question_id").notNull(),
+		collectionId: uuid("collection_id").notNull(),
+		// 1, 2, ... per question.
+		number: integer().notNull(),
+		type: text().notNull(),
+		prompt: text().notNull(),
+		content: jsonb().notNull(),
+		createdAt: createdAt(),
+	},
+	(table) => [
+		// A version goes with its question, and so with its collection.
+		foreignKey({
+			name: "question_versions_question_fk",
+			columns: [table.questionId, table.collectionId],
+			foreignColumns: [questions.id, questions.collectionId],
+		}).onDelete("cascade"),
+		unique("question_versions_question_id_number_unique").on(table.questionId, table.number),
+		// Target of the foreign key that keeps a pin's version a version of its question.
+		unique("question_versions_id_question_id_collection_id_unique").on(table.id, table.questionId, table.collectionId),
+		check("question_versions_number_positive", sql`${table.number} >= 1`),
 	],
 );
 
@@ -217,6 +255,43 @@ export const participants = pgTable(
 );
 
 /**
+ * The version of a question a session shows (ADR-010): one per session and
+ * question, written when the session first opens the question and moved
+ * forward on a reopen only while nobody in the session has answered it.
+ */
+export const sessionQuestions = pgTable(
+	"session_questions",
+	{
+		sessionId: uuid("session_id").notNull(),
+		// The session's collection, copied in so the keys can require the
+		// version to be of a question of that collection.
+		collectionId: uuid("collection_id").notNull(),
+		questionId: uuid("question_id").notNull(),
+		questionVersionId: uuid("question_version_id").notNull(),
+	},
+	(table) => [
+		foreignKey({
+			name: "session_questions_session_fk",
+			columns: [table.sessionId, table.collectionId],
+			foreignColumns: [sessions.id, sessions.collectionId],
+		}).onDelete("cascade"),
+		// The version must be one of the question's, in the session's
+		// collection. Cascading, so a question that was shown but never
+		// answered can still be deleted; an answered one is held by the
+		// responses' keys.
+		foreignKey({
+			name: "session_questions_question_version_fk",
+			columns: [table.questionVersionId, table.questionId, table.collectionId],
+			foreignColumns: [questionVersions.id, questionVersions.questionId, questionVersions.collectionId],
+		}).onDelete("cascade"),
+		primaryKey({ name: "session_questions_pk", columns: [table.sessionId, table.questionId] }),
+		// Target of the foreign key from responses.
+		unique("session_questions_session_question_version_unique").on(table.sessionId, table.questionId, table.questionVersionId),
+		index("session_questions_question_version_id_idx").on(table.questionVersionId),
+	],
+);
+
+/**
  * One answer per participant per question per session; resubmitting overwrites it.
  * `collection_id` is the session's collection, copied in so that the foreign
  * keys can require the question to belong to it.
@@ -229,6 +304,8 @@ export const responses = pgTable(
 		collectionId: uuid("collection_id").notNull(),
 		participantId: uuid("participant_id").notNull(),
 		questionId: uuid("question_id").notNull(),
+		// The version its session pins for the question (ADR-010).
+		questionVersionId: uuid("question_version_id").notNull(),
 		answer: jsonb().notNull(),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
@@ -246,6 +323,13 @@ export const responses = pgTable(
 			name: RESPONSES_QUESTION_FK,
 			columns: [table.questionId, table.collectionId],
 			foreignColumns: [questions.id, questions.collectionId],
+		}),
+		// The version must be the one the session pins for the question. NO
+		// ACTION: a pin is never moved or removed from under an answer.
+		foreignKey({
+			name: RESPONSES_SESSION_QUESTION_FK,
+			columns: [table.sessionId, table.questionId, table.questionVersionId],
+			foreignColumns: [sessionQuestions.sessionId, sessionQuestions.questionId, sessionQuestions.questionVersionId],
 		}),
 		// (participant_id, session_id) must be a participant of that session.
 		foreignKey({
@@ -270,6 +354,9 @@ export type Collection = typeof collections.$inferSelect;
 export type NewCollection = typeof collections.$inferInsert;
 export type Question = typeof questions.$inferSelect;
 export type NewQuestion = typeof questions.$inferInsert;
+export type QuestionVersion = typeof questionVersions.$inferSelect;
+export type NewQuestionVersion = typeof questionVersions.$inferInsert;
+export type SessionQuestion = typeof sessionQuestions.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
 export type NewSession = typeof sessions.$inferInsert;
 export type Participant = typeof participants.$inferSelect;

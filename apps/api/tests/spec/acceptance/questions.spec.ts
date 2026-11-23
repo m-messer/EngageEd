@@ -17,8 +17,6 @@ import {
 } from "@engageed/shared";
 import { COLLECTION_NOT_FOUND } from "../../../src/routes/collections";
 import {
-	QUESTION_ANSWERED_NO_DELETE,
-	QUESTION_ANSWERED_NO_EDIT,
 	QUESTION_LIMIT_REACHED,
 	QUESTION_NOT_FOUND,
 	QUESTION_OPEN_NO_DELETE,
@@ -520,9 +518,10 @@ describe("AC6: a collection holds at most 200 questions", () => {
 	});
 });
 
-describe("AC7: a question with responses, or open in a session, cannot be replaced or deleted", () => {
+// Since F10 (ADR-010) having responses no longer locks a question: only being
+// open in a session does.
+describe("AC7: a question open in a session cannot be replaced or deleted", () => {
 	it.each([
-		["answered", "addResponse", QUESTION_ANSWERED_NO_EDIT, QUESTION_ANSWERED_NO_DELETE],
 		["open in a session", "openInSession", QUESTION_OPEN_NO_EDIT, QUESTION_OPEN_NO_DELETE],
 	] as const)("%s: PUT and DELETE are 409 with the matching message and the question is unchanged", async (_label, mark, editMsg, deleteMsg) => {
 		const { app, ada, collection, made, questions } = await setup();
@@ -562,7 +561,7 @@ describe("AC7: a question with responses, or open in a session, cannot be replac
 		const { app, ada, collection, made, questions } = await setup();
 		const c = await collection(ada);
 		const q = await made(ada, c.id);
-		questions.addResponse(q.id);
+		questions.openInSession(q.id);
 		expectJsonError(await replace(app, c.id, q.id, mcq("", opts(2)), ada.cookie), 400);
 		expect(strictQuestionResponse.parse((await read(app, c.id, q.id, ada.cookie).expect(200)).body).question.prompt).toBe(q.prompt);
 	});

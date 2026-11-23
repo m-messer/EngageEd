@@ -50,7 +50,7 @@ export async function getQuestion(collectionId: string, questionId: string): Pro
 
 /**
  * `PUT …/questions/:questionId`: replaces the whole question. Options kept
- * from the stored question carry their `id`. 409 once it has responses.
+ * from the stored question carry their `id`. 409 while it is open in a live session.
  */
 export async function updateQuestion(collectionId: string, questionId: string, body: UpdateQuestionRequest): Promise<Question> {
 	const response = await axios.put(questionUrl(collectionId, questionId), body, JSON_REQUEST);

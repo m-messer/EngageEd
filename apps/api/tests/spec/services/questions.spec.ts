@@ -34,6 +34,7 @@ describe("toQuestion", () => {
 		position: 0,
 		prompt: "Q",
 		hasResponses: false,
+		inUse: false,
 		createdAt: new Date("2026-11-17T09:00:00.000Z"),
 		updatedAt: new Date("2026-11-17T09:00:00.000Z"),
 	};

@@ -451,3 +451,83 @@ describe("session page: live updates", () => {
 		expect(document.getElementById("end-session")).toBeNull();
 	});
 });
+
+describe("session page: results drawn against the version the session showed", () => {
+	const RESULTS = `/api/sessions/${SESSION_ID}/questions/${q1.id}/results`;
+	const jupiter = { id: uuid(3001), text: "Jupiter", correct: true };
+	const mars = { id: uuid(3002), text: "Mars", correct: false };
+	const saturn = { id: uuid(3003), text: "Saturn", correct: false };
+	const head = { ...q1, prompt: "Which planet is largest of all?", content: { allowMultiple: false, options: [jupiter, saturn] } };
+	const shown = { ...q1, prompt: "Which planet is largest?", content: { allowMultiple: false, options: [jupiter, mars] } };
+
+	function resultsOf(version: number, counts: { optionId: string, count: number }[]) {
+		return {
+			sessionId: SESSION_ID,
+			questionId: q1.id,
+			type: "mcq" as const,
+			version,
+			responseCount: counts.reduce((sum, option) => sum + option.count, 0),
+			options: counts,
+		};
+	}
+
+	function serveResults(reply: () => Promise<unknown>) {
+		const others = mockedAxios.get.getMockImplementation() as (url: string, ...rest: unknown[]) => Promise<unknown>;
+		mockedAxios.get.mockImplementation(async (url: string, ...rest: unknown[]) => (url === RESULTS ? reply() : others(url, ...rest)));
+	}
+
+	test("an edited question's results show the prompt and options the session showed, with the removed option's count", async () => {
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id }) } });
+		questionsReply = async () => ({ status: 200, data: { questions: [head, q2] } });
+		serveResults(async () => ({ status: 200, data: { results: resultsOf(4, [{ optionId: jupiter.id, count: 0 }, { optionId: mars.id, count: 1 }]), question: shown } }));
+		await openPage();
+
+		const region = byId("question-results");
+		const shownText = region.textContent?.replace(/\s+/g, " ") ?? "";
+		expect(shownText).toContain("Which planet is largest?");
+		expect(shownText).not.toContain("largest of all");
+		expect(shownText).toContain("Mars");
+		expect(shownText).not.toContain("Saturn");
+		expect(byId("question-results-option-1").textContent).toContain("Mars");
+		expect(byId("question-results-option-1-count").textContent).toContain("1 (100%)");
+	});
+
+	test("a later push changes the counts and keeps the question the results reply came with", async () => {
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id }) } });
+		questionsReply = async () => ({ status: 200, data: { questions: [head, q2] } });
+		serveResults(async () => ({ status: 200, data: { results: resultsOf(4, [{ optionId: jupiter.id, count: 0 }, { optionId: mars.id, count: 1 }]), question: shown } }));
+		await openPage();
+
+		lastWatch().handlers.onResults!(resultsOf(5, [{ optionId: jupiter.id, count: 1 }, { optionId: mars.id, count: 1 }]));
+		await settle();
+
+		const shownText = byId("question-results").textContent?.replace(/\s+/g, " ") ?? "";
+		expect(shownText).toContain("Which planet is largest?");
+		expect(shownText).not.toContain("Saturn");
+		expect(byId("question-results-option-0-count").textContent).toContain("1 (50%)");
+		expect(byId("question-results-option-1-count").textContent).toContain("1 (50%)");
+	});
+});
+
+describe("session page: pins", () => {
+	const PINS = `/api/sessions/${SESSION_ID}/pins`;
+	const pinsRequests = () => mockedAxios.get.mock.calls.filter(([url]) => url === PINS).length;
+
+	test("are fetched again only when the open question changes, not on every newer state", async () => {
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id }) } });
+		await openPage();
+		const { handlers } = lastWatch();
+		const afterLoad = pinsRequests();
+		expect(afterLoad).toBe(1);
+
+		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:01:00.000Z" });
+		await settle();
+		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:02:00.000Z" });
+		await settle();
+		expect(pinsRequests()).toBe(afterLoad);
+
+		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q2.id, updatedAt: "2026-11-17T10:03:00.000Z" });
+		await settle();
+		expect(pinsRequests()).toBe(afterLoad + 1);
+	});
+});

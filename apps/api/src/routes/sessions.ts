@@ -5,6 +5,7 @@ import {
 	SESSION_SOCKET_ERRORS,
 	setCurrentQuestionRequestSchema,
 	startSessionRequestSchema,
+	type SessionPinsResponse,
 	type SessionResponse,
 	type SessionState,
 	summariseResponses,
@@ -110,8 +111,9 @@ export type SessionsRouterOptions = {
 
 /**
  * `/api/sessions`: read, open and close questions of, and end the signed-in
- * instructor's sessions, and read a question's results. After each change it
- * tells `events`, which tells everyone watching (from whichever replica).
+ * instructor's sessions, and read a question's results and the session's
+ * pins. After each change it tells `events`, which tells everyone watching
+ * (from whichever replica).
  */
 export function createSessionsRouter({ sessions, events, responses, resultsQueue }: SessionsRouterOptions): Router {
 	const router = Router();
@@ -144,7 +146,21 @@ export function createSessionsRouter({ sessions, events, responses, resultsQueue
 			const version = await resultsQueue.version(sessionId, questionId);
 			const answers = await responses.answers(req.instructor.id, sessionId, questionId);
 			const results = { sessionId, questionId, version, ...summariseResponses(question, answers) };
-			res.status(200).json({ results } satisfies QuestionResultsResponse);
+			res.status(200).json({ results, question } satisfies QuestionResultsResponse);
+		}),
+	);
+
+	router.get(
+		"/:sessionId/pins",
+		instructorHandler<SessionParams>(async (req, res) => {
+			const sessionId = sessionIdParam(req.params.sessionId);
+			let pins;
+			try {
+				pins = await sessions.pins(req.instructor.id, sessionId);
+			} catch (error) {
+				throw toSessionApiError(error);
+			}
+			res.status(200).json({ pins } satisfies SessionPinsResponse);
 		}),
 	);
 

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import type { Answer, Question, Session } from "@engageed/shared";
+import { type Answer, type Question, type Session, sessionPinsResponseSchema } from "@engageed/shared";
 import { createCollectionSessionsRouter, createSessionsRouter } from "../../../src/routes/sessions";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { SessionNotFoundError, type LiveSessionStore } from "../../../src/services/live-sessions";
@@ -34,6 +34,7 @@ const question: Question = {
 	type: "mcq",
 	content: { allowMultiple: true, options: [{ id: a, text: "A", correct: true }, { id: b, text: "B", correct: false }] },
 	hasResponses: true,
+	inUse: true,
 	createdAt: "2026-11-17T20:00:00.000Z",
 	updatedAt: "2026-11-17T20:00:00.000Z",
 };
@@ -90,6 +91,12 @@ const store: LiveSessionStore = {
 		return session;
 	},
 	state: async () => undefined,
+	pins: async (_ownerId, sessionId) => {
+		if (sessionId !== session.id) {
+			throw new SessionNotFoundError();
+		}
+		return [{ questionId: question.id, editedSincePinned: true, answeredInSession: false }];
+	},
 };
 
 describe("session routes", () => {
@@ -113,6 +120,8 @@ describe("session routes", () => {
 			["end missing", () => request(test.app).post(`/api/sessions/${missing}/end`).send({})],
 			["results", () => request(test.app).get(`/api/sessions/${session.id}/questions/${question.id}/results`)],
 			["results missing", () => request(test.app).get(`/api/sessions/${missing}/questions/${question.id}/results`)],
+			["pins", () => request(test.app).get(`/api/sessions/${session.id}/pins`)],
+			["pins missing", () => request(test.app).get(`/api/sessions/${missing}/pins`)],
 		] as const) {
 			const res = await send().set("Cookie", ada.cookie);
 			expect(res.status, label).toBeLessThan(500);
@@ -132,7 +141,7 @@ describe("GET /api/sessions/:sessionId/questions/:questionId/results", () => {
 		return { app: test.app, ada };
 	}
 
-	it("tallies the answers with the shared summariser, reading the version after finding the question and before the answers", async () => {
+	it("tallies the answers with the shared summariser and sends the question it tallied, reading the version after finding the question and before the answers", async () => {
 		const tracked = results();
 		const { app: test, ada } = await app(tracked);
 
@@ -148,6 +157,7 @@ describe("GET /api/sessions/:sessionId/questions/:questionId/results", () => {
 				responseCount: 2,
 				options: [{ optionId: a, count: 1 }, { optionId: b, count: 2 }],
 			},
+			question,
 		});
 		expect(tracked.reads).toEqual(["question", "version", "answers"]);
 	});
@@ -178,5 +188,39 @@ describe("GET /api/sessions/:sessionId/questions/:questionId/results", () => {
 		const res = await request(test).get(`/api/sessions/${session.id}/questions/${question.id}/results`).set("Cookie", ada.cookie);
 
 		expect(res.status).toBe(503);
+	});
+});
+
+describe("GET /api/sessions/:sessionId/pins", () => {
+	async function app() {
+		const test = createTestApp({
+			routers: [
+				{ path: "/api/sessions", router: createSessionsRouter({ sessions: store, events: { sessionChanged: () => undefined }, ...results().options }) },
+			],
+		});
+		const ada = await signIn(test.app, test.oidc, "Ada");
+		return { app: test.app, ada };
+	}
+
+	it("answers the store's pins in the shared shape", async () => {
+		const { app: test, ada } = await app();
+
+		const res = await request(test).get(`/api/sessions/${session.id}/pins`).set("Cookie", ada.cookie);
+
+		expect(res.status).toBe(200);
+		expect(sessionPinsResponseSchema.strict().parse(res.body)).toEqual({
+			pins: [{ questionId: question.id, editedSincePinned: true, answeredInSession: false }],
+		});
+	});
+
+	it("answers the same 404 for an unknown session as for an id that is not a UUID", async () => {
+		const { app: test, ada } = await app();
+
+		const unknown = await request(test).get(`/api/sessions/${randomUUID()}/pins`).set("Cookie", ada.cookie);
+		const malformed = await request(test).get("/api/sessions/abc/pins").set("Cookie", ada.cookie);
+
+		expect(unknown.status).toBe(404);
+		expect(malformed.status).toBe(404);
+		expect(malformed.body).toEqual(unknown.body);
 	});
 });

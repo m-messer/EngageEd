@@ -142,7 +142,9 @@ services:
     restart: unless-stopped
 
   # One-shot: applies the database migrations, then exits. The API waits for
-  # it, so replicas that start together never migrate at the same time.
+  # it, so replicas that start together never migrate at the same time. The
+  # migrations are @engageed/db's (packages/db/drizzle), which the api image
+  # ships beside that package's dist.
   migrate:
     # Built by the api service.
     image: engageed-api:${ENGAGEED_TAG:-dev}

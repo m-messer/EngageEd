@@ -206,8 +206,16 @@ describe("question list: states", () => {
 		expect(element?.textContent?.trim()).toBe(prompt);
 	});
 
-	test("an answered question's Edit and Delete are disabled and say why; it can still be moved", async () => {
-		const answered = mcqQuestion(2, { hasResponses: true });
+	test("the in-use note says ending the session unlocks it too", async () => {
+		const inUse = mcqQuestion(2, { inUse: true });
+		lists[week3.id] = [mcqQuestion(1), inUse];
+		await openPage();
+
+		expect(byId(`question-locked-${inUse.id}`).textContent).toMatch(/\bend (the|this) session\b/i);
+	});
+
+	test("a question in use in a live session has Edit and Delete disabled saying why; it can still be moved", async () => {
+		const answered = mcqQuestion(2, { inUse: true });
 		lists[week3.id] = [mcqQuestion(1), answered, mcqQuestion(3)];
 		await openPage();
 
@@ -216,9 +224,9 @@ describe("question list: states", () => {
 		for (const action of [edit, remove]) {
 			expect(action.tagName).toBe("BUTTON");
 			expect(action.disabled).toBe(true);
-			expect(description(action)).toMatch(/can no longer be edited or deleted/);
+			expect(description(action)).toMatch(/live session/);
 		}
-		expect(items()[1].textContent).toContain("can no longer be edited or deleted");
+		expect(items()[1].textContent).toContain("live session");
 		expect(button(`move-up-${answered.id}`).disabled).toBe(false);
 		expect(button(`move-down-${answered.id}`).disabled).toBe(false);
 
@@ -328,16 +336,16 @@ describe("question list: delete", () => {
 		expect(byId("questions-action-error").getAttribute("role")).toBe("alert");
 	});
 
-	test("409 because it was answered meanwhile reloads the list, which then shows it locked", async () => {
+	test("409 because it was opened in a session meanwhile reloads the list, which then shows it locked", async () => {
 		const [q1, q2] = threeQuestions();
 		lists[week3.id] = [q1, q2];
-		const message = "This question has responses and cannot be deleted.";
+		const message = "This question is open in a session and cannot be deleted.";
 		mockedAxios.delete.mockRejectedValueOnce(httpError(409, { error: message }, `${LIST_URL}/${q1.id}`));
 		await openPage();
 		expect(document.getElementById(`question-locked-${q1.id}`)).toBeNull();
 
-		// Meanwhile a student answered it.
-		lists[week3.id] = [{ ...q1, hasResponses: true }, q2];
+		// Meanwhile it was opened in a live session.
+		lists[week3.id] = [{ ...q1, inUse: true }, q2];
 		await openDelete(q1);
 		await click("delete-question-confirm");
 

@@ -52,10 +52,16 @@ export const questionBaseShape = {
 	position: z.number().int().min(0),
 	prompt: z.string(),
 	/**
-	 * True once any student has answered it in any session. An answered
-	 * question can still be reordered, but not edited or deleted.
+	 * True once any student has answered it in any session. Past sessions keep
+	 * the version their students answered (ADR-010), so deleting an answered
+	 * question hides it and keeps their results.
 	 */
 	hasResponses: z.boolean(),
+	/**
+	 * True while it is on students' screens in a live session. Only then can
+	 * it not be edited or deleted.
+	 */
+	inUse: z.boolean(),
 	createdAt: z.iso.datetime(),
 	updatedAt: z.iso.datetime(),
 } as const;

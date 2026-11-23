@@ -3,6 +3,7 @@ import {
 	createQuestionRequestSchema,
 	MAX_QUESTIONS_PER_COLLECTION,
 	QUESTION_TYPES,
+	questionSchema,
 	reorderQuestionsRequestSchema,
 } from "../../../src/questions/index.js";
 
@@ -95,5 +96,28 @@ describe("an option id", () => {
 			content: { options: [{ id: "nope", text: "A", correct: true }, { text: "B", correct: false }] },
 		});
 		expect(firstMessage(result)).toBe("Each id must be a valid UUID.");
+	});
+});
+
+describe("questionSchema", () => {
+	const stored = {
+		id: ID,
+		collectionId: OTHER,
+		position: 0,
+		prompt: "Q",
+		hasResponses: true,
+		createdAt: "2026-11-22T09:00:00.000Z",
+		updatedAt: "2026-11-22T09:00:00.000Z",
+		type: "mcq",
+		content: { allowMultiple: false, options: [{ id: ID, text: "A", correct: true }, { id: OTHER, text: "B", correct: false }] },
+	};
+
+	it("says whether the question is on screen in a live session", () => {
+		expect(questionSchema.parse({ ...stored, inUse: true }).inUse).toBe(true);
+		expect(questionSchema.parse({ ...stored, inUse: false }).inUse).toBe(false);
+	});
+
+	it("refuses a stored question that does not say whether it is in use", () => {
+		expect(questionSchema.safeParse(stored).success).toBe(false);
 	});
 });

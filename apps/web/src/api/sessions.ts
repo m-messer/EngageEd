@@ -8,7 +8,7 @@
  * Live updates come over Socket.IO instead: see `@/realtime/sessionSocket`.
  */
 
-import { type QuestionResults, questionResultsResponseSchema, type Session, sessionResponseSchema, type SetCurrentQuestionRequest } from "@engageed/shared";
+import { type QuestionResultsResponse, questionResultsResponseSchema, type Session, type SessionPin, sessionPinsResponseSchema, sessionResponseSchema, type SetCurrentQuestionRequest } from "@engageed/shared";
 import axios from "axios";
 import { JSON_READ, JSON_REQUEST } from "./client";
 import { collectionUrl } from "./collections";
@@ -51,12 +51,23 @@ export async function endSession(sessionId: string): Promise<Session> {
 
 /**
  * `GET …/questions/:questionId/results`: the instructor's tally of one
- * question in the session, open or closed. Keep whichever of these and the
- * `session:results` pushes has the highest `version`.
+ * question in the session, open or closed, with the question as that session
+ * showed it (ADR-010), which may differ from the question as it is now. Keep
+ * whichever of these tallies and the `session:results` pushes has the highest
+ * `version`; the pushes carry no question.
  */
-export async function getQuestionResults(sessionId: string, questionId: string): Promise<QuestionResults> {
+export async function getQuestionResults(sessionId: string, questionId: string): Promise<QuestionResultsResponse> {
 	const response = await axios.get(`${sessionUrl(sessionId)}/questions/${encodeURIComponent(questionId)}/results`, JSON_READ);
-	return questionResultsResponseSchema.parse(response.data).results;
+	return questionResultsResponseSchema.parse(response.data);
+}
+
+/**
+ * `GET …/pins`: each question the session has pinned a version of, with
+ * whether it has been edited since and whether anyone in the session answered it.
+ */
+export async function getSessionPins(sessionId: string): Promise<SessionPin[]> {
+	const response = await axios.get(`${sessionUrl(sessionId)}/pins`, JSON_READ);
+	return sessionPinsResponseSchema.parse(response.data).pins;
 }
 
 /**

@@ -12,7 +12,6 @@ import { ApiError } from "../middleware/errors";
 import { parseBody } from "../middleware/validation";
 import { QuestionContentError } from "../question-types";
 import {
-	QuestionHasResponsesError,
 	QuestionLimitError,
 	QuestionOpenInSessionError,
 	QuestionsChangedError,
@@ -24,9 +23,7 @@ import { collectionIdParam, toCollectionApiError } from "./collections";
 export const QUESTION_NOT_FOUND = "Question not found.";
 export const QUESTION_LIMIT_REACHED = `A collection can have at most ${MAX_QUESTIONS_PER_COLLECTION} questions.`;
 export const QUESTION_TYPE_CHANGED = "A question's type cannot be changed.";
-export const QUESTION_ANSWERED_NO_EDIT = "This question has responses and can no longer be changed.";
 export const QUESTION_OPEN_NO_EDIT = "This question is open in a session and can no longer be changed.";
-export const QUESTION_ANSWERED_NO_DELETE = "This question has responses and cannot be deleted.";
 export const QUESTION_OPEN_NO_DELETE = "This question is open in a session and cannot be deleted.";
 export const QUESTIONS_CHANGED = "The questions have changed. Reload and try again.";
 
@@ -60,9 +57,6 @@ function toQuestionApiError(error: unknown, operation: "create" | "update" | "de
 	}
 	if (error instanceof QuestionContentError) {
 		return new ApiError(400, error.message);
-	}
-	if (error instanceof QuestionHasResponsesError) {
-		return new ApiError(409, operation === "delete" ? QUESTION_ANSWERED_NO_DELETE : QUESTION_ANSWERED_NO_EDIT);
 	}
 	if (error instanceof QuestionOpenInSessionError) {
 		return new ApiError(409, operation === "delete" ? QUESTION_OPEN_NO_DELETE : QUESTION_OPEN_NO_EDIT);

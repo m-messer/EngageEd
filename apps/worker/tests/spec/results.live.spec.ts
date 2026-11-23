@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { Redis } from "ioredis";
 import { Queue } from "bullmq";
+import { eq } from "drizzle-orm";
 import {
 	collectionResponseSchema,
 	type McqQuestion,
@@ -18,6 +19,7 @@ import {
 	sessionSchema,
 	type Session,
 } from "@engageed/shared";
+import { collections, databaseNow, participants, questions, sessions, touchUpdatedAt, users } from "@engageed/db";
 // The API as two replicas run it, from the API's own sources and test support,
 // so the push is proven to reach a real instructor socket through the Redis
 // adapter, and a real student socket is proven never to get it.
@@ -58,6 +60,7 @@ import {
 	servicesRequired,
 } from "../../../api/tests/support/services";
 import { loadResultsSeams, resultsSeamProblems, type ResultsSeams, type StartedWorker } from "../support/results";
+import { insertPinnedResponse } from "../../../api/tests/support/pins";
 
 // Acceptance tests for F8 "responses", worker slice, criteria 8-10 end to
 // end (ADR-009): the real worker (startWorker with its BullMQ consumer, see
@@ -466,43 +469,52 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 	});
 
 	describe("the worker's Postgres reads", () => {
-		const query = async (sql: string, params: unknown[] = []) => (await postgres.db.$client.query(sql, params)).rows;
-
 		/** A collection with two questions, an ended and a live session of it, and answers in both. */
 		async function seeded() {
-			const [{ id: ownerId }] = await query(
-				"insert into users (oidc_issuer, oidc_subject, email, display_name) values ('https://idp.example.test', $1, $2, 'Ada') returning id",
-				[randomUUID(), `${randomUUID()}@example.org`],
-			);
-			const [{ id: collectionId }] = await query("insert into collections (owner_id, title) values ($1, 'Reads') returning id", [ownerId]);
+			const [{ id: ownerId }] = await postgres.db
+				.insert(users)
+				.values({
+					oidcIssuer: "https://idp.example.test",
+					oidcSubject: randomUUID(),
+					email: `${randomUUID()}@example.org`,
+					displayName: "Ada",
+				})
+				.returning({ id: users.id });
+			const [{ id: collectionId }] = await postgres.db
+				.insert(collections)
+				.values({ ownerId, title: "Reads" })
+				.returning({ id: collections.id });
 			const content = { allowMultiple: true, options: [0, 1].map((i) => ({ id: randomUUID(), text: `Option ${i}`, correct: i === 0 })) };
 			const questionIds: string[] = [];
 			for (const position of [0, 1]) {
-				const [{ id }] = await query(
-					"insert into questions (collection_id, type, position, prompt, content) values ($1, 'mcq', $2, 'Which?', $3) returning id",
-					[collectionId, position, JSON.stringify(content)],
-				);
+				const [{ id }] = await postgres.db
+					.insert(questions)
+					.values({ collectionId, type: "mcq", position, prompt: "Which?", content })
+					.returning({ id: questions.id });
 				questionIds.push(id);
 			}
 			const sessionIdsHere: string[] = [];
-			for (const status of ["ended", "live"]) {
-				const [{ id }] = await query(
-					`insert into sessions (owner_id, collection_id, join_code, status, started_at, ended_at)
-						values ($1, $2, $3, $4::session_status, now(), case when $4::text = 'ended' then now() end) returning id`,
-					[ownerId, collectionId, randomBytes(4).toString("hex").toUpperCase(), status],
-				);
+			for (const status of ["ended", "live"] as const) {
+				const [{ id }] = await postgres.db
+					.insert(sessions)
+					.values({
+						ownerId,
+						collectionId,
+						joinCode: randomBytes(4).toString("hex").toUpperCase(),
+						status,
+						startedAt: databaseNow(),
+						endedAt: status === "ended" ? databaseNow() : null,
+					})
+					.returning({ id: sessions.id });
 				sessionIdsHere.push(id);
 			}
 			const answerIn = async (sessionId: string, questionId: string, optionIndex: number) => {
-				const [{ id: participantId }] = await query(
-					"insert into participants (session_id, display_name) values ($1, 'Sam') returning id",
-					[sessionId],
-				);
+				const [{ id: participantId }] = await postgres.db
+					.insert(participants)
+					.values({ sessionId, displayName: "Sam" })
+					.returning({ id: participants.id });
 				const answer = { type: "mcq", optionIds: [content.options[optionIndex].id] };
-				await query(
-					"insert into responses (session_id, collection_id, participant_id, question_id, answer) values ($1, $2, $3, $4, $5)",
-					[sessionId, collectionId, participantId, questionId, JSON.stringify(answer)],
-				);
+				await insertPinnedResponse(postgres.db, { sessionId, collectionId, participantId, questionId, answer });
 				return answer;
 			};
 			const [ended, live] = sessionIdsHere;
@@ -544,6 +556,55 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 			} finally {
 				await down.end().catch(() => undefined);
 			}
+		});
+	});
+
+	// F10 "question versions", db-pinning slice, criterion 2 (ADR-010): the
+	// tally reads the version the session pins, not the question's head. An
+	// open question cannot be edited through the API, so these tests change
+	// the questions row directly, standing in for a head that has moved on
+	// since the session pinned its version.
+	describe("F10 criterion 2: the tally reads the version the session pins", () => {
+		/** Rewrites the head: a new prompt, the third option replaced by a new one, updated_at moved as touchUpdatedAt does. */
+		async function moveHead(question: McqQuestion) {
+			const [first, second] = question.content.options;
+			const content = {
+				allowMultiple: question.content.allowMultiple,
+				options: [first, { ...second, text: `${second.text} (edited)` }, { id: randomUUID(), text: "A new option", correct: false }],
+			};
+			await postgres.db
+				.update(questions)
+				.set({ prompt: `${question.prompt} (edited)`, content, updatedAt: touchUpdatedAt(questions) })
+				.where(eq(questions.id, question.id));
+		}
+
+		it("pushes the pinned version's options when the question's row has changed since the session opened it", async () => {
+			const ada = await instructor("Ada");
+			const { session, questions: [question] } = await started(ada);
+			const sam = await joined(session, "Sam");
+			const onLeft = await instructorWatching(left, ada, session.id);
+			await moveHead(question);
+
+			await answer(right, sam, question, 0);
+
+			const pushed = await pushMatching(onLeft.pushes, (results) => results.version >= 1, PUSH_WITHIN_MS + 2000, "for the answer");
+			expect(pushed.results).toEqual({
+				sessionId: session.id,
+				questionId: question.id,
+				version: 1,
+				type: "mcq",
+				options: question.content.options.map((option, index) => ({ optionId: option.id, count: index === 0 ? 1 : 0 })),
+				responseCount: 1,
+			});
+		}, LIVE_TEST_MS);
+
+		it("reads the pinned version's type and content for the session's question, not the head's", async () => {
+			const resultsDatabase = seams.createResultsDatabase(pool);
+			const ada = await instructor("Ada");
+			const { session, questions: [question] } = await started(ada);
+			await moveHead(question);
+
+			expect(await resultsDatabase.question(session.id, question.id)).toEqual({ type: "mcq", content: question.content });
 		});
 	});
 

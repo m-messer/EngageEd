@@ -3,7 +3,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Response } from "supertest";
 import type { Redis } from "ioredis";
 import { Client } from "pg";
+import { asc, count, eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { z } from "zod";
+import { databaseNow, participants, schema, sessions } from "@engageed/db";
 import {
 	collectionResponseSchema,
 	DISPLAY_NAME_MAX_LENGTH,
@@ -176,10 +179,16 @@ describe.skipIf(!reachable)("student join acceptance against live Postgres and V
 		await database?.drop();
 	});
 
-	const query = async (sql: string, params: unknown[] = []) => (await postgres.db.$client.query(sql, params)).rows;
 	const participantsOf = async (sessionId: string) =>
-		query("select id, display_name from participants where session_id = $1 order by joined_at, id", [sessionId]);
-	const sessionRow = async (id: string) => (await query("select s::text as row from sessions s where id = $1", [id]))[0]?.row;
+		postgres.db
+			.select({ id: participants.id, display_name: participants.displayName })
+			.from(participants)
+			.where(eq(participants.sessionId, sessionId))
+			.orderBy(asc(participants.joinedAt), asc(participants.id));
+	/** Every column of a session row as Postgres's whole-row text, which has no builder and keeps microseconds. */
+	const sessionRow = async (id: string) =>
+		(await postgres.db.select({ row: sql<string>`${sessions}::text` }).from(sessions).where(eq(sessions.id, id)))[0]?.row;
+	const participantCount = async () => postgres.db.select({ n: count() }).from(participants);
 
 	// REST calls, each through whichever replica is given.
 	const join = (r: Replica, body: unknown, cookie?: string) => {
@@ -224,7 +233,7 @@ describe.skipIf(!reachable)("student join acceptance against live Postgres and V
 	async function unusedCode(): Promise<string> {
 		for (;;) {
 			const code = randomJoinCode();
-			if ((await query("select 1 from sessions where join_code = $1", [code])).length === 0) {
+			if ((await postgres.db.select({ id: sessions.id }).from(sessions).where(eq(sessions.joinCode, code))).length === 0) {
 				return code;
 			}
 		}
@@ -363,13 +372,13 @@ describe.skipIf(!reachable)("student join acceptance against live Postgres and V
 
 	describe("rule 2: a code with no live session", () => {
 		it("answers 404 with the contract's message for an unknown code, sets no cookie and stores nothing", async () => {
-			const before = await query("select count(*)::int as n from participants");
+			const before = await participantCount();
 
 			const res = await join(one, { joinCode: await unusedCode(), displayName: "Sam" });
 
 			expectJsonError(res, 404, NO_LIVE_SESSION);
 			expect(setCookies(res).filter((line) => line.includes("participant"))).toEqual([]);
-			expect(await query("select count(*)::int as n from participants")).toEqual(before);
+			expect(await participantCount()).toEqual(before);
 		});
 
 		it("answers the same 404 for an ended session's code, in any case, and adds no participant to it", async () => {
@@ -487,7 +496,7 @@ describe.skipIf(!reachable)("student join acceptance against live Postgres and V
 			const { session } = await started(ada);
 			const victim = await joined(session, "Victim");
 			const deleted = await joined(session, "Deleted");
-			await query("delete from participants where id = $1", [deleted.participant.id]);
+			await postgres.db.delete(participants).where(eq(participants.id, deleted.participant.id));
 			const valid = { p: victim.participant.id, s: session.id, e: nowSeconds() + 3600 };
 			const tampered = (() => {
 				const [, , signature] = (victim.cookie.split("=")[1] ?? "").split(".");
@@ -551,14 +560,16 @@ describe.skipIf(!reachable)("student join acceptance against live Postgres and V
 		async function endingTransaction(sessionId: string) {
 			const client = new Client({ connectionString: database.url });
 			await client.connect();
-			await client.query("begin");
-			await client.query(
-				"update sessions set status = 'ended', ended_at = now(), current_question_id = null, updated_at = now() where id = $1",
-				[sessionId],
-			);
+			const db = drizzle(client, { schema });
+			// Held open across the join below, so it cannot be a db.transaction callback.
+			await db.execute(sql`begin`);
+			await db
+				.update(sessions)
+				.set({ status: "ended", endedAt: databaseNow(), currentQuestionId: null, updatedAt: databaseNow() })
+				.where(eq(sessions.id, sessionId));
 			return {
 				async finish(how: "commit" | "rollback") {
-					await client.query(how);
+					await db.execute(how === "commit" ? sql`commit` : sql`rollback`);
 					await client.end();
 				},
 			};
@@ -675,7 +686,7 @@ describe.skipIf(!reachable)("student join acceptance against live Postgres and V
 			const ada = await instructor("Ada");
 			const { session } = await started(ada);
 			const { cookie, participant } = await joined(session);
-			await query("delete from participants where id = $1", [participant.id]);
+			await postgres.db.delete(participants).where(eq(participants.id, participant.id));
 
 			const res = await me(one, cookie);
 

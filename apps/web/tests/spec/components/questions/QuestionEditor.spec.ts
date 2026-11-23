@@ -366,12 +366,19 @@ describe("question editor: editing", () => {
 		expect(sent.content.options.map((o) => o.id)).toEqual([q2.content.options[1].id, mcqQuestion(7).content.options[0].id]);
 	});
 
-	test("a question with responses cannot be edited and says why", async () => {
-		stored = [{ ...q2, hasResponses: true }];
+	test("a question in use in a live session cannot be edited and says why", async () => {
+		stored = [{ ...q2, inUse: true }];
 		await openEditor(editPage);
 
 		expect(document.getElementById("question-editor-form")).toBeNull();
-		expect(byId("question-editor-locked").textContent).toMatch(/can no longer be changed/);
+		expect(byId("question-editor-locked").textContent).toMatch(/live session/);
+	});
+
+	test("the in-use note says ending the session unlocks it too", async () => {
+		stored = [{ ...q2, inUse: true }];
+		await openEditor(editPage);
+
+		expect(byId("question-editor-locked").textContent).toMatch(/\bend (the|this) session\b/i);
 	});
 
 	test("a question that does not exist shows the server's message with a way back", async () => {
@@ -404,16 +411,16 @@ describe("question editor: server errors keep the draft", () => {
 		expect(correctBoxes()[0].checked).toBe(true);
 	});
 
-	test("409 on edit (it has responses now) is shown and the edits stay", async () => {
+	test("409 on edit (it was opened in a session meanwhile) is shown and the edits stay", async () => {
 		const q1 = mcqQuestion(1);
 		stored = [q1];
-		mockedAxios.put.mockRejectedValueOnce(httpError(409, { error: "This question has responses and can no longer be changed." }, `${LIST_URL}/${q1.id}`));
+		mockedAxios.put.mockRejectedValueOnce(httpError(409, { error: "This question is open in a session and can no longer be changed." }, `${LIST_URL}/${q1.id}`));
 		await openEditor(`${COLLECTION_PAGE}/questions/${q1.id}`);
 
 		await type(promptField(), "Edited");
 		await save();
 
-		expect(byId("question-server-error").textContent).toContain("This question has responses and can no longer be changed.");
+		expect(byId("question-server-error").textContent).toContain("This question is open in a session and can no longer be changed.");
 		expect(promptField().value).toBe("Edited");
 	});
 

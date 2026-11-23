@@ -4,6 +4,8 @@ import request, { type Response } from "supertest";
 import type { Express } from "express";
 import type { Redis } from "ioredis";
 import { z } from "zod";
+import { count, eq, or } from "drizzle-orm";
+import { collections, questions, sessions } from "@engageed/db";
 import { collectionSchema, errorResponseSchema } from "@engageed/shared";
 import { createApp } from "../../../src/app";
 import { createCollectionsRouter } from "../../../src/routes/collections";
@@ -98,29 +100,31 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 		});
 	}
 
-	const query = async (sql: string, params: unknown[] = []) => (await postgres.db.$client.query(sql, params)).rows;
 	const row = async (id: string) =>
-		(await query("select id, owner_id, title, created_at, updated_at from collections where id = $1", [id]))[0] as
-			| { id: string; owner_id: string; title: string; created_at: Date; updated_at: Date }
-			| undefined;
+		(
+			await postgres.db
+				.select({
+					id: collections.id,
+					owner_id: collections.ownerId,
+					title: collections.title,
+					created_at: collections.createdAt,
+					updated_at: collections.updatedAt,
+				})
+				.from(collections)
+				.where(eq(collections.id, id))
+		)[0];
 	const questionCount = async (collectionId: string) =>
-		Number((await query("select count(*)::int as n from questions where collection_id = $1", [collectionId]))[0].n);
+		Number((await postgres.db.select({ n: count() }).from(questions).where(eq(questions.collectionId, collectionId)))[0].n);
 	const addQuestions = async (collectionId: string, n: number) => {
 		for (let i = 0; i < n; i++) {
-			await query(
-				"insert into questions (collection_id, type, position, prompt, content) values ($1, 'mcq', $2, $3, $4)",
-				[collectionId, i, `Question ${i}`, JSON.stringify({ options: [] })],
-			);
+			await postgres.db
+				.insert(questions)
+				.values({ collectionId, type: "mcq", position: i, prompt: `Question ${i}`, content: { options: [] } });
 		}
 	};
-	const addSession = async (ownerId: string, collectionId: string, status = "ended") => {
+	const addSession = async (ownerId: string, collectionId: string, status: "draft" | "live" | "ended" = "ended") => {
 		const code = randomBytes(4).toString("hex").toUpperCase();
-		await query("insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, $3, $4)", [
-			ownerId,
-			collectionId,
-			code,
-			status,
-		]);
+		await postgres.db.insert(sessions).values({ ownerId, collectionId, joinCode: code, status });
 	};
 
 	let one: Express;
@@ -241,7 +245,7 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 			expectJsonError(res, 401);
 		}
 		expect(await row(mine.id)).toEqual(before);
-		expect(await query("select 1 from collections where title = 'After logout'")).toEqual([]);
+		expect(await postgres.db.select({ id: collections.id }).from(collections).where(eq(collections.title, "After logout"))).toEqual([]);
 	});
 
 	it("AC5: the 200/201 boundary and control characters hold against the database", async () => {
@@ -268,7 +272,10 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 		);
 		expect([201, 400]).toContain(res.status);
 		expect(await row(chosenId)).toBeUndefined();
-		const owned = await query("select owner_id, created_at from collections where owner_id = $1 or owner_id = $2", [ada.id, bob.id]);
+		const owned = await postgres.db
+			.select({ owner_id: collections.ownerId, created_at: collections.createdAt })
+			.from(collections)
+			.where(or(eq(collections.ownerId, ada.id), eq(collections.ownerId, bob.id)));
 		expect(owned.every((r) => r.owner_id === ada.id)).toBe(true);
 		expect(owned.every((r) => new Date(r.created_at).getFullYear() > 2000)).toBe(true);
 
@@ -309,7 +316,7 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 			expectJsonError(res, res.status);
 		}
 		expect(await row(mine.id)).toEqual(before);
-		expect(await query("select 1 from collections where title = 'Smuggled'")).toEqual([]);
+		expect(await postgres.db.select({ id: collections.id }).from(collections).where(eq(collections.title, "Smuggled"))).toEqual([]);
 	});
 
 	// F6 rule 14 replaced "a collection with any session cannot be deleted":
@@ -330,9 +337,9 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 		await remove(two, ended.id, ada.cookie).expect(204);
 		expect(await row(ended.id)).toBeUndefined();
 		expect(await questionCount(ended.id)).toBe(0);
-		expect(await query("select 1 from sessions where collection_id = $1", [ended.id])).toEqual([]);
+		expect(await postgres.db.select({ id: sessions.id }).from(sessions).where(eq(sessions.collectionId, ended.id))).toEqual([]);
 
-		for (const status of ["draft", "live"]) {
+		for (const status of ["draft", "live"] as const) {
 			const used = strictCollectionResponse.parse((await create(one, { title: `Used ${status}` }, ada.cookie).expect(201)).body).collection;
 			await addQuestions(used.id, 2);
 			await addSession(ada.id, used.id, status);

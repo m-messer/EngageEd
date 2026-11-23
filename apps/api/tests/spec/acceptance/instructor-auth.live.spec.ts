@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
 import type { Redis } from "ioredis";
+import { and, eq, ilike } from "drizzle-orm";
+import { users } from "@engageed/db";
 import { createApp } from "../../../src/app";
 import { createAuthService } from "../../../src/services/auth";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
@@ -20,6 +22,7 @@ import {
 	TEST_COOKIE,
 	type FakeIdentity,
 } from "../../support/auth";
+import { catalogColumns } from "../../support/catalog";
 import {
 	createMigratedTestDatabase,
 	postgresAnswers,
@@ -77,12 +80,16 @@ describe.skipIf(!reachable)("instructor auth acceptance against live Postgres an
 
 	const me = (app: Express, cookie: string) => request(app).get("/api/auth/me").set("Cookie", cookie);
 	const rowsFor = async (subject: string) =>
-		(
-			await postgres.db.$client.query(
-				"select id, oidc_issuer, oidc_subject, email, display_name from users where oidc_subject = $1",
-				[subject],
-			)
-		).rows;
+		postgres.db
+			.select({
+				id: users.id,
+				oidc_issuer: users.oidcIssuer,
+				oidc_subject: users.oidcSubject,
+				email: users.email,
+				display_name: users.displayName,
+			})
+			.from(users)
+			.where(eq(users.oidcSubject, subject));
 
 	beforeAll(async () => {
 		database = await createMigratedTestDatabase(resolved.url ?? "");
@@ -162,9 +169,10 @@ describe.skipIf(!reachable)("instructor auth acceptance: the migrated schema", (
 	});
 
 	it("AC6: users has no password column, and identifies an instructor by issuer and subject", async () => {
-		const { rows } = await postgres.db.$client.query<{ column_name: string; is_nullable: string }>(
-			"select column_name, is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'users'",
-		);
+		const rows = await postgres.db
+			.select({ column_name: catalogColumns.columnName, is_nullable: catalogColumns.isNullable })
+			.from(catalogColumns)
+			.where(and(eq(catalogColumns.tableSchema, "public"), eq(catalogColumns.tableName, "users")));
 		const columns = rows.map((row) => row.column_name);
 
 		expect(columns.filter((name) => /pass|hash|secret|salt/i.test(name))).toEqual([]);
@@ -177,9 +185,11 @@ describe.skipIf(!reachable)("instructor auth acceptance: the migrated schema", (
 	});
 
 	it("AC6: no table anywhere in the schema keeps a password", async () => {
-		const { rows } = await postgres.db.$client.query<{ table_name: string; column_name: string }>(
-			"select table_name, column_name from information_schema.columns where table_schema = 'public' and column_name ~* 'pass'",
-		);
+		// Any column whose name contains "pass" in any case.
+		const rows = await postgres.db
+			.select({ table_name: catalogColumns.tableName, column_name: catalogColumns.columnName })
+			.from(catalogColumns)
+			.where(and(eq(catalogColumns.tableSchema, "public"), ilike(catalogColumns.columnName, "%pass%")));
 
 		expect(rows).toEqual([]);
 	});

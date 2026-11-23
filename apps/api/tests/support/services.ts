@@ -48,6 +48,7 @@ export async function postgresAnswers(url: string): Promise<boolean> {
 	client.on("error", () => undefined);
 	try {
 		await client.connect();
+		// A bare round trip to the server, before any database of ours exists to query through Drizzle.
 		await client.query("select 1");
 		return true;
 	} catch {
@@ -125,6 +126,8 @@ export async function silentServer(): Promise<{ port: number; close: () => Promi
 export async function createMigratedTestDatabase(
 	serverUrl: string,
 ): Promise<{ url: string; drop: () => Promise<void> }> {
+	// Creating and dropping a database has no Drizzle builder, and runs on the
+	// server rather than in a database of ours, so these two stay statements.
 	const onServer = async (sql: string) => {
 		const client = new Client({ connectionString: serverUrl });
 		await client.connect();

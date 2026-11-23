@@ -2,6 +2,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Response } from "supertest";
 import type { Redis } from "ioredis";
+import { asc, eq } from "drizzle-orm";
+import { participants, responses as responsesTable } from "@engageed/db";
 import {
 	collectionResponseSchema,
 	errorResponseSchema,
@@ -180,14 +182,20 @@ describe.skipIf(!reachable)("responses acceptance against live Postgres and Valk
 		await database?.drop();
 	});
 
-	const query = async (sql: string, params: unknown[] = []) => (await postgres.db.$client.query(sql, params)).rows;
 	/** Every stored response of a session, as plain values. */
 	const responsesOf = async (sessionId: string) =>
-		query(
-			`select participant_id, question_id, collection_id, answer, created_at, updated_at
-				from responses where session_id = $1 order by participant_id, question_id`,
-			[sessionId],
-		);
+		postgres.db
+			.select({
+				participant_id: responsesTable.participantId,
+				question_id: responsesTable.questionId,
+				collection_id: responsesTable.collectionId,
+				answer: responsesTable.answer,
+				created_at: responsesTable.createdAt,
+				updated_at: responsesTable.updatedAt,
+			})
+			.from(responsesTable)
+			.where(eq(responsesTable.sessionId, sessionId))
+			.orderBy(asc(responsesTable.participantId), asc(responsesTable.questionId));
 	const jobsFor = (sessionId: string, questionId: string) =>
 		jobs.jobs.filter((job) => job.data.sessionId === sessionId && job.data.questionId === questionId);
 
@@ -340,7 +348,7 @@ describe.skipIf(!reachable)("responses acceptance against live Postgres and Valk
 			const sam = await joined(session, "Sam");
 			const kim = await joined(session, "Kim");
 			const crossed = mintToken({ p: kim.participant.id, s: other.id, e: nowSeconds() + 3600 }, TEST_PARTICIPANT_TOKEN.secret);
-			await query("delete from participants where id = $1", [sam.participant.id]);
+			await postgres.db.delete(participants).where(eq(participants.id, sam.participant.id));
 
 			for (const cookie of [sam.cookie, `${PARTICIPANT_COOKIE_NAME}=${crossed}`]) {
 				for (const res of [await currentQuestion(one, cookie), await respond(one, cookie, answer(questions[0], 0))]) {
@@ -677,7 +685,11 @@ describe.skipIf(!reachable)("responses acceptance against live Postgres and Valk
 							{ optionId: q.content.options[2].id, count: 1 },
 						],
 					},
+					// The question as this session showed it (ADR-010); answered, and open now.
+					// Its updatedAt is when the session's version was made, no earlier than the question's.
+					question: { ...q, hasResponses: true, inUse: true, updatedAt: res.body.question.updatedAt },
 				});
+				expect(Date.parse(res.body.question.updatedAt)).toBeGreaterThanOrEqual(Date.parse(q.updatedAt));
 			}
 		});
 
@@ -696,7 +708,9 @@ describe.skipIf(!reachable)("responses acceptance against live Postgres and Valk
 
 			for (const res of [closed, ended]) {
 				expect(res.status, res.text).toBe(200);
-				expect(res.body).toEqual(open.body);
+				expect(res.body.results).toEqual(open.body.results);
+				// The same question, no longer on screen.
+				expect(res.body.question).toEqual({ ...open.body.question, inUse: false });
 			}
 			expect(open.body.results).toMatchObject({ responseCount: 1, version: 1 });
 		});
@@ -717,6 +731,7 @@ describe.skipIf(!reachable)("responses acceptance against live Postgres and Valk
 					responseCount: 0,
 					options: questions[1].content.options.map((option) => ({ optionId: option.id, count: 0 })),
 				},
+				question: questions[1],
 			});
 		});
 
