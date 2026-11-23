@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { Redis } from "ioredis";
 import { Queue } from "bullmq";
+import { eq } from "drizzle-orm";
 import {
 	collectionResponseSchema,
 	type McqQuestion,
@@ -18,6 +19,7 @@ import {
 	sessionSchema,
 	type Session,
 } from "@engageed/shared";
+import { questions, touchUpdatedAt } from "@engageed/db";
 // The API as two replicas run it, from the API's own sources and test support,
 // so the push is proven to reach a real instructor socket through the Redis
 // adapter, and a real student socket is proven never to get it.
@@ -58,7 +60,7 @@ import {
 	servicesRequired,
 } from "../../../api/tests/support/services";
 import { loadResultsSeams, resultsSeamProblems, type ResultsSeams, type StartedWorker } from "../support/results";
-import { INSERT_PINNED_RESPONSE } from "../../../api/tests/support/pins";
+import { insertPinnedResponse } from "../../../api/tests/support/pins";
 
 // Acceptance tests for F8 "responses", worker slice, criteria 8-10 end to
 // end (ADR-009): the real worker (startWorker with its BullMQ consumer, see
@@ -500,10 +502,7 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 					[sessionId],
 				);
 				const answer = { type: "mcq", optionIds: [content.options[optionIndex].id] };
-				await query(
-					INSERT_PINNED_RESPONSE,
-					[sessionId, collectionId, participantId, questionId, JSON.stringify(answer)],
-				);
+				await insertPinnedResponse(postgres.db, { sessionId, collectionId, participantId, questionId, answer });
 				return answer;
 			};
 			const [ended, live] = sessionIdsHere;
@@ -554,8 +553,6 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 	// the questions row directly, standing in for a head that has moved on
 	// since the session pinned its version.
 	describe("F10 criterion 2: the tally reads the version the session pins", () => {
-		const query = async (sql: string, params: unknown[] = []) => (await postgres.db.$client.query(sql, params)).rows;
-
 		/** Rewrites the head: a new prompt, the third option replaced by a new one, updated_at moved as touchUpdatedAt does. */
 		async function moveHead(question: McqQuestion) {
 			const [first, second] = question.content.options;
@@ -563,10 +560,10 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 				allowMultiple: question.content.allowMultiple,
 				options: [first, { ...second, text: `${second.text} (edited)` }, { id: randomUUID(), text: "A new option", correct: false }],
 			};
-			await query(
-				"update questions set prompt = $2, content = $3, updated_at = greatest(now(), updated_at + interval '1 millisecond') where id = $1",
-				[question.id, `${question.prompt} (edited)`, JSON.stringify(content)],
-			);
+			await postgres.db
+				.update(questions)
+				.set({ prompt: `${question.prompt} (edited)`, content, updatedAt: touchUpdatedAt(questions) })
+				.where(eq(questions.id, question.id));
 		}
 
 		it("pushes the pinned version's options when the question's row has changed since the session opened it", async () => {

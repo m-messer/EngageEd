@@ -7,7 +7,7 @@ import type { ParticipantClaims } from "../../../src/services/participant-tokens
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
 import { loadResponseSeams, responseSeamProblems, type ResponseSeams, type ResponseStore } from "../../support/responses";
 import { createMigratedTestDatabase, postgresAnswers, resolveTestDatabaseUrl, servicesRequired } from "../../support/services";
-import { PIN_HEAD } from "../../support/pins";
+import { pinHead } from "../../support/pins";
 
 // Criterion 3 of F8 "responses", the race (ADR-009): an answer racing the
 // close of its question, or the end of its session, is either stored before
@@ -51,7 +51,7 @@ describe.skipIf(!reachable && !servicesRequired)("the response store racing a cl
 			[ownerId, collectionId, randomUUID().replace(/[^A-Z0-9]/gi, "").slice(0, 8).toUpperCase(), questionId],
 		);
 		// Opened as the live-session store opens it, with the question's version pinned (F10).
-		await query(PIN_HEAD, [sessionId, questionId]);
+		await pinHead(postgres.db, sessionId, questionId);
 		const claims: ParticipantClaims[] = [];
 		for (let i = 0; i < participantCount; i++) {
 			const [{ id }] = await query("insert into participants (session_id, display_name) values ($1, $2) returning id", [

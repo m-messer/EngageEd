@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
+import { eq, isNotNull } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import {
 	collectionResponseSchema,
 	MAX_QUESTIONS_PER_COLLECTION,
@@ -9,6 +11,7 @@ import {
 	questionResponseSchema,
 	type Question,
 } from "@engageed/shared";
+import { databaseNow, questions, schema, sessions } from "@engageed/db";
 import { COLLECTION_NOT_FOUND } from "../../../src/routes/collections";
 import {
 	QUESTION_LIMIT_REACHED,
@@ -30,7 +33,7 @@ import {
 	resolveTestDatabaseUrl,
 	servicesRequired,
 } from "../../support/services";
-import { INSERT_PINNED_RESPONSE } from "../../support/pins";
+import { insertPinnedResponse } from "../../support/pins";
 
 // Integration test: the question routes over the real user, collection and
 // question stores in a throwaway Postgres database. Sessions stay in memory.
@@ -367,10 +370,13 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			const a = await createQuestion(app, ada, collection.id);
 			const b = await createQuestion(app, ada, collection.id);
 			const { sessionId, participantId } = await sessionFor(ada, collection.id);
-			await query(
-				INSERT_PINNED_RESPONSE,
-				[sessionId, collection.id, participantId, a.id, "{}"],
-			);
+			await insertPinnedResponse(postgres.db, {
+				sessionId,
+				collectionId: collection.id,
+				participantId,
+				questionId: a.id,
+				answer: {},
+			});
 			const res = await request(app)
 				.put(`/api/collections/${collection.id}/questions/order`)
 				.set("Cookie", ada.cookie)
@@ -424,14 +430,16 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 	it("does not count hidden questions toward the cap, and positions a new question after the visible ones", async () => {
 		const collection = await newCollection(ada);
 		const visible = await createQuestion(app, ada, collection.id);
-		await query(
-			`insert into questions (collection_id, type, position, prompt, content, deleted_at)
-			 select $1, 'mcq', n, 'Hidden', $2::jsonb, now() from generate_series(1, $3::int) as n`,
-			[
-				collection.id,
-				JSON.stringify({ options: [{ id: randomUUID(), text: "A", correct: true }, { id: randomUUID(), text: "B", correct: false }] }),
-				MAX_QUESTIONS_PER_COLLECTION,
-			],
+		const content = { options: [{ id: randomUUID(), text: "A", correct: true }, { id: randomUUID(), text: "B", correct: false }] };
+		await postgres.db.insert(questions).values(
+			Array.from({ length: MAX_QUESTIONS_PER_COLLECTION }, (_, index) => ({
+				collectionId: collection.id,
+				type: "mcq",
+				position: index + 1,
+				prompt: "Hidden",
+				content,
+				deletedAt: databaseNow(),
+			})),
 		);
 
 		const added = await createQuestion(app, ada, collection.id, mcqInput("Fits"));
@@ -446,10 +454,13 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			const collection = await newCollection(ada);
 			const question = await createQuestion(app, ada, collection.id);
 			const { sessionId, participantId } = await sessionFor(ada, collection.id);
-			await query(
-				INSERT_PINNED_RESPONSE,
-				[sessionId, collection.id, participantId, question.id, "{}"],
-			);
+			await insertPinnedResponse(postgres.db, {
+				sessionId,
+				collectionId: collection.id,
+				participantId,
+				questionId: question.id,
+				answer: {},
+			});
 			const path = `/api/collections/${collection.id}/questions/${question.id}`;
 			const got = await request(app).get(path).set("Cookie", ada.cookie).expect(200);
 			expect(got.body.question.hasResponses).toBe(true);
@@ -458,8 +469,11 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			expect(questionResponseSchema.parse(edit.body).question).toMatchObject({ prompt: "Changed", hasResponses: true });
 			await request(app).delete(path).set("Cookie", ada.cookie).set(json).expect(204);
 			expect(await list(ada, collection.id)).toEqual([]);
-			const stored = await query("select prompt, deleted_at from questions where id = $1", [question.id]);
-			expect(stored.rows).toEqual([{ prompt: "Changed", deleted_at: expect.any(Date) }]);
+			const stored = await postgres.db
+				.select({ prompt: questions.prompt, deleted_at: questions.deletedAt })
+				.from(questions)
+				.where(eq(questions.id, question.id));
+			expect(stored).toEqual([{ prompt: "Changed", deleted_at: expect.any(Date) }]);
 		});
 
 		it.each(["PUT", "DELETE"])("makes a %s wait for a response being inserted concurrently, then takes it", async (method) => {
@@ -471,10 +485,13 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			const client = await postgres.db.$client.connect();
 			try {
 				await client.query("begin");
-				await client.query(
-					INSERT_PINNED_RESPONSE,
-					[sessionId, collection.id, participantId, question.id, "{}"],
-				);
+				await insertPinnedResponse(drizzle(client, { schema }), {
+					sessionId,
+					collectionId: collection.id,
+					participantId,
+					questionId: question.id,
+					answer: {},
+				});
 				let settled = false;
 				const pending = (
 					method === "PUT"
@@ -497,8 +514,11 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 				client.release();
 			}
 			// The response went in first, so the delete hides the question rather than removing it.
-			const stored = await query("select prompt, deleted_at is not null as hidden from questions where id = $1", [question.id]);
-			expect(stored.rows).toEqual([method === "PUT" ? { prompt: "Raced", hidden: false } : { prompt: question.prompt, hidden: true }]);
+			const stored = await postgres.db
+				.select({ prompt: questions.prompt, hidden: isNotNull(questions.deletedAt) })
+				.from(questions)
+				.where(eq(questions.id, question.id));
+			expect(stored).toEqual([method === "PUT" ? { prompt: "Raced", hidden: false } : { prompt: question.prompt, hidden: true }]);
 		});
 
 		it("reports inUse only while the question is on screen in a live session", async () => {
@@ -507,7 +527,7 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			const other = await createQuestion(app, ada, collection.id, mcqInput("Other?"));
 			expect(question.inUse).toBe(false);
 			const { sessionId } = await sessionFor(ada, collection.id);
-			await query("update sessions set current_question_id = $1 where id = $2", [question.id, sessionId]);
+			await postgres.db.update(sessions).set({ currentQuestionId: question.id }).where(eq(sessions.id, sessionId));
 			const path = `/api/collections/${collection.id}/questions/${question.id}`;
 
 			const got = await request(app).get(path).set("Cookie", ada.cookie).expect(200);
@@ -517,7 +537,10 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 				[other.id, false],
 			]);
 
-			await query("update sessions set status = 'ended', ended_at = now(), current_question_id = null where id = $1", [sessionId]);
+			await postgres.db
+				.update(sessions)
+				.set({ status: "ended", endedAt: databaseNow(), currentQuestionId: null })
+				.where(eq(sessions.id, sessionId));
 			const after = await request(app).get(path).set("Cookie", ada.cookie).expect(200);
 			expect(questionResponseSchema.parse(after.body).question.inUse).toBe(false);
 		});

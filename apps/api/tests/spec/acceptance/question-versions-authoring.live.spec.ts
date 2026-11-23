@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Response } from "supertest";
 import type { Redis } from "ioredis";
 import { z } from "zod";
+import { asc, eq } from "drizzle-orm";
 import {
 	collectionResponseSchema,
 	errorResponseSchema,
@@ -16,6 +17,7 @@ import {
 	sessionSchema,
 	type Session,
 } from "@engageed/shared";
+import { questions as questionsTable, questionVersions, responses, sessionQuestions, sessions } from "@engageed/db";
 import { QUESTION_NOT_FOUND, QUESTION_OPEN_NO_DELETE, QUESTION_OPEN_NO_EDIT, QUESTIONS_CHANGED } from "../../../src/routes/questions";
 import { COLLECTION_HAS_NO_QUESTIONS, SESSION_NOT_FOUND } from "../../../src/routes/sessions";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
@@ -172,37 +174,63 @@ describe.skipIf(!reachable)("question versions authoring acceptance against live
 		await database?.drop();
 	});
 
-	const query = async (sql: string, params: unknown[] = []) => (await postgres.db.$client.query(sql, params)).rows;
-
 	/** The stored head of a question, hidden or not; undefined once the row is gone. */
 	const headRow = async (questionId: string) => {
-		const rows = await query(
-			"select id, position, prompt, content, updated_at, deleted_at from questions where id = $1",
-			[questionId],
-		);
+		const rows = await postgres.db
+			.select({
+				id: questionsTable.id,
+				position: questionsTable.position,
+				prompt: questionsTable.prompt,
+				content: questionsTable.content,
+				updated_at: questionsTable.updatedAt,
+				deleted_at: questionsTable.deletedAt,
+			})
+			.from(questionsTable)
+			.where(eq(questionsTable.id, questionId));
 		return rows[0];
 	};
 
 	/** Every version of a question, oldest first. */
 	const versionsOf = (questionId: string) =>
-		query(
-			"select id, number, prompt, content from question_versions where question_id = $1 order by number",
-			[questionId],
-		);
+		postgres.db
+			.select({
+				id: questionVersions.id,
+				number: questionVersions.number,
+				prompt: questionVersions.prompt,
+				content: questionVersions.content,
+			})
+			.from(questionVersions)
+			.where(eq(questionVersions.questionId, questionId))
+			.orderBy(asc(questionVersions.number));
 
 	/** Every pin of a question, in any session. */
 	const pinsOfQuestion = (questionId: string) =>
-		query(
-			"select session_id, question_version_id from session_questions where question_id = $1 order by session_id",
-			[questionId],
-		);
+		postgres.db
+			.select({ session_id: sessionQuestions.sessionId, question_version_id: sessionQuestions.questionVersionId })
+			.from(sessionQuestions)
+			.where(eq(sessionQuestions.questionId, questionId))
+			.orderBy(asc(sessionQuestions.sessionId));
 
 	/** Every stored answer to a question, in any session. */
 	const responsesOfQuestion = (questionId: string) =>
-		query(
-			"select id, session_id, participant_id, question_version_id, answer from responses where question_id = $1 order by id",
-			[questionId],
-		);
+		postgres.db
+			.select({
+				id: responses.id,
+				session_id: responses.sessionId,
+				participant_id: responses.participantId,
+				question_version_id: responses.questionVersionId,
+				answer: responses.answer,
+			})
+			.from(responses)
+			.where(eq(responses.questionId, questionId))
+			.orderBy(asc(responses.id));
+
+	/** The question a session has open, as its row holds it. */
+	const currentQuestionIdOf = (sessionId: string) =>
+		postgres.db
+			.select({ current_question_id: sessions.currentQuestionId })
+			.from(sessions)
+			.where(eq(sessions.id, sessionId));
 
 	/** Everything stored about a question: its head, versions, pins and answers. */
 	const everythingAbout = async (questionId: string) => ({
@@ -629,7 +657,7 @@ describe.skipIf(!reachable)("question versions authoring acceptance against live
 
 			expectJsonError(reopen, 404, QUESTION_NOT_FOUND);
 			expect(snapshot(reopen)).toEqual(snapshot(unknownInLive));
-			const [liveSession] = await query("select current_question_id from sessions where id = $1", [session.id]);
+			const [liveSession] = await currentQuestionIdOf(session.id);
 			expect(liveSession.current_question_id).toBe(questions[1].id);
 
 			expect((await end(two, session.id, ada)).status).toBe(200);
@@ -640,7 +668,7 @@ describe.skipIf(!reachable)("question versions authoring acceptance against live
 			expectJsonError(firstOpen, 404, QUESTION_NOT_FOUND);
 			expect(snapshot(firstOpen)).toEqual(snapshot(unknownInNext));
 			expect({ versions: await versionsOf(questions[0].id), pins: await pinsOfQuestion(questions[0].id) }).toEqual(before);
-			const [nextSession] = await query("select current_question_id from sessions where id = $1", [next.id]);
+			const [nextSession] = await currentQuestionIdOf(next.id);
 			expect(nextSession.current_question_id).toBeNull();
 		});
 
@@ -689,7 +717,7 @@ describe.skipIf(!reachable)("question versions authoring acceptance against live
 
 			expect(res.status, res.text).toBe(204);
 			expect(await everythingAbout(questions[0].id)).toEqual({ head: undefined, versions: [], pins: [], responses: [] });
-			expect(await query("select id from sessions where id = $1", [session.id])).toEqual([]);
+			expect(await postgres.db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, session.id))).toEqual([]);
 		});
 	});
 
