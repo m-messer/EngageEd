@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
+import { sql } from "drizzle-orm";
 import { createPostgres, isPostgresUnavailable, POOL_CONFIG } from "../../../src/services/postgres";
 import { createHealthCheck } from "../../../src/services/health";
 import {
@@ -132,7 +133,8 @@ describe.skipIf(!reachable)("createPostgres().ping against a live Postgres", () 
 	});
 
 	it("serves queries through the application pool", async () => {
-		const result = await postgres.db.execute("select 1 as one");
+		// A probe of the server's own database, which has none of our tables to select from.
+		const result = await postgres.db.execute(sql`select 1 as one`);
 		expect(result.rows).toEqual([{ one: 1 }]);
 	});
 });
