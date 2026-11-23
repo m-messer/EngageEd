@@ -3,7 +3,17 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, sessionSchema } from "@engageed/shared";
-import { databaseNow, questions, questionVersions, schema, sessionQuestions, sessions, touchUpdatedAt } from "@engageed/db";
+import {
+	collections,
+	databaseNow,
+	questions,
+	questionVersions,
+	schema,
+	sessionQuestions,
+	sessions,
+	touchUpdatedAt,
+	users,
+} from "@engageed/db";
 import { CollectionNotFoundError } from "../../../src/services/collections";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import {
@@ -85,26 +95,30 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 	let ada: string;
 	let bob: string;
 
-	const query = async (text: string, params: unknown[] = []) => (await postgres.db.$client.query(text, params)).rows;
 	const user = async (name: string) =>
 		(
-			await query(
-				"insert into users (oidc_issuer, oidc_subject, email, display_name) values ('https://idp.example.test', $1, $2, $1) returning id",
-				[name, `${name}@example.org`],
-			)
-		)[0].id as string;
+			await postgres.db
+				.insert(users)
+				.values({ oidcIssuer: "https://idp.example.test", oidcSubject: name, email: `${name}@example.org`, displayName: name })
+				.returning({ id: users.id })
+		)[0].id;
 	const collection = async (ownerId: string, questionCount = 1) => {
-		const [{ id }] = await query("insert into collections (owner_id, title) values ($1, 'Week 6') returning id", [ownerId]);
-		const questions: string[] = [];
-		for (let i = 0; i < questionCount; i++) {
-			const [row] = await query(
-				"insert into questions (collection_id, type, position, prompt, content) values ($1, 'mcq', $2, 'Q', '{}') returning id",
-				[id, i],
-			);
-			questions.push(row.id);
+		const [{ id }] = await postgres.db
+			.insert(collections)
+			.values({ ownerId, title: "Week 6" })
+			.returning({ id: collections.id });
+		const questionIds: string[] = [];
+		for (let position = 0; position < questionCount; position++) {
+			const [row] = await postgres.db
+				.insert(questions)
+				.values({ collectionId: id, type: "mcq", position, prompt: "Q", content: {} })
+				.returning({ id: questions.id });
+			questionIds.push(row.id);
 		}
-		return { id: id as string, questions };
+		return { id, questions: questionIds };
 	};
+	const endDirectly = (sessionId: string) =>
+		postgres.db.update(sessions).set({ status: "ended", endedAt: databaseNow() }).where(eq(sessions.id, sessionId));
 
 	beforeAll(async () => {
 		database = await createMigratedTestDatabase(resolved.url ?? "");
@@ -117,7 +131,8 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 	});
 
 	beforeEach(async () => {
-		await query("truncate users cascade");
+		// Everything else belongs to an instructor and goes with them.
+		await postgres.db.delete(users);
 		ada = await user("ada");
 		bob = await user("bob");
 	});
@@ -144,10 +159,9 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 
 		it(`gives up with an error after ${JOIN_CODE_ATTEMPTS} codes that are all taken`, async () => {
 			const held = await collection(ada);
-			await query("insert into sessions (owner_id, collection_id, join_code, status, started_at) values ($1, $2, 'TAKEN2', 'live', now())", [
-				ada,
-				held.id,
-			]);
+			await postgres.db
+				.insert(sessions)
+				.values({ ownerId: ada, collectionId: held.id, joinCode: "TAKEN2", status: "live", startedAt: databaseNow() });
 			let draws = 0;
 			const store = createLiveSessionStore(postgres.db, {
 				newJoinCode: () => {
@@ -159,7 +173,7 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 
 			await expect(store.start(ada, id)).rejects.toThrow(/join code/);
 			expect(draws).toBe(JOIN_CODE_ATTEMPTS);
-			expect(await query("select 1 from sessions where collection_id = $1", [id])).toEqual([]);
+			expect(await postgres.db.select({ id: sessions.id }).from(sessions).where(eq(sessions.collectionId, id))).toEqual([]);
 		});
 
 		it("throws CollectionNotFoundError for another owner's, a missing and a malformed collection", async () => {
@@ -169,7 +183,7 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			for (const collectionId of [id, randomUUID(), "abc"]) {
 				await expect(store.start(ada, collectionId)).rejects.toBeInstanceOf(CollectionNotFoundError);
 			}
-			expect(await query("select 1 from sessions")).toEqual([]);
+			expect(await postgres.db.select({ id: sessions.id }).from(sessions)).toEqual([]);
 		});
 
 		it("throws CollectionHasNoQuestionsError for a collection without questions", async () => {
@@ -193,7 +207,7 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 					return async (...args: Parameters<typeof target.transaction>) => {
 						const result = await target.transaction(...args);
 						if (++inserts === 1) {
-							await query("update sessions set status = 'ended', ended_at = now() where id = $1", [first.id]);
+							await endDirectly(first.id);
 						}
 						return result;
 					};
@@ -213,14 +227,16 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			const store = createLiveSessionStore(postgres.db);
 			const { id } = await collection(ada);
 			const deleting = await postgres.db.$client.connect();
+			const deletingDb = drizzle(deleting, { schema });
 			try {
-				await deleting.query("begin");
-				await deleting.query("delete from collections where id = $1", [id]);
+				// Held open across the start below, so it cannot be a db.transaction callback.
+				await deletingDb.execute(sql`begin`);
+				await deletingDb.delete(collections).where(eq(collections.id, id));
 				// Expect at once: it can reject before the commit below resolves.
 				const starting = expect(store.start(ada, id)).rejects.toBeInstanceOf(CollectionNotFoundError);
 				// Let the start reach the collection row the delete holds.
 				await new Promise((resolve) => setTimeout(resolve, 200));
-				await deleting.query("commit");
+				await deletingDb.execute(sql`commit`);
 
 				await starting;
 			} finally {
@@ -374,19 +390,24 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			const { id, questions: [q1] } = await collection(ada);
 			const { session } = await store.start(ada, id);
 			const deleting = await postgres.db.$client.connect();
+			const deletingDb = drizzle(deleting, { schema });
 			try {
-				await deleting.query("begin");
-				await deleting.query("delete from questions where id = $1", [q1]);
+				// Held open across the open below, so it cannot be a db.transaction callback.
+				await deletingDb.execute(sql`begin`);
+				await deletingDb.delete(questions).where(eq(questions.id, q1));
 				// Expect at once: it can reject before the commit below resolves.
 				const opening = expect(store.setCurrentQuestion(ada, session.id, q1)).rejects.toBeInstanceOf(QuestionNotFoundError);
 				// Let the update reach the question row the delete holds.
 				await new Promise((resolve) => setTimeout(resolve, 200));
-				await deleting.query("commit");
+				await deletingDb.execute(sql`commit`);
 
 				await opening;
-				expect(await query("select current_question_id from sessions where id = $1", [session.id])).toEqual([
-					{ current_question_id: null },
-				]);
+				expect(
+					await postgres.db
+						.select({ current_question_id: sessions.currentQuestionId })
+						.from(sessions)
+						.where(eq(sessions.id, session.id)),
+				).toEqual([{ current_question_id: null }]);
 			} finally {
 				deleting.release();
 			}
@@ -444,11 +465,11 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 	describe("a draft session (only ever written outside the store)", () => {
 		const draft = async (ownerId: string, collectionId: string) =>
 			(
-				await query("insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, 'DRAFT1', 'draft') returning id", [
-					ownerId,
-					collectionId,
-				])
-			)[0].id as string;
+				await postgres.db
+					.insert(sessions)
+					.values({ ownerId, collectionId, joinCode: "DRAFT1", status: "draft" })
+					.returning({ id: sessions.id })
+			)[0].id;
 
 		it("is a session that does not exist to get, state, setCurrentQuestion and end, which change nothing", async () => {
 			const store = createLiveSessionStore(postgres.db);
@@ -460,7 +481,12 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			await expect(store.setCurrentQuestion(ada, sessionId, q1)).rejects.toBeInstanceOf(SessionNotFoundError);
 			await expect(store.setCurrentQuestion(ada, sessionId, null)).rejects.toBeInstanceOf(SessionNotFoundError);
 			await expect(store.end(ada, sessionId)).rejects.toBeInstanceOf(SessionNotFoundError);
-			expect(await query("select status, current_question_id, ended_at from sessions where id = $1", [sessionId])).toEqual([
+			expect(
+				await postgres.db
+					.select({ status: sessions.status, current_question_id: sessions.currentQuestionId, ended_at: sessions.endedAt })
+					.from(sessions)
+					.where(eq(sessions.id, sessionId)),
+			).toEqual([
 				{ status: "draft", current_question_id: null, ended_at: null },
 			]);
 		});
@@ -480,15 +506,17 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			await expect(counting.start(ada, id)).rejects.toThrow(/draft session/);
 			expect(draws).toBe(1);
 			await expect(store.start(ada, id)).rejects.toThrow(/draft session/);
-			expect(await query("select status from sessions where collection_id = $1", [id])).toEqual([{ status: "draft" }]);
+			expect(
+				await postgres.db.select({ status: sessions.status }).from(sessions).where(eq(sessions.collectionId, id)),
+			).toEqual([{ status: "draft" }]);
 		});
 
 		it("is no longer what a sessions row defaults to: a row inserted without a status is live", async () => {
 			const { id } = await collection(ada);
-			const [row] = await query("insert into sessions (owner_id, collection_id, join_code) values ($1, $2, 'DFLT12') returning status", [
-				ada,
-				id,
-			]);
+			const [row] = await postgres.db
+				.insert(sessions)
+				.values({ ownerId: ada, collectionId: id, joinCode: "DFLT12" })
+				.returning({ status: sessions.status });
 
 			expect(row.status).toBe("live");
 		});
@@ -499,7 +527,9 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			const store = createLiveSessionStore(postgres.db);
 			const { id, questions: [q1] } = await collection(ada);
 			const stored = async (sessionId: string) =>
-				((await query("select updated_at from sessions where id = $1", [sessionId]))[0].updated_at as Date).toISOString();
+				(
+					await postgres.db.select({ updated_at: sessions.updatedAt }).from(sessions).where(eq(sessions.id, sessionId))
+				)[0].updated_at.toISOString();
 
 			const { session } = await store.start(ada, id);
 			expect(session.updatedAt).toBe(await stored(session.id));

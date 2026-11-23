@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
 import { participantSessionResponseSchema } from "@engageed/shared";
+import { collections, databaseNow, participants, sessions, users } from "@engageed/db";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { createParticipantStore } from "../../../src/services/participants";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
@@ -42,23 +44,33 @@ describe.skipIf(!reachable && !servicesRequired)("createParticipantStore against
 	let database: { url: string; drop: () => Promise<void> };
 	let postgres: Postgres;
 
-	const query = async (text: string, params: unknown[] = []) => (await postgres.db.$client.query(text, params)).rows;
-
 	/** A session of a new collection titled "Week 6", with the given code and status. */
 	async function session(joinCode: string, status: "live" | "ended" = "live") {
-		const [{ id: owner }] = await query(
-			"insert into users (oidc_issuer, oidc_subject, email, display_name) values ('https://idp.example.test', $1, $2, 'Ada') returning id",
-			[randomUUID(), `${randomUUID()}@example.org`],
-		);
-		const [{ id: collectionId }] = await query("insert into collections (owner_id, title) values ($1, 'Week 6') returning id", [
-			owner,
-		]);
-		const [row] = await query(
-			`insert into sessions (owner_id, collection_id, join_code, status, started_at, ended_at)
-				values ($1, $2, $3, $4::session_status, now(), case when $4::text = 'ended' then now() end) returning id, updated_at`,
-			[owner, collectionId, joinCode, status],
-		);
-		return { id: row.id as string, updatedAt: new Date(row.updated_at).toISOString() };
+		const [{ id: owner }] = await postgres.db
+			.insert(users)
+			.values({
+				oidcIssuer: "https://idp.example.test",
+				oidcSubject: randomUUID(),
+				email: `${randomUUID()}@example.org`,
+				displayName: "Ada",
+			})
+			.returning({ id: users.id });
+		const [{ id: collectionId }] = await postgres.db
+			.insert(collections)
+			.values({ ownerId: owner, title: "Week 6" })
+			.returning({ id: collections.id });
+		const [row] = await postgres.db
+			.insert(sessions)
+			.values({
+				ownerId: owner,
+				collectionId,
+				joinCode,
+				status,
+				startedAt: databaseNow(),
+				endedAt: status === "ended" ? databaseNow() : null,
+			})
+			.returning({ id: sessions.id, updatedAt: sessions.updatedAt });
+		return { id: row.id, updatedAt: row.updatedAt.toISOString() };
 	}
 
 	beforeAll(async () => {
@@ -72,7 +84,8 @@ describe.skipIf(!reachable && !servicesRequired)("createParticipantStore against
 	});
 
 	beforeEach(async () => {
-		await query("truncate users cascade");
+		// Everything else belongs to an instructor and goes with them.
+		await postgres.db.delete(users);
 	});
 
 	describe("join", () => {
@@ -94,7 +107,7 @@ describe.skipIf(!reachable && !servicesRequired)("createParticipantStore against
 					collectionTitle: "Week 6",
 				},
 			});
-			expect(await query("select id, display_name from participants")).toEqual([
+			expect(await postgres.db.select({ id: participants.id, display_name: participants.displayName }).from(participants)).toEqual([
 				{ id: joined?.body.participant.id, display_name: "Sam" },
 			]);
 		});
@@ -105,7 +118,7 @@ describe.skipIf(!reachable && !servicesRequired)("createParticipantStore against
 
 			expect(await store.join("ENDED2", "Sam")).toBeUndefined();
 			expect(await store.join("NOPE23", "Sam")).toBeUndefined();
-			expect(await query("select id from participants")).toEqual([]);
+			expect(await postgres.db.select({ id: participants.id }).from(participants)).toEqual([]);
 		});
 
 		it("binds the name and code as values, so SQL in them is stored or matched as text", async () => {
@@ -121,7 +134,7 @@ describe.skipIf(!reachable && !servicesRequired)("createParticipantStore against
 
 			expect(renamed?.body.participant.displayName).toBe(`${name} "again"`);
 			expect(await store.join("' or '1'='1", name)).toBeUndefined();
-			expect(await query("select display_name from participants")).toEqual([{ display_name: `${name} "again"` }]);
+			expect(await postgres.db.select({ display_name: participants.displayName }).from(participants)).toEqual([{ display_name: `${name} "again"` }]);
 		});
 
 		it("renames the participant the claims name when they are of that session", async () => {
@@ -134,7 +147,7 @@ describe.skipIf(!reachable && !servicesRequired)("createParticipantStore against
 
 			expect(again?.created).toBe(false);
 			expect(again?.body.participant).toEqual({ id: participantId, displayName: "Samantha" });
-			expect(await query("select id, display_name from participants")).toEqual([
+			expect(await postgres.db.select({ id: participants.id, display_name: participants.displayName }).from(participants)).toEqual([
 				{ id: participantId, display_name: "Samantha" },
 			]);
 		});
@@ -159,12 +172,12 @@ describe.skipIf(!reachable && !servicesRequired)("createParticipantStore against
 			const store = createParticipantStore(postgres.db);
 			const live = await session("ABC234");
 			const first = await store.join("ABC234", "Sam");
-			await query("update sessions set status = 'ended', ended_at = now() where id = $1", [live.id]);
+			await postgres.db.update(sessions).set({ status: "ended", endedAt: databaseNow() }).where(eq(sessions.id, live.id));
 
 			const again = await store.join("ABC234", "Samantha", { participantId: first?.body.participant.id ?? "", sessionId: live.id });
 
 			expect(again).toBeUndefined();
-			expect(await query("select display_name from participants")).toEqual([{ display_name: "Sam" }]);
+			expect(await postgres.db.select({ display_name: participants.displayName }).from(participants)).toEqual([{ display_name: "Sam" }]);
 		});
 	});
 
@@ -174,7 +187,7 @@ describe.skipIf(!reachable && !servicesRequired)("createParticipantStore against
 			const live = await session("ABC234");
 			const joined = await store.join("ABC234", "Sam");
 			const claims = { participantId: joined?.body.participant.id ?? "", sessionId: live.id };
-			await query("update sessions set status = 'ended', ended_at = now() where id = $1", [live.id]);
+			await postgres.db.update(sessions).set({ status: "ended", endedAt: databaseNow() }).where(eq(sessions.id, live.id));
 
 			const current = await store.current(claims);
 

@@ -2,7 +2,16 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import type { Answer } from "@engageed/shared";
-import { databaseNow, questions, responses, sessionQuestions } from "@engageed/db";
+import {
+	collections,
+	databaseNow,
+	participants,
+	questions,
+	responses,
+	sessionQuestions,
+	sessions,
+	users,
+} from "@engageed/db";
 import { AnswerError } from "../../../src/question-types";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
@@ -53,48 +62,61 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 	let database: { url: string; drop: () => Promise<void> };
 	let postgres: Postgres;
 
-	const query = async (text: string, params: unknown[] = []) => (await postgres.db.$client.query(text, params)).rows;
-
 	/** A live session of a new collection with two MCQs, the first open, and one participant. */
 	async function live() {
-		const [{ id: ownerId }] = await query(
-			"insert into users (oidc_issuer, oidc_subject, email, display_name) values ('https://idp.example.test', $1, $2, 'Ada') returning id",
-			[randomUUID(), `${randomUUID()}@example.org`],
-		);
-		const [{ id: collectionId }] = await query("insert into collections (owner_id, title) values ($1, 'Week 8') returning id", [
-			ownerId,
-		]);
+		const [{ id: ownerId }] = await postgres.db
+			.insert(users)
+			.values({
+				oidcIssuer: "https://idp.example.test",
+				oidcSubject: randomUUID(),
+				email: `${randomUUID()}@example.org`,
+				displayName: "Ada",
+			})
+			.returning({ id: users.id });
+		const [{ id: collectionId }] = await postgres.db
+			.insert(collections)
+			.values({ ownerId, title: "Week 8" })
+			.returning({ id: collections.id });
 		const options = [0, 1, 2].map((i) => ({ id: randomUUID(), text: `Option ${i + 1}`, correct: i === 0 }));
 		const questionIds: string[] = [];
 		for (const position of [0, 1]) {
-			const [{ id }] = await query(
-				"insert into questions (collection_id, type, position, prompt, content) values ($1, 'mcq', $2, 'Which?', $3) returning id",
-				[collectionId, position, JSON.stringify({ allowMultiple: false, options })],
-			);
+			const [{ id }] = await postgres.db
+				.insert(questions)
+				.values({ collectionId, type: "mcq", position, prompt: "Which?", content: { allowMultiple: false, options } })
+				.returning({ id: questions.id });
 			questionIds.push(id);
 		}
-		const [{ id: sessionId }] = await query(
-			`insert into sessions (owner_id, collection_id, join_code, status, started_at, current_question_id)
-				values ($1, $2, $3, 'live', now(), $4) returning id`,
-			[ownerId, collectionId, randomUUID().replace(/[^A-Z0-9]/gi, "").slice(0, 8).toUpperCase(), questionIds[0]],
-		);
+		const [{ id: sessionId }] = await postgres.db
+			.insert(sessions)
+			.values({
+				ownerId,
+				collectionId,
+				joinCode: randomUUID().replace(/[^A-Z0-9]/gi, "").slice(0, 8).toUpperCase(),
+				status: "live",
+				startedAt: databaseNow(),
+				currentQuestionId: questionIds[0],
+			})
+			.returning({ id: sessions.id });
 		// Opened as the live-session store opens it, with the question's version pinned (F10).
 		await pinHead(postgres.db, sessionId, questionIds[0]);
-		const [{ id: participantId }] = await query(
-			"insert into participants (session_id, display_name) values ($1, 'Sam') returning id",
-			[sessionId],
-		);
+		const [{ id: participantId }] = await postgres.db
+			.insert(participants)
+			.values({ sessionId, displayName: "Sam" })
+			.returning({ id: participants.id });
 		return {
-			ownerId: ownerId as string,
-			sessionId: sessionId as string,
+			ownerId,
+			sessionId,
 			questionIds,
 			optionIds: options.map((option) => option.id),
-			claims: { participantId: participantId as string, sessionId: sessionId as string },
+			claims: { participantId, sessionId },
 		};
 	}
 
 	const stored = async (sessionId: string) =>
-		query("select participant_id, question_id, answer from responses where session_id = $1", [sessionId]);
+		postgres.db
+			.select({ participant_id: responses.participantId, question_id: responses.questionId, answer: responses.answer })
+			.from(responses)
+			.where(eq(responses.sessionId, sessionId));
 
 	beforeAll(async () => {
 		database = await createMigratedTestDatabase(resolved.url ?? "");
@@ -107,7 +129,8 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 	});
 
 	beforeEach(async () => {
-		await query("truncate users cascade");
+		// Everything else belongs to an instructor and goes with them.
+		await postgres.db.delete(users);
 	});
 
 	describe("submit", () => {
@@ -132,7 +155,7 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			for (const questionId of [questionIds[1], randomUUID(), "not-a-uuid"]) {
 				await expect(store.submit(claims, questionId, mcq(optionIds[0]))).rejects.toBeInstanceOf(QuestionClosedError);
 			}
-			await query("update sessions set status = 'ended', ended_at = now() where id = $1", [sessionId]);
+			await postgres.db.update(sessions).set({ status: "ended", endedAt: databaseNow() }).where(eq(sessions.id, sessionId));
 			await expect(store.submit(claims, questionIds[0], mcq(optionIds[0]))).rejects.toBeInstanceOf(QuestionClosedError);
 			expect(await stored(sessionId)).toEqual([]);
 		});
@@ -171,7 +194,7 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			expect(before?.answer).toBeNull();
 			await store.submit(claims, questionIds[0], mcq(optionIds[1]));
 			expect((await store.current(claims))?.answer).toEqual(mcq(optionIds[1]));
-			await query("update sessions set current_question_id = null where id = $1", [sessionId]);
+			await postgres.db.update(sessions).set({ currentQuestionId: null }).where(eq(sessions.id, sessionId));
 			expect(await store.current(claims)).toEqual({ question: null, answer: null });
 			expect(await store.current({ ...claims, participantId: randomUUID() })).toBeUndefined();
 		});
@@ -180,7 +203,7 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			const store = createResponseStore(postgres.db);
 			const { claims, questionIds, optionIds } = await live();
 			await store.submit(claims, questionIds[0], mcq(optionIds[1]));
-			await query("update responses set answer = '{\"type\":\"gone\"}'");
+			await postgres.db.update(responses).set({ answer: { type: "gone" } });
 
 			expect((await store.current(claims))?.answer).toBeNull();
 		});
@@ -211,7 +234,7 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			const store = createResponseStore(postgres.db);
 			const { ownerId, claims, questionIds, optionIds, sessionId } = await live();
 			await store.submit(claims, questionIds[0], mcq(optionIds[1]));
-			await query("update responses set answer = '{\"type\":\"gone\"}'");
+			await postgres.db.update(responses).set({ answer: { type: "gone" } });
 
 			expect(await store.answers(ownerId, sessionId, questionIds[0])).toEqual([]);
 		});

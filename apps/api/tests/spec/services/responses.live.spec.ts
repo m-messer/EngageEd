@@ -1,6 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "pg";
+import { asc, eq, sql } from "drizzle-orm";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import {
+	collections,
+	databaseNow,
+	participants,
+	questions,
+	responses as responsesTable,
+	schema,
+	sessions as sessionsTable,
+	users,
+} from "@engageed/db";
 import type { Answer } from "@engageed/shared";
 import { createLiveSessionStore, type LiveSessionStore } from "../../../src/services/live-sessions";
 import type { ParticipantClaims } from "../../../src/services/participant-tokens";
@@ -29,45 +41,59 @@ describe.skipIf(!reachable && !servicesRequired)("the response store racing a cl
 	let responses: ResponseStore;
 	let sessions: LiveSessionStore;
 
-	const query = async (text: string, params: unknown[] = []) => (await postgres.db.$client.query(text, params)).rows;
-
 	/** A live session of a new collection with one open MCQ, and `participantCount` participants. */
 	async function liveSession(participantCount: number) {
-		const [{ id: ownerId }] = await query(
-			"insert into users (oidc_issuer, oidc_subject, email, display_name) values ('https://idp.example.test', $1, $2, 'Ada') returning id",
-			[randomUUID(), `${randomUUID()}@example.org`],
-		);
-		const [{ id: collectionId }] = await query("insert into collections (owner_id, title) values ($1, 'Race') returning id", [
-			ownerId,
-		]);
+		const [{ id: ownerId }] = await postgres.db
+			.insert(users)
+			.values({
+				oidcIssuer: "https://idp.example.test",
+				oidcSubject: randomUUID(),
+				email: `${randomUUID()}@example.org`,
+				displayName: "Ada",
+			})
+			.returning({ id: users.id });
+		const [{ id: collectionId }] = await postgres.db
+			.insert(collections)
+			.values({ ownerId, title: "Race" })
+			.returning({ id: collections.id });
 		const options = [0, 1, 2].map((i) => ({ id: randomUUID(), text: `Option ${i + 1}`, correct: i === 0 }));
-		const [{ id: questionId }] = await query(
-			"insert into questions (collection_id, type, position, prompt, content) values ($1, 'mcq', 0, 'Which?', $2) returning id",
-			[collectionId, JSON.stringify({ allowMultiple: false, options })],
-		);
-		const [{ id: sessionId }] = await query(
-			`insert into sessions (owner_id, collection_id, join_code, status, started_at, current_question_id)
-				values ($1, $2, $3, 'live', now(), $4) returning id`,
-			[ownerId, collectionId, randomUUID().replace(/[^A-Z0-9]/gi, "").slice(0, 8).toUpperCase(), questionId],
-		);
+		const [{ id: questionId }] = await postgres.db
+			.insert(questions)
+			.values({ collectionId, type: "mcq", position: 0, prompt: "Which?", content: { allowMultiple: false, options } })
+			.returning({ id: questions.id });
+		const [{ id: sessionId }] = await postgres.db
+			.insert(sessionsTable)
+			.values({
+				ownerId,
+				collectionId,
+				joinCode: randomUUID().replace(/[^A-Z0-9]/gi, "").slice(0, 8).toUpperCase(),
+				status: "live",
+				startedAt: databaseNow(),
+				currentQuestionId: questionId,
+			})
+			.returning({ id: sessionsTable.id });
 		// Opened as the live-session store opens it, with the question's version pinned (F10).
 		await pinHead(postgres.db, sessionId, questionId);
 		const claims: ParticipantClaims[] = [];
 		for (let i = 0; i < participantCount; i++) {
-			const [{ id }] = await query("insert into participants (session_id, display_name) values ($1, $2) returning id", [
-				sessionId,
-				`Student ${i}`,
-			]);
+			const [{ id }] = await postgres.db
+				.insert(participants)
+				.values({ sessionId, displayName: `Student ${i}` })
+				.returning({ id: participants.id });
 			claims.push({ participantId: id, sessionId });
 		}
 		const answerOf = (i: number): Answer => ({ type: "mcq", optionIds: [options[i % options.length].id] });
-		return { ownerId: ownerId as string, sessionId: sessionId as string, questionId: questionId as string, claims, answerOf };
+		return { ownerId, sessionId, questionId, claims, answerOf };
 	}
 
 	const storedParticipants = async (sessionId: string) =>
-		(await query("select participant_id from responses where session_id = $1 order by participant_id", [sessionId])).map(
-			(row) => row.participant_id as string,
-		);
+		(
+			await postgres.db
+				.select({ participant_id: responsesTable.participantId })
+				.from(responsesTable)
+				.where(eq(responsesTable.sessionId, sessionId))
+				.orderBy(asc(responsesTable.participantId))
+		).map((row) => row.participant_id);
 
 	/** Calls `submit` and records whether it stored the answer or threw. */
 	const submit = (claims: ParticipantClaims, questionId: string, answer: Answer): Promise<Outcome> => {
@@ -89,21 +115,32 @@ describe.skipIf(!reachable && !servicesRequired)("the response store racing a cl
 		}
 	}
 
-	/** The SQL each close runs, in a transaction left open, as a close would be mid-flight. */
-	const CLOSES = {
-		"closing the question": "update sessions set current_question_id = null, updated_at = now() where id = $1",
-		"ending the session":
-			"update sessions set status = 'ended', ended_at = now(), current_question_id = null, updated_at = now() where id = $1",
-	} as const;
+	type Close = (db: NodePgDatabase<typeof schema>, sessionId: string) => PromiseLike<unknown>;
 
-	async function closingTransaction(sql: string, sessionId: string) {
+	/** The update each close runs, in a transaction left open, as a close would be mid-flight. */
+	const CLOSES: Record<string, Close> = {
+		"closing the question": (db, sessionId) =>
+			db
+				.update(sessionsTable)
+				.set({ currentQuestionId: null, updatedAt: databaseNow() })
+				.where(eq(sessionsTable.id, sessionId)),
+		"ending the session": (db, sessionId) =>
+			db
+				.update(sessionsTable)
+				.set({ status: "ended", endedAt: databaseNow(), currentQuestionId: null, updatedAt: databaseNow() })
+				.where(eq(sessionsTable.id, sessionId)),
+	};
+
+	async function closingTransaction(close: Close, sessionId: string) {
 		const client = new Client({ connectionString: database.url });
 		await client.connect();
-		await client.query("begin");
-		await client.query(sql, [sessionId]);
+		const db = drizzle(client, { schema });
+		// Held open across the answers below, so it cannot be a db.transaction callback.
+		await db.execute(sql`begin`);
+		await close(db, sessionId);
 		return {
 			async finish(how: "commit" | "rollback") {
-				await client.query(how);
+				await db.execute(how === "commit" ? sql`commit` : sql`rollback`);
 				await client.end();
 			},
 		};
@@ -123,7 +160,8 @@ describe.skipIf(!reachable && !servicesRequired)("the response store racing a cl
 	});
 
 	beforeEach(async () => {
-		await query("truncate users cascade");
+		// Everything else belongs to an instructor and goes with them.
+		await postgres.db.delete(users);
 	});
 
 	it("loads the F8 seams (createResponseStore with submit, QuestionClosedError)", () => {
@@ -144,11 +182,11 @@ describe.skipIf(!reachable && !servicesRequired)("the response store racing a cl
 		expect(await storedParticipants(sessionId)).toEqual([claims[0].participantId]);
 	});
 
-	for (const [name, sql] of Object.entries(CLOSES)) {
+	for (const [name, close] of Object.entries(CLOSES)) {
 		describe(`answers in flight while ${name} commits`, () => {
 			it("wait for the close and are all refused with QuestionClosedError, storing nothing", async () => {
 				const { sessionId, questionId, claims, answerOf } = await liveSession(6);
-				const closing = await closingTransaction(sql, sessionId);
+				const closing = await closingTransaction(close, sessionId);
 
 				const pending = Promise.all(claims.map((c, i) => submit(c, questionId, answerOf(i))));
 				await sleep(400);
@@ -165,7 +203,7 @@ describe.skipIf(!reachable && !servicesRequired)("the response store racing a cl
 
 			it("are all stored when that close rolls back instead", async () => {
 				const { sessionId, questionId, claims, answerOf } = await liveSession(6);
-				const closing = await closingTransaction(sql, sessionId);
+				const closing = await closingTransaction(close, sessionId);
 
 				const pending = Promise.all(claims.map((c, i) => submit(c, questionId, answerOf(i))));
 				await sleep(400);

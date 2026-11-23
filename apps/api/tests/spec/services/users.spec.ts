@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { count, eq } from "drizzle-orm";
+import { users as usersTable } from "@engageed/db";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
 import { createUserStore, EmailConflictError, type Identity, type UserStore } from "../../../src/services/users";
 import { DependencyUnavailableError } from "../../../src/services/errors";
@@ -70,16 +72,24 @@ describe.skipIf(!reachable)("createUserStore against a live Postgres", () => {
 	});
 
 	beforeEach(async () => {
-		await postgres.db.$client.query("truncate users cascade");
+		// Everything else belongs to an instructor and goes with them.
+		await postgres.db.delete(usersTable);
 	});
 
 	const row = async (id: string) =>
 		(
-			await postgres.db.$client.query(
-				"select oidc_issuer, oidc_subject, email, display_name, created_at, updated_at from users where id = $1",
-				[id],
-			)
-		).rows[0];
+			await postgres.db
+				.select({
+					oidc_issuer: usersTable.oidcIssuer,
+					oidc_subject: usersTable.oidcSubject,
+					email: usersTable.email,
+					display_name: usersTable.displayName,
+					created_at: usersTable.createdAt,
+					updated_at: usersTable.updatedAt,
+				})
+				.from(usersTable)
+				.where(eq(usersTable.id, id))
+		)[0];
 
 	it("creates the user on first sign-in and returns only id, email and display name", async () => {
 		const user = await users.upsertFromIdentity(ada());
@@ -99,8 +109,8 @@ describe.skipIf(!reachable)("createUserStore against a live Postgres", () => {
 		const after = await row(first.id);
 		expect(after.created_at).toEqual(before.created_at);
 		expect(after.updated_at.getTime()).toBeGreaterThan(before.updated_at.getTime());
-		const count = await postgres.db.$client.query("select count(*)::int as n from users");
-		expect(count.rows[0].n).toBe(1);
+		const counted = await postgres.db.select({ n: count() }).from(usersTable);
+		expect(counted[0].n).toBe(1);
 	});
 
 	it("treats the same subject at another issuer as another instructor", async () => {
@@ -129,8 +139,8 @@ describe.skipIf(!reachable)("createUserStore against a live Postgres", () => {
 		const results = await Promise.all(Array.from({ length: 10 }, (_, i) => users.upsertFromIdentity(ada({ displayName: `Ada ${i}` }))));
 
 		expect(new Set(results.map((user) => user.id)).size).toBe(1);
-		const count = await postgres.db.$client.query("select count(*)::int as n from users");
-		expect(count.rows[0].n).toBe(1);
+		const counted = await postgres.db.select({ n: count() }).from(usersTable);
+		expect(counted[0].n).toBe(1);
 	});
 
 	it("returns undefined for a malformed or unknown id", async () => {

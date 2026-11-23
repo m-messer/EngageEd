@@ -1,8 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, count, eq, sql } from "drizzle-orm";
 import { collectionSchema } from "@engageed/shared";
-import { collections, questions, touchUpdatedAt } from "@engageed/db";
+import {
+	collections,
+	databaseNow,
+	participants,
+	questions,
+	responses,
+	sessions,
+	touchUpdatedAt,
+	users as usersTable,
+} from "@engageed/db";
 import {
 	COLLECTION_LIST_LIMIT,
 	CollectionInUseError,
@@ -113,7 +122,39 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 	let ada: string;
 	let bob: string;
 
-	const query = (sql: string, params: unknown[] = []) => postgres.db.$client.query(sql, params);
+	/** Inserts a question of the collection and returns its id. */
+	async function insertQuestion(collectionId: string, position = 0, prompt = "Q"): Promise<string> {
+		const [row] = await postgres.db
+			.insert(questions)
+			.values({ collectionId, type: "mcq", position, prompt, content: {} })
+			.returning({ id: questions.id });
+		return row.id;
+	}
+
+	/** Inserts a session of the collection and returns its id. */
+	async function insertSession(
+		collectionId: string,
+		joinCode: string,
+		status: "draft" | "live" | "ended",
+		currentQuestionId?: string,
+	): Promise<string> {
+		const [row] = await postgres.db
+			.insert(sessions)
+			.values({ ownerId: ada, collectionId, joinCode, status, currentQuestionId })
+			.returning({ id: sessions.id });
+		return row.id;
+	}
+
+	async function insertParticipant(sessionId: string): Promise<string> {
+		const [row] = await postgres.db
+			.insert(participants)
+			.values({ sessionId, displayName: "Sam" })
+			.returning({ id: participants.id });
+		return row.id;
+	}
+
+	const countOf = (table: typeof questions | typeof participants | typeof responses) =>
+		postgres.db.select({ n: count() }).from(table);
 
 	beforeAll(async () => {
 		database = await createMigratedTestDatabase(resolved.url ?? "");
@@ -127,7 +168,8 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 	});
 
 	beforeEach(async () => {
-		await query("truncate users cascade");
+		// Everything else belongs to an instructor and goes with them.
+		await postgres.db.delete(usersTable);
 		const users = createUserStore(postgres.db);
 		ada = (await users.upsertFromIdentity({ issuer: ISSUER, subject: "ada", email: "ada@example.org", displayName: "Ada" })).id;
 		bob = (await users.upsertFromIdentity({ issuer: ISSUER, subject: "bob", email: "bob@example.org", displayName: "Bob" })).id;
@@ -138,7 +180,10 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 
 		expect(collectionSchema.parse(created)).toEqual(created);
 		expect(created.createdAt).toBe(created.updatedAt);
-		const { rows } = await query("select owner_id, title from collections where id = $1", [created.id]);
+		const rows = await postgres.db
+			.select({ owner_id: collections.ownerId, title: collections.title })
+			.from(collections)
+			.where(eq(collections.id, created.id));
 		expect(rows).toEqual([{ owner_id: ada, title: "Kinematics" }]);
 	});
 
@@ -152,17 +197,25 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 		expect((await store.list(ada)).collections.map(({ id }) => id)).toEqual([a.id, c.id, b.id]);
 
 		// Same updated_at and created_at for all three: the id decides.
-		await query("update collections set updated_at = '2026-01-01T00:00:00Z', created_at = '2026-01-01T00:00:00Z' where owner_id = $1", [ada]);
+		const sameTime = new Date("2026-01-01T00:00:00Z");
+		await postgres.db
+			.update(collections)
+			.set({ updatedAt: sameTime, createdAt: sameTime })
+			.where(eq(collections.ownerId, ada));
 		const byId = [a.id, b.id, c.id].sort().reverse();
 		expect((await store.list(ada)).collections.map(({ id }) => id)).toEqual(byId);
 		expect((await store.list(ada)).collections.map(({ id }) => id)).toEqual(byId);
 	});
 
 	it(`caps the list at ${COLLECTION_LIST_LIMIT} and says when more were left out`, async () => {
-		const insert = (count: number) =>
-			query(
-				"insert into collections (owner_id, title, updated_at) select $1, 'n' || g, now() - g * interval '1 second' from generate_series(1, $2::int) g",
-				[ada, count],
+		// Each a second older than the one before, on the database's clock.
+		const insert = (rowCount: number) =>
+			postgres.db.insert(collections).values(
+				Array.from({ length: rowCount }, (_, index) => ({
+					ownerId: ada,
+					title: `n${index + 1}`,
+					updatedAt: sql`now() - ${`${index + 1} seconds`}::interval`,
+				})),
 			);
 		await insert(COLLECTION_LIST_LIMIT);
 
@@ -191,7 +244,7 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 
 	it("never reads, renames or deletes another owner's collection, and leaves it unchanged", async () => {
 		const bobs = await store.create(bob, { title: "Bob's" });
-		const before = await query("select * from collections where id = $1", [bobs.id]);
+		const before = await postgres.db.select().from(collections).where(eq(collections.id, bobs.id));
 
 		expect(await store.list(ada)).toEqual({ collections: [], hasMore: false });
 		expect(await store.get(ada, bobs.id)).toBeUndefined();
@@ -199,8 +252,8 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 		expect(await store.delete(ada, bobs.id)).toBe(false);
 		await expect(store.assertCollectionFound(ada, bobs.id)).rejects.toBeInstanceOf(CollectionNotFoundError);
 
-		const after = await query("select * from collections where id = $1", [bobs.id]);
-		expect(after.rows).toEqual(before.rows);
+		const after = await postgres.db.select().from(collections).where(eq(collections.id, bobs.id));
+		expect(after).toEqual(before);
 		expect(await store.get(bob, bobs.id)).toEqual(bobs);
 		await expect(store.assertCollectionFound(bob, bobs.id)).resolves.toBeUndefined();
 	});
@@ -219,16 +272,13 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 		const created = await store.create(ada, { title: "Doomed" });
 		const kept = await store.create(ada, { title: "Kept" });
 		for (const [collectionId, position] of [[created.id, 0], [created.id, 1], [kept.id, 0]] as const) {
-			await query(
-				"insert into questions (collection_id, type, position, prompt, content) values ($1, 'mcq', $2, 'Q', '{}')",
-				[collectionId, position],
-			);
+			await insertQuestion(collectionId, position);
 		}
 
 		expect(await store.delete(ada, created.id)).toBe(true);
 
 		expect(await store.get(ada, created.id)).toBeUndefined();
-		const { rows } = await query("select collection_id from questions");
+		const rows = await postgres.db.select({ collection_id: questions.collectionId }).from(questions);
 		expect(rows).toEqual([{ collection_id: kept.id }]);
 		expect(await store.delete(ada, created.id)).toBe(false);
 	});
@@ -236,63 +286,43 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 	it("deletes a collection whose sessions have all ended, with those sessions, their participants and responses", async () => {
 		const created = await store.create(ada, { title: "Used" });
 		const kept = await store.create(ada, { title: "Kept" });
-		const { rows: [question] } = await query(
-			"insert into questions (collection_id, type, position, prompt, content) values ($1, 'mcq', 0, 'Q', '{}') returning id",
-			[created.id],
-		);
-		const { rows: [session] } = await query(
-			"insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, 'ABCD12', 'ended') returning id",
-			[ada, created.id],
-		);
-		await query("insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, 'ABCD13', 'ended')", [
-			ada,
-			created.id,
-		]);
-		await query("insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, 'KEPT12', 'ended')", [
-			ada,
-			kept.id,
-		]);
-		const { rows: [participant] } = await query(
-			"insert into participants (session_id, display_name) values ($1, 'Sam') returning id",
-			[session.id],
-		);
+		const questionId = await insertQuestion(created.id);
+		const sessionId = await insertSession(created.id, "ABCD12", "ended");
+		await insertSession(created.id, "ABCD13", "ended");
+		await insertSession(kept.id, "KEPT12", "ended");
+		const participantId = await insertParticipant(sessionId);
 		await insertPinnedResponse(postgres.db, {
-			sessionId: session.id,
+			sessionId,
 			collectionId: created.id,
-			participantId: participant.id,
-			questionId: question.id,
+			participantId,
+			questionId,
 			answer: {},
 		});
 
 		expect(await store.delete(ada, created.id)).toBe(true);
 
 		expect(await store.get(ada, created.id)).toBeUndefined();
-		expect((await query("select count(*)::int as n from questions")).rows).toEqual([{ n: 0 }]);
-		expect((await query("select collection_id from sessions")).rows).toEqual([{ collection_id: kept.id }]);
-		expect((await query("select count(*)::int as n from participants")).rows).toEqual([{ n: 0 }]);
-		expect((await query("select count(*)::int as n from responses")).rows).toEqual([{ n: 0 }]);
+		expect(await countOf(questions)).toEqual([{ n: 0 }]);
+		expect(await postgres.db.select({ collection_id: sessions.collectionId }).from(sessions)).toEqual([
+			{ collection_id: kept.id },
+		]);
+		expect(await countOf(participants)).toEqual([{ n: 0 }]);
+		expect(await countOf(responses)).toEqual([{ n: 0 }]);
 	});
 
 	it("refuses to delete a collection with a live session, and keeps it, its questions and its ended sessions", async () => {
 		const created = await store.create(ada, { title: "Running" });
-		await query(
-			"insert into questions (collection_id, type, position, prompt, content) values ($1, 'mcq', 0, 'Q', '{}')",
-			[created.id],
-		);
-		await query("insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, 'ENDED1', 'ended')", [
-			ada,
-			created.id,
-		]);
-		await query("insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, 'LIVE12', 'live')", [
-			ada,
-			created.id,
-		]);
+		await insertQuestion(created.id);
+		await insertSession(created.id, "ENDED1", "ended");
+		await insertSession(created.id, "LIVE12", "live");
 
 		await expect(store.delete(ada, created.id)).rejects.toBeInstanceOf(CollectionInUseError);
 
 		expect(await store.get(ada, created.id)).toEqual(created);
-		expect((await query("select count(*)::int as n from questions")).rows).toEqual([{ n: 1 }]);
-		expect((await query("select join_code from sessions order by join_code")).rows).toEqual([
+		expect(await countOf(questions)).toEqual([{ n: 1 }]);
+		expect(
+			await postgres.db.select({ join_code: sessions.joinCode }).from(sessions).orderBy(asc(sessions.joinCode)),
+		).toEqual([
 			{ join_code: "ENDED1" },
 			{ join_code: "LIVE12" },
 		]);
@@ -300,36 +330,26 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 
 	it("refuses to delete a collection with a draft session, and keeps both", async () => {
 		const created = await store.create(ada, { title: "Drafted" });
-		await query("insert into sessions (owner_id, collection_id, join_code, status) values ($1, $2, 'DRAFT1', 'draft')", [
-			ada,
-			created.id,
-		]);
+		await insertSession(created.id, "DRAFT1", "draft");
 
 		await expect(store.delete(ada, created.id)).rejects.toBeInstanceOf(CollectionInUseError);
 
 		expect(await store.get(ada, created.id)).toEqual(created);
-		expect((await query("select join_code, status from sessions")).rows).toEqual([{ join_code: "DRAFT1", status: "draft" }]);
+		expect(
+			await postgres.db.select({ join_code: sessions.joinCode, status: sessions.status }).from(sessions),
+		).toEqual([{ join_code: "DRAFT1", status: "draft" }]);
 	});
 
 	it("refuses to delete a collection whose session has an open question and responses", async () => {
 		const created = await store.create(ada, { title: "Answered" });
-		const { rows: [question] } = await query(
-			"insert into questions (collection_id, type, position, prompt, content) values ($1, 'mcq', 0, 'Q', '{}') returning id",
-			[created.id],
-		);
-		const { rows: [session] } = await query(
-			"insert into sessions (owner_id, collection_id, join_code, status, current_question_id) values ($1, $2, 'RESP01', 'live', $3) returning id",
-			[ada, created.id, question.id],
-		);
-		const { rows: [participant] } = await query(
-			"insert into participants (session_id, display_name) values ($1, 'Sam') returning id",
-			[session.id],
-		);
+		const questionId = await insertQuestion(created.id);
+		const sessionId = await insertSession(created.id, "RESP01", "live", questionId);
+		const participantId = await insertParticipant(sessionId);
 		await insertPinnedResponse(postgres.db, {
-			sessionId: session.id,
+			sessionId,
 			collectionId: created.id,
-			participantId: participant.id,
-			questionId: question.id,
+			participantId,
+			questionId,
 			answer: {},
 		});
 
@@ -343,14 +363,20 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 
 		it("on a rename, when the stored value is ahead of the database clock", async () => {
 			const created = await store.create(ada, { title: "v0" });
-			await query("update collections set updated_at = $1 where id = $2", [future, created.id]);
+			await postgres.db
+				.update(collections)
+				.set({ updatedAt: new Date(future) })
+				.where(eq(collections.id, created.id));
 
 			expect((await store.rename(ada, created.id, { title: "v1" }))?.updatedAt).toBe(justAfter);
 		});
 
 		it("on any Drizzle update that leaves updatedAt out ($onUpdate uses the same rule)", async () => {
 			const created = await store.create(ada, { title: "v0" });
-			await query("update collections set updated_at = $1 where id = $2", [future, created.id]);
+			await postgres.db
+				.update(collections)
+				.set({ updatedAt: new Date(future) })
+				.where(eq(collections.id, created.id));
 
 			const [row] = await postgres.db
 				.update(collections)
@@ -374,11 +400,7 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 
 	describe("ownedCollection in another table's statements", () => {
 		async function questionIn(collectionId: string, prompt: string): Promise<string> {
-			const { rows } = await query(
-				"insert into questions (collection_id, type, position, prompt, content) values ($1, 'mcq', 0, $2, '{}') returning id",
-				[collectionId, prompt],
-			);
-			return rows[0].id as string;
+			return insertQuestion(collectionId, 0, prompt);
 		}
 
 		/** The F5 update as ownedCollection's doc comment shows it. */
@@ -398,15 +420,32 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 
 		/** The F5 insert as ownedCollection's doc comment shows it. */
 		async function addQuestion(ownerId: string, collectionId: string, prompt: string) {
-			const result = await postgres.db.execute(
-				sql`insert into questions (collection_id, type, position, prompt, content)
-					select ${collectionId}::uuid, 'mcq', 0, ${prompt}, '{}'::jsonb
-					where ${ownedCollection(ownerId, collectionId)} returning id`,
-			);
-			return result.rows;
+			return postgres.db
+				.insert(questions)
+				.select(
+					postgres.db
+						// An insert-select names every column, in the table's order, so the defaults are spelled out.
+						.select({
+							id: sql<string>`gen_random_uuid()`.as("id"),
+							collectionId: sql<string>`${collectionId}::uuid`.as("collection_id"),
+							type: sql<string>`'mcq'`.as("type"),
+							position: sql<number>`0`.as("position"),
+							prompt: sql<string>`${prompt}`.as("prompt"),
+							content: sql`'{}'::jsonb`.as("content"),
+							deletedAt: sql<Date | null>`null`.as("deleted_at"),
+							createdAt: databaseNow().as("created_at"),
+							updatedAt: databaseNow().as("updated_at"),
+						})
+						.from(collections)
+						.where(and(eq(collections.id, collectionId), ownedCollection(ownerId, collectionId))),
+				)
+				.returning({ id: questions.id });
 		}
 
-		const prompts = async () => (await query("select prompt from questions order by prompt")).rows.map((r) => r.prompt);
+		const prompts = async () =>
+			(await postgres.db.select({ prompt: questions.prompt }).from(questions).orderBy(asc(questions.prompt))).map(
+				(row) => row.prompt,
+			);
 
 		it("lets the owner update and insert", async () => {
 			const mine = await store.create(ada, { title: "Mine" });
