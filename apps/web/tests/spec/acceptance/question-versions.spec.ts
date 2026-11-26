@@ -363,7 +363,7 @@ function serve(axios: Axios, server: Server) {
 	axios.post.mockImplementation(async (url: string, body: unknown) => {
 		// Closing keeps the question on screen, closed (ADR-011).
 		if (url === CLOSE) {
-			expect(body).toEqual({});
+			expect(body).toEqual({ questionId: server.session.currentQuestionId });
 			if (server.session.status === "ended" || server.session.questionPhase !== "open") {
 				throw httpError(409, { error: "There is no open question to close." }, url);
 			}
