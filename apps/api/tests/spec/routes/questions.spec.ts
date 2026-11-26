@@ -85,6 +85,26 @@ describe("POST /api/collections/:collectionId/questions", () => {
 		expect(second.position).toBe(1);
 	});
 
+	it("stores the explanation and revealOnClose, and \"\" and false when the body leaves them out", async () => {
+		const { app, ada, adas } = await setup();
+
+		const explained = await createQuestion(app, ada, adas.id, {
+			...mcqInput("Explained"),
+			explanation: "  Because.  ",
+			revealOnClose: true,
+		});
+		const plain = await createQuestion(app, ada, adas.id, mcqInput("Plain"));
+
+		expect(explained).toMatchObject({ explanation: "Because.", revealOnClose: true });
+		expect(plain).toMatchObject({ explanation: "", revealOnClose: false });
+		const res = await request(app).get(base(adas.id)).set("Cookie", ada.cookie).expect(200);
+		const listed = questionListResponseSchema.parse(res.body).questions;
+		expect(listed.map(({ explanation, revealOnClose }) => ({ explanation, revealOnClose }))).toEqual([
+			{ explanation: "Because.", revealOnClose: true },
+			{ explanation: "", revealOnClose: false },
+		]);
+	});
+
 	it("ignores an option id and every server field sent in the body", async () => {
 		const { app, ada, adas, bobs } = await setup();
 		const sentId = randomUUID();
@@ -303,6 +323,23 @@ describe("PUT /api/collections/:collectionId/questions/:questionId", () => {
 		expect(options(updated)).toHaveLength(2);
 		expect(updated.updatedAt).toBe(new Date(clock.now()).toISOString());
 		expect(collections.all().find(({ id }) => id === adas.id)?.updatedAt).not.toBe(collectionBefore);
+	});
+
+	it("replaces the explanation and revealOnClose, resetting them to \"\" and false when the body leaves them out", async () => {
+		const { app, ada, adas } = await setup();
+		const question = await createQuestion(app, ada, adas.id, mcqInput("Q"));
+		const replace = (body: object) =>
+			request(app)
+				.put(`${base(adas.id)}/${question.id}`)
+				.set("Cookie", ada.cookie)
+				.send({ ...mcqInput("Q"), ...body })
+				.expect(200);
+
+		const set = questionResponseSchema.parse((await replace({ explanation: "Now explained.", revealOnClose: true })).body).question;
+		const reset = questionResponseSchema.parse((await replace({})).body).question;
+
+		expect(set).toMatchObject({ explanation: "Now explained.", revealOnClose: true });
+		expect(reset).toMatchObject({ explanation: "", revealOnClose: false });
 	});
 
 	it("answers 400 for an option id the question does not have, and changes nothing", async () => {
