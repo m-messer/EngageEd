@@ -192,10 +192,10 @@ export function createSessionsRouter({ sessions, events, responses, resultsQueue
 		"/:sessionId/close-question",
 		instructorHandler<SessionParams>(async (req, res) => {
 			const sessionId = sessionIdParam(req.params.sessionId);
-			parseBody(closeQuestionRequestSchema, req);
+			const { questionId } = parseBody(closeQuestionRequestSchema, req);
 			let session;
 			try {
-				session = await sessions.closeQuestion(req.instructor.id, sessionId);
+				session = await sessions.closeQuestion(req.instructor.id, sessionId, questionId);
 			} catch (error) {
 				throw toSessionApiError(error);
 			}

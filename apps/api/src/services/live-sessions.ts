@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { and, asc, desc, eq, exists, getTableColumns, isNotNull, isNull, ne, not, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, exists, getTableColumns, isNull, ne, not, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { type AnyPgColumn, QueryBuilder } from "drizzle-orm/pg-core";
 import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, type Session, type SessionPin, type SessionState } from "@engageed/shared";
@@ -93,10 +93,11 @@ export type LiveSessionStore = {
 	setCurrentQuestion(ownerId: string, sessionId: string, questionId: string | null): Promise<Session>;
 	/**
 	 * Closes the open question and keeps it on screen, not revealed (ADR-011).
-	 * Throws `SessionNotFoundError`, `SessionEndedError` or
+	 * The question named must be the one on screen, so a stale page never
+	 * closes another. Throws `SessionNotFoundError`, `SessionEndedError` or
 	 * `NoOpenQuestionError`, changing nothing.
 	 */
-	closeQuestion(ownerId: string, sessionId: string): Promise<Session>;
+	closeQuestion(ownerId: string, sessionId: string, questionId: string): Promise<Session>;
 	/** Ends the session and clears its screen; an ended session comes back unchanged. Throws `SessionNotFoundError`. */
 	end(ownerId: string, sessionId: string): Promise<Session>;
 	/** What watchers are told: undefined if there is no such session of this owner. */
@@ -498,7 +499,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			);
 		},
 
-		async closeQuestion(ownerId, sessionId) {
+		async closeQuestion(ownerId, sessionId, questionId) {
 			requireOwner(ownerId);
 			const notFound = () => {
 				throw new SessionNotFoundError();
@@ -510,7 +511,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 						.update(sessions)
 						.set({ questionClosed: true, updatedAt: touchUpdatedAt(sessions) })
 						.from(collections)
-						.where(and(ownedLiveSession(ownerId, sessionId), isNotNull(sessions.currentQuestionId), eq(sessions.questionClosed, false)))
+						.where(and(ownedLiveSession(ownerId, sessionId), eq(sessions.currentQuestionId, questionId), eq(sessions.questionClosed, false)))
 						.returning(sessionColumns);
 					if (row) {
 						return toSession(row);

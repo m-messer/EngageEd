@@ -90,14 +90,18 @@ const closedSession: Session = {
 /** The session ids the store was asked to close a question of, in order. */
 const closeCalls: string[] = [];
 
+/** The question ids the store was asked to close, in order. */
+const closedQuestionIds: string[] = [];
+
 /**
- * ADR-011's close, assumed to be `closeQuestion(ownerId, sessionId)` on the
- * store. Spread into the store below so that this file still type-checks
- * before LiveSessionStore declares it.
+ * ADR-011's close, assumed to be `closeQuestion(ownerId, sessionId, questionId)`
+ * on the store. Spread into the store below so that this file still
+ * type-checks before LiveSessionStore declares it.
  */
 const closing = {
-	closeQuestion: async (_ownerId: string, sessionId: string) => {
+	closeQuestion: async (_ownerId: string, sessionId: string, questionId: string) => {
 		closeCalls.push(sessionId);
+		closedQuestionIds.push(questionId);
 		if (sessionId !== session.id) {
 			throw new SessionNotFoundError();
 		}
@@ -272,6 +276,7 @@ describe("POST /api/sessions/:sessionId/close-question", () => {
 		});
 		const ada = await signIn(test.app, test.oidc, "Ada");
 		closeCalls.length = 0;
+		closedQuestionIds.length = 0;
 		return { app: test.app, ada, told };
 	}
 
@@ -294,6 +299,19 @@ describe("POST /api/sessions/:sessionId/close-question", () => {
 			},
 		]);
 		expect(Object.keys(told[0]).sort()).toEqual(["answerRevealed", "currentQuestionId", "questionPhase", "sessionId", "status", "updatedAt"]);
+	});
+
+	it("passes the store the question named, in lower case", async () => {
+		const { app: test, ada } = await app();
+
+		await request(test)
+			.post(`/api/sessions/${session.id}/close-question`)
+			.set("Cookie", ada.cookie)
+			.send({ questionId: question.id.toUpperCase() })
+			.expect(200);
+
+		expect(closeCalls).toEqual([session.id]);
+		expect(closedQuestionIds).toEqual([question.id]);
 	});
 
 	it("answers 400 to a body without the question's UUID or with other keys without asking the store or telling anyone", async () => {
