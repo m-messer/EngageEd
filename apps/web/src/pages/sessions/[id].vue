@@ -360,6 +360,51 @@ watch(() => [session.value?.status, session.value?.currentQuestionId, session.va
   }
 });
 
+// Announcing what is on screen
+
+/** What changed on screen, from this page or elsewhere; read out politely, never on load. */
+const phaseAnnouncement = ref("");
+
+function questionLabel(questionId: string): string {
+  const index = questions.value.findIndex((question) => question.id === questionId);
+  return index === -1 ? "The question" : `Question ${index + 1}`;
+}
+
+/** The sentence for a change from `before` to `after` of the same session, or "" when nothing worth saying changed. */
+function describePhaseChange(before: Session, after: Session): string {
+  if (after.status !== "live") {
+    return "";
+  }
+  if (after.currentQuestionId === null) {
+    return before.currentQuestionId === null ? "" : `${questionLabel(before.currentQuestionId)} cleared.`;
+  }
+  const label = questionLabel(after.currentQuestionId);
+  if (after.questionPhase === "open") {
+    if (before.currentQuestionId === after.currentQuestionId && before.questionPhase === "open") {
+      return "";
+    }
+    return `${label} open.`;
+  }
+  if (before.currentQuestionId !== after.currentQuestionId || before.questionPhase !== "closed") {
+    return after.answerRevealed ? `${label} closed. Answer revealed.` : `${label} closed.`;
+  }
+  if (before.answerRevealed !== after.answerRevealed) {
+    return after.answerRevealed ? "Answer revealed." : "Answer hidden.";
+  }
+  return "";
+}
+
+watch(session, (after, before) => {
+  if (!after || !before || after.id !== before.id) {
+    phaseAnnouncement.value = "";
+    return;
+  }
+  const sentence = describePhaseChange(before, after);
+  if (sentence) {
+    phaseAnnouncement.value = sentence;
+  }
+});
+
 // Open, close, reveal and clear
 
 function openId(question: Question) {
@@ -412,13 +457,25 @@ function open(question: Question) {
   void change((sessionId) => setCurrentQuestion(sessionId, question.id), "close-question");
 }
 
-/** Focus moves to the next step: Reveal answer, or Hide answer when the question reveals on close. */
+/**
+ * Focus moves to the next step: Reveal answer, or Hide answer when the
+ * question reveals on close. Closing and revealing name the question this page
+ * shows on screen, so a stale page gets a 409 instead of changing another one.
+ */
 function close() {
-  void change(closeQuestion, (updated) => (updated.answerRevealed ? "hide-answer" : "reveal-answer"));
+  const questionId = session.value?.currentQuestionId;
+  if (!questionId) {
+    return;
+  }
+  void change((sessionId) => closeQuestion(sessionId, questionId), (updated) => (updated.answerRevealed ? "hide-answer" : "reveal-answer"));
 }
 
 function reveal(revealed: boolean) {
-  void change((sessionId) => setAnswerRevealed(sessionId, revealed), revealed ? "hide-answer" : "reveal-answer");
+  const questionId = session.value?.currentQuestionId;
+  if (!questionId) {
+    return;
+  }
+  void change((sessionId) => setAnswerRevealed(sessionId, questionId, revealed), revealed ? "hide-answer" : "reveal-answer");
 }
 
 function clear(question: Question) {
@@ -545,6 +602,8 @@ async function confirmEnd() {
         <p v-else-if="connection === 'stopped'" id="live-updates-stopped-status" class="text-body-1 mb-4">
           <v-icon icon="mdi-wifi-off" size="small" class="me-1" aria-hidden="true"></v-icon>Live updates have stopped.
         </p>
+        <!-- The question's own item already shows its phase in text, so this is for screen readers only. -->
+        <p v-if="isLive && phaseAnnouncement" id="session-phase-announcement" class="d-sr-only">{{ phaseAnnouncement }}</p>
       </div>
 
       <v-alert v-if="isLive && liveStop" id="live-updates-stopped" type="error" class="mb-4">

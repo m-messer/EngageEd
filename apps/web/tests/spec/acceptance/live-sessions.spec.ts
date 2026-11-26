@@ -365,7 +365,7 @@ function serve(axios: Axios, server: Server) {
 			return { status: server.startStatus, data: { session: { ...server.session } } };
 		}
 		if (url === CLOSE && server.session) {
-			expect(body).toEqual({});
+			expect(body).toEqual({ questionId: server.session.currentQuestionId });
 			if (server.session.status === "ended" || server.session.questionPhase !== "open") {
 				throw httpError(409, { error: "There is no open question to close." }, url);
 			}
@@ -693,7 +693,7 @@ describe("rule 25: opening and closing questions", () => {
 
 		// Closing keeps the question on students' screens (ADR-011): it is no longer open, and nothing is cleared.
 		await press(/^Close question$/i);
-		expect(axios.post).toHaveBeenLastCalledWith(CLOSE, {}, expect.anything());
+		expect(axios.post).toHaveBeenLastCalledWith(CLOSE, { questionId: q2.id }, expect.anything());
 		expect(axios.put).not.toHaveBeenCalledWith(CURRENT, { questionId: null }, expect.anything());
 		expect(openNowItems()).toEqual([]);
 		expect(queryControl(/^Close question$/i)).toBeUndefined();

@@ -10,12 +10,12 @@ import { deferred, httpError, instructor } from "../../utils";
 // written from the acceptance criteria and packages/shared/src/sessions.ts
 // before any implementation. The question on screen is open or closed:
 //
-// - While it is open, "Close question" posts {} to
-//   POST /api/sessions/:id/close-question. The question stays on screen: its
-//   item says "Closed" in text instead of "Open now".
-// - While it is closed, "Reveal answer" puts { revealed: true } to
-//   PUT /api/sessions/:id/answer-revealed, or "Hide answer" puts
-//   { revealed: false } when the answer is revealed, and the item says
+// - While it is open, "Close question" posts { questionId } (the question on
+//   screen) to POST /api/sessions/:id/close-question. The question stays on
+//   screen: its item says "Closed" in text instead of "Open now".
+// - While it is closed, "Reveal answer" puts { questionId, revealed: true }
+//   to PUT /api/sessions/:id/answer-revealed, or "Hide answer" puts
+//   { questionId, revealed: false } when the answer is revealed, and the item says
 //   "Answer revealed" while it is. The question's own Open button reopens it,
 //   and "Clear question" puts { questionId: null } to current-question.
 // - session:state pushes carry questionPhase and answerRevealed, so a close
@@ -139,8 +139,9 @@ function serve() {
 	});
 	mockedAxios.post.mockImplementation(async (url: string, body: unknown) => {
 		if (url === CLOSE) {
-			expect(body).toEqual({});
-			if (server.status !== "live" || server.questionPhase !== "open") {
+			expect(body).toEqual({ questionId: expect.any(String) });
+			const named = (body as { questionId: string }).questionId;
+			if (server.status !== "live" || server.questionPhase !== "open" || server.currentQuestionId !== named) {
 				throw httpError(409, { error: NO_OPEN_QUESTION }, url);
 			}
 			const question = questions.find((candidate) => candidate.id === server.currentQuestionId);
@@ -162,7 +163,7 @@ function serve() {
 			return respond();
 		}
 		if (url === REVEALED) {
-			if (server.status !== "live" || server.questionPhase !== "closed") {
+			if (server.status !== "live" || server.questionPhase !== "closed" || server.currentQuestionId !== body.questionId) {
 				throw httpError(409, { error: NOT_CLOSED }, url);
 			}
 			server = { ...server, answerRevealed: body.revealed as boolean, updatedAt: later(server.updatedAt) };
@@ -301,7 +302,7 @@ function expectFocusKept() {
 const JSON_BODY = expect.objectContaining({ headers: expect.objectContaining({ "Content-Type": "application/json" }) });
 
 describe("criterion 11: closing the open question", () => {
-	test("\"Close question\" posts {} to close-question and does not clear the screen", async () => {
+	test("\"Close question\" posts the on-screen question's id to close-question and does not clear the screen", async () => {
 		await openPage(sessionOf({ currentQuestionId: q1.id, questionPhase: "open" }));
 		expect(queryControl("Reveal answer"), "no reveal while open").toBeUndefined();
 		expect(queryControl("Hide answer")).toBeUndefined();
@@ -309,7 +310,7 @@ describe("criterion 11: closing the open question", () => {
 
 		await press("Close question");
 
-		expect(mockedAxios.post).toHaveBeenCalledWith(CLOSE, {}, JSON_BODY);
+		expect(mockedAxios.post).toHaveBeenCalledWith(CLOSE, { questionId: q1.id }, JSON_BODY);
 		expect(callsTo("post", CLOSE)).toHaveLength(1);
 		expect(callsTo("put", CURRENT), "closing never puts current-question").toHaveLength(0);
 	});
@@ -392,14 +393,14 @@ describe("criterion 11: closing the open question", () => {
 });
 
 describe("criterion 11: revealing and hiding the answer", () => {
-	test("\"Reveal answer\" puts { revealed: true }; the item says \"Answer revealed\" and offers \"Hide answer\"", async () => {
+	test("\"Reveal answer\" puts { questionId, revealed: true }; the item says \"Answer revealed\" and offers \"Hide answer\"", async () => {
 		await openPage(sessionOf({ currentQuestionId: q1.id, questionPhase: "closed" }));
 		expect(showsText(itemFor(q1), CLOSED)).toBe(true);
 		expect(textOf(itemFor(q1))).not.toMatch(ANSWER_REVEALED);
 
 		await press("Reveal answer");
 
-		expect(mockedAxios.put).toHaveBeenCalledWith(REVEALED, { revealed: true }, JSON_BODY);
+		expect(mockedAxios.put).toHaveBeenCalledWith(REVEALED, { questionId: q1.id, revealed: true }, JSON_BODY);
 		expect(showsText(itemFor(q1), ANSWER_REVEALED), "Answer revealed in visible text").toBe(true);
 		expect(showsText(itemFor(q1), CLOSED), "still closed").toBe(true);
 		expect(queryControl("Reveal answer")).toBeUndefined();
@@ -408,13 +409,13 @@ describe("criterion 11: revealing and hiding the answer", () => {
 		expectFocusKept();
 	});
 
-	test("\"Hide answer\" puts { revealed: false }; \"Answer revealed\" goes and \"Reveal answer\" is back", async () => {
+	test("\"Hide answer\" puts { questionId, revealed: false }; \"Answer revealed\" goes and \"Reveal answer\" is back", async () => {
 		await openPage(sessionOf({ currentQuestionId: q1.id, questionPhase: "closed", answerRevealed: true }));
 		expect(showsText(itemFor(q1), ANSWER_REVEALED)).toBe(true);
 
 		await press("Hide answer");
 
-		expect(mockedAxios.put).toHaveBeenCalledWith(REVEALED, { revealed: false }, JSON_BODY);
+		expect(mockedAxios.put).toHaveBeenCalledWith(REVEALED, { questionId: q1.id, revealed: false }, JSON_BODY);
 		expect(textOf(itemFor(q1))).not.toMatch(ANSWER_REVEALED);
 		expect(showsText(itemFor(q1), CLOSED)).toBe(true);
 		expect(queryControl("Hide answer")).toBeUndefined();

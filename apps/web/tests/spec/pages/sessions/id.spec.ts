@@ -541,6 +541,23 @@ describe("session page: live updates", () => {
 		expect(byId("session-action-error").textContent).toContain("This session has ended.");
 		expect(document.getElementById("end-session")).toBeNull();
 	});
+
+	test("a 409 on revealing (another question opened elsewhere) refetches, so the page shows what is on screen now", async () => {
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, questionPhase: "closed" }) } });
+		mockedAxios.put.mockRejectedValueOnce(httpError(409, { error: "The answer can only be revealed or hidden while the question is closed." }));
+		await openPage();
+		const sessionLoads = () => mockedAxios.get.mock.calls.filter(([url]) => url === `/api/sessions/${SESSION_ID}`).length;
+		const loadsBefore = sessionLoads();
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: q2.id, questionPhase: "open", updatedAt: "2026-11-17T10:05:00.000Z" }) } });
+
+		await click("reveal-answer");
+
+		expect(mockedAxios.put).toHaveBeenLastCalledWith(`/api/sessions/${SESSION_ID}/answer-revealed`, { questionId: q1.id, revealed: true }, expect.anything());
+		expect(byId("session-action-error").textContent).toContain("The answer can only be revealed or hidden while the question is closed.");
+		expect(sessionLoads()).toBe(loadsBefore + 1);
+		expect(document.getElementById("reveal-answer")).toBeNull();
+		expect(byId("close-question").closest("li")?.textContent).toContain(q2.prompt);
+	});
 });
 
 describe("session page: results drawn against the version the session showed", () => {
@@ -662,5 +679,67 @@ describe("session page: results of a closed question", () => {
 		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false, updatedAt: "2026-11-17T10:01:00.000Z" });
 		await settle();
 		expect(resultsText()).toContain("Open now");
+	});
+});
+
+describe("session page: phase changes are announced", () => {
+	const announcement = () => byId("session-announcements").textContent?.replace(/\s+/g, " ").trim() ?? "";
+
+	function push(overrides: Record<string, unknown>, updatedAt: string) {
+		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, updatedAt, ...overrides });
+	}
+
+	test("nothing is announced on load", async () => {
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: q2.id, questionPhase: "closed", answerRevealed: true }) } });
+		await openPage();
+
+		expect(announcement()).toBe("");
+	});
+
+	test("pushed states announce opening, closing, revealing, hiding and clearing politely, naming the question by number", async () => {
+		await openPage();
+		const region = byId("session-announcements");
+		expect(region.getAttribute("role")).toBe("status");
+		expect(region.getAttribute("aria-live")).toBe("polite");
+
+		push({ currentQuestionId: q2.id, questionPhase: "open" }, "2026-11-17T10:01:00.000Z");
+		await settle();
+		expect(announcement()).toBe("Question 2 open.");
+
+		push({ currentQuestionId: q2.id, questionPhase: "closed" }, "2026-11-17T10:02:00.000Z");
+		await settle();
+		expect(announcement()).toBe("Question 2 closed.");
+
+		push({ currentQuestionId: q2.id, questionPhase: "closed", answerRevealed: true }, "2026-11-17T10:03:00.000Z");
+		await settle();
+		expect(announcement()).toBe("Answer revealed.");
+
+		push({ currentQuestionId: q2.id, questionPhase: "closed", answerRevealed: false }, "2026-11-17T10:04:00.000Z");
+		await settle();
+		expect(announcement()).toBe("Answer hidden.");
+
+		push({}, "2026-11-17T10:05:00.000Z");
+		await settle();
+		expect(announcement()).toBe("Question 2 cleared.");
+	});
+
+	test("closing a question that reveals on close announces both", async () => {
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, questionPhase: "open" }) } });
+		await openPage();
+
+		push({ currentQuestionId: q1.id, questionPhase: "closed", answerRevealed: true }, "2026-11-17T10:01:00.000Z");
+		await settle();
+		expect(announcement()).toBe("Question 1 closed. Answer revealed.");
+	});
+
+	test("the instructor's own close is announced too", async () => {
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, questionPhase: "open" }) } });
+		mockedAxios.post.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, questionPhase: "closed", updatedAt: "2026-11-17T10:01:00.000Z" }) } });
+		await openPage();
+
+		await click("close-question");
+
+		expect(mockedAxios.post).toHaveBeenLastCalledWith(`/api/sessions/${SESSION_ID}/close-question`, { questionId: q1.id }, expect.anything());
+		expect(announcement()).toBe("Question 1 closed.");
 	});
 });
