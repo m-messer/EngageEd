@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { and, asc, desc, eq, exists, getTableColumns, isNull, ne, not, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, exists, getTableColumns, isNotNull, isNull, ne, not, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { type AnyPgColumn, QueryBuilder } from "drizzle-orm/pg-core";
 import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, type Session, type SessionPin, type SessionState } from "@engageed/shared";
@@ -44,6 +44,14 @@ export class SessionEndedError extends Error {
 	}
 }
 
+/** The live session has no open question to close: nothing is on screen, or it is already closed. */
+export class NoOpenQuestionError extends Error {
+	constructor() {
+		super("no open question");
+		this.name = "NoOpenQuestionError";
+	}
+}
+
 /** The question is not one of the session's collection (or does not exist). */
 export class QuestionNotFoundError extends Error {
 	constructor() {
@@ -78,12 +86,18 @@ export type LiveSessionStore = {
 	/** Undefined if there is no such session of this owner (or `sessionId` is not a UUID). */
 	get(ownerId: string, sessionId: string): Promise<Session | undefined>;
 	/**
-	 * Opens `questionId` (closing whichever was open), or closes the open
-	 * question with null. Throws `SessionNotFoundError`, `SessionEndedError`
-	 * or `QuestionNotFoundError`, changing nothing.
+	 * Puts `questionId` on screen open and not revealed (in place of whichever
+	 * was there), or clears the screen with null. Throws `SessionNotFoundError`,
+	 * `SessionEndedError` or `QuestionNotFoundError`, changing nothing.
 	 */
 	setCurrentQuestion(ownerId: string, sessionId: string, questionId: string | null): Promise<Session>;
-	/** Ends the session and closes its question; an ended session comes back unchanged. Throws `SessionNotFoundError`. */
+	/**
+	 * Closes the open question and keeps it on screen, not revealed (ADR-011).
+	 * Throws `SessionNotFoundError`, `SessionEndedError` or
+	 * `NoOpenQuestionError`, changing nothing.
+	 */
+	closeQuestion(ownerId: string, sessionId: string): Promise<Session>;
+	/** Ends the session and clears its screen; an ended session comes back unchanged. Throws `SessionNotFoundError`. */
 	end(ownerId: string, sessionId: string): Promise<Session>;
 	/** What watchers are told: undefined if there is no such session of this owner. */
 	state(ownerId: string, sessionId: string): Promise<SessionState | undefined>;
@@ -118,6 +132,14 @@ const sessionColumns = { ...getTableColumns(sessions), collectionTitle: collecti
 
 type Row = typeof sessions.$inferSelect & { collectionTitle: string };
 
+/** Null exactly when no question is on screen (ADR-011). */
+export function toQuestionPhase(row: Pick<Row, "currentQuestionId" | "questionClosed">): Session["questionPhase"] {
+	if (row.currentQuestionId === null) {
+		return null;
+	}
+	return row.questionClosed ? "closed" : "open";
+}
+
 function toSession(row: Row): Session {
 	if (row.status !== "live" && row.status !== "ended") {
 		// Only a row written outside this store can be a draft.
@@ -130,9 +152,8 @@ function toSession(row: Row): Session {
 		joinCode: row.joinCode,
 		status: row.status,
 		currentQuestionId: row.currentQuestionId,
-		// A question on screen is open until closing it exists (ADR-011).
-		questionPhase: row.currentQuestionId === null ? null : "open",
-		answerRevealed: false,
+		questionPhase: toQuestionPhase(row),
+		answerRevealed: row.answerRevealed,
 		startedAt: (row.startedAt ?? row.createdAt).toISOString(),
 		endedAt: row.endedAt === null ? null : row.endedAt.toISOString(),
 		// Milliseconds, as touchUpdatedAt moves it: every change shows in the string.
@@ -182,6 +203,9 @@ const ownedLiveSession = (ownerId: string, sessionId: string) =>
 		eq(collections.ownerId, ownerId),
 		eq(sessions.status, "live"),
 	);
+
+/** Every move that puts a question on screen or clears it leaves it open and not revealed (ADR-011). */
+const screenReset = { questionClosed: false, answerRevealed: false };
 
 const isCode = (error: unknown, code: string, constraint?: string) => {
 	const fields = driverError(error);
@@ -284,6 +308,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			if (
 				error instanceof SessionNotFoundError ||
 				error instanceof SessionEndedError ||
+				error instanceof NoOpenQuestionError ||
 				error instanceof QuestionNotFoundError ||
 				error instanceof CollectionNotFoundError ||
 				error instanceof CollectionHasNoQuestionsError
@@ -429,7 +454,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 				async () => {
 					// The question must be one of the session's own collection: tied
 					// through the row's collection_id in the same WHERE. A null
-					// questionId closes the open question.
+					// questionId clears the screen.
 					const questionOfSession =
 						questionId === null
 							? undefined
@@ -444,7 +469,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 						try {
 							[updated] = await tx
 								.update(sessions)
-								.set({ currentQuestionId: questionId, updatedAt: touchUpdatedAt(sessions) })
+								.set({ currentQuestionId: questionId, ...screenReset, updatedAt: touchUpdatedAt(sessions) })
 								.from(collections)
 								.where(and(ownedLiveSession(ownerId, sessionId), questionOfSession))
 								.returning(sessionColumns);
@@ -473,6 +498,33 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			);
 		},
 
+		async closeQuestion(ownerId, sessionId) {
+			requireOwner(ownerId);
+			const notFound = () => {
+				throw new SessionNotFoundError();
+			};
+			return attempt(
+				"close",
+				async () => {
+					const [row] = await db
+						.update(sessions)
+						.set({ questionClosed: true, updatedAt: touchUpdatedAt(sessions) })
+						.from(collections)
+						.where(and(ownedLiveSession(ownerId, sessionId), isNotNull(sessions.currentQuestionId), eq(sessions.questionClosed, false)))
+						.returning(sessionColumns);
+					if (row) {
+						return toSession(row);
+					}
+					const session = await whyNotUpdated(ownerId, sessionId);
+					if (session.status === "ended") {
+						throw new SessionEndedError();
+					}
+					throw new NoOpenQuestionError();
+				},
+				notFound,
+			);
+		},
+
 		async end(ownerId, sessionId) {
 			requireOwner(ownerId);
 			return attempt(
@@ -480,7 +532,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 				async () => {
 					const [row] = await db
 						.update(sessions)
-						.set({ status: "ended", endedAt: databaseNow(), currentQuestionId: null, updatedAt: touchUpdatedAt(sessions) })
+						.set({ status: "ended", endedAt: databaseNow(), currentQuestionId: null, ...screenReset, updatedAt: touchUpdatedAt(sessions) })
 						.from(collections)
 						.where(ownedLiveSession(ownerId, sessionId))
 						.returning(sessionColumns);

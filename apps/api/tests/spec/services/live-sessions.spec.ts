@@ -21,6 +21,7 @@ import {
 	createLiveSessionStore,
 	JOIN_CODE_ATTEMPTS,
 	newJoinCode,
+	NoOpenQuestionError,
 	QuestionNotFoundError,
 	SessionEndedError,
 	SessionNotFoundError,
@@ -67,6 +68,7 @@ describe("createLiveSessionStore when Postgres is unreachable", () => {
 				() => store.get(owner, id),
 				() => store.setCurrentQuestion(owner, id, randomUUID()),
 				() => store.setCurrentQuestion(owner, id, null),
+				() => store.closeQuestion(owner, id),
 				() => store.end(owner, id),
 			]) {
 				const error = await attempt().catch((failure: unknown) => failure);
@@ -85,6 +87,7 @@ describe("createLiveSessionStore without an owner", () => {
 		await expect(store.start("", randomUUID())).rejects.toThrow(/owner id is required/);
 		await expect(store.get("", randomUUID())).rejects.toThrow(/owner id is required/);
 		await expect(store.setCurrentQuestion("", randomUUID(), null)).rejects.toThrow(/owner id is required/);
+		await expect(store.closeQuestion("", randomUUID())).rejects.toThrow(/owner id is required/);
 		await expect(store.end("", randomUUID())).rejects.toThrow(/owner id is required/);
 	});
 });
@@ -258,6 +261,91 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			expect((await store.setCurrentQuestion(ada, session.id, q1)).currentQuestionId).toBe(q1);
 			await store.end(ada, session.id);
 			await expect(store.setCurrentQuestion(ada, session.id, null)).rejects.toBeInstanceOf(SessionEndedError);
+		});
+	});
+
+	describe("closeQuestion", () => {
+		const flags = async (sessionId: string) =>
+			(
+				await postgres.db
+					.select({ currentQuestionId: sessions.currentQuestionId, questionClosed: sessions.questionClosed, answerRevealed: sessions.answerRevealed })
+					.from(sessions)
+					.where(eq(sessions.id, sessionId))
+			)[0];
+
+		it("closes the open question and keeps it on screen, not revealed, moving updatedAt", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id, questions: [q1] } = await collection(ada);
+			const { session } = await store.start(ada, id);
+			const opened = await store.setCurrentQuestion(ada, session.id, q1);
+
+			const closed = await store.closeQuestion(ada, session.id);
+
+			expect(sessionSchema.strict().parse(closed)).toEqual({
+				...opened,
+				questionPhase: "closed",
+				answerRevealed: false,
+				updatedAt: closed.updatedAt,
+			});
+			expect(closed.updatedAt > opened.updatedAt).toBe(true);
+			expect(await store.get(ada, session.id)).toEqual(closed);
+			expect(await flags(session.id)).toEqual({ currentQuestionId: q1, questionClosed: true, answerRevealed: false });
+		});
+
+		it("throws NoOpenQuestionError with nothing on screen or the question already closed, changing nothing", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id, questions: [q1] } = await collection(ada);
+			const { session } = await store.start(ada, id);
+
+			await expect(store.closeQuestion(ada, session.id)).rejects.toBeInstanceOf(NoOpenQuestionError);
+			await store.setCurrentQuestion(ada, session.id, q1);
+			const closed = await store.closeQuestion(ada, session.id);
+			await expect(store.closeQuestion(ada, session.id)).rejects.toBeInstanceOf(NoOpenQuestionError);
+			expect(await store.get(ada, session.id)).toEqual(closed);
+		});
+
+		it("throws SessionEndedError once ended, and SessionNotFoundError for another owner, an unknown or a malformed id, whatever the state", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id, questions: [q1] } = await collection(ada);
+			const { session } = await store.start(ada, id);
+
+			await expect(store.closeQuestion(bob, session.id)).rejects.toBeInstanceOf(SessionNotFoundError);
+			await store.setCurrentQuestion(ada, session.id, q1);
+			await expect(store.closeQuestion(bob, session.id)).rejects.toBeInstanceOf(SessionNotFoundError);
+			await expect(store.closeQuestion(ada, randomUUID())).rejects.toBeInstanceOf(SessionNotFoundError);
+			await expect(store.closeQuestion(ada, "abc")).rejects.toBeInstanceOf(SessionNotFoundError);
+			await store.end(ada, session.id);
+			await expect(store.closeQuestion(ada, session.id)).rejects.toBeInstanceOf(SessionEndedError);
+			await expect(store.closeQuestion(bob, session.id)).rejects.toBeInstanceOf(SessionNotFoundError);
+		});
+
+		it("is cleared, with the reveal, by opening a question, by clearing the screen and by ending", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id, questions: [q1, q2] } = await collection(ada, 2);
+			const { session } = await store.start(ada, id);
+			const reveal = () =>
+				postgres.db
+					.update(sessions)
+					.set({ answerRevealed: true, updatedAt: touchUpdatedAt(sessions) })
+					.where(eq(sessions.id, session.id));
+
+			await store.setCurrentQuestion(ada, session.id, q1);
+			await store.closeQuestion(ada, session.id);
+			await reveal();
+			expect(await store.setCurrentQuestion(ada, session.id, q1)).toMatchObject({ questionPhase: "open", answerRevealed: false });
+			await store.closeQuestion(ada, session.id);
+			await reveal();
+			expect((await store.get(ada, session.id))?.answerRevealed).toBe(true);
+			expect(await store.setCurrentQuestion(ada, session.id, q2)).toMatchObject({ currentQuestionId: q2, questionPhase: "open", answerRevealed: false });
+			await store.closeQuestion(ada, session.id);
+			await reveal();
+			expect(await store.setCurrentQuestion(ada, session.id, null)).toMatchObject({ currentQuestionId: null, questionPhase: null, answerRevealed: false });
+			expect(await flags(session.id)).toEqual({ currentQuestionId: null, questionClosed: false, answerRevealed: false });
+			await store.setCurrentQuestion(ada, session.id, q1);
+			await store.closeQuestion(ada, session.id);
+			await reveal();
+			expect(await store.end(ada, session.id)).toMatchObject({ status: "ended", currentQuestionId: null, questionPhase: null, answerRevealed: false });
+			expect(await flags(session.id)).toEqual({ currentQuestionId: null, questionClosed: false, answerRevealed: false });
 		});
 	});
 
