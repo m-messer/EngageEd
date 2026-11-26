@@ -148,9 +148,12 @@ test("a student answers an open question and the instructor sees the counts live
 		await expectTally(page, "Mars", 0, 0);
 		await expect(resultsRegion(page)).toContainText(/(?<!\d)1 response\b/);
 
-		// Alice closes the question: the student is told, live, and cannot send; Alice's results stay.
+		// Alice closes the question and clears it from students' screens, as closing did before
+		// ADR-011: the student is told, live, and cannot send; Alice's results stay.
 		await page.getByRole("button", { name: "Close question" }).click();
 		await expect(page.getByRole("button", { name: "Close question" })).toHaveCount(0);
+		await page.getByRole("button", { name: "Clear question" }).click();
+		await expect(page.getByRole("button", { name: "Clear question" })).toHaveCount(0);
 		await expect(student.getByText(CLOSED)).toBeVisible();
 		await expect(sendButton(student)).toBeDisabled();
 		await expectPhoneReady(student, "the closed question");

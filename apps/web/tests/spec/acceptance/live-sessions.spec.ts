@@ -274,6 +274,7 @@ const COLLECTION = `/api/collections/${week3.id}`;
 const START = `${COLLECTION}/sessions`;
 const SESSION = `/api/sessions/${SESSION_ID}`;
 const CURRENT = `${SESSION}/current-question`;
+const CLOSE = `${SESSION}/close-question`;
 const END = `${SESSION}/end`;
 const sessionPath = `/sessions/${SESSION_ID}`;
 
@@ -363,6 +364,20 @@ function serve(axios: Axios, server: Server) {
 			realtime.server.states.set(SESSION_ID, stateOf(server.session));
 			return { status: server.startStatus, data: { session: { ...server.session } } };
 		}
+		if (url === CLOSE && server.session) {
+			expect(body).toEqual({});
+			if (server.session.status === "ended" || server.session.questionPhase !== "open") {
+				throw httpError(409, { error: "There is no open question to close." }, url);
+			}
+			server.session = {
+				...server.session,
+				questionPhase: "closed",
+				answerRevealed: false,
+				updatedAt: later(server.session.updatedAt),
+			};
+			realtime.server.push(stateOf(server.session));
+			return { status: 200, data: { session: { ...server.session } } };
+		}
 		if (url === END && server.session) {
 			expect(body).toEqual({});
 			if (server.session.status === "live") {
@@ -390,6 +405,7 @@ function serve(axios: Axios, server: Server) {
 				...server.session,
 				currentQuestionId: body.questionId,
 				questionPhase: body.questionId === null ? null : "open",
+				answerRevealed: false,
 				updatedAt: later(server.session.updatedAt),
 			};
 			realtime.server.push(stateOf(server.session));
@@ -661,7 +677,7 @@ describe("rule 25: opening and closing questions", () => {
 		expect(queryControl(/^Close question$/i)).toBeUndefined();
 	});
 
-	test("Open marks the question \"Open now\", opening another moves the mark, and \"Close question\" closes it", async () => {
+	test("Open marks the question \"Open now\", opening another moves the mark, \"Close question\" closes it and \"Clear question\" takes it off screen", async () => {
 		const { axios } = await boot(sessionPath);
 
 		openButton(1, q1).click();
@@ -675,10 +691,19 @@ describe("rule 25: opening and closing questions", () => {
 		expect(axios.put).toHaveBeenLastCalledWith(CURRENT, { questionId: q2.id }, expect.anything());
 		expect(openNowItems()).toEqual([q2.prompt]);
 
+		// Closing keeps the question on students' screens (ADR-011): it is no longer open, and nothing is cleared.
 		await press(/^Close question$/i);
+		expect(axios.post).toHaveBeenLastCalledWith(CLOSE, {}, expect.anything());
+		expect(axios.put).not.toHaveBeenCalledWith(CURRENT, { questionId: null }, expect.anything());
+		expect(openNowItems()).toEqual([]);
+		expect(queryControl(/^Close question$/i)).toBeUndefined();
+
+		// Clearing takes it off students' screens.
+		await press(/^Clear question$/i);
 		expect(axios.put).toHaveBeenLastCalledWith(CURRENT, { questionId: null }, expect.anything());
 		expect(openNowItems()).toEqual([]);
 		expect(queryControl(/^Close question$/i)).toBeUndefined();
+		expect(queryControl(/^Clear question$/i)).toBeUndefined();
 	});
 
 	test("shows the question that is already open when the page loads", async () => {

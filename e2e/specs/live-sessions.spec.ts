@@ -90,11 +90,14 @@ test("an instructor runs a live session while a second browser follows it", asyn
 		await expect(questionItem(other, second.prompt)).toContainText("Open now");
 		await expect(questionItem(other, first.prompt)).not.toContainText("Open now");
 
-		// Close it.
+		// Close it: it stays on screen, closed (ADR-011). Then clear it off students' screens.
 		await page.getByRole("button", { name: "Close question" }).click();
 		await expect(page.getByText("Open now")).toHaveCount(0);
 		await expect(other.getByText("Open now")).toHaveCount(0);
 		await expect(page.getByRole("button", { name: "Close question" })).toHaveCount(0);
+		await page.getByRole("button", { name: "Clear question" }).click();
+		await expect(page.getByRole("button", { name: "Clear question" })).toHaveCount(0);
+		await expect(other.getByRole("button", { name: "Clear question" })).toHaveCount(0);
 		expect((await storedSession(alice.request, sessionId)).currentQuestionId).toBeNull();
 
 		// End it, through a confirmation that starts on Cancel.

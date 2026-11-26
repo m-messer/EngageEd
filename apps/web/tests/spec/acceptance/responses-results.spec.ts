@@ -292,6 +292,7 @@ const SESSION_ID = "5d9c1b2e-7a3f-4e61-9b0c-2f4a6d8e1c35";
 const COLLECTION = `/api/collections/${week3.id}`;
 const SESSION = `/api/sessions/${SESSION_ID}`;
 const CURRENT = `${SESSION}/current-question`;
+const CLOSE = `${SESSION}/close-question`;
 const sessionPath = `/sessions/${SESSION_ID}`;
 const resultsUrl = (question: McqFixture) => `${SESSION}/questions/${question.id}/results`;
 
@@ -422,6 +423,7 @@ function serve(axios: Axios, server: Server) {
 				...server.session,
 				currentQuestionId: body.questionId,
 				questionPhase: body.questionId === null ? null : "open",
+				answerRevealed: false,
 				updatedAt: later(server.session.updatedAt),
 			};
 			realtime.server.push(stateOf(server.session));
@@ -429,7 +431,22 @@ function serve(axios: Axios, server: Server) {
 		}
 		throw httpError(404, { error: "Not found." }, url);
 	});
-	axios.post.mockImplementation(async (url: string) => {
+	axios.post.mockImplementation(async (url: string, body: unknown) => {
+		// Closing keeps the question on screen, closed (ADR-011).
+		if (url === CLOSE) {
+			expect(body).toEqual({});
+			if (server.session.status === "ended" || server.session.questionPhase !== "open") {
+				throw httpError(409, { error: "There is no open question to close." }, url);
+			}
+			server.session = {
+				...server.session,
+				questionPhase: "closed",
+				answerRevealed: false,
+				updatedAt: later(server.session.updatedAt),
+			};
+			realtime.server.push(stateOf(server.session));
+			return { status: 200, data: { session: { ...server.session } } };
+		}
 		throw httpError(404, { error: "Not found." }, url);
 	});
 }

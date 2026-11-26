@@ -245,6 +245,7 @@ const questionUrl = (id: string) => `${QUESTIONS}/${id}`;
 const SESSION = `/api/sessions/${SESSION_ID}`;
 const PINS = `${SESSION}/pins`;
 const CURRENT = `${SESSION}/current-question`;
+const CLOSE = `${SESSION}/close-question`;
 const listPath = `/collections/${week3.id}`;
 const editPath = (id: string) => `${listPath}/questions/${id}`;
 const sessionPath = `/sessions/${SESSION_ID}`;
@@ -351,6 +352,7 @@ function serve(axios: Axios, server: Server) {
 				...server.session,
 				currentQuestionId: body.questionId,
 				questionPhase: body.questionId === null ? null : "open",
+				answerRevealed: false,
 				updatedAt: later(server.session.updatedAt),
 			};
 			realtime.server.push(stateOf(server.session));
@@ -358,7 +360,22 @@ function serve(axios: Axios, server: Server) {
 		}
 		throw httpError(404, { error: "Not found." }, url);
 	});
-	axios.post.mockImplementation(async (url: string) => {
+	axios.post.mockImplementation(async (url: string, body: unknown) => {
+		// Closing keeps the question on screen, closed (ADR-011).
+		if (url === CLOSE) {
+			expect(body).toEqual({});
+			if (server.session.status === "ended" || server.session.questionPhase !== "open") {
+				throw httpError(409, { error: "There is no open question to close." }, url);
+			}
+			server.session = {
+				...server.session,
+				questionPhase: "closed",
+				answerRevealed: false,
+				updatedAt: later(server.session.updatedAt),
+			};
+			realtime.server.push(stateOf(server.session));
+			return { status: 200, data: { session: { ...server.session } } };
+		}
 		throw httpError(404, { error: "Not found." }, url);
 	});
 }
@@ -793,7 +810,7 @@ describe("criterion 9: the session page says what a reopen shows for an edited q
 		expect(description(openButton(3, q3))).not.toMatch(/edited/i);
 	});
 
-	test("refreshes the pins after opening and after closing a question", async () => {
+	test("refreshes the pins after opening and after taking a question off screen", async () => {
 		const { axios, server } = await boot(sessionPath, {
 			pins: [{ questionId: q1.id, editedSincePinned: false, answeredInSession: false }],
 		});
@@ -817,8 +834,10 @@ describe("criterion 9: the session page says what a reopen shows for an edited q
 		];
 		openButton(1, q1).click();
 		await settle();
+		// Closing keeps it on screen (ADR-011); clearing takes it off, as closing used to.
 		await press(/^Close question$/i);
-		expect(pinsRequests(axios), "the pins are fetched again after closing").toBeGreaterThan(afterOpen + 1);
+		await press(/^Clear question$/i);
+		expect(pinsRequests(axios), "the pins are fetched again after clearing").toBeGreaterThan(afterOpen + 1);
 		expect(description(openButton(1, q1))).not.toContain(REOPEN_SHOWS_EDIT);
 		expect(textOf(itemFor(q1))).not.toContain(REOPEN_SHOWS_EDIT);
 	});

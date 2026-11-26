@@ -198,11 +198,13 @@ test("an answered question stays editable, the next session shows the edit and p
 		await page.goto(sessionPage);
 		await expect(page.getByRole("button", { name: "Close question" })).toBeVisible();
 
-		// Open question 2 and close it with nobody answering, then edit it.
+		// Open question 2 and close it with nobody answering, clear it off screen so it unlocks, then edit it.
 		await openButton(page, 2, colours.prompt).click();
 		await expect(student.getByText(colours.prompt)).toBeVisible();
 		await page.getByRole("button", { name: "Close question" }).click();
 		await expect(page.getByRole("button", { name: "Close question" })).toHaveCount(0);
+		await page.getByRole("button", { name: "Clear question" }).click();
+		await expect(page.getByRole("button", { name: "Clear question" })).toHaveCount(0);
 		await openCollection(page, collection.id, title);
 		await questionCard(page, 2).getByRole("link", { name: "Edit question 2" }).click();
 		await expect(promptField(page)).toHaveValue(colours.prompt);
@@ -283,6 +285,9 @@ test("a session's page shows its results against the question as that session sh
 		.toEqual([{ optionId: jupiterId, count: 0 }, { optionId: marsId, count: 1 }]);
 	await page.getByRole("button", { name: "Close question" }).click();
 	await expect(page.getByRole("button", { name: "Close question" })).toHaveCount(0);
+	// A closed question stays on screen and locked (ADR-011): clear it so it can be edited.
+	await page.getByRole("button", { name: "Clear question" }).click();
+	await expect(page.getByRole("button", { name: "Clear question" })).toHaveCount(0);
 
 	// Edit it: a new prompt, and Mars replaced by Saturn.
 	const edit = await request.put(`/api/collections/${collection.id}/questions/${planets.id}`, {

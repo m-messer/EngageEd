@@ -3,7 +3,7 @@ import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SessionWatchHandlers } from "../../../../src/realtime/sessionSocket";
 import { resetAuth, setUser } from "../../../../src/stores/auth";
-import { byId, click, mcqQuestion, type MockedAxios, mountRoute, openDialog, router, settle, stubVisualViewport, uuid, week3 } from "../../../questions";
+import { accessibleName, byId, click, mcqQuestion, type MockedAxios, mountRoute, openDialog, router, settle, stubVisualViewport, uuid, week3 } from "../../../questions";
 import { deferred, httpError, instructor, networkError } from "../../../utils";
 
 // Component tests for the session page beyond the acceptance spec: focus,
@@ -96,6 +96,15 @@ function text(): string {
 }
 
 const lastWatch = () => live.watches.at(-1)!;
+
+/** The one button with this accessible name. */
+function buttonNamed(name: string): HTMLElement {
+	const found = [...document.querySelectorAll<HTMLElement>("button")].filter((button) => accessibleName(button) === name);
+	if (found.length !== 1) {
+		throw new Error(`expected one button named "${name}", found ${found.length}`);
+	}
+	return found[0];
+}
 
 beforeEach(() => {
 	document.body.innerHTML = "";
@@ -202,15 +211,18 @@ describe("session page: join link and QR code", () => {
 });
 
 describe("session page: focus", () => {
-	test("Open moves focus to Close question, and Close question back to that question's Open", async () => {
+	test("Open moves focus to Close question, and Clear question back to that question's Open", async () => {
 		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ currentQuestionId: q2.id, updatedAt: "2026-11-17T10:01:00.000Z" }) } });
 		await openPage();
 
 		await click(`open-question-${q2.id}`);
 		expect(activeId()).toBe("close-question");
 
-		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ updatedAt: "2026-11-17T10:02:00.000Z" }) } });
+		// Closing keeps the question on screen (ADR-011); clearing takes it off, as closing used to.
+		mockedAxios.post.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ currentQuestionId: q2.id, questionPhase: "closed", updatedAt: "2026-11-17T10:02:00.000Z" }) } });
 		await click("close-question");
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ updatedAt: "2026-11-17T10:03:00.000Z" }) } });
+		await click(buttonNamed("Clear question"));
 		expect(activeId()).toBe(`open-question-${q2.id}`);
 	});
 
