@@ -523,15 +523,18 @@ describe.skipIf(!reachable)("answer feedback close acceptance against live Postg
 			const ada = await instructor("Ada");
 			const { session } = await started(ada);
 
-			for (const body of [{ questionId: session.currentQuestionId }, { revealed: true }, [], "close"]) {
+			for (const body of [{ questionId: session.currentQuestionId }, { revealed: true }, []]) {
 				expectJsonError(await closeQuestion(one, session.id, ada, body), 400);
 			}
-			const nullBody = await http(one)
-				.post(`/api/sessions/${session.id}/close-question`)
-				.set("Cookie", ada.cookie)
-				.set("Content-Type", "application/json")
-				.send("null");
-			expectJsonError(nullBody, 400);
+			// Sent as raw JSON: supertest sends a bare string as a form, which the guard refuses with 415.
+			for (const rawBody of ["null", '"close"']) {
+				const response = await http(one)
+					.post(`/api/sessions/${session.id}/close-question`)
+					.set("Cookie", ada.cookie)
+					.set("Content-Type", "application/json")
+					.send(rawBody);
+				expectJsonError(response, 400);
+			}
 			expect(parsedSession(await read(two, session.id, ada))).toEqual(session);
 		});
 
