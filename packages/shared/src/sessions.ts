@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { questionResultsSchema, questionSchema, type QuestionResults } from "./questions/index.js";
+import { idInputSchema, questionResultsSchema, questionSchema, type QuestionResults } from "./questions/index.js";
 
 /**
  * Live sessions: an instructor runs one of their collections, opening one
@@ -29,11 +29,20 @@ export const joinCodeSchema = z
 
 /**
  * A session is live from the moment it starts until its instructor ends it.
- * Ended is final. (The database's `draft` status is never produced.)
+ * Ended is final, and clears the screen. (The database's `draft` status is never produced.)
  */
 export const sessionStatusSchema = z.enum(["live", "ended"]);
 
 export type SessionStatus = z.infer<typeof sessionStatusSchema>;
+
+/**
+ * Where the question on students' screens is (ADR-011): `open` takes
+ * answers; `closed` stays on screen, takes no answers and may have its answer
+ * revealed. Null when no question is on screen.
+ */
+export const questionPhaseSchema = z.enum(["open", "closed"]);
+
+export type QuestionPhase = z.infer<typeof questionPhaseSchema>;
 
 /** A session as its instructor sees it. Timestamps are ISO 8601 strings. */
 export const sessionSchema = z.object({
@@ -43,8 +52,12 @@ export const sessionSchema = z.object({
 	collectionTitle: z.string(),
 	joinCode: z.string().regex(JOIN_CODE_PATTERN),
 	status: sessionStatusSchema,
-	/** The question students can answer now; null between questions and once ended. */
+	/** The question on students' screens, open or closed; null between questions and once ended. */
 	currentQuestionId: z.uuid().nullable(),
+	/** Null exactly when `currentQuestionId` is. */
+	questionPhase: questionPhaseSchema.nullable(),
+	/** True only while the question on screen is closed and its answer is revealed to students. */
+	answerRevealed: z.boolean(),
 	startedAt: z.iso.datetime(),
 	endedAt: z.iso.datetime().nullable(),
 	/** Orders changes; see `sessionStateSchema.updatedAt`. */
@@ -65,8 +78,9 @@ export type StartSessionRequest = z.infer<typeof startSessionRequestSchema>;
 
 /**
  * `PUT /api/sessions/:sessionId/current-question` request body. A question id
- * of the session's collection opens that question, closing whichever was open;
- * null closes the open question. An ended session answers 409.
+ * of the session's collection puts it on students' screens, open and not
+ * revealed, in place of whichever was there; reopening a closed question
+ * keeps its answers. Null clears the screen. An ended session answers 409.
  */
 export const setCurrentQuestionRequestSchema = z.object({
 	questionId: z
@@ -78,6 +92,36 @@ export const setCurrentQuestionRequestSchema = z.object({
 export type SetCurrentQuestionRequest = z.infer<typeof setCurrentQuestionRequestSchema>;
 
 /**
+ * `POST /api/sessions/:sessionId/close-question` request body: the id of the
+ * question to close. Closes the open question and keeps it on students'
+ * screens; its answer is revealed at once when the question's `revealOnClose`
+ * is set. The question named must be the one on screen, so a stale page never
+ * closes another question: 409 when it is not, when no question is open (none
+ * on screen, or it is already closed) or when the session has ended.
+ */
+export const closeQuestionRequestSchema = z
+	.object({
+		questionId: idInputSchema,
+	})
+	.strict();
+
+export type CloseQuestionRequest = z.infer<typeof closeQuestionRequestSchema>;
+
+/**
+ * `PUT /api/sessions/:sessionId/answer-revealed` request body: reveals or
+ * hides the answer of the closed question on students' screens. The question
+ * named must be the one on screen, so a stale page never reveals another
+ * question's answer: 409 unless that question is on screen closed in a live
+ * session.
+ */
+export const setAnswerRevealedRequestSchema = z.object({
+	questionId: idInputSchema,
+	revealed: z.boolean({ error: "You must say whether the answer is revealed." }),
+});
+
+export type SetAnswerRevealedRequest = z.infer<typeof setAnswerRevealedRequestSchema>;
+
+/**
  * `POST /api/sessions/:sessionId/end` request body: `{}`. Ends the session and
  * closes its open question. Ending an ended session changes nothing.
  */
@@ -87,7 +131,8 @@ export type EndSessionRequest = z.infer<typeof endSessionRequestSchema>;
 
 /**
  * The body of starting a session (201 or 200) and the 200 body of
- * `GET /api/sessions/:sessionId`, setting the current question and ending.
+ * `GET /api/sessions/:sessionId`, setting the current question, closing it,
+ * revealing or hiding its answer, and ending.
  */
 export const sessionResponseSchema = z.object({
 	session: sessionSchema,
@@ -98,12 +143,15 @@ export type SessionResponse = z.infer<typeof sessionResponseSchema>;
 /**
  * What everyone watching a session is told after every change, and in reply
  * to watching it. It names no instructor and carries nothing a student must
- * not see, because students will watch the same room.
+ * not see, because students will watch the same room: whether the answer is
+ * revealed, never what it is (ADR-011).
  */
 export const sessionStateSchema = z.object({
 	sessionId: z.uuid(),
 	status: sessionStatusSchema,
 	currentQuestionId: z.uuid().nullable(),
+	questionPhase: questionPhaseSchema.nullable(),
+	answerRevealed: z.boolean(),
 	/**
 	 * When the session last changed. Every change moves it forward by at least
 	 * a millisecond, so it orders states: pushes and acks can arrive out of

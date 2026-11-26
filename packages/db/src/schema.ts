@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
 	type AnyPgColumn,
+	boolean,
 	check,
 	foreignKey,
 	index,
@@ -117,6 +118,10 @@ export const questions = pgTable(
 		position: integer().notNull(),
 		prompt: text().notNull(),
 		content: jsonb().notNull(),
+		// Shown to students once the answer is revealed; "" for none (ADR-011).
+		explanation: text().notNull().default(""),
+		// Whether closing the question reveals its answer. Not versioned (ADR-011).
+		revealOnClose: boolean("reveal_on_close").notNull().default(false),
 		// Null while the question is in its collection (ADR-010).
 		deletedAt: instant("deleted_at"),
 		createdAt: createdAt(),
@@ -148,6 +153,7 @@ export const questionVersions = pgTable(
 		type: text().notNull(),
 		prompt: text().notNull(),
 		content: jsonb().notNull(),
+		explanation: text().notNull().default(""),
 		createdAt: createdAt(),
 	},
 	(table) => [
@@ -186,6 +192,10 @@ export const sessions = pgTable(
 		// The question students can answer right now; null between questions.
 		// It must belong to the session's collection: see the foreign key below.
 		currentQuestionId: uuid("current_question_id"),
+		// Where the question on screen is (ADR-011): closed, it stays on screen
+		// and takes no answers; revealed, students get feedback on it.
+		questionClosed: boolean("question_closed").notNull().default(false),
+		answerRevealed: boolean("answer_revealed").notNull().default(false),
 		startedAt: instant("started_at"),
 		endedAt: instant("ended_at"),
 		createdAt: createdAt(),
@@ -208,8 +218,8 @@ export const sessions = pgTable(
 		// collection_id and drizzle-kit cannot generate the column-list form
 		// (SET NULL (current_question_id)). So deleting the question that is open
 		// in a session is refused; deleting the owner still works, as above.
-		// F6 must clear current_question_id when a question is closed and when
-		// a session ends, so that question can be edited or deleted afterwards.
+		// The store clears current_question_id when the screen is cleared and
+		// when a session ends, so that question can be edited or deleted afterwards.
 		foreignKey({
 			name: SESSIONS_CURRENT_QUESTION_FK,
 			columns: [table.currentQuestionId, table.collectionId],
@@ -229,6 +239,10 @@ export const sessions = pgTable(
 			.where(sql`${table.status} <> 'ended'`),
 		check("sessions_join_code_upper_case", sql`${table.joinCode} = upper(${table.joinCode})`),
 		lengthBetween("sessions_join_code_length", table.joinCode, 4, 12),
+		// A question can be closed only while one is on screen, and its answer
+		// revealed only while it is closed (ADR-011).
+		check("sessions_question_closed_on_screen", sql`not ${table.questionClosed} or ${table.currentQuestionId} is not null`),
+		check("sessions_answer_revealed_closed", sql`not ${table.answerRevealed} or ${table.questionClosed}`),
 		index("sessions_owner_id_idx").on(table.ownerId),
 		index("sessions_collection_id_idx").on(table.collectionId),
 		index("sessions_current_question_id_idx").on(table.currentQuestionId),

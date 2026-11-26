@@ -8,7 +8,7 @@
  * Live updates come over Socket.IO instead: see `@/realtime/sessionSocket`.
  */
 
-import { type QuestionResultsResponse, questionResultsResponseSchema, type Session, type SessionPin, sessionPinsResponseSchema, sessionResponseSchema, type SetCurrentQuestionRequest } from "@engageed/shared";
+import { type CloseQuestionRequest, type QuestionResultsResponse, questionResultsResponseSchema, type Session, type SessionPin, sessionPinsResponseSchema, sessionResponseSchema, type SetAnswerRevealedRequest, type SetCurrentQuestionRequest } from "@engageed/shared";
 import axios from "axios";
 import { JSON_READ, JSON_REQUEST } from "./client";
 import { collectionUrl } from "./collections";
@@ -34,8 +34,9 @@ export async function getSession(sessionId: string): Promise<Session> {
 }
 
 /**
- * `PUT …/current-question`: opens the question (closing whichever was open),
- * or closes the open one with null. 409 once the session has ended.
+ * `PUT …/current-question`: puts the question on screen open, in place of
+ * whichever was there, or clears the screen with null. 409 once the session
+ * has ended.
  */
 export async function setCurrentQuestion(sessionId: string, questionId: string | null): Promise<Session> {
 	const body: SetCurrentQuestionRequest = { questionId };
@@ -43,7 +44,30 @@ export async function setCurrentQuestion(sessionId: string, questionId: string |
 	return sessionResponseSchema.parse(response.data).session;
 }
 
-/** `POST …/end`: ends the session and closes its open question. Ending it again changes nothing. */
+/**
+ * `POST …/close-question`: closes the open question and keeps it on screen
+ * (ADR-011), revealing its answer at once when the question reveals on
+ * close. Name the question on screen: 409 when it is not that one, when no
+ * question is open or when the session has ended.
+ */
+export async function closeQuestion(sessionId: string, questionId: string): Promise<Session> {
+	const body: CloseQuestionRequest = { questionId };
+	const response = await axios.post(`${sessionUrl(sessionId)}/close-question`, body, JSON_REQUEST);
+	return sessionResponseSchema.parse(response.data).session;
+}
+
+/**
+ * `PUT …/answer-revealed`: reveals or hides the answer of the closed
+ * question. Name the question on screen: 409 unless that question is on
+ * screen closed in a live session.
+ */
+export async function setAnswerRevealed(sessionId: string, questionId: string, revealed: boolean): Promise<Session> {
+	const body: SetAnswerRevealedRequest = { questionId, revealed };
+	const response = await axios.put(`${sessionUrl(sessionId)}/answer-revealed`, body, JSON_REQUEST);
+	return sessionResponseSchema.parse(response.data).session;
+}
+
+/** `POST …/end`: ends the session and clears its question off screen. Ending it again changes nothing. */
 export async function endSession(sessionId: string): Promise<Session> {
 	const response = await axios.post(`${sessionUrl(sessionId)}/end`, {}, JSON_REQUEST);
 	return sessionResponseSchema.parse(response.data).session;

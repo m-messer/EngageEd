@@ -7,6 +7,7 @@ import {
 	databaseNow,
 	participants,
 	questions,
+	questionVersions,
 	responses,
 	sessionQuestions,
 	sessions,
@@ -160,6 +161,18 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			expect(await stored(sessionId)).toEqual([]);
 		});
 
+		it("throws QuestionClosedError once the question on screen is closed, keeping the answer sent while it was open (ADR-011)", async () => {
+			const store = createResponseStore(postgres.db);
+			const { claims, questionIds, optionIds, sessionId } = await live();
+			await store.submit(claims, questionIds[0], mcq(optionIds[1]));
+			await postgres.db.update(sessions).set({ questionClosed: true }).where(eq(sessions.id, sessionId));
+
+			await expect(store.submit(claims, questionIds[0], mcq(optionIds[2]))).rejects.toBeInstanceOf(QuestionClosedError);
+			expect(await stored(sessionId)).toEqual([
+				{ participant_id: claims.participantId, question_id: questionIds[0], answer: mcq(optionIds[1]) },
+			]);
+		});
+
 		it("throws ParticipantNotFoundError when the participant is not one of the session's", async () => {
 			const store = createResponseStore(postgres.db);
 			const { claims, questionIds, optionIds } = await live();
@@ -195,8 +208,70 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			await store.submit(claims, questionIds[0], mcq(optionIds[1]));
 			expect((await store.current(claims))?.answer).toEqual(mcq(optionIds[1]));
 			await postgres.db.update(sessions).set({ currentQuestionId: null }).where(eq(sessions.id, sessionId));
-			expect(await store.current(claims)).toEqual({ question: null, answer: null });
+			expect(await store.current(claims)).toEqual({ question: null, phase: null, answer: null, feedback: null });
 			expect(await store.current({ ...claims, participantId: randomUUID() })).toBeUndefined();
+		});
+
+		it("gives the closed question on screen with phase closed, the participant's answer and no feedback (ADR-011)", async () => {
+			const store = createResponseStore(postgres.db);
+			const { claims, questionIds, optionIds, sessionId } = await live();
+			expect((await store.current(claims))?.phase).toBe("open");
+			await store.submit(claims, questionIds[0], mcq(optionIds[1]));
+			await postgres.db.update(sessions).set({ questionClosed: true }).where(eq(sessions.id, sessionId));
+
+			const closed = await store.current(claims);
+
+			expect(closed).toMatchObject({ phase: "closed", answer: mcq(optionIds[1]), feedback: null });
+			expect(closed?.question).toMatchObject({ id: questionIds[0], type: "mcq", prompt: "Which?" });
+			expect(JSON.stringify(closed)).not.toMatch(/correct/);
+		});
+
+		it("gives feedback only while the closed question's answer is revealed: the verdict, the correct options and the explanation, all of the pinned version (ADR-011)", async () => {
+			const store = createResponseStore(postgres.db);
+			const { claims, questionIds, optionIds, sessionId } = await live();
+			// A pinned version whose correct option and explanation the head then moves on from.
+			const pinnedOptions = optionIds.map((id, i) => ({ id, text: `Option ${i + 1}`, correct: i === 1 }));
+			const [pinned] = await postgres.db
+				.select({ collectionId: questions.collectionId })
+				.from(questions)
+				.where(eq(questions.id, questionIds[0]));
+			const [version] = await postgres.db
+				.insert(questionVersions)
+				.values({
+					questionId: questionIds[0],
+					collectionId: pinned.collectionId,
+					number: 2,
+					type: "mcq",
+					prompt: "Which?",
+					content: { allowMultiple: false, options: pinnedOptions },
+					explanation: "Option 2, as the pinned version says.",
+				})
+				.returning({ id: questionVersions.id });
+			await postgres.db.update(sessionQuestions).set({ questionVersionId: version.id }).where(eq(sessionQuestions.sessionId, sessionId));
+			await postgres.db.update(questions).set({ explanation: "The head's explanation.", updatedAt: databaseNow() }).where(eq(questions.id, questionIds[0]));
+			await store.submit(claims, questionIds[0], mcq(optionIds[1]));
+			const unanswered = { participantId: (await postgres.db.insert(participants).values({ sessionId, displayName: "Kim" }).returning({ id: participants.id }))[0].id, sessionId };
+
+			await postgres.db.update(sessions).set({ questionClosed: true }).where(eq(sessions.id, sessionId));
+			expect((await store.current(claims))?.feedback).toBeNull();
+			await postgres.db.update(sessions).set({ answerRevealed: true }).where(eq(sessions.id, sessionId));
+
+			const revealed = await store.current(claims);
+			expect(revealed).toMatchObject({ phase: "closed", answer: mcq(optionIds[1]) });
+			expect(revealed?.feedback).toEqual({
+				type: "mcq",
+				verdict: "correct",
+				correctOptionIds: [optionIds[1]],
+				explanation: "Option 2, as the pinned version says.",
+			});
+			expect((await store.current(unanswered))?.feedback).toEqual({
+				type: "mcq",
+				verdict: "unanswered",
+				correctOptionIds: [optionIds[1]],
+				explanation: "Option 2, as the pinned version says.",
+			});
+			await postgres.db.update(sessions).set({ answerRevealed: false }).where(eq(sessions.id, sessionId));
+			expect((await store.current(claims))?.feedback).toBeNull();
 		});
 
 		it("gives a null answer when the stored one no longer parses", async () => {

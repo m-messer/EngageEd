@@ -2,6 +2,7 @@ import { type McqAnswer as McqAnswerValue, type McqQuestion, mcqQuestionInputSch
 import { defineQuestionType, lazyEditor } from "../types";
 import { emptyMcqDraft, type McqDraft, mcqContentFromDraft, mcqDraftFromQuestion } from "./draft";
 import McqAnswer from "./McqAnswer.vue";
+import McqFeedback from "./McqFeedback.vue";
 import McqResults from "./McqResults.vue";
 import McqSummary from "./McqSummary.vue";
 
@@ -19,5 +20,6 @@ export const mcq = defineQuestionType<McqQuestion, McqDraft, McqStudentQuestion,
 	inputSchema: mcqQuestionInputSchema,
 	answer: McqAnswer,
 	emptyAnswer: () => ({ type: "mcq", optionIds: [] }),
+	feedback: McqFeedback,
 	results: McqResults,
 });

@@ -5,7 +5,8 @@
  * view straight away, so a reload keeps their name; otherwise they give a
  * name and join here. While live, the page follows the session over the
  * socket: once a question opens it shows `StudentQuestion` in place of the
- * waiting view, which stays (closed) until the next one, and the waiting view
+ * waiting view, following its phase and reveal (ADR-011); it stays, closed,
+ * after the question is cleared until the next one, and the waiting view
  * says when the session ends. A participant of an earlier, ended
  * session with the same code gets the form, with a note that it has ended.
  */
@@ -157,6 +158,8 @@ onBeforeUnmount(() => {
     <StudentQuestion
       v-if="joined && showQuestion"
       :open-question-id="joined.session.currentQuestionId"
+      :phase="joined.session.questionPhase"
+      :answer-revealed="joined.session.answerRevealed"
       :title="joined.session.collectionTitle"
       :name="joined.participant.displayName"
       :focus-prompt="arrived"

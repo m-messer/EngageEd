@@ -53,6 +53,8 @@ function participant(overrides: { status?: "live" | "ended", joinCode?: string, 
 			sessionId: SESSION_ID,
 			status: overrides.status ?? "live",
 			currentQuestionId: null,
+			questionPhase: null,
+			answerRevealed: false,
 			updatedAt: "2026-11-19T10:00:00.000Z",
 			joinCode: overrides.joinCode ?? CODE,
 			collectionTitle: "Week 3 quiz",
@@ -86,7 +88,7 @@ beforeEach(() => {
 			return meReply();
 		}
 		if (url === ME_QUESTION) {
-			return { status: 200, data: { question: QUESTION, answer: null } };
+			return { status: 200, data: { question: QUESTION, phase: "open", answer: null, feedback: null } };
 		}
 		throw httpError(404, { error: "Not found." }, url);
 	});
@@ -249,7 +251,14 @@ describe("when the live updates stop", () => {
 		wrapper = await mountRoute(`/join/${CODE}`);
 		const watch = lastWatch();
 
-		watch.handlers.onState({ sessionId: SESSION_ID, status: "ended", currentQuestionId: null, updatedAt: "2026-11-19T10:05:00.000Z" });
+		watch.handlers.onState({
+			sessionId: SESSION_ID,
+			status: "ended",
+			currentQuestionId: null,
+			questionPhase: null,
+			answerRevealed: false,
+			updatedAt: "2026-11-19T10:05:00.000Z",
+		});
 		await settle();
 
 		expect(watch.stop).toHaveBeenCalled();
@@ -264,7 +273,14 @@ describe("when a question opens", () => {
 		heading()!.focus();
 		expect(document.activeElement?.textContent).toMatch(/You[’']re in as Sam/);
 
-		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: QUESTION.id, updatedAt: "2026-11-19T10:01:00.000Z" });
+		lastWatch().handlers.onState({
+			sessionId: SESSION_ID,
+			status: "live",
+			currentQuestionId: QUESTION.id,
+			questionPhase: "open",
+			answerRevealed: false,
+			updatedAt: "2026-11-19T10:01:00.000Z",
+		});
 		await settle();
 
 		// The h1 is now "Question", and the prompt below it takes focus (ADR-005).

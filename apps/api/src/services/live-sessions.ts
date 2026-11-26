@@ -44,6 +44,22 @@ export class SessionEndedError extends Error {
 	}
 }
 
+/** The live session has no open question to close: nothing is on screen, or it is already closed. */
+export class NoOpenQuestionError extends Error {
+	constructor() {
+		super("no open question");
+		this.name = "NoOpenQuestionError";
+	}
+}
+
+/** The live session has no closed question whose answer could be revealed or hidden: nothing is on screen, or it is open. */
+export class NoClosedQuestionError extends Error {
+	constructor() {
+		super("no closed question");
+		this.name = "NoClosedQuestionError";
+	}
+}
+
 /** The question is not one of the session's collection (or does not exist). */
 export class QuestionNotFoundError extends Error {
 	constructor() {
@@ -78,12 +94,28 @@ export type LiveSessionStore = {
 	/** Undefined if there is no such session of this owner (or `sessionId` is not a UUID). */
 	get(ownerId: string, sessionId: string): Promise<Session | undefined>;
 	/**
-	 * Opens `questionId` (closing whichever was open), or closes the open
-	 * question with null. Throws `SessionNotFoundError`, `SessionEndedError`
-	 * or `QuestionNotFoundError`, changing nothing.
+	 * Puts `questionId` on screen open and not revealed (in place of whichever
+	 * was there), or clears the screen with null. Throws `SessionNotFoundError`,
+	 * `SessionEndedError` or `QuestionNotFoundError`, changing nothing.
 	 */
 	setCurrentQuestion(ownerId: string, sessionId: string, questionId: string | null): Promise<Session>;
-	/** Ends the session and closes its question; an ended session comes back unchanged. Throws `SessionNotFoundError`. */
+	/**
+	 * Closes the open question and keeps it on screen, its answer revealed
+	 * exactly when the question's head has `revealOnClose` set (ADR-011). The
+	 * question named must be the one on screen, so a stale page never closes
+	 * another. Throws `SessionNotFoundError`, `SessionEndedError` or
+	 * `NoOpenQuestionError`, changing nothing.
+	 */
+	closeQuestion(ownerId: string, sessionId: string, questionId: string): Promise<Session>;
+	/**
+	 * Reveals or hides the answer of the closed question on screen (ADR-011);
+	 * asking for what is already so answers the session as it is, its
+	 * `updatedAt` moved. The question named must be the one on screen, so a
+	 * stale page never reveals another's answer. Throws `SessionNotFoundError`,
+	 * `SessionEndedError` or `NoClosedQuestionError`, changing nothing.
+	 */
+	setAnswerRevealed(ownerId: string, sessionId: string, questionId: string, revealed: boolean): Promise<Session>;
+	/** Ends the session and clears its screen; an ended session comes back unchanged. Throws `SessionNotFoundError`. */
 	end(ownerId: string, sessionId: string): Promise<Session>;
 	/** What watchers are told: undefined if there is no such session of this owner. */
 	state(ownerId: string, sessionId: string): Promise<SessionState | undefined>;
@@ -118,6 +150,14 @@ const sessionColumns = { ...getTableColumns(sessions), collectionTitle: collecti
 
 type Row = typeof sessions.$inferSelect & { collectionTitle: string };
 
+/** Null exactly when no question is on screen (ADR-011). */
+export function toQuestionPhase(row: Pick<Row, "currentQuestionId" | "questionClosed">): Session["questionPhase"] {
+	if (row.currentQuestionId === null) {
+		return null;
+	}
+	return row.questionClosed ? "closed" : "open";
+}
+
 function toSession(row: Row): Session {
 	if (row.status !== "live" && row.status !== "ended") {
 		// Only a row written outside this store can be a draft.
@@ -130,6 +170,8 @@ function toSession(row: Row): Session {
 		joinCode: row.joinCode,
 		status: row.status,
 		currentQuestionId: row.currentQuestionId,
+		questionPhase: toQuestionPhase(row),
+		answerRevealed: row.answerRevealed,
 		startedAt: (row.startedAt ?? row.createdAt).toISOString(),
 		endedAt: row.endedAt === null ? null : row.endedAt.toISOString(),
 		// Milliseconds, as touchUpdatedAt moves it: every change shows in the string.
@@ -142,6 +184,8 @@ export function toSessionState(session: Session): SessionState {
 		sessionId: session.id,
 		status: session.status,
 		currentQuestionId: session.currentQuestionId,
+		questionPhase: session.questionPhase,
+		answerRevealed: session.answerRevealed,
 		updatedAt: session.updatedAt,
 	};
 }
@@ -178,6 +222,27 @@ const ownedLiveSession = (ownerId: string, sessionId: string) =>
 		eq(sessions.status, "live"),
 	);
 
+/**
+ * True when the head of the session's question on screen has `revealOnClose`
+ * set, read in the closing UPDATE itself (ADR-011). The head cannot change
+ * under it: a question on screen is locked.
+ */
+const revealsOnClose = exists(
+	new QueryBuilder()
+		.select({ id: questions.id })
+		.from(questions)
+		.where(
+			and(
+				eq(questions.id, sessions.currentQuestionId),
+				eq(questions.collectionId, sessions.collectionId),
+				eq(questions.revealOnClose, true),
+			),
+		),
+);
+
+/** Every move that puts a question on screen or clears it leaves it open and not revealed (ADR-011). */
+const screenReset = { questionClosed: false, answerRevealed: false };
+
 const isCode = (error: unknown, code: string, constraint?: string) => {
 	const fields = driverError(error);
 	return fields.code === code && (constraint === undefined || fields.constraint === constraint);
@@ -187,14 +252,16 @@ type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /**
  * True when the version (a select joined to its question) has the head's
- * text: the same type, prompt and content, the content compared as jsonb so
- * key order does not matter (ADR-010). Not `updated_at`, which reordering and
+ * text: the same type, prompt, content and explanation, the content compared
+ * as jsonb so key order does not matter (ADR-010). Not `reveal_on_close`,
+ * which is never versioned (ADR-011). Not `updated_at`, which reordering and
  * deleting another question also move.
  */
 export const versionMatchesHead = and(
 	eq(questionVersions.type, questions.type),
 	eq(questionVersions.prompt, questions.prompt),
 	eq(questionVersions.content, questions.content),
+	eq(questionVersions.explanation, questions.explanation),
 ) as SQL;
 
 /**
@@ -209,7 +276,7 @@ export const versionMatchesHead = and(
  */
 async function pinVersion(tx: Transaction, ownerId: string, session: Row, questionId: string): Promise<void> {
 	const [head] = await tx
-		.select({ type: questions.type, prompt: questions.prompt, content: questions.content })
+		.select({ type: questions.type, prompt: questions.prompt, content: questions.content, explanation: questions.explanation })
 		.from(questions)
 		.where(
 			and(
@@ -277,6 +344,8 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			if (
 				error instanceof SessionNotFoundError ||
 				error instanceof SessionEndedError ||
+				error instanceof NoOpenQuestionError ||
+				error instanceof NoClosedQuestionError ||
 				error instanceof QuestionNotFoundError ||
 				error instanceof CollectionNotFoundError ||
 				error instanceof CollectionHasNoQuestionsError
@@ -422,7 +491,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 				async () => {
 					// The question must be one of the session's own collection: tied
 					// through the row's collection_id in the same WHERE. A null
-					// questionId closes the open question.
+					// questionId clears the screen.
 					const questionOfSession =
 						questionId === null
 							? undefined
@@ -437,7 +506,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 						try {
 							[updated] = await tx
 								.update(sessions)
-								.set({ currentQuestionId: questionId, updatedAt: touchUpdatedAt(sessions) })
+								.set({ currentQuestionId: questionId, ...screenReset, updatedAt: touchUpdatedAt(sessions) })
 								.from(collections)
 								.where(and(ownedLiveSession(ownerId, sessionId), questionOfSession))
 								.returning(sessionColumns);
@@ -466,6 +535,60 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			);
 		},
 
+		async closeQuestion(ownerId, sessionId, questionId) {
+			requireOwner(ownerId);
+			const notFound = () => {
+				throw new SessionNotFoundError();
+			};
+			return attempt(
+				"close",
+				async () => {
+					const [row] = await db
+						.update(sessions)
+						.set({ questionClosed: true, answerRevealed: revealsOnClose, updatedAt: touchUpdatedAt(sessions) })
+						.from(collections)
+						.where(and(ownedLiveSession(ownerId, sessionId), eq(sessions.currentQuestionId, questionId), eq(sessions.questionClosed, false)))
+						.returning(sessionColumns);
+					if (row) {
+						return toSession(row);
+					}
+					const session = await whyNotUpdated(ownerId, sessionId);
+					if (session.status === "ended") {
+						throw new SessionEndedError();
+					}
+					throw new NoOpenQuestionError();
+				},
+				notFound,
+			);
+		},
+
+		async setAnswerRevealed(ownerId, sessionId, questionId, revealed) {
+			requireOwner(ownerId);
+			const notFound = () => {
+				throw new SessionNotFoundError();
+			};
+			return attempt(
+				"reveal",
+				async () => {
+					const [row] = await db
+						.update(sessions)
+						.set({ answerRevealed: revealed, updatedAt: touchUpdatedAt(sessions) })
+						.from(collections)
+						.where(and(ownedLiveSession(ownerId, sessionId), eq(sessions.currentQuestionId, questionId), eq(sessions.questionClosed, true)))
+						.returning(sessionColumns);
+					if (row) {
+						return toSession(row);
+					}
+					const session = await whyNotUpdated(ownerId, sessionId);
+					if (session.status === "ended") {
+						throw new SessionEndedError();
+					}
+					throw new NoClosedQuestionError();
+				},
+				notFound,
+			);
+		},
+
 		async end(ownerId, sessionId) {
 			requireOwner(ownerId);
 			return attempt(
@@ -473,7 +596,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 				async () => {
 					const [row] = await db
 						.update(sessions)
-						.set({ status: "ended", endedAt: databaseNow(), currentQuestionId: null, updatedAt: touchUpdatedAt(sessions) })
+						.set({ status: "ended", endedAt: databaseNow(), currentQuestionId: null, ...screenReset, updatedAt: touchUpdatedAt(sessions) })
 						.from(collections)
 						.where(ownedLiveSession(ownerId, sessionId))
 						.returning(sessionColumns);

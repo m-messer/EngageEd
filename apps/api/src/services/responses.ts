@@ -1,7 +1,7 @@
 import { and, eq, getTableColumns, inArray, ne } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { type Answer, answerSchema, type CurrentQuestionResponse, type Question } from "@engageed/shared";
+import { type Answer, answerSchema, type CurrentQuestionResponse, feedbackFor, type Question } from "@engageed/shared";
 import { participants, questions, questionVersions, responses, schema, sessionQuestions, sessions, touchUpdatedAt } from "@engageed/db";
 import { AnswerError, toStudentQuestion, validateAnswer } from "../question-types";
 import { ownedCollection } from "./collections";
@@ -35,7 +35,12 @@ export type StoredAnswer = { answer: Answer; updatedAt: string };
  * that does not exist.
  */
 export type ResponseStore = {
-	/** The open question as the participant sees it (the version the session pins) and their answer to it; undefined if the participant is gone. */
+	/**
+	 * The question on screen, open or closed, as the participant sees it (the
+	 * version the session pins), their answer to it and, only while it is
+	 * closed and its answer revealed, their feedback from that version
+	 * (ADR-011); undefined if the participant is gone.
+	 */
 	current(claims: ParticipantClaims): Promise<CurrentQuestionResponse | undefined>;
 	/**
 	 * Stores the participant's answer to `questionId`, checked against and
@@ -68,10 +73,18 @@ type Db = NodePgDatabase<typeof schema>;
 /** Every column of a question, which `toStoredQuestion` reads. */
 const questionColumns = getTableColumns(questions);
 
-/** What a pinned version replaces in the question's head (ADR-010). */
-const versionColumns = { type: questionVersions.type, prompt: questionVersions.prompt, content: questionVersions.content };
+/**
+ * What a pinned version replaces in the question's head (ADR-010). Never
+ * `revealOnClose`, which is not versioned (ADR-011), so it stays the head's.
+ */
+const versionColumns = {
+	type: questionVersions.type,
+	prompt: questionVersions.prompt,
+	content: questionVersions.content,
+	explanation: questionVersions.explanation,
+};
 
-type VersionRow = { type: string; prompt: string; content: unknown };
+type VersionRow = { type: string; prompt: string; content: unknown; explanation: string };
 
 /**
  * The version as the results show it: when it was made stands in for the
@@ -82,8 +95,8 @@ const shownVersionColumns = { ...versionColumns, updatedAt: questionVersions.cre
 
 /**
  * Checked with the shared stored schema, so unvalidated content never reaches
- * a student or a tally. With a version, its type, prompt and content stand in
- * for the head's; the id stays the head's.
+ * a student or a tally. With a version, its type, prompt, content and
+ * explanation stand in for the head's; the id stays the head's.
  */
 function toStoredQuestion(row: typeof questions.$inferSelect, version?: VersionRow | null): Question {
 	// Placeholders: neither the student view nor the answer check reads hasResponses or inUse.
@@ -133,7 +146,13 @@ export function createResponseStore(db: Db): ResponseStore {
 				"lookup",
 				async () => {
 					const [row] = await db
-						.select({ question: questionColumns, version: versionColumns, answer: responses.answer })
+						.select({
+							question: questionColumns,
+							version: versionColumns,
+							answer: responses.answer,
+							questionClosed: sessions.questionClosed,
+							answerRevealed: sessions.answerRevealed,
+						})
 						.from(participants)
 						.innerJoin(sessions, eq(sessions.id, participants.sessionId))
 						.leftJoin(
@@ -166,11 +185,18 @@ export function createResponseStore(db: Db): ResponseStore {
 					}
 					// An open question is always pinned: the open writes the pin.
 					if (row.question === null || row.version === null) {
-						return { question: null, answer: null };
+						return { question: null, phase: null, answer: null, feedback: null };
 					}
+					const shown = toStoredQuestion(row.question, row.version);
+					const answer = row.answer === null ? null : (toAnswer(row.answer) ?? null);
+					// Still shown once closed (ADR-011); feedback only while its answer is
+					// revealed, from the pinned version, explanation included.
+					const revealed = row.questionClosed && row.answerRevealed;
 					return {
-						question: toStudentQuestion(toStoredQuestion(row.question, row.version)),
-						answer: row.answer === null ? null : (toAnswer(row.answer) ?? null),
+						question: toStudentQuestion(shown),
+						phase: row.questionClosed ? "closed" : "open",
+						answer,
+						feedback: revealed ? { ...feedbackFor(shown, answer), explanation: shown.explanation } : null,
 					};
 				},
 				() => undefined,
@@ -197,11 +223,19 @@ export function createResponseStore(db: Db): ResponseStore {
 						}
 						// The session row FOR SHARE: opening, closing or ending it waits
 						// for this commit, and if one committed first, Postgres re-checks
-						// the WHERE against the changed row and this finds nothing.
+						// the WHERE against the changed row and this finds nothing. A
+						// closed question on screen takes no answers (ADR-011).
 						const [open] = await tx
 							.select({ id: sessions.id })
 							.from(sessions)
-							.where(and(eq(sessions.id, sessionId), eq(sessions.status, "live"), eq(sessions.currentQuestionId, questionId)))
+							.where(
+								and(
+									eq(sessions.id, sessionId),
+									eq(sessions.status, "live"),
+									eq(sessions.currentQuestionId, questionId),
+									eq(sessions.questionClosed, false),
+								),
+							)
 							.for("share");
 						if (!open) {
 							throw new QuestionClosedError();

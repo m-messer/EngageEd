@@ -205,6 +205,8 @@ describe.skipIf(!reachable)("live sessions acceptance against live Postgres and 
 				collectionTitle: "Thermodynamics",
 				status: "live",
 				currentQuestionId: null,
+				questionPhase: null,
+				answerRevealed: false,
 				endedAt: null,
 			});
 			expect(session.joinCode).toHaveLength(JOIN_CODE_LENGTH);
@@ -410,7 +412,7 @@ describe.skipIf(!reachable)("live sessions acceptance against live Postgres and 
 			const { questions: [q1, q2], session } = await started(ada);
 
 			const opened = parsedSession(await setCurrent(one, session.id, ada, { questionId: q1.id }), 200);
-			expect(opened).toEqual({ ...session, currentQuestionId: q1.id, updatedAt: opened.updatedAt });
+			expect(opened).toEqual({ ...session, currentQuestionId: q1.id, questionPhase: "open", updatedAt: opened.updatedAt });
 			expect(Date.parse(opened.updatedAt)).toBeGreaterThan(Date.parse(session.updatedAt));
 			expect(parsedSession(await read(two, session.id, ada), 200)).toEqual(opened);
 

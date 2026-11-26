@@ -3,11 +3,14 @@ import axios from "axios";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { defineComponent, h, type PropType } from "vue";
 import { VTextField } from "vuetify/components";
+import * as participantsApi from "../../../src/api/participants";
 import * as questionsApi from "../../../src/api/questions";
 import { registerQuestionType } from "../../../src/question-types";
+import type { StudentWatchHandlers } from "../../../src/realtime/studentSocket";
 import { defineQuestionType, type InputParser } from "../../../src/question-types/types";
 import { resetAuth, setUser } from "../../../src/stores/auth";
 import {
+	accessibleName,
 	byId,
 	click,
 	mcqQuestion,
@@ -19,23 +22,43 @@ import {
 	uuid,
 	week3,
 } from "../../questions";
-import { instructor } from "../../utils";
+import { httpError, instructor } from "../../utils";
 
 // Proves the question-type seam: a type the app has never seen, registered
 // here and nowhere else, works in the question list and the editor shell
-// without any change to their code. The shared contract does not know the
-// type, so the API module is mocked instead of parsing real responses.
+// without any change to their code, and on a student's phone: the student's
+// shell shows its closed question read-only and, once the answer is revealed,
+// the shared verdict, its own feedback component and the explanation
+// (ADR-011). The shared contract does not know the type, so the API modules
+// are mocked instead of parsing real responses.
 
 vi.mock("../../../src/api/questions", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("../../../src/api/questions")>();
 	return { ...actual, listQuestions: vi.fn(), getQuestion: vi.fn(), createQuestion: vi.fn(), updateQuestion: vi.fn() };
 });
 
+vi.mock("../../../src/api/participants", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("../../../src/api/participants")>();
+	return { ...actual, currentQuestion: vi.fn() };
+});
+
+const live = vi.hoisted(() => ({
+	watches: [] as { sessionId: string, handlers: StudentWatchHandlers }[],
+}));
+
+vi.mock("../../../src/realtime/studentSocket", () => ({
+	watchAsStudent: (sessionId: string, handlers: StudentWatchHandlers) => {
+		live.watches.push({ sessionId, handlers });
+		return () => undefined;
+	},
+}));
+
 global.ResizeObserver = require("resize-observer-polyfill");
 stubVisualViewport();
 
 const mockedAxios = axios as unknown as MockedAxios;
 const api = vi.mocked(questionsApi);
+const participants = vi.mocked(participantsApi);
 
 interface ShortQuestion {
 	id: string
@@ -51,6 +74,13 @@ interface ShortQuestion {
 }
 
 interface ShortDraft { answer: string }
+
+interface ShortStudentQuestion { id: string, type: "short", prompt: string, content: Record<string, never> }
+
+interface ShortAnswerValue { type: "short", text: string }
+
+/** The short-answer type's feedback: the shared verdict and explanation, and its own model answer. */
+interface ShortFeedbackValue { type: "short", verdict: string, explanation: string, modelAnswer: string }
 
 const ShortSummary = defineComponent({
 	props: { question: { type: Object as PropType<ShortQuestion>, required: true }, idPrefix: { type: String, required: true } },
@@ -86,6 +116,34 @@ const shortInputSchema: InputParser = {
 	},
 };
 
+const ShortAnswer = defineComponent({
+	props: {
+		question: { type: Object as PropType<ShortStudentQuestion>, required: true },
+		modelValue: { type: Object as PropType<ShortAnswerValue>, required: true },
+		idPrefix: { type: String, required: true },
+		disabled: Boolean,
+	},
+	emits: ["update:modelValue"],
+	setup: (props, { emit }) => () => h("input", {
+		"id": `${props.idPrefix}-short-answer`,
+		"aria-label": "Your short answer",
+		"value": props.modelValue.text,
+		"disabled": props.disabled,
+		"onInput": (event: Event) => emit("update:modelValue", { type: "short", text: (event.target as HTMLInputElement).value }),
+	}),
+});
+
+/** What the type shows of the right answer once it is revealed, beside the student's own. */
+const ShortFeedback = defineComponent({
+	props: {
+		question: { type: Object as PropType<ShortStudentQuestion>, required: true },
+		answer: { type: Object as PropType<ShortAnswerValue | null>, default: null },
+		feedback: { type: Object as PropType<ShortFeedbackValue>, required: true },
+		idPrefix: { type: String, required: true },
+	},
+	setup: (props) => () => h("p", { class: "short-feedback" }, `Model answer: ${props.feedback.modelAnswer}. You wrote: ${props.answer?.text ?? "nothing"}.`),
+});
+
 const short = defineQuestionType<ShortQuestion, ShortDraft>({
 	type: "short",
 	label: "Short answer",
@@ -96,9 +154,9 @@ const short = defineQuestionType<ShortQuestion, ShortDraft>({
 	toDraft: (question) => ({ answer: question.content.answer }),
 	toContent: (draft) => ({ answer: draft.answer }),
 	inputSchema: shortInputSchema,
-	// Students answering are not part of this seam test.
-	answer: defineComponent({ setup: () => () => h("p", "Short answer") }),
+	answer: ShortAnswer,
 	emptyAnswer: () => ({ type: "short", text: "" }),
+	feedback: ShortFeedback,
 	// Nor are its results: the session page's results shell has its own seam test.
 	results: defineComponent({ setup: () => () => h("p", "Short answer results") }),
 });
@@ -129,6 +187,7 @@ afterAll(() => {
 
 beforeEach(() => {
 	document.body.innerHTML = "";
+	live.watches.length = 0;
 	resetAuth();
 	setUser(instructor);
 	mockedAxios.get.mockImplementation(async (url: string) => {
@@ -190,6 +249,15 @@ describe("a second question type, registered only in this test", () => {
 		});
 	});
 
+	test("the shell gives it the explanation field and the reveal-on-close checkbox too, as it owns them (ADR-011)", async () => {
+		wrapper = await mountRoute(`/collections/${week3.id}/questions/new?type=short`);
+
+		const fields = [...document.querySelectorAll<HTMLTextAreaElement>("textarea:not(.v-textarea__sizer)")];
+		expect(fields.map(accessibleName)).toContain("Explanation (optional)");
+		const boxes = [...document.querySelectorAll<HTMLInputElement>("input[type=checkbox]")];
+		expect(boxes.map(accessibleName)).toContain("Reveal the answer when this question closes");
+	});
+
 	test("an issue with the question as a whole, from the type's schema, is shown and nothing is sent", async () => {
 		wrapper = await mountRoute(`/collections/${week3.id}/questions/new?type=short`);
 
@@ -215,5 +283,66 @@ describe("a second question type, registered only in this test", () => {
 
 		expect(byId("question-editor-title").textContent).toContain("Unknown question type");
 		expect(document.getElementById("question-editor-form")).toBeNull();
+	});
+});
+
+describe("a second question type on a student's phone, registered only in this test", () => {
+	const CODE = "K7PX3M";
+	const SESSION_ID = "5d9c1b2e-7a3f-4e61-9b0c-2f4a6d8e1c35";
+	const studentQuestion: ShortStudentQuestion = { id: shortQuestion.id, type: "short", prompt: "What is six times seven?", content: {} };
+	const ownAnswer: ShortAnswerValue = { type: "short", text: "41" };
+	const feedback: ShortFeedbackValue = { type: "short", verdict: "partlyCorrect", explanation: "Six sevens make **forty-two**.", modelAnswer: "42" };
+
+	/** The join page of a browser that joined, with the short question on screen closed, revealed or not. */
+	async function mountClosed(revealed: boolean) {
+		const state = {
+			sessionId: SESSION_ID,
+			status: "live",
+			currentQuestionId: studentQuestion.id,
+			questionPhase: "closed",
+			answerRevealed: revealed,
+			updatedAt: "2026-11-26T10:00:00.000Z",
+		};
+		mockedAxios.get.mockImplementation(async (url: string) => {
+			if (url === "/api/participants/me") {
+				return {
+					status: 200,
+					data: { participant: { id: uuid(7001), displayName: "Sam" }, session: { ...state, joinCode: CODE, collectionTitle: week3.title } },
+				};
+			}
+			throw httpError(404, { error: "Not found." }, url);
+		});
+		participants.currentQuestion.mockResolvedValue({
+			question: studentQuestion,
+			phase: "closed",
+			answer: ownAnswer,
+			feedback: revealed ? feedback : null,
+		} as never);
+		wrapper = await mountRoute(`/join/${CODE}`);
+		await settle();
+	}
+
+	const pageText = () => document.body.textContent?.replace(/\s+/g, " ") ?? "";
+
+	test("closed, the shell shows its answer component read-only with the student's answer, and no feedback yet", async () => {
+		await mountClosed(false);
+
+		const input = [...document.querySelectorAll<HTMLInputElement>("input")].find((el) => accessibleName(el) === "Your short answer");
+		expect(input, "the type's answer component").toBeDefined();
+		expect(input!.value).toBe("41");
+		expect(input!.disabled).toBe(true);
+		expect(document.querySelector(".short-feedback")).toBeNull();
+		expect(pageText()).not.toContain("Partly correct");
+	});
+
+	test("revealed, the shell shows the shared verdict, the type's own feedback component and the explanation", async () => {
+		await mountClosed(true);
+
+		expect(document.querySelector(".short-feedback")?.textContent).toBe("Model answer: 42. You wrote: 41.");
+		expect(pageText()).toContain("Partly correct");
+		const headings = [...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].map((el) => el.textContent?.trim());
+		expect(headings).toContain("Explanation");
+		await vi.waitFor(() => expect([...document.querySelectorAll("strong")].map((el) => el.textContent)).toContain("forty-two"), { timeout: 5000 });
+		expect(pageText(), "the multiple-choice marks are the MCQ type's, not the shell's").not.toMatch(/Correct answer|Your choice/);
 	});
 });

@@ -75,6 +75,8 @@ export type QuestionRow = {
 	position: number;
 	prompt: string;
 	content: unknown;
+	explanation: string;
+	revealOnClose: boolean;
 	hasResponses: boolean;
 	inUse: boolean;
 	createdAt: Date;
@@ -93,6 +95,8 @@ export function toQuestion(row: QuestionRow): Question {
 		position: row.position,
 		prompt: row.prompt,
 		content: row.content,
+		explanation: row.explanation,
+		revealOnClose: row.revealOnClose,
 		hasResponses: row.hasResponses,
 		inUse: row.inUse,
 		createdAt: row.createdAt.toISOString(),
@@ -123,7 +127,9 @@ export type QuestionStore = {
 	/** Undefined if there is no such question in that collection of this owner. */
 	get(ownerId: string, collectionId: string, questionId: string): Promise<Question | undefined>;
 	/**
-	 * Replaces prompt and content; position is unchanged. Undefined if not
+	 * Replaces the whole question: prompt, content, explanation and
+	 * revealOnClose, the last two "" and false when `input` leaves them out.
+	 * Position is unchanged. Undefined if not
 	 * found. Throws `QuestionTypeChangeError`, `QuestionContentError` or
 	 * `QuestionOpenInSessionError`.
 	 */
@@ -168,6 +174,8 @@ const columns = {
 	position: questions.position,
 	prompt: questions.prompt,
 	content: questions.content,
+	explanation: questions.explanation,
+	revealOnClose: questions.revealOnClose,
 	hasResponses,
 	inUse,
 	createdAt: questions.createdAt,
@@ -337,6 +345,8 @@ export function createQuestionStore(db: Db): QuestionStore {
 								position,
 								prompt: input.prompt,
 								content: toStoredContent(input, undefined),
+								explanation: input.explanation ?? "",
+								revealOnClose: input.revealOnClose ?? false,
 							})
 							.returning({ id: questions.id });
 						const row = await selectOne(tx, ownerId, collectionId, id);
@@ -390,6 +400,8 @@ export function createQuestionStore(db: Db): QuestionStore {
 							.set({
 								prompt: input.prompt,
 								content: toStoredContent(input, previous),
+								explanation: input.explanation ?? "",
+								revealOnClose: input.revealOnClose ?? false,
 								updatedAt: touchUpdatedAt(questions),
 							})
 							.where(questionIn(ownerId, collectionId, questionId));

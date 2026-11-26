@@ -57,7 +57,7 @@ const signedIn: AuthService = {
 };
 
 function liveState(sessionId: string, updatedAt = "2026-11-17T20:00:00.000Z"): SessionState {
-	return { sessionId, status: "live", currentQuestionId: null, updatedAt };
+	return { sessionId, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, updatedAt };
 }
 
 /** A store whose `state` answers the given state for every session. */
@@ -106,6 +106,7 @@ describe("sessionChanged", () => {
 		server.realtime.sessionChanged({
 			...liveState(sessionId, "2026-11-17T20:00:01.234Z"),
 			currentQuestionId: sessionId,
+			questionPhase: "open",
 			instructorId: INSTRUCTOR.id,
 		} as SessionState);
 
@@ -113,6 +114,8 @@ describe("sessionChanged", () => {
 			sessionId,
 			status: "live",
 			currentQuestionId: sessionId,
+			questionPhase: "open",
+			answerRevealed: false,
 			updatedAt: "2026-11-17T20:00:01.234Z",
 		});
 	});
@@ -304,13 +307,23 @@ describe("when a sign-in session ends", () => {
 describe("session:watch reads the state again after joining", () => {
 	it("acks the state read after joining, so a change between the first read and the join is not missed", async () => {
 		const sessionId = randomUUID();
-		const reads = [liveState(sessionId, "2026-11-17T20:00:00.000Z"), { ...liveState(sessionId, "2026-11-17T20:00:00.001Z"), currentQuestionId: sessionId }];
+		const reads = [
+			liveState(sessionId, "2026-11-17T20:00:00.000Z"),
+			{ ...liveState(sessionId, "2026-11-17T20:00:00.001Z"), currentQuestionId: sessionId, questionPhase: "open" as const },
+		];
 		const server = await serve({ sessions: storeAnswering(async () => reads.shift()) });
 		const w = await watching(server);
 
 		expect(await w.watch(sessionId)).toEqual({
 			ok: true,
-			state: { sessionId, status: "live", currentQuestionId: sessionId, updatedAt: "2026-11-17T20:00:00.001Z" },
+			state: {
+				sessionId,
+				status: "live",
+				currentQuestionId: sessionId,
+				questionPhase: "open",
+				answerRevealed: false,
+				updatedAt: "2026-11-17T20:00:00.001Z",
+			},
 		});
 	});
 

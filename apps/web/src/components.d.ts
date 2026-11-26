@@ -14,6 +14,7 @@ declare module 'vue' {
     InstructorLayout: typeof import('./components/InstructorLayout.vue')['default']
     JoinForm: typeof import('./components/JoinForm.vue')['default']
     Login: typeof import('./components/Login.vue')['default']
+    OnScreenQuestionControls: typeof import('./components/OnScreenQuestionControls.vue')['default']
     QuestionEditor: typeof import('./components/questions/QuestionEditor.vue')['default']
     QuestionList: typeof import('./components/questions/QuestionList.vue')['default']
     QuestionResults: typeof import('./components/QuestionResults.vue')['default']

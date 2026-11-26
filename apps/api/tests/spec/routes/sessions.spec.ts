@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { type Answer, type Question, type Session, sessionPinsResponseSchema } from "@engageed/shared";
-import { createCollectionSessionsRouter, createSessionsRouter } from "../../../src/routes/sessions";
+import { type Answer, type Question, type Session, sessionPinsResponseSchema, sessionResponseSchema, type SessionState } from "@engageed/shared";
+import { createCollectionSessionsRouter, createSessionsRouter, SESSION_NOT_FOUND } from "../../../src/routes/sessions";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { SessionNotFoundError, type LiveSessionStore } from "../../../src/services/live-sessions";
 import type { ResponseStore } from "../../../src/services/responses";
@@ -20,6 +20,8 @@ const session: Session = {
 	joinCode: "ABCDEF",
 	status: "live",
 	currentQuestionId: null,
+	questionPhase: null,
+	answerRevealed: false,
 	startedAt: "2026-11-17T20:00:00.000Z",
 	endedAt: null,
 	updatedAt: "2026-11-17T20:00:00.000Z",
@@ -31,6 +33,8 @@ const question: Question = {
 	collectionId: session.collectionId,
 	position: 0,
 	prompt: "Which?",
+	explanation: "",
+	revealOnClose: false,
 	type: "mcq",
 	content: { allowMultiple: true, options: [{ id: a, text: "A", correct: true }, { id: b, text: "B", correct: false }] },
 	hasResponses: true,
@@ -74,8 +78,59 @@ function results({ versionFails = false } = {}) {
 	return { options: { responses, resultsQueue }, reads };
 }
 
+/** `session` as closing its question answers it: still on screen, closed, not revealed. */
+const closedSession: Session = {
+	...session,
+	currentQuestionId: question.id,
+	questionPhase: "closed",
+	answerRevealed: false,
+	updatedAt: "2026-11-17T20:00:01.000Z",
+};
+
+/** The session ids the store was asked to close a question of, in order. */
+const closeCalls: string[] = [];
+
+/** The question ids the store was asked to close, in order. */
+const closedQuestionIds: string[] = [];
+
+/**
+ * ADR-011's close, assumed to be `closeQuestion(ownerId, sessionId, questionId)`
+ * on the store. Spread into the store below so that this file still
+ * type-checks before LiveSessionStore declares it.
+ */
+const closing = {
+	closeQuestion: async (_ownerId: string, sessionId: string, questionId: string) => {
+		closeCalls.push(sessionId);
+		closedQuestionIds.push(questionId);
+		if (sessionId !== session.id) {
+			throw new SessionNotFoundError();
+		}
+		return closedSession;
+	},
+};
+
+/** The calls the store was asked to reveal or hide an answer with, in order. */
+const revealCalls: { ownerId: string; sessionId: string; questionId: string; revealed: boolean }[] = [];
+
+/**
+ * ADR-011's reveal and hide, assumed to be
+ * `setAnswerRevealed(ownerId, sessionId, questionId, revealed)` on the store, answering
+ * the closed session with the flag set. Spread in like `closing`.
+ */
+const revealing = {
+	setAnswerRevealed: async (ownerId: string, sessionId: string, questionId: string, revealed: boolean) => {
+		revealCalls.push({ ownerId, sessionId, questionId, revealed });
+		if (sessionId !== session.id) {
+			throw new SessionNotFoundError();
+		}
+		return { ...closedSession, answerRevealed: revealed, updatedAt: "2026-11-17T20:00:02.000Z" };
+	},
+};
+
 /** Answers `session` for the one known id and not found for any other. */
 const store: LiveSessionStore = {
+	...closing,
+	...revealing,
 	start: async () => ({ session, created: true }),
 	get: async (_ownerId, sessionId) => (sessionId === session.id ? session : undefined),
 	setCurrentQuestion: async (_ownerId, sessionId) => {
@@ -118,6 +173,8 @@ describe("session routes", () => {
 			["open missing", () => request(test.app).put(`/api/sessions/${missing}/current-question`).send({ questionId: null })],
 			["end", () => request(test.app).post(`/api/sessions/${session.id}/end`).send({})],
 			["end missing", () => request(test.app).post(`/api/sessions/${missing}/end`).send({})],
+			["close", () => request(test.app).post(`/api/sessions/${session.id}/close-question`).send({ questionId: question.id })],
+			["close missing", () => request(test.app).post(`/api/sessions/${missing}/close-question`).send({ questionId: question.id })],
 			["results", () => request(test.app).get(`/api/sessions/${session.id}/questions/${question.id}/results`)],
 			["results missing", () => request(test.app).get(`/api/sessions/${missing}/questions/${question.id}/results`)],
 			["pins", () => request(test.app).get(`/api/sessions/${session.id}/pins`)],
@@ -222,5 +279,212 @@ describe("GET /api/sessions/:sessionId/pins", () => {
 		expect(unknown.status).toBe(404);
 		expect(malformed.status).toBe(404);
 		expect(malformed.body).toEqual(unknown.body);
+	});
+});
+
+describe("POST /api/sessions/:sessionId/close-question", () => {
+	async function app() {
+		const told: SessionState[] = [];
+		const test = createTestApp({
+			routers: [
+				{
+					path: "/api/sessions",
+					router: createSessionsRouter({ sessions: store, events: { sessionChanged: (state) => told.push(state) }, ...results().options }),
+				},
+			],
+		});
+		const ada = await signIn(test.app, test.oidc, "Ada");
+		closeCalls.length = 0;
+		closedQuestionIds.length = 0;
+		return { app: test.app, ada, told };
+	}
+
+	it("answers 200 with the session the store closed, and then tells everyone watching its state", async () => {
+		const { app: test, ada, told } = await app();
+
+		const res = await request(test).post(`/api/sessions/${session.id}/close-question`).set("Cookie", ada.cookie).send({ questionId: question.id });
+
+		expect(res.status, res.text).toBe(200);
+		expect(sessionResponseSchema.strict().parse(res.body)).toEqual({ session: closedSession });
+		expect(closeCalls).toEqual([session.id]);
+		expect(told).toEqual([
+			{
+				sessionId: session.id,
+				status: "live",
+				currentQuestionId: question.id,
+				questionPhase: "closed",
+				answerRevealed: false,
+				updatedAt: closedSession.updatedAt,
+			},
+		]);
+		expect(Object.keys(told[0]).sort()).toEqual(["answerRevealed", "currentQuestionId", "questionPhase", "sessionId", "status", "updatedAt"]);
+	});
+
+	it("passes the store the session id in lower case, as the reveal route does", async () => {
+		const { app: test, ada } = await app();
+
+		await request(test)
+			.post(`/api/sessions/${session.id.toUpperCase()}/close-question`)
+			.set("Cookie", ada.cookie)
+			.send({ questionId: question.id })
+			.expect(200);
+
+		expect(closeCalls).toEqual([session.id]);
+	});
+
+	it("passes the store the question named, in lower case", async () => {
+		const { app: test, ada } = await app();
+
+		await request(test)
+			.post(`/api/sessions/${session.id}/close-question`)
+			.set("Cookie", ada.cookie)
+			.send({ questionId: question.id.toUpperCase() })
+			.expect(200);
+
+		expect(closeCalls).toEqual([session.id]);
+		expect(closedQuestionIds).toEqual([question.id]);
+	});
+
+	it("answers 400 to a body without the question's UUID or with other keys without asking the store or telling anyone", async () => {
+		const { app: test, ada, told } = await app();
+
+		for (const body of [{}, { extra: true }, { questionId: "not-a-uuid" }, { questionId: question.id, extra: true }, []]) {
+			const res = await request(test).post(`/api/sessions/${session.id}/close-question`).set("Cookie", ada.cookie).send(body);
+			expect(res.status, JSON.stringify(body)).toBe(400);
+			expect(typeof res.body.error).toBe("string");
+		}
+		expect(closeCalls).toEqual([]);
+		expect(told).toEqual([]);
+	});
+
+	it("answers the same 404 for an unknown session as for an id that is not a UUID, telling no one", async () => {
+		const { app: test, ada, told } = await app();
+
+		const unknown = await request(test).post(`/api/sessions/${randomUUID()}/close-question`).set("Cookie", ada.cookie).send({ questionId: question.id });
+		const malformed = await request(test).post("/api/sessions/abc/close-question").set("Cookie", ada.cookie).send({ questionId: question.id });
+
+		expect(unknown.status).toBe(404);
+		expect(malformed.status).toBe(404);
+		expect(malformed.body).toEqual(unknown.body);
+		expect(told).toEqual([]);
+	});
+});
+
+describe("PUT /api/sessions/:sessionId/answer-revealed", () => {
+	async function app() {
+		const told: SessionState[] = [];
+		const test = createTestApp({
+			routers: [
+				{
+					path: "/api/sessions",
+					router: createSessionsRouter({ sessions: store, events: { sessionChanged: (state) => told.push(state) }, ...results().options }),
+				},
+			],
+		});
+		const ada = await signIn(test.app, test.oidc, "Ada");
+		revealCalls.length = 0;
+		return { app: test.app, ada, told };
+	}
+
+	it("answers 200 with the session the store revealed or hid the answer of, and then tells everyone watching its state, six keys and no more", async () => {
+		const { app: test, ada, told } = await app();
+
+		for (const revealed of [true, false]) {
+			const res = await request(test).put(`/api/sessions/${session.id.toUpperCase()}/answer-revealed`).set("Cookie", ada.cookie).send({ questionId: question.id, revealed });
+
+			expect(res.status, res.text).toBe(200);
+			expect(res.headers["cache-control"]).toBe("no-store");
+			expect(sessionResponseSchema.strict().parse(res.body)).toEqual({
+				session: { ...closedSession, answerRevealed: revealed, updatedAt: "2026-11-17T20:00:02.000Z" },
+			});
+		}
+		expect(revealCalls.map(({ sessionId, revealed }) => ({ sessionId, revealed }))).toEqual([
+			{ sessionId: session.id, revealed: true },
+			{ sessionId: session.id, revealed: false },
+		]);
+		expect(new Set(revealCalls.map(({ ownerId }) => ownerId)).size).toBe(1);
+		expect(told).toEqual(
+			[true, false].map((revealed) => ({
+				sessionId: session.id,
+				status: "live",
+				currentQuestionId: question.id,
+				questionPhase: "closed",
+				answerRevealed: revealed,
+				updatedAt: "2026-11-17T20:00:02.000Z",
+			})),
+		);
+		for (const state of told) {
+			expect(Object.keys(state).sort()).toEqual(["answerRevealed", "currentQuestionId", "questionPhase", "sessionId", "status", "updatedAt"]);
+		}
+	});
+
+	it("passes the store the question named, in lower case", async () => {
+		const { app: test, ada } = await app();
+
+		await request(test)
+			.put(`/api/sessions/${session.id}/answer-revealed`)
+			.set("Cookie", ada.cookie)
+			.send({ questionId: question.id.toUpperCase(), revealed: true })
+			.expect(200);
+
+		expect(revealCalls.map(({ sessionId, questionId, revealed }) => ({ sessionId, questionId, revealed }))).toEqual([
+			{ sessionId: session.id, questionId: question.id, revealed: true },
+		]);
+	});
+
+	it("answers 400 to a body without a boolean revealed or the question's UUID without asking the store or telling anyone", async () => {
+		const { app: test, ada, told } = await app();
+
+		const questionId = question.id;
+		for (const body of [
+			{ questionId },
+			{ questionId, revealed: "true" },
+			{ questionId, revealed: 1 },
+			{ questionId, revealed: null },
+			{ revealed: true },
+			{ questionId: "not-a-uuid", revealed: true },
+			[],
+		]) {
+			const res = await request(test).put(`/api/sessions/${session.id}/answer-revealed`).set("Cookie", ada.cookie).send(body);
+			expect(res.status, JSON.stringify(body)).toBe(400);
+			expect(typeof res.body.error).toBe("string");
+		}
+		// Sent as raw JSON: supertest sends a bare string as a form, which the guard refuses with 415.
+		for (const rawBody of ["null", "true"]) {
+			const res = await request(test)
+				.put(`/api/sessions/${session.id}/answer-revealed`)
+				.set("Cookie", ada.cookie)
+				.set("Content-Type", "application/json")
+				.send(rawBody);
+			expect(res.status, rawBody).toBe(400);
+			expect(typeof res.body.error).toBe("string");
+		}
+		expect(revealCalls).toEqual([]);
+		expect(told).toEqual([]);
+	});
+
+	it("answers the same 404 for an unknown session as for an id that is not a UUID, with no-store, telling no one", async () => {
+		const { app: test, ada, told } = await app();
+
+		const body = { questionId: question.id, revealed: true };
+		const unknown = await request(test).put(`/api/sessions/${randomUUID()}/answer-revealed`).set("Cookie", ada.cookie).send(body);
+		const malformed = await request(test).put("/api/sessions/abc/answer-revealed").set("Cookie", ada.cookie).send(body);
+
+		expect(unknown.status).toBe(404);
+		expect(malformed.status).toBe(404);
+		expect(unknown.body).toEqual({ error: SESSION_NOT_FOUND });
+		expect(malformed.body).toEqual(unknown.body);
+		expect(unknown.headers["cache-control"]).toBe("no-store");
+		expect(told).toEqual([]);
+	});
+
+	it("answers 401 signed out without asking the store", async () => {
+		const { app: test, told } = await app();
+
+		const res = await request(test).put(`/api/sessions/${session.id}/answer-revealed`).send({ questionId: question.id, revealed: true });
+
+		expect(res.status).toBe(401);
+		expect(revealCalls).toEqual([]);
+		expect(told).toEqual([]);
 	});
 });

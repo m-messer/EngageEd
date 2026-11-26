@@ -32,6 +32,8 @@ type StoredQuestion = {
 	position: number;
 	prompt: string;
 	content: unknown;
+	explanation: string;
+	revealOnClose: boolean;
 	createdAt: number;
 	updatedAt: number;
 };
@@ -99,6 +101,8 @@ export function createMemoryQuestionStore(collections: MemoryCollections, now: (
 				position: existing.length,
 				prompt: input.prompt,
 				content: toStoredContent(input, undefined),
+				explanation: input.explanation ?? "",
+				revealOnClose: input.revealOnClose ?? false,
 				createdAt: at,
 				updatedAt: at,
 			};
@@ -127,6 +131,8 @@ export function createMemoryQuestionStore(collections: MemoryCollections, now: (
 				...row,
 				prompt: input.prompt,
 				content: toStoredContent(input, previous),
+				explanation: input.explanation ?? "",
+				revealOnClose: input.revealOnClose ?? false,
 				updatedAt: Math.max(now(), row.updatedAt + 1),
 			};
 			const question = out(next);
@@ -185,6 +191,8 @@ export function createMemoryQuestionStore(collections: MemoryCollections, now: (
 				type: "mcq",
 				position: inCollection(partial.collectionId).length,
 				prompt: "Raw",
+				explanation: "",
+				revealOnClose: false,
 				createdAt: at,
 				updatedAt: at,
 				...partial,

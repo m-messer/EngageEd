@@ -498,7 +498,7 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 			expect((await pinOf(session.id, questions[0].id))?.question_version_id).toBe(versions[0].id);
 			const shown = await currentQuestion(two, cookie);
 			expect(shown.status, shown.text).toBe(200);
-			expect(shown.body).toEqual({ question: studentView(questions[0]), answer: null });
+			expect(shown.body).toEqual({ question: studentView(questions[0]), phase: "open", answer: null, feedback: null });
 			// Versions are made when a session first shows a question, not before.
 			expect(await versionsOf(questions[1].id)).toEqual([]);
 			expect(await pinsOf(session.id)).toEqual([{ question_id: questions[0].id, question_version_id: versions[0].id }]);
@@ -534,7 +534,7 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 			expect(versions[0]).toMatchObject({ prompt: questions[0].prompt, content: questions[0].content });
 			expect(await pinOf(first.id, questions[0].id)).toMatchObject({ question_version_id: versions[0].id, number: 1 });
 			expect(await pinOf(second.id, questions[0].id)).toMatchObject({ question_version_id: versions[1].id, number: 2 });
-			expect((await currentQuestion(two, cookie)).body).toEqual({ question: studentView(edited), answer: null });
+			expect((await currentQuestion(two, cookie)).body).toEqual({ question: studentView(edited), phase: "open", answer: null, feedback: null });
 		});
 
 		it("makes exactly one version when several first opens of a question race across both replicas", async () => {
@@ -604,7 +604,12 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 			const headOnlyOption = await respond(two, kim.cookie, answer(head, 2));
 			const tallied = await results(one, ada.cookie, session.id, questions[0].id);
 
-			expect(shown.body).toEqual({ question: studentView(questions[0]), answer: answer(questions[0], 2).answer });
+			expect(shown.body).toEqual({
+				question: studentView(questions[0]),
+				phase: "open",
+				answer: answer(questions[0], 2).answer,
+				feedback: null,
+			});
 			expect(removedOption.status, removedOption.text).toBe(200);
 			expectJsonError(headOnlyOption, 400);
 			expect(tallied.status, tallied.text).toBe(200);
@@ -662,7 +667,7 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 			const firstResults = await results(two, ada.cookie, first.id, questions[0].id);
 			const secondResults = await results(one, ada.cookie, second.id, questions[0].id);
 
-			expect(shown.body).toEqual({ question: studentView(edited), answer: null });
+			expect(shown.body).toEqual({ question: studentView(edited), phase: "open", answer: null, feedback: null });
 			expect(firstResults.status, firstResults.text).toBe(200);
 			expect(firstResults.body.results).toMatchObject({ responseCount: 2, options: tally(questions[0], [1, 0, 1]) });
 			expect(secondResults.status, secondResults.text).toBe(200);
@@ -687,7 +692,7 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 
 			expect((await versionsOf(questions[0].id)).map((version) => version.number)).toEqual([1, 2]);
 			expect(await pinOf(session.id, questions[0].id)).toMatchObject({ number: 2, prompt: edited.prompt });
-			expect((await currentQuestion(one, cookie)).body).toEqual({ question: studentView(edited), answer: null });
+			expect((await currentQuestion(one, cookie)).body).toEqual({ question: studentView(edited), phase: "open", answer: null, feedback: null });
 			const accepted = await respond(two, cookie, answer(edited, 2));
 			expect(accepted.status, accepted.text).toBe(200);
 		});
@@ -709,7 +714,9 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 			expect((await versionsOf(questions[0].id)).map((version) => version.number)).toEqual([1]);
 			expect((await currentQuestion(two, sam.cookie)).body).toEqual({
 				question: studentView(questions[0]),
+				phase: "open",
 				answer: answer(questions[0], 2).answer,
+				feedback: null,
 			});
 			const removedOption = await respond(one, kim.cookie, answer(questions[0], 2));
 			expect(removedOption.status, removedOption.text).toBe(200);
@@ -734,7 +741,12 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 			expect(await pinOf(second.id, questions[0].id)).toMatchObject({ number: 2, prompt: edited.prompt });
 			expect(await pinOf(first.id, questions[0].id)).toMatchObject({ number: 1, prompt: questions[0].prompt });
 			const kim = await joined(second, "Kim");
-			expect((await currentQuestion(one, kim.cookie)).body).toEqual({ question: studentView(edited), answer: null });
+			expect((await currentQuestion(one, kim.cookie)).body).toEqual({
+				question: studentView(edited),
+				phase: "open",
+				answer: null,
+				feedback: null,
+			});
 		});
 
 		describe("an answer racing the reopen", () => {
@@ -777,7 +789,9 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 				expect(rows.map((row) => row.question_version_id)).toEqual([pinned?.question_version_id]);
 				expect((await currentQuestion(one, sam.cookie)).body).toEqual({
 					question: studentView(questions[0]),
+					phase: "open",
 					answer: answer(questions[0], 2).answer,
+					feedback: null,
 				});
 			});
 
@@ -786,7 +800,12 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 
 				expect(await pinOf(session.id, questions[0].id)).toMatchObject({ number: 2, prompt: edited.prompt });
 				expect(await responsesOf(session.id)).toEqual([]);
-				expect((await currentQuestion(one, sam.cookie)).body).toEqual({ question: studentView(edited), answer: null });
+				expect((await currentQuestion(one, sam.cookie)).body).toEqual({
+					question: studentView(edited),
+					phase: "open",
+					answer: null,
+					feedback: null,
+				});
 			});
 
 			it("stores answers sent while the reopen waits on the session row only on the version the session ends up pinning", async () => {

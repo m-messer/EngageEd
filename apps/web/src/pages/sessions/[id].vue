@@ -1,7 +1,14 @@
 <script setup lang="ts">
 /**
  * A live session, as its instructor runs it: the join code, the status, the
- * collection's questions with Open / Close question, and End session.
+ * collection's questions with Open, the controls of the question on screen
+ * (see `OnScreenQuestionControls`), and End session.
+ *
+ * The question on screen is open or closed (ADR-011). Closing keeps it on
+ * students' screens; while closed its answer can be revealed or hidden, it
+ * can be reopened with its own Open button, another can be opened in its
+ * place, and Clear question takes it off. A 409 means the session changed
+ * elsewhere first: the page shows the API's message and refetches.
  *
  * Changes made through this page come back in the REST response. Changes
  * made elsewhere (another tab or browser) arrive over Socket.IO as
@@ -17,7 +24,7 @@
  * its results are fetched and shown, and the instructor room's
  * `session:results` pushes keep them current; every successful watch
  * refetches them, since pushes sent before it were missed. They stay after
- * the question closes, until another opens (see `useLiveResults`). They are
+ * the question closes or leaves the screen, until another opens (see `useLiveResults`). They are
  * drawn against the question as this session showed it, which the results
  * reply carries, not the question as it is now (ADR-010).
  *
@@ -28,8 +35,9 @@
 import {signInUrl} from "@/api/auth";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import {listQuestions} from "@/api/questions";
-import {endSession, getSession, isNewer, setCurrentQuestion} from "@/api/sessions";
+import {closeQuestion, endSession, getSession, isNewer, setAnswerRevealed, setCurrentQuestion} from "@/api/sessions";
 import InstructorLayout from "@/components/InstructorLayout.vue";
+import OnScreenQuestionControls from "@/components/OnScreenQuestionControls.vue";
 import QuestionResults from "@/components/QuestionResults.vue";
 import RichText from "@/components/RichText.vue";
 import {useLiveResults} from "@/realtime/liveResults";
@@ -56,7 +64,7 @@ const loadError = ref("");
 const questionsError = ref("");
 /** An action that failed; announced assertively. */
 const actionError = ref("");
-/** An open, close or end request in flight. */
+/** An open, close, reveal, clear or end request in flight. */
 const busy = ref(false);
 /**
  * "connecting" until the first connect, or "unreachable" if that fails;
@@ -163,7 +171,14 @@ function applyState(state: SessionState) {
   if (!supersedes(current, state.status, state.updatedAt)) {
     return;
   }
-  session.value = { ...current, status: state.status, currentQuestionId: state.currentQuestionId, updatedAt: state.updatedAt };
+  session.value = {
+    ...current,
+    status: state.status,
+    currentQuestionId: state.currentQuestionId,
+    questionPhase: state.questionPhase,
+    answerRevealed: state.answerRevealed,
+    updatedAt: state.updatedAt,
+  };
 }
 
 /**
@@ -236,7 +251,7 @@ onBeforeUnmount(() => {
   sessionPins.reset();
 });
 
-// A question opening shows its results; closing it leaves them shown.
+// A question opening shows its results; closing or clearing it leaves them shown.
 watch(() => session.value?.currentQuestionId, (questionId) => {
   if (questionId) {
     liveResults.show(questionId);
@@ -259,7 +274,17 @@ const resultsQuestion = computed(() => {
 
 const isLive = computed(() => session.value?.status === "live");
 
-// Opening or closing a question can pin or move a version: fetch the pins again.
+/** The question on students' screens, while live. */
+function isOnScreen(question: Question): boolean {
+  return isLive.value && session.value?.currentQuestionId === question.id;
+}
+
+/** Whether the question has an Open button: every question while live but the open one. */
+function canOpen(question: Question): boolean {
+  return isLive.value && !(isOnScreen(question) && session.value?.questionPhase === "open");
+}
+
+// Opening or clearing a question can pin or move a version: fetch the pins again.
 // Keyed by a string, so a newer state with the same open question fetches nothing.
 watch(() => (isLive.value && session.value ? `${session.value.id}/${session.value.currentQuestionId ?? ""}` : null), (key) => {
   if (key) {
@@ -327,7 +352,7 @@ async function focusById(id: string) {
 }
 
 // A change from elsewhere can remove the control that had focus: keep focus on the page.
-watch(() => [session.value?.status, session.value?.currentQuestionId], async () => {
+watch(() => [session.value?.status, session.value?.currentQuestionId, session.value?.questionPhase, session.value?.answerRevealed], async () => {
   await nextTick();
   await nextTick();
   if (focusLost() && !endOpen.value) {
@@ -335,7 +360,52 @@ watch(() => [session.value?.status, session.value?.currentQuestionId], async () 
   }
 });
 
-// Open and close
+// Announcing what is on screen
+
+/** What changed on screen, from this page or elsewhere; read out politely, never on load. */
+const phaseAnnouncement = ref("");
+
+function questionLabel(questionId: string): string {
+  const index = questions.value.findIndex((question) => question.id === questionId);
+  return index === -1 ? "The question" : `Question ${index + 1}`;
+}
+
+/** The sentence for a change from `before` to `after` of the same session, or "" when nothing worth saying changed. */
+function describePhaseChange(before: Session, after: Session): string {
+  if (after.status !== "live") {
+    return "";
+  }
+  if (after.currentQuestionId === null) {
+    return before.currentQuestionId === null ? "" : `${questionLabel(before.currentQuestionId)} cleared.`;
+  }
+  const label = questionLabel(after.currentQuestionId);
+  if (after.questionPhase === "open") {
+    if (before.currentQuestionId === after.currentQuestionId && before.questionPhase === "open") {
+      return "";
+    }
+    return `${label} open.`;
+  }
+  if (before.currentQuestionId !== after.currentQuestionId || before.questionPhase !== "closed") {
+    return after.answerRevealed ? `${label} closed. Answer revealed.` : `${label} closed.`;
+  }
+  if (before.answerRevealed !== after.answerRevealed) {
+    return after.answerRevealed ? "Answer revealed." : "Answer hidden.";
+  }
+  return "";
+}
+
+watch(session, (after, before) => {
+  if (!after || !before || after.id !== before.id) {
+    phaseAnnouncement.value = "";
+    return;
+  }
+  const sentence = describePhaseChange(before, after);
+  if (sentence) {
+    phaseAnnouncement.value = sentence;
+  }
+});
+
+// Open, close, reveal and clear
 
 function openId(question: Question) {
   return `open-question-${question.id}`;
@@ -345,7 +415,11 @@ function pinNoteId(question: Question) {
   return `pin-note-${question.id}`;
 }
 
-async function changeCurrent(questionId: string | null, focusAfter: string) {
+/**
+ * Sends one change to the session and takes the session it answers with.
+ * Only one is in flight at a time, so a double click sends one request.
+ */
+async function change(send: (sessionId: string) => Promise<Session>, focusAfter: string | ((updated: Session) => string)) {
   const current = session.value;
   if (!current || busy.value) {
     return;
@@ -353,20 +427,20 @@ async function changeCurrent(questionId: string | null, focusAfter: string) {
   const thisLoad = latestLoad;
   busy.value = true;
   actionError.value = "";
-  let changed = false;
+  let focusId = "";
   try {
-    const updated = await setCurrentQuestion(current.id, questionId);
+    const updated = await send(current.id);
     if (thisLoad !== latestLoad) {
       return;
     }
     applySession(updated);
-    changed = true;
+    focusId = typeof focusAfter === "string" ? focusAfter : focusAfter(updated);
   } catch (error) {
     if (thisLoad !== latestLoad) {
       return;
     }
     actionError.value = toErrorMessage(error);
-    // 409: it ended elsewhere. Catch up so the controls go.
+    // 409: it changed elsewhere first (ended, closed, reopened, cleared). Catch up so the controls match.
     if (errorStatus(error) === 409) {
       await refresh(thisLoad);
     }
@@ -374,17 +448,38 @@ async function changeCurrent(questionId: string | null, focusAfter: string) {
     busy.value = false;
   }
   // Only now: the target is disabled while the request is in flight.
-  if (changed) {
-    await focusById(focusAfter);
+  if (focusId) {
+    await focusById(focusId);
   }
 }
 
 function open(question: Question) {
-  void changeCurrent(question.id, "close-question");
+  void change((sessionId) => setCurrentQuestion(sessionId, question.id), "close-question");
 }
 
-function close(question: Question) {
-  void changeCurrent(null, openId(question));
+/**
+ * Focus moves to the next step: Reveal answer, or Hide answer when the
+ * question reveals on close. Closing and revealing name the question this page
+ * shows on screen, so a stale page gets a 409 instead of changing another one.
+ */
+function close() {
+  const questionId = session.value?.currentQuestionId;
+  if (!questionId) {
+    return;
+  }
+  void change((sessionId) => closeQuestion(sessionId, questionId), (updated) => (updated.answerRevealed ? "hide-answer" : "reveal-answer"));
+}
+
+function reveal(revealed: boolean) {
+  const questionId = session.value?.currentQuestionId;
+  if (!questionId) {
+    return;
+  }
+  void change((sessionId) => setAnswerRevealed(sessionId, questionId, revealed), revealed ? "hide-answer" : "reveal-answer");
+}
+
+function clear(question: Question) {
+  void change((sessionId) => setCurrentQuestion(sessionId, null), openId(question));
 }
 
 // End
@@ -507,6 +602,8 @@ async function confirmEnd() {
         <p v-else-if="connection === 'stopped'" id="live-updates-stopped-status" class="text-body-1 mb-4">
           <v-icon icon="mdi-wifi-off" size="small" class="me-1" aria-hidden="true"></v-icon>Live updates have stopped.
         </p>
+        <!-- The question's own item already shows its phase in text, so this is for screen readers only. -->
+        <p v-if="isLive && phaseAnnouncement" id="session-phase-announcement" class="d-sr-only">{{ phaseAnnouncement }}</p>
       </div>
 
       <v-alert v-if="isLive && liveStop" id="live-updates-stopped" type="error" class="mb-4">
@@ -536,7 +633,7 @@ async function confirmEnd() {
         class="mb-6"
         :question="resultsQuestion.question"
         :number="resultsQuestion.number"
-        :open="isLive && session.currentQuestionId === resultsQuestion.question.id"
+        :open="isOnScreen(resultsQuestion.question) && session.questionPhase === 'open'"
         :results="shownResults"
         :loading="resultsLoading"
         :error="resultsError"
@@ -556,27 +653,35 @@ async function confirmEnd() {
         <!-- role="list": Safari drops list semantics from a list with list-style: none. -->
         <ol v-else id="session-questions-list" class="list-unstyled d-flex flex-column ga-3" role="list">
           <li v-for="(question, index) in questions" :key="question.id">
-            <!-- The mark is the "Open now" text; the thicker primary border only repeats it. -->
-            <v-sheet :border="session.currentQuestionId === question.id ? 'primary opacity-100 lg' : true" rounded class="pa-3">
+            <!-- The mark is the "Open now" or "Closed" text; the thicker primary border only repeats it. -->
+            <v-sheet :border="isOnScreen(question) ? 'primary opacity-100 lg' : true" rounded class="pa-3">
               <h3 class="text-subtitle-1 font-weight-bold">Question {{ index + 1 }}</h3>
               <RichText :source="question.prompt" class="text-break text-body-1 mb-2"></RichText>
 
-              <template v-if="isLive && session.currentQuestionId === question.id">
-                <p class="text-body-1 font-weight-bold mb-2">
-                  <v-icon icon="mdi-access-point" size="small" class="me-1" aria-hidden="true"></v-icon>Open now
-                </p>
+              <!-- What reopening shows, beside every Open button: not while the question is open. -->
+              <p v-if="canOpen(question) && sessionPins.noteFor(question.id)" :id="pinNoteId(question)" class="text-body-2 text-break mb-2">
+                <v-icon icon="mdi-pencil" size="small" class="me-1" aria-hidden="true"></v-icon>{{ sessionPins.noteFor(question.id) }}
+              </p>
+              <OnScreenQuestionControls
+                v-if="isOnScreen(question) && session.questionPhase"
+                :phase="session.questionPhase"
+                :answer-revealed="session.answerRevealed"
+                :disabled="busy"
+                @close="close"
+                @reveal="reveal"
+                @clear="clear(question)"
+              >
                 <v-btn
-                  id="close-question"
+                  :id="openId(question)"
                   variant="outlined"
-                  prepend-icon="mdi-close"
+                  prepend-icon="mdi-replay"
+                  :aria-label="`Open question ${index + 1}`"
+                  :aria-describedby="sessionPins.noteFor(question.id) ? pinNoteId(question) : undefined"
                   :disabled="busy"
-                  @click="close(question)"
-                >Close question</v-btn>
-              </template>
+                  @click="open(question)"
+                >Open</v-btn>
+              </OnScreenQuestionControls>
               <template v-else-if="isLive">
-                <p v-if="sessionPins.noteFor(question.id)" :id="pinNoteId(question)" class="text-body-2 text-break mb-2">
-                  <v-icon icon="mdi-pencil" size="small" class="me-1" aria-hidden="true"></v-icon>{{ sessionPins.noteFor(question.id) }}
-                </p>
                 <v-btn
                   :id="openId(question)"
                   color="primary"

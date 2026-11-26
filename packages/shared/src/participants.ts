@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { displayNameSchema } from "./auth.js";
-import { answerSchema, idInputSchema, studentQuestionSchema } from "./questions/index.js";
-import { joinCodeSchema, sessionSchema, sessionStateSchema, watchSessionAckSchema } from "./sessions.js";
+import { answerSchema, idInputSchema, questionFeedbackSchema, studentQuestionSchema } from "./questions/index.js";
+import { joinCodeSchema, questionPhaseSchema, sessionSchema, sessionStateSchema, watchSessionAckSchema } from "./sessions.js";
 
 /**
  * Students: they never sign in. Joining a live session by its code with a
@@ -79,14 +79,19 @@ export const PARTICIPANT_SOCKET_ERRORS = {
 } as const;
 
 /**
- * The 200 body of `GET /api/participants/me/question`: the session's open
- * question as a student sees it, and the answer this participant has already
- * sent to it, if any. Both are null between questions and once the session
- * has ended.
+ * The 200 body of `GET /api/participants/me/question`: the question on the
+ * session's screens as a student sees it, whether it is open or closed, and
+ * the answer this participant has already sent to it, if any. `feedback` is
+ * set only while the question is closed and its answer revealed (ADR-011),
+ * from the version the session showed; this participant-scoped route is the
+ * only way correctness reaches a student. All four are null between
+ * questions and once the session has ended.
  */
 export const currentQuestionResponseSchema = z.object({
 	question: studentQuestionSchema.nullable(),
+	phase: questionPhaseSchema.nullable(),
 	answer: answerSchema.nullable(),
+	feedback: questionFeedbackSchema.nullable(),
 });
 
 export type CurrentQuestionResponse = z.infer<typeof currentQuestionResponseSchema>;

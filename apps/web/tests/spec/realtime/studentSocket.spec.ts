@@ -61,7 +61,14 @@ const { SERVICE_UNAVAILABLE, WATCH_FAILED_MESSAGE } = await import("../../../src
 const { httpError, networkError } = await import("../../utils");
 
 const SESSION_ID = "5d9c1b2e-7a3f-4e61-9b0c-2f4a6d8e1c35";
-const state = { sessionId: SESSION_ID, status: "live", currentQuestionId: null, updatedAt: "2026-11-19T10:00:00.000Z" };
+const state = {
+	sessionId: SESSION_ID,
+	status: "live",
+	currentQuestionId: null,
+	questionPhase: null,
+	answerRevealed: false,
+	updatedAt: "2026-11-19T10:00:00.000Z",
+};
 const ended = { ...state, status: "ended", updatedAt: "2026-11-19T10:05:00.000Z" };
 
 const OTHER_SESSION_ID = "8b2e4f6a-1c3d-4e5f-9a7b-0c2d4e6f8a1b";

@@ -25,6 +25,8 @@ const joined = {
 		sessionId: "5d9c1b2e-7a3f-4e61-9b0c-2f4a6d8e1c35",
 		status: "live",
 		currentQuestionId: null,
+		questionPhase: null,
+		answerRevealed: false,
 		updatedAt: "2026-11-19T10:00:00.000Z",
 		joinCode: "K7PX3M",
 		collectionTitle: "Week 3 quiz",

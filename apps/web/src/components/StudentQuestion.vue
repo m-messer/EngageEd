@@ -1,30 +1,49 @@
 <script setup lang="ts">
 /**
- * The question a student answers on their phone. It fetches the open question
- * (and any answer already sent) whenever `openQuestionId` names one, new or
- * reopened (it may have been edited while closed), says who the student is in
- * as, shows a "Question" heading with the rendered prompt and the type's
- * answer component below it, and sends with one button. The prompt is not
- * the heading itself because it may hold paragraphs, lists and code
- * (ADR-005). Once a question has loaded, the polite
- * status region says a new question is open, and its prompt takes focus when
- * `focusPrompt` is set or focus has nowhere to be (the view it was in has
- * gone); focus on a control still on the page stays put. When
- * `openQuestionId` goes back to null the question stays on screen, closed: its
- * controls are disabled and a polite status region says so, as it says when an
- * answer was sent. Errors, the API's or the contract's, are shown in an alert.
- * It never names a type.
+ * The question a student answers on their phone. It fetches the question on
+ * screen (and any answer already sent) whenever `openQuestionId` names one and
+ * it, its phase or its reveal changes, so a reopened question shows any edit
+ * made while it was closed and a revealed one brings this student's
+ * feedback (ADR-011). It says who the student is in as, shows a "Question"
+ * heading with the rendered prompt and the type's answer component below it,
+ * and sends with one button. The prompt is not the heading itself because it
+ * may hold paragraphs, lists and code (ADR-005). Once a question has loaded,
+ * the polite status region says a new question is open, and its prompt takes
+ * focus when `focusPrompt` is set or focus has nowhere to be (the view it was
+ * in has gone); focus on a control still on the page stays put.
+ *
+ * A closed question stays on screen with the student's own answer read-only
+ * and no Send answer button, and the status region says it is closed. Once
+ * its answer is revealed, the verdict shows in words beside an icon, then the
+ * type's feedback component and the explanation, until it is hidden again.
+ * When `openQuestionId` goes back to null the question also stays, closed, with
+ * Send answer disabled. Errors, the API's or the contract's, are shown in an
+ * alert. It never names a type.
  */
 import {errorMessage} from "@/api/client";
 import {currentQuestion, submitResponse} from "@/api/participants";
 import {LazyRichText} from "@/components/LazyRichText";
 import {questionType} from "@/question-types";
-import {type CurrentQuestionResponse, QUESTION_CLOSED, submitResponseRequestSchema} from "@engageed/shared";
+import {
+  type CurrentQuestionResponse,
+  type FeedbackVerdict,
+  QUESTION_CLOSED,
+  type QuestionPhase,
+  submitResponseRequestSchema,
+} from "@engageed/shared";
 import {computed, nextTick, ref, watch} from "vue";
 
-const props = defineProps<{
-  /** The session's open question, or null once it has closed. */
+const props = withDefaults(defineProps<{
+  /**
+   * The question on the session's screens, open or closed (see `phase`), or
+   * null once it has been cleared. Named from before a closed question stayed
+   * on screen.
+   */
   openQuestionId: string | null
+  /** Its phase, from the session's state: open unless given. */
+  phase?: QuestionPhase | null
+  /** The closed question's answer is revealed to students. */
+  answerRevealed?: boolean
   /** The session's collection, shown above the question for context. */
   title: string
   /** The participant's display name: who the student is in as. */
@@ -34,11 +53,20 @@ const props = defineProps<{
    * once it loads. Read once, so a later question never takes focus from them.
    */
   focusPrompt?: boolean
-}>();
+}>(), { phase: "open", answerRevealed: false });
 
 const SENT = "Answer sent. You can change it until the question closes.";
 const CLOSED = `${QUESTION_CLOSED} Please wait for the next one.`;
+const REVEALED = `${QUESTION_CLOSED} The answer is revealed below.`;
 const NEW_QUESTION = "A new question is open.";
+
+/** Each verdict in words, with an icon beside it so it is never told by colour alone. Ungraded has none. */
+const VERDICTS: Record<Exclude<FeedbackVerdict, "ungraded">, { words: string, icon: string }> = {
+  correct: { words: "Correct", icon: "mdi-check-circle" },
+  partlyCorrect: { words: "Partly correct", icon: "mdi-circle-half-full" },
+  incorrect: { words: "Incorrect", icon: "mdi-close-circle" },
+  unanswered: { words: "You didn’t answer", icon: "mdi-minus-circle-outline" },
+};
 
 const loaded = ref<CurrentQuestionResponse | null>(null);
 const loading = ref(false);
@@ -50,6 +78,12 @@ const sent = ref(false);
 /** A question has just loaded and the student has not acted on it yet. */
 const fresh = ref(false);
 const error = ref("");
+/**
+ * The question held was fetched for the phase and reveal on screen now. Any
+ * change clears it until its refetch answers, so feedback held from an earlier
+ * reveal never shows for a later one, even when that refetch fails.
+ */
+const fetchedForCurrentState = ref(false);
 /** The prompt's own element, rendered at once so focus never waits for RichText to load. */
 const promptElement = ref<HTMLElement | null>(null);
 // Deliberately not reactive: only the question the student arrived at is focused.
@@ -58,14 +92,25 @@ let focusPending = props.focusPrompt === true;
 const question = computed(() => loaded.value?.question ?? null);
 const definition = computed(() => (question.value ? questionType(question.value.type) : undefined));
 const idPrefix = computed(() => `student-question-${question.value?.id}`);
-const closed = computed(() => props.openQuestionId === null || (loaded.value !== null && question.value === null));
+/** The question on screen is closed, by the session's state or by the API's answer: it takes no answers. */
+const closedOnScreen = computed(() => props.openQuestionId !== null && (props.phase === "closed" || loaded.value?.phase === "closed"));
+const closed = computed(() => props.openQuestionId === null
+  || props.phase !== "open"
+  || (loaded.value !== null && (question.value === null || loaded.value.phase !== "open")));
+/**
+ * This student's feedback, shown only while the session says the answer is
+ * revealed, so a hide takes it away at once, and only from the fetch made for
+ * that reveal.
+ */
+const feedback = computed(() => (props.phase === "closed" && props.answerRevealed && fetchedForCurrentState.value ? loaded.value?.feedback ?? null : null));
+const verdict = computed(() => (feedback.value && feedback.value.verdict !== "ungraded" ? VERDICTS[feedback.value.verdict] : null));
 
 const statusText = computed(() => {
-  if (loading.value) {
+  if (loading.value && !closedOnScreen.value && props.openQuestionId !== null) {
     return "Loading the question…";
   }
   if (closed.value) {
-    return CLOSED;
+    return feedback.value ? REVEALED : CLOSED;
   }
   if (sent.value) {
     return SENT;
@@ -83,9 +128,13 @@ function focusIsNowhere(): boolean {
 
 async function load() {
   const thisLoad = ++latestLoad;
-  loaded.value = null;
+  if (question.value?.id !== props.openQuestionId) {
+    // Another question: take the old one away. The same one closing, revealed or reopened stays while it refetches.
+    loaded.value = null;
+  }
   loading.value = true;
   loadFailed.value = false;
+  fetchedForCurrentState.value = false;
   sent.value = false;
   fresh.value = false;
   error.value = "";
@@ -95,9 +144,10 @@ async function load() {
       return;
     }
     loaded.value = current;
+    fetchedForCurrentState.value = true;
     const loadedQuestion = current.question;
     draft.value = current.answer ?? (loadedQuestion ? questionType(loadedQuestion.type)?.emptyAnswer(loadedQuestion) : null);
-    fresh.value = loadedQuestion !== null;
+    fresh.value = loadedQuestion !== null && current.phase === "open";
     const takeFocus = focusPending;
     focusPending = false;
     await nextTick();
@@ -117,11 +167,12 @@ async function load() {
   }
 }
 
-watch(() => props.openQuestionId, (id) => {
-  if (id === null) {
+watch(() => [props.openQuestionId, props.phase, props.answerRevealed], () => {
+  if (props.openQuestionId === null) {
     error.value = "";
+    fetchedForCurrentState.value = false;
   } else {
-    // A new question, or one reopened: it may have been edited while it was closed.
+    // A new question, one reopened (it may have been edited while closed), or a close, reveal or hide.
     void load();
   }
 }, { immediate: true });
@@ -188,6 +239,7 @@ async function send() {
         @update:model-value="choose"
       ></component>
       <v-btn
+        v-if="!closedOnScreen"
         type="submit"
         color="primary"
         size="large"
@@ -197,8 +249,27 @@ async function send() {
         :loading="sending"
       >Send answer</v-btn>
     </form>
+    <div v-if="feedback" class="mt-6">
+      <p v-if="verdict" class="d-flex align-center ga-2 text-h6 mb-4">
+        <v-icon :icon="verdict.icon" aria-hidden="true"></v-icon>
+        <span>{{ verdict.words }}</span>
+      </p>
+      <component
+        :is="definition.feedback"
+        :question="question"
+        :answer="loaded?.answer ?? null"
+        :feedback="feedback"
+        :id-prefix="idPrefix"
+      ></component>
+      <template v-if="feedback.explanation">
+        <h2 class="text-subtitle-1 font-weight-bold mt-6 mb-2">Explanation</h2>
+        <div class="text-body-1 text-break">
+          <LazyRichText :source="feedback.explanation"></LazyRichText>
+        </div>
+      </template>
+    </div>
   </template>
-  <v-progress-linear v-if="loading" indeterminate aria-hidden="true"></v-progress-linear>
+  <v-progress-linear v-if="loading && !question" indeterminate aria-hidden="true"></v-progress-linear>
   <div id="student-question-status" class="text-body-1 mt-4" role="status" aria-live="polite" aria-atomic="true">{{ statusText }}</div>
   <v-alert v-if="error" id="student-question-error" type="error" variant="tonal" class="mt-4">
     {{ error }}

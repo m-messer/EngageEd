@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
 	createQuestionRequestSchema,
 	MAX_QUESTIONS_PER_COLLECTION,
+	QUESTION_EXPLANATION_MAX_LENGTH,
 	QUESTION_TYPES,
+	questionExplanationSchema,
 	questionSchema,
 	reorderQuestionsRequestSchema,
 } from "../../../src/questions/index.js";
@@ -105,6 +107,8 @@ describe("questionSchema", () => {
 		collectionId: OTHER,
 		position: 0,
 		prompt: "Q",
+		explanation: "",
+		revealOnClose: false,
 		hasResponses: true,
 		createdAt: "2026-11-22T09:00:00.000Z",
 		updatedAt: "2026-11-22T09:00:00.000Z",
@@ -119,5 +123,42 @@ describe("questionSchema", () => {
 
 	it("refuses a stored question that does not say whether it is in use", () => {
 		expect(questionSchema.safeParse(stored).success).toBe(false);
+	});
+});
+
+describe("questionExplanationSchema", () => {
+	it("allows at most 2000 characters", () => {
+		expect(QUESTION_EXPLANATION_MAX_LENGTH).toBe(2000);
+		const longest = "x".repeat(QUESTION_EXPLANATION_MAX_LENGTH);
+		expect(questionExplanationSchema.parse(longest)).toBe(longest);
+		expect(firstMessage(questionExplanationSchema.safeParse(`${longest}x`))).toBe(
+			"The explanation must be at most 2000 characters long.",
+		);
+	});
+
+	it("trims the ends, normalises line endings and keeps Markdown as written", () => {
+		expect(questionExplanationSchema.parse("  Because $x^2$.\r\n\r\n**Yes**\r  ")).toBe("Because $x^2$.\n\n**Yes**");
+	});
+
+	it("turns empty and blank text into an empty explanation", () => {
+		expect(questionExplanationSchema.parse("")).toBe("");
+		expect(questionExplanationSchema.parse("   \n\t \n")).toBe("");
+	});
+
+	it("refuses control characters other than the line break, and text that is not a string", () => {
+		expect(firstMessage(questionExplanationSchema.safeParse("Because\u0007"))).toBe("The text cannot contain control characters.");
+		expect(firstMessage(questionExplanationSchema.safeParse("Because\u202e"))).toBe(
+			"The text cannot contain text-direction control characters.",
+		);
+		expect(firstMessage(questionExplanationSchema.safeParse(42))).toBe("The explanation must be text.");
+	});
+
+	it("is optional in a question the instructor sends", () => {
+		const body = { type: "mcq", prompt: "Q", content: { options: options(2) } };
+		expect(createQuestionRequestSchema.parse(body)).not.toHaveProperty("explanation");
+		expect(createQuestionRequestSchema.parse({ ...body, explanation: "  " })).toMatchObject({ explanation: "" });
+		expect(createQuestionRequestSchema.parse({ ...body, revealOnClose: true })).toMatchObject({ revealOnClose: true });
+		expect(createQuestionRequestSchema.safeParse({ ...body, explanation: "x".repeat(2001) }).success).toBe(false);
+		expect(createQuestionRequestSchema.safeParse({ ...body, revealOnClose: "yes" }).success).toBe(false);
 	});
 });

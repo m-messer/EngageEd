@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
 	answerSchema,
+	feedbackFor,
+	feedbackVerdictSchema,
+	questionFeedbackSchema,
 	questionResultsSchema,
 	studentQuestionSchema,
 	summariseResponses,
@@ -74,5 +77,54 @@ describe("summariseResponses", () => {
 			...summariseResponses(question, []),
 		});
 		expect(results.responseCount).toBe(0);
+	});
+});
+
+describe("feedbackVerdictSchema", () => {
+	it("is the verdict every question type shares", () => {
+		expect(feedbackVerdictSchema.options).toEqual(["correct", "partlyCorrect", "incorrect", "unanswered", "ungraded"]);
+		expect(feedbackVerdictSchema.safeParse("wrong").success).toBe(false);
+	});
+});
+
+describe("questionFeedbackSchema", () => {
+	it("is a union on type and refuses an unknown type", () => {
+		const feedback = { type: "mcq", verdict: "correct", explanation: "", correctOptionIds: [A] };
+		expect(questionFeedbackSchema.parse(feedback)).toEqual(feedback);
+		expect(questionFeedbackSchema.safeParse({ ...feedback, type: "essay" }).success).toBe(false);
+	});
+});
+
+describe("feedbackFor", () => {
+	it("dispatches by type to the type's feedbacker", () => {
+		expect(feedbackFor(question, { type: "mcq", optionIds: [A] })).toEqual({
+			type: "mcq",
+			verdict: "correct",
+			correctOptionIds: [A],
+		});
+		expect(feedbackFor(question, { type: "mcq", optionIds: [A, B] })).toEqual({
+			type: "mcq",
+			verdict: "partlyCorrect",
+			correctOptionIds: [A],
+		});
+		expect(feedbackFor(question, { type: "mcq", optionIds: [B] }).verdict).toBe("incorrect");
+	});
+
+	it("gives unanswered without an answer", () => {
+		expect(feedbackFor(question, null)).toEqual({ type: "mcq", verdict: "unanswered", correctOptionIds: [A] });
+	});
+
+	it("counts an answer of another type than the question's as no answer", () => {
+		// No second type exists yet, so the stray answer is cast past the union.
+		const stray = { type: "essay", text: "x" } as unknown as Parameters<typeof feedbackFor>[1];
+		expect(feedbackFor(question, stray)).toEqual({ type: "mcq", verdict: "unanswered", correctOptionIds: [A] });
+	});
+
+	it("gives what the caller completes into a valid feedback payload with the version's explanation", () => {
+		const feedback = questionFeedbackSchema.parse({
+			...feedbackFor(question, { type: "mcq", optionIds: [A] }),
+			explanation: "A is right.",
+		});
+		expect(feedback).toEqual({ type: "mcq", verdict: "correct", explanation: "A is right.", correctOptionIds: [A] });
 	});
 });

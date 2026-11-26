@@ -39,6 +39,8 @@ describe("participantSessionResponseSchema", () => {
 				sessionId: SESSION_ID,
 				status: "live",
 				currentQuestionId: null,
+				questionPhase: null,
+				answerRevealed: false,
 				updatedAt: "2026-11-19T10:00:00.000Z",
 				joinCode: "ABC234",
 				collectionTitle: "Week 3",
@@ -66,7 +68,12 @@ describe("currentQuestionResponseSchema", () => {
 	const QUESTION_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
 	it("carries the student view of the open question and the participant's answer, or nulls", () => {
-		expect(currentQuestionResponseSchema.parse({ question: null, answer: null })).toEqual({ question: null, answer: null });
+		expect(currentQuestionResponseSchema.parse({ question: null, phase: null, answer: null, feedback: null })).toEqual({
+			question: null,
+			phase: null,
+			answer: null,
+			feedback: null,
+		});
 		const body = {
 			question: {
 				id: QUESTION_ID,
@@ -74,7 +81,9 @@ describe("currentQuestionResponseSchema", () => {
 				type: "mcq",
 				content: { allowMultiple: false, options: [{ id: OPTION, text: "A", correct: true }] },
 			},
+			phase: "open",
 			answer: { type: "mcq", optionIds: [OPTION] },
+			feedback: null,
 		};
 		const parsed = currentQuestionResponseSchema.parse(body);
 		expect(JSON.stringify(parsed)).not.toContain("correct");

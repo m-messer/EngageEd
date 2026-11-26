@@ -34,7 +34,14 @@ Object.defineProperty(window, "visualViewport", {
 	configurable: true,
 });
 
-type State = { sessionId: string, status: "live" | "ended", currentQuestionId: string | null, updatedAt: string };
+type State = {
+	sessionId: string
+	status: "live" | "ended"
+	currentQuestionId: string | null
+	questionPhase: "open" | "closed" | null
+	answerRevealed: boolean
+	updatedAt: string
+};
 
 /**
  * A fake Socket.IO server and client, as in live-sessions.spec.ts. Sockets
@@ -45,7 +52,14 @@ type State = { sessionId: string, status: "live" | "ended", currentQuestionId: s
  */
 const realtime = vi.hoisted(() => {
 	type Handler = (...args: any[]) => void;
-	type FakeState = { sessionId: string, status: string, currentQuestionId: string | null, updatedAt: string };
+	type FakeState = {
+		sessionId: string
+		status: string
+		currentQuestionId: string | null
+		questionPhase: "open" | "closed" | null
+		answerRevealed: boolean
+		updatedAt: string
+	};
 
 	class Emitter {
 		private handlers = new Map<string, Handler[]>();
@@ -291,7 +305,14 @@ type Server = {
 	participant: Joined | null
 };
 
-const stateOf = (s: LiveSession): State => ({ sessionId: s.id, status: s.status, currentQuestionId: null, updatedAt: s.updatedAt });
+const stateOf = (s: LiveSession): State => ({
+	sessionId: s.id,
+	status: s.status,
+	currentQuestionId: null,
+	questionPhase: null,
+	answerRevealed: false,
+	updatedAt: s.updatedAt,
+});
 
 function liveSession(overrides: Partial<LiveSession> = {}): LiveSession {
 	return { id: SESSION_ID, joinCode: CODE, collectionTitle: week3.title, status: "live", updatedAt: STARTED, ...overrides };
@@ -314,6 +335,8 @@ function instructorSession(s: LiveSession) {
 		joinCode: s.joinCode,
 		status: s.status,
 		currentQuestionId: null,
+		questionPhase: null,
+		answerRevealed: false,
 		startedAt: STARTED,
 		endedAt: s.status === "ended" ? later(STARTED) : null,
 		updatedAt: s.updatedAt,
@@ -792,7 +815,14 @@ describe("criterion 14: the session ends while the student waits", () => {
 		await vi.waitFor(() => expect(realtime.server.studentWatches).toBeGreaterThan(0));
 		expect(mainText()).not.toMatch(/has ended/i);
 
-		realtime.server.push({ sessionId: SESSION_ID, status: "ended", currentQuestionId: null, updatedAt: later(STARTED) });
+		realtime.server.push({
+			sessionId: SESSION_ID,
+			status: "ended",
+			currentQuestionId: null,
+			questionPhase: null,
+			answerRevealed: false,
+			updatedAt: later(STARTED),
+		});
 		await settle();
 
 		const shown = innermost(/has ended/i);
@@ -818,7 +848,14 @@ describe("criterion 14: the session ends while the student waits", () => {
 		realtime.server.drop();
 		await settle();
 		// Ended while this phone could not hear it.
-		realtime.server.states.set(SESSION_ID, { sessionId: SESSION_ID, status: "ended", currentQuestionId: null, updatedAt: later(STARTED) });
+		realtime.server.states.set(SESSION_ID, {
+			sessionId: SESSION_ID,
+			status: "ended",
+			currentQuestionId: null,
+			questionPhase: null,
+			answerRevealed: false,
+			updatedAt: later(STARTED),
+		});
 		realtime.server.reconnect();
 		await settle();
 

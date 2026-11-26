@@ -18,6 +18,14 @@ describe("question-type registry", () => {
 		expect(questionTypes().map((t) => t.type)).toEqual([...QUESTION_TYPES]);
 	});
 
+	test("every type has a student feedback component, imported eagerly so it shows the moment an answer is revealed (ADR-011)", () => {
+		for (const type of QUESTION_TYPES) {
+			const feedback = (questionType(type) as { feedback?: object } | undefined)?.feedback;
+			expect(feedback, `no feedback component for "${type}"`).toBeTruthy();
+			expect(feedback && "__asyncLoader" in feedback, `the feedback component of "${type}" is not lazy`).toBe(false);
+		}
+	});
+
 	test("unknown types are undefined, and a registered type can be removed again", () => {
 		expect(questionType("essay")).toBeUndefined();
 		const fake = { ...questionType("mcq")!, type: "essay", label: "Essay" };
