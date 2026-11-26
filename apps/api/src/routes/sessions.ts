@@ -4,6 +4,7 @@ import {
 	endSessionRequestSchema,
 	type QuestionResultsResponse,
 	SESSION_SOCKET_ERRORS,
+	setAnswerRevealedRequestSchema,
 	setCurrentQuestionRequestSchema,
 	startSessionRequestSchema,
 	type SessionPinsResponse,
@@ -16,6 +17,7 @@ import { ApiError } from "../middleware/errors";
 import { parseBody } from "../middleware/validation";
 import {
 	CollectionHasNoQuestionsError,
+	NoClosedQuestionError,
 	NoOpenQuestionError,
 	QuestionNotFoundError,
 	SessionEndedError,
@@ -32,6 +34,7 @@ export const SESSION_NOT_FOUND = SESSION_SOCKET_ERRORS.sessionNotFound;
 export const SESSION_ENDED = "This session has ended.";
 export const COLLECTION_HAS_NO_QUESTIONS = "Add a question before starting a session.";
 export const NO_OPEN_QUESTION = "There is no open question to close.";
+export const NO_CLOSED_QUESTION = "There is no closed question to reveal.";
 
 /** Told about every change to a session made through these routes (Socket.IO, see realtime.ts). */
 export type SessionEvents = { sessionChanged(state: SessionState): void };
@@ -66,6 +69,9 @@ function toSessionApiError(error: unknown): unknown {
 	}
 	if (error instanceof NoOpenQuestionError) {
 		return new ApiError(409, NO_OPEN_QUESTION);
+	}
+	if (error instanceof NoClosedQuestionError) {
+		return new ApiError(409, NO_CLOSED_QUESTION);
 	}
 	if (error instanceof CollectionHasNoQuestionsError) {
 		return new ApiError(409, COLLECTION_HAS_NO_QUESTIONS);
@@ -116,7 +122,7 @@ export type SessionsRouterOptions = {
 };
 
 /**
- * `/api/sessions`: read, open, close and clear questions of, and end the signed-in
+ * `/api/sessions`: read, open, close, reveal the answers of and clear questions of, and end the signed-in
  * instructor's sessions, and read a question's results and the session's
  * pins. After each change it tells `events`, which tells everyone watching
  * (from whichever replica).
@@ -196,6 +202,24 @@ export function createSessionsRouter({ sessions, events, responses, resultsQueue
 			let session;
 			try {
 				session = await sessions.closeQuestion(req.instructor.id, sessionId);
+			} catch (error) {
+				throw toSessionApiError(error);
+			}
+			res.status(200).json({ session } satisfies SessionResponse);
+			// After the answer is on its way, so the caller hears it first.
+			events.sessionChanged(toSessionState(session));
+		}),
+	);
+
+	router.put(
+		"/:sessionId/answer-revealed",
+		instructorHandler<SessionParams>(async (req, res) => {
+			// Lower case, as the results route has it, so the store and the push see one spelling.
+			const sessionId = sessionIdParam(req.params.sessionId).toLowerCase();
+			const { revealed } = parseBody(setAnswerRevealedRequestSchema, req);
+			let session;
+			try {
+				session = await sessions.setAnswerRevealed(req.instructor.id, sessionId, revealed);
 			} catch (error) {
 				throw toSessionApiError(error);
 			}
