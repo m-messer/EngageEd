@@ -130,6 +130,9 @@ function toSession(row: Row): Session {
 		joinCode: row.joinCode,
 		status: row.status,
 		currentQuestionId: row.currentQuestionId,
+		// A question on screen is open until closing it exists (ADR-011).
+		questionPhase: row.currentQuestionId === null ? null : "open",
+		answerRevealed: false,
 		startedAt: (row.startedAt ?? row.createdAt).toISOString(),
 		endedAt: row.endedAt === null ? null : row.endedAt.toISOString(),
 		// Milliseconds, as touchUpdatedAt moves it: every change shows in the string.
@@ -142,6 +145,8 @@ export function toSessionState(session: Session): SessionState {
 		sessionId: session.id,
 		status: session.status,
 		currentQuestionId: session.currentQuestionId,
+		questionPhase: session.questionPhase,
+		answerRevealed: session.answerRevealed,
 		updatedAt: session.updatedAt,
 	};
 }

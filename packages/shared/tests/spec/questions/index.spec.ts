@@ -105,6 +105,8 @@ describe("questionSchema", () => {
 		collectionId: OTHER,
 		position: 0,
 		prompt: "Q",
+		explanation: "",
+		revealOnClose: false,
 		hasResponses: true,
 		createdAt: "2026-11-22T09:00:00.000Z",
 		updatedAt: "2026-11-22T09:00:00.000Z",

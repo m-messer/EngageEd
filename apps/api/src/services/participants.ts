@@ -56,7 +56,14 @@ function toResponse(participant: ParticipantRow, session: SessionRow): Participa
 	}
 	return {
 		participant: { id: participant.id, displayName: participant.displayName },
-		session: { ...session, status: status.data, updatedAt: session.updatedAt.toISOString() },
+		session: {
+			...session,
+			status: status.data,
+			// A question on screen is open until closing it exists (ADR-011).
+			questionPhase: session.currentQuestionId === null ? null : "open",
+			answerRevealed: false,
+			updatedAt: session.updatedAt.toISOString(),
+		},
 	};
 }
 

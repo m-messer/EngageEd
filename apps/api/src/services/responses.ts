@@ -166,11 +166,14 @@ export function createResponseStore(db: Db): ResponseStore {
 					}
 					// An open question is always pinned: the open writes the pin.
 					if (row.question === null || row.version === null) {
-						return { question: null, answer: null };
+						return { question: null, phase: null, answer: null, feedback: null };
 					}
 					return {
 						question: toStudentQuestion(toStoredQuestion(row.question, row.version)),
+						// Open until closing it exists (ADR-011), so never any feedback yet.
+						phase: "open",
 						answer: row.answer === null ? null : (toAnswer(row.answer) ?? null),
+						feedback: null,
 					};
 				},
 				() => undefined,

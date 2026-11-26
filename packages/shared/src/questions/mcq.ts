@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+	feedbackBaseShape,
 	idInputSchema,
 	multilineText,
 	questionBaseShape,
@@ -156,6 +157,19 @@ export const mcqResultsSchema = z.object({
 });
 
 export type McqResults = z.infer<typeof mcqResultsSchema>;
+
+/**
+ * A multiple-choice question's feedback to one student once its answer is
+ * revealed: which options are correct, in display order. The student's page
+ * already has their own answer to mark their choices.
+ */
+export const mcqFeedbackSchema = z.object({
+	...feedbackBaseShape,
+	type: z.literal("mcq"),
+	correctOptionIds: z.array(z.uuid()),
+});
+
+export type McqFeedback = z.infer<typeof mcqFeedbackSchema>;
 
 /**
  * Tallies answers to a multiple-choice question: one count per option, in

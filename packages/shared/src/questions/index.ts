@@ -2,6 +2,7 @@ import { z } from "zod";
 import { idInputSchema, MAX_QUESTIONS_PER_COLLECTION } from "./base.js";
 import {
 	mcqAnswerSchema,
+	mcqFeedbackSchema,
 	mcqQuestionInputSchema,
 	mcqQuestionSchema,
 	mcqResultsSchema,
@@ -15,8 +16,9 @@ export * from "./mcq.js";
 /**
  * The question-type registry. A question is a discriminated union on `type`.
  * To add a type, write its module next to mcq.ts (stored, input, student
- * question, answer and results schemas, each with a literal `type`, and a
- * summariser) and add one entry to each list here and to `summarisers`.
+ * question, answer, results and feedback schemas, each with a literal `type`,
+ * a summariser and a feedbacker) and add one entry to each list here, to
+ * `summarisers` and to `feedbackers`.
  */
 export const questionSchema = z.discriminatedUnion("type", [mcqQuestionSchema]);
 
@@ -54,6 +56,15 @@ export type Answer = z.infer<typeof answerSchema>;
 export const questionResultsSchema = z.discriminatedUnion("type", [mcqResultsSchema]);
 
 export type QuestionResults = z.infer<typeof questionResultsSchema>;
+
+/**
+ * One student's feedback on a closed question once its answer is revealed
+ * (ADR-011); see `feedbackBaseShape` and each type's feedback schema. Only
+ * `GET /api/participants/me/question` carries it.
+ */
+export const questionFeedbackSchema = z.discriminatedUnion("type", [mcqFeedbackSchema]);
+
+export type QuestionFeedback = z.infer<typeof questionFeedbackSchema>;
 
 type ContentOf<T extends QuestionType> = Extract<Question, { type: T }>["content"];
 type AnswerOf<T extends QuestionType> = Extract<Answer, { type: T }>;

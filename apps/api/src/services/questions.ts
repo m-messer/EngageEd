@@ -75,6 +75,9 @@ export type QuestionRow = {
 	position: number;
 	prompt: string;
 	content: unknown;
+	/** Absent until the columns exist (ADR-011): "" and false. */
+	explanation?: string;
+	revealOnClose?: boolean;
 	hasResponses: boolean;
 	inUse: boolean;
 	createdAt: Date;
@@ -93,6 +96,8 @@ export function toQuestion(row: QuestionRow): Question {
 		position: row.position,
 		prompt: row.prompt,
 		content: row.content,
+		explanation: row.explanation ?? "",
+		revealOnClose: row.revealOnClose ?? false,
 		hasResponses: row.hasResponses,
 		inUse: row.inUse,
 		createdAt: row.createdAt.toISOString(),
