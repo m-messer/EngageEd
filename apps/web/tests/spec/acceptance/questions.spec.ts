@@ -294,10 +294,13 @@ function optionTexts(): (HTMLInputElement | HTMLTextAreaElement)[] {
 	return fields().filter((el) => /^Option \d+$/.test(accessibleName(el))) as (HTMLInputElement | HTMLTextAreaElement)[];
 }
 
-/** The options' "is correct" checkboxes: every checkbox but the allowMultiple switch, which is one too. */
+/** Checkboxes of the editor that are not an option's: the allowMultiple switch and the shell's reveal-on-close box. */
+const NOT_OPTION_CHECKBOXES = ["Students can choose more than one option", "Reveal the answer when this question closes"];
+
+/** The options' "is correct" checkboxes: every checkbox but those above. */
 function correctBoxes(): HTMLInputElement[] {
 	return fields().filter(
-		(el) => el instanceof HTMLInputElement && el.type === "checkbox" && accessibleName(el) !== "Students can choose more than one option",
+		(el) => el instanceof HTMLInputElement && el.type === "checkbox" && !NOT_OPTION_CHECKBOXES.includes(accessibleName(el)),
 	) as HTMLInputElement[];
 }
 
