@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { and, asc, desc, eq, exists, getTableColumns, isNotNull, isNull, ne, not, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, exists, getTableColumns, isNull, ne, not, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { type AnyPgColumn, QueryBuilder } from "drizzle-orm/pg-core";
 import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, type Session, type SessionPin, type SessionState } from "@engageed/shared";
@@ -101,18 +101,20 @@ export type LiveSessionStore = {
 	setCurrentQuestion(ownerId: string, sessionId: string, questionId: string | null): Promise<Session>;
 	/**
 	 * Closes the open question and keeps it on screen, its answer revealed
-	 * exactly when the question's head has `revealOnClose` set (ADR-011).
-	 * Throws `SessionNotFoundError`, `SessionEndedError` or
+	 * exactly when the question's head has `revealOnClose` set (ADR-011). The
+	 * question named must be the one on screen, so a stale page never closes
+	 * another. Throws `SessionNotFoundError`, `SessionEndedError` or
 	 * `NoOpenQuestionError`, changing nothing.
 	 */
-	closeQuestion(ownerId: string, sessionId: string): Promise<Session>;
+	closeQuestion(ownerId: string, sessionId: string, questionId: string): Promise<Session>;
 	/**
 	 * Reveals or hides the answer of the closed question on screen (ADR-011);
 	 * asking for what is already so answers the session as it is, its
-	 * `updatedAt` moved. Throws `SessionNotFoundError`, `SessionEndedError` or
-	 * `NoClosedQuestionError`, changing nothing.
+	 * `updatedAt` moved. The question named must be the one on screen, so a
+	 * stale page never reveals another's answer. Throws `SessionNotFoundError`,
+	 * `SessionEndedError` or `NoClosedQuestionError`, changing nothing.
 	 */
-	setAnswerRevealed(ownerId: string, sessionId: string, revealed: boolean): Promise<Session>;
+	setAnswerRevealed(ownerId: string, sessionId: string, questionId: string, revealed: boolean): Promise<Session>;
 	/** Ends the session and clears its screen; an ended session comes back unchanged. Throws `SessionNotFoundError`. */
 	end(ownerId: string, sessionId: string): Promise<Session>;
 	/** What watchers are told: undefined if there is no such session of this owner. */
@@ -533,7 +535,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			);
 		},
 
-		async closeQuestion(ownerId, sessionId) {
+		async closeQuestion(ownerId, sessionId, questionId) {
 			requireOwner(ownerId);
 			const notFound = () => {
 				throw new SessionNotFoundError();
@@ -545,7 +547,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 						.update(sessions)
 						.set({ questionClosed: true, answerRevealed: revealsOnClose, updatedAt: touchUpdatedAt(sessions) })
 						.from(collections)
-						.where(and(ownedLiveSession(ownerId, sessionId), isNotNull(sessions.currentQuestionId), eq(sessions.questionClosed, false)))
+						.where(and(ownedLiveSession(ownerId, sessionId), eq(sessions.currentQuestionId, questionId), eq(sessions.questionClosed, false)))
 						.returning(sessionColumns);
 					if (row) {
 						return toSession(row);
@@ -560,7 +562,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			);
 		},
 
-		async setAnswerRevealed(ownerId, sessionId, revealed) {
+		async setAnswerRevealed(ownerId, sessionId, questionId, revealed) {
 			requireOwner(ownerId);
 			const notFound = () => {
 				throw new SessionNotFoundError();
@@ -568,12 +570,11 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			return attempt(
 				"reveal",
 				async () => {
-					// The question-closed check stands for a question on screen too.
 					const [row] = await db
 						.update(sessions)
 						.set({ answerRevealed: revealed, updatedAt: touchUpdatedAt(sessions) })
 						.from(collections)
-						.where(and(ownedLiveSession(ownerId, sessionId), eq(sessions.questionClosed, true)))
+						.where(and(ownedLiveSession(ownerId, sessionId), eq(sessions.currentQuestionId, questionId), eq(sessions.questionClosed, true)))
 						.returning(sessionColumns);
 					if (row) {
 						return toSession(row);

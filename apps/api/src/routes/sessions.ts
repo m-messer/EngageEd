@@ -197,11 +197,11 @@ export function createSessionsRouter({ sessions, events, responses, resultsQueue
 	router.post(
 		"/:sessionId/close-question",
 		instructorHandler<SessionParams>(async (req, res) => {
-			const sessionId = sessionIdParam(req.params.sessionId);
-			parseBody(closeQuestionRequestSchema, req);
+			const sessionId = sessionIdParam(req.params.sessionId).toLowerCase();
+			const { questionId } = parseBody(closeQuestionRequestSchema, req);
 			let session;
 			try {
-				session = await sessions.closeQuestion(req.instructor.id, sessionId);
+				session = await sessions.closeQuestion(req.instructor.id, sessionId, questionId);
 			} catch (error) {
 				throw toSessionApiError(error);
 			}
@@ -216,10 +216,10 @@ export function createSessionsRouter({ sessions, events, responses, resultsQueue
 		instructorHandler<SessionParams>(async (req, res) => {
 			// Lower case, as the results route has it, so the store and the push see one spelling.
 			const sessionId = sessionIdParam(req.params.sessionId).toLowerCase();
-			const { revealed } = parseBody(setAnswerRevealedRequestSchema, req);
+			const { questionId, revealed } = parseBody(setAnswerRevealedRequestSchema, req);
 			let session;
 			try {
-				session = await sessions.setAnswerRevealed(req.instructor.id, sessionId, revealed);
+				session = await sessions.setAnswerRevealed(req.instructor.id, sessionId, questionId, revealed);
 			} catch (error) {
 				throw toSessionApiError(error);
 			}
