@@ -8,7 +8,8 @@ import { expect, expectAccessible, mcq, test, uniqueTitle } from "../fixtures.js
 // joins by the link and answers from the keyboard; Alice's results count it
 // within a few seconds (the worker tallies in batches), and move when the
 // student changes the answer. Alice closes the question, and the student is
-// told it is closed and cannot send. A select-all-that-apply question
+// told it is closed and cannot send, before and after she clears it from
+// students' screens. A select-all-that-apply question
 // follows. Every page reached passes axe.
 
 const PHONE = { width: 360, height: 740 };
@@ -148,10 +149,13 @@ test("a student answers an open question and the instructor sees the counts live
 		await expectTally(page, "Mars", 0, 0);
 		await expect(resultsRegion(page)).toContainText(/(?<!\d)1 response\b/);
 
-		// Alice closes the question and clears it from students' screens, as closing did before
-		// ADR-011: the student is told, live, and cannot send; Alice's results stay.
+		// Alice closes the question: the question stays on the student's screen (ADR-011), and the
+		// student is told, live, that it is closed and cannot send. Then she clears it from
+		// students' screens, and they still cannot send; Alice's results stay.
 		await page.getByRole("button", { name: "Close question" }).click();
 		await expect(page.getByRole("button", { name: "Close question" })).toHaveCount(0);
+		await expect(student.getByText(CLOSED)).toBeVisible();
+		await expect(student.getByRole("button", { name: /^Send answer$/, disabled: false })).toHaveCount(0);
 		await page.getByRole("button", { name: "Clear question" }).click();
 		await expect(page.getByRole("button", { name: "Clear question" })).toHaveCount(0);
 		await expect(student.getByText(CLOSED)).toBeVisible();
