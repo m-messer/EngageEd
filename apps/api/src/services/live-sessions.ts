@@ -110,10 +110,11 @@ export type LiveSessionStore = {
 	/**
 	 * Reveals or hides the answer of the closed question on screen (ADR-011);
 	 * asking for what is already so answers the session as it is, its
-	 * `updatedAt` moved. Throws `SessionNotFoundError`, `SessionEndedError` or
-	 * `NoClosedQuestionError`, changing nothing.
+	 * `updatedAt` moved. The question named must be the one on screen, so a
+	 * stale page never reveals another's answer. Throws `SessionNotFoundError`,
+	 * `SessionEndedError` or `NoClosedQuestionError`, changing nothing.
 	 */
-	setAnswerRevealed(ownerId: string, sessionId: string, revealed: boolean): Promise<Session>;
+	setAnswerRevealed(ownerId: string, sessionId: string, questionId: string, revealed: boolean): Promise<Session>;
 	/** Ends the session and clears its screen; an ended session comes back unchanged. Throws `SessionNotFoundError`. */
 	end(ownerId: string, sessionId: string): Promise<Session>;
 	/** What watchers are told: undefined if there is no such session of this owner. */
@@ -561,7 +562,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			);
 		},
 
-		async setAnswerRevealed(ownerId, sessionId, revealed) {
+		async setAnswerRevealed(ownerId, sessionId, questionId, revealed) {
 			requireOwner(ownerId);
 			const notFound = () => {
 				throw new SessionNotFoundError();
@@ -569,12 +570,11 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			return attempt(
 				"reveal",
 				async () => {
-					// The question-closed check stands for a question on screen too.
 					const [row] = await db
 						.update(sessions)
 						.set({ answerRevealed: revealed, updatedAt: touchUpdatedAt(sessions) })
 						.from(collections)
-						.where(and(ownedLiveSession(ownerId, sessionId), eq(sessions.questionClosed, true)))
+						.where(and(ownedLiveSession(ownerId, sessionId), eq(sessions.currentQuestionId, questionId), eq(sessions.questionClosed, true)))
 						.returning(sessionColumns);
 					if (row) {
 						return toSession(row);

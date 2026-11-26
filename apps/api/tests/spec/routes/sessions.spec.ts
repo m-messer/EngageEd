@@ -110,16 +110,16 @@ const closing = {
 };
 
 /** The calls the store was asked to reveal or hide an answer with, in order. */
-const revealCalls: { ownerId: string; sessionId: string; revealed: boolean }[] = [];
+const revealCalls: { ownerId: string; sessionId: string; questionId: string; revealed: boolean }[] = [];
 
 /**
  * ADR-011's reveal and hide, assumed to be
- * `setAnswerRevealed(ownerId, sessionId, revealed)` on the store, answering
+ * `setAnswerRevealed(ownerId, sessionId, questionId, revealed)` on the store, answering
  * the closed session with the flag set. Spread in like `closing`.
  */
 const revealing = {
-	setAnswerRevealed: async (ownerId: string, sessionId: string, revealed: boolean) => {
-		revealCalls.push({ ownerId, sessionId, revealed });
+	setAnswerRevealed: async (ownerId: string, sessionId: string, questionId: string, revealed: boolean) => {
+		revealCalls.push({ ownerId, sessionId, questionId, revealed });
 		if (sessionId !== session.id) {
 			throw new SessionNotFoundError();
 		}
@@ -320,6 +320,18 @@ describe("POST /api/sessions/:sessionId/close-question", () => {
 		expect(Object.keys(told[0]).sort()).toEqual(["answerRevealed", "currentQuestionId", "questionPhase", "sessionId", "status", "updatedAt"]);
 	});
 
+	it("passes the store the session id in lower case, as the reveal route does", async () => {
+		const { app: test, ada } = await app();
+
+		await request(test)
+			.post(`/api/sessions/${session.id.toUpperCase()}/close-question`)
+			.set("Cookie", ada.cookie)
+			.send({ questionId: question.id })
+			.expect(200);
+
+		expect(closeCalls).toEqual([session.id]);
+	});
+
 	it("passes the store the question named, in lower case", async () => {
 		const { app: test, ada } = await app();
 
@@ -404,6 +416,20 @@ describe("PUT /api/sessions/:sessionId/answer-revealed", () => {
 		for (const state of told) {
 			expect(Object.keys(state).sort()).toEqual(["answerRevealed", "currentQuestionId", "questionPhase", "sessionId", "status", "updatedAt"]);
 		}
+	});
+
+	it("passes the store the question named, in lower case", async () => {
+		const { app: test, ada } = await app();
+
+		await request(test)
+			.put(`/api/sessions/${session.id}/answer-revealed`)
+			.set("Cookie", ada.cookie)
+			.send({ questionId: question.id.toUpperCase(), revealed: true })
+			.expect(200);
+
+		expect(revealCalls.map(({ sessionId, questionId, revealed }) => ({ sessionId, questionId, revealed }))).toEqual([
+			{ sessionId: session.id, questionId: question.id, revealed: true },
+		]);
 	});
 
 	it("answers 400 to a body without a boolean revealed or the question's UUID without asking the store or telling anyone", async () => {

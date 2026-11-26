@@ -166,4 +166,31 @@ describe.skipIf(!reachable)("session routes against a live Postgres", () => {
 			expect(body.results.responseCount).toBe(0);
 		});
 	});
+
+	describe("PUT /api/sessions/:sessionId/answer-revealed from a stale page", () => {
+		it("answers 409 for a question no longer on screen, and the closed question there stays hidden from its students", async () => {
+			const { session, question: first, participantId } = await liveSession();
+			const second = (await createQuestion(app, ada, session.collectionId, mcqInput("Which is a vector?", 2))) as McqQuestion;
+			await setCurrent(session.id, first.id);
+			await request(app).post(`/api/sessions/${session.id}/close-question`).set("Cookie", ada.cookie).send({ questionId: first.id }).expect(200);
+			await setCurrent(session.id, second.id);
+			await responses.submit({ participantId, sessionId: session.id }, second.id, { type: "mcq", optionIds: [second.content.options[0].id] });
+			const closed = await request(app)
+				.post(`/api/sessions/${session.id}/close-question`)
+				.set("Cookie", ada.cookie)
+				.send({ questionId: second.id })
+				.expect(200);
+
+			const stale = await request(app)
+				.put(`/api/sessions/${session.id}/answer-revealed`)
+				.set("Cookie", ada.cookie)
+				.send({ questionId: first.id, revealed: true });
+
+			expect(stale.status, stale.text).toBe(409);
+			expect(typeof stale.body.error).toBe("string");
+			const now = await request(app).get(`/api/sessions/${session.id}`).set("Cookie", ada.cookie).expect(200);
+			expect(sessionResponseSchema.parse(now.body).session).toEqual(sessionResponseSchema.parse(closed.body).session);
+			expect(await responses.current({ participantId, sessionId: session.id })).toMatchObject({ phase: "closed", feedback: null });
+		});
+	});
 });
