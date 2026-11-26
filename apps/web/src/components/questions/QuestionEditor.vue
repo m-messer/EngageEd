@@ -3,8 +3,9 @@
  * The editor for adding or editing a question, shown on its own route
  * (`/collections/:id/questions/new?type=…` and `/collections/:id/questions/:questionId`).
  *
- * It owns what every type shares (the prompt, saving, errors, unsaved
- * changes, focus) and renders the type's own editor from the registry for
+ * It owns what every type shares (the prompt, the explanation students read
+ * once the answer is revealed, whether closing reveals it, saving, errors,
+ * unsaved changes, focus) and renders the type's own editor from the registry for
  * the rest. It names no question type.
  *
  * - Validation: the prompt and the type's fields carry rules from the shared
@@ -15,7 +16,8 @@
  *   the typed content stays as it was.
  * - Unsaved changes: leaving the route with changes asks first (an in-app
  *   dialog), and closing or reloading the tab asks through the browser.
- * - The prompt shows a live preview below its field, as students will see it.
+ * - The prompt and the explanation each show a live preview below their
+ *   field, as students will see them.
  * - After saving it returns to the collection, which announces the result and
  *   focuses the question (see `stores/questionFlash.ts`).
  */
@@ -30,8 +32,8 @@ import {DEFAULT_RETURN_TO as INSTRUCTOR_HOME_PATH} from "@engageed/shared";
 import {setPageTitle} from "@/router/navigation";
 import {collectionPath} from "@/router/questionPaths";
 import {setQuestionFlash} from "@/stores/questionFlash";
-import {normalisedLength, questionPromptRule} from "@/validators/QuestionValidator";
-import {type Collection, type CreateQuestionRequest, type Question, QUESTION_PROMPT_MAX_LENGTH} from "@engageed/shared";
+import {normalisedLength, questionExplanationRule, questionPromptRule} from "@/validators/QuestionValidator";
+import {type Collection, type CreateQuestionRequest, type Question, QUESTION_EXPLANATION_MAX_LENGTH, QUESTION_PROMPT_MAX_LENGTH} from "@engageed/shared";
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch} from "vue";
 import {onBeforeRouteLeave, onBeforeRouteUpdate} from "vue-router";
 
@@ -44,6 +46,7 @@ const props = defineProps<{
 }>();
 
 const PROMPT_ID = "question-prompt";
+const EXPLANATION_ID = "question-explanation";
 const FORM_ID = "question-editor-form";
 
 const collection = ref<Collection | null>(null);
@@ -59,9 +62,11 @@ const missingCollection = ref(false);
 const unknownType = ref(false);
 
 const prompt = ref("");
+const explanation = ref("");
+const revealOnClose = ref(false);
 /** The type's draft, whose shape only the type knows. */
 const draft = ref<unknown>(null);
-/** The prompt and content as loaded, to tell whether anything changed. */
+/** The shell's fields and the content as loaded, to tell whether anything changed. */
 let snapshot = "";
 
 const saving = ref(false);
@@ -79,7 +84,12 @@ function serialise(): string {
   if (!entry.value) {
     return "";
   }
-  return JSON.stringify({ prompt: prompt.value, content: entry.value.toContent(draft.value) });
+  return JSON.stringify({
+    prompt: prompt.value,
+    explanation: explanation.value,
+    revealOnClose: revealOnClose.value,
+    content: entry.value.toContent(draft.value),
+  });
 }
 
 const dirty = computed(() => canEdit.value && !saved.value && serialise() !== snapshot);
@@ -134,6 +144,9 @@ async function load() {
     entry.value = definition;
     stored.value = question;
     prompt.value = question ? question.prompt : "";
+    // A type the shared contract does not know yet may come without them.
+    explanation.value = question?.explanation ?? "";
+    revealOnClose.value = question?.revealOnClose ?? false;
     draft.value = question ? definition.toDraft(question) : definition.emptyDraft();
     snapshot = serialise();
     setPageTitle(question ? `Edit question ${question.position + 1}` : `New ${definition.noun}`);
@@ -215,6 +228,8 @@ async function save() {
   const parsed = definition.inputSchema.safeParse({
     type: definition.type,
     prompt: prompt.value,
+    explanation: explanation.value,
+    revealOnClose: revealOnClose.value,
     content: definition.toContent(draft.value),
   });
   if (!parsed.success) {
@@ -328,6 +343,7 @@ onBeforeUnmount(() => {
 });
 
 const promptRules = [questionPromptRule];
+const explanationRules = [questionExplanationRule];
 </script>
 
 <template>
@@ -361,7 +377,7 @@ const promptRules = [questionPromptRule];
 
     <div v-else-if="locked" id="question-editor-locked">
       <v-alert type="info" class="mb-4">
-        This question is on screen in a live session, so it cannot be changed until you open another question, close it in the session or end the session.
+        This question is on screen in a live session, so it cannot be changed until you open another question, clear it in the session or end the session.
       </v-alert>
       <v-btn variant="outlined" :to="backPath">{{ backLabel }}</v-btn>
     </div>
@@ -388,6 +404,29 @@ const promptRules = [questionPromptRule];
       <RichTextPreview :source="prompt" label="Preview of the question"></RichTextPreview>
 
       <component :is="entry.editor" v-model="draft" class="mt-4" id-prefix="question" :readonly="saving"></component>
+
+      <v-textarea
+        :id="EXPLANATION_ID"
+        v-model="explanation"
+        class="mt-4"
+        label="Explanation (optional)"
+        hint="Students read it once you reveal the answer."
+        persistent-hint
+        :rules="explanationRules"
+        :counter="QUESTION_EXPLANATION_MAX_LENGTH"
+        :counter-value="normalisedLength"
+        rows="2"
+        auto-grow
+      ></v-textarea>
+      <RichTextPreview :source="explanation" label="Preview of the explanation"></RichTextPreview>
+
+      <v-checkbox
+        id="question-reveal-on-close"
+        v-model="revealOnClose"
+        class="mt-2"
+        label="Reveal the answer when this question closes"
+        hide-details
+      ></v-checkbox>
 
       <v-alert v-if="formError" id="question-form-error" type="error" tabindex="-1" class="mt-4">{{ formError }}</v-alert>
       <v-alert v-if="serverError" id="question-server-error" type="error" class="mt-4">{{ serverError }}</v-alert>
