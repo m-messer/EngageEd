@@ -412,13 +412,25 @@ function open(question: Question) {
   void change((sessionId) => setCurrentQuestion(sessionId, question.id), "close-question");
 }
 
-/** Focus moves to the next step: Reveal answer, or Hide answer when the question reveals on close. */
+/**
+ * Focus moves to the next step: Reveal answer, or Hide answer when the
+ * question reveals on close. Closing and revealing name the question this page
+ * shows on screen, so a stale page gets a 409 instead of changing another one.
+ */
 function close() {
-  void change(closeQuestion, (updated) => (updated.answerRevealed ? "hide-answer" : "reveal-answer"));
+  const questionId = session.value?.currentQuestionId;
+  if (!questionId) {
+    return;
+  }
+  void change((sessionId) => closeQuestion(sessionId, questionId), (updated) => (updated.answerRevealed ? "hide-answer" : "reveal-answer"));
 }
 
 function reveal(revealed: boolean) {
-  void change((sessionId) => setAnswerRevealed(sessionId, revealed), revealed ? "hide-answer" : "reveal-answer");
+  const questionId = session.value?.currentQuestionId;
+  if (!questionId) {
+    return;
+  }
+  void change((sessionId) => setAnswerRevealed(sessionId, questionId, revealed), revealed ? "hide-answer" : "reveal-answer");
 }
 
 function clear(question: Question) {

@@ -541,6 +541,23 @@ describe("session page: live updates", () => {
 		expect(byId("session-action-error").textContent).toContain("This session has ended.");
 		expect(document.getElementById("end-session")).toBeNull();
 	});
+
+	test("a 409 on revealing (another question opened elsewhere) refetches, so the page shows what is on screen now", async () => {
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, questionPhase: "closed" }) } });
+		mockedAxios.put.mockRejectedValueOnce(httpError(409, { error: "The answer can only be revealed or hidden while the question is closed." }));
+		await openPage();
+		const sessionLoads = () => mockedAxios.get.mock.calls.filter(([url]) => url === `/api/sessions/${SESSION_ID}`).length;
+		const loadsBefore = sessionLoads();
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: q2.id, questionPhase: "open", updatedAt: "2026-11-17T10:05:00.000Z" }) } });
+
+		await click("reveal-answer");
+
+		expect(mockedAxios.put).toHaveBeenLastCalledWith(`/api/sessions/${SESSION_ID}/answer-revealed`, { questionId: q1.id, revealed: true }, expect.anything());
+		expect(byId("session-action-error").textContent).toContain("The answer can only be revealed or hidden while the question is closed.");
+		expect(sessionLoads()).toBe(loadsBefore + 1);
+		expect(document.getElementById("reveal-answer")).toBeNull();
+		expect(byId("close-question").closest("li")?.textContent).toContain(q2.prompt);
+	});
 });
 
 describe("session page: results drawn against the version the session showed", () => {
