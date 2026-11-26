@@ -555,6 +555,8 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 				sessionId: session.id,
 				status: "live",
 				currentQuestionId: q1,
+				questionPhase: "open",
+				answerRevealed: false,
 				updatedAt: opened.updatedAt,
 			});
 			expect(await store.state(bob, session.id)).toBeUndefined();

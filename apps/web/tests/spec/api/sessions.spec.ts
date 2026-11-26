@@ -13,6 +13,8 @@ const session = {
 	joinCode: "K7PX3M",
 	status: "live",
 	currentQuestionId: null,
+	questionPhase: null,
+	answerRevealed: false,
 	startedAt: "2026-11-17T10:00:00.000Z",
 	endedAt: null,
 	updatedAt: "2026-11-17T10:00:00.000Z",
@@ -41,7 +43,7 @@ describe("sessions API client", () => {
 	});
 
 	test("setCurrentQuestion puts the question id, or null to close", async () => {
-		const opened = { ...session, currentQuestionId: uuid(1) };
+		const opened = { ...session, currentQuestionId: uuid(1), questionPhase: "open" };
 		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: opened } });
 		await expect(setCurrentQuestion(session.id, uuid(1))).resolves.toEqual(opened);
 		expect(mockedAxios.put).toHaveBeenLastCalledWith(`/api/sessions/${session.id}/current-question`, { questionId: uuid(1) }, json);

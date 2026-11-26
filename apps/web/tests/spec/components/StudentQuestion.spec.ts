@@ -52,7 +52,7 @@ beforeEach(() => {
 	document.body.innerHTML = "";
 	mockedAxios.get.mockReset();
 	mockedAxios.put.mockReset();
-	mockedAxios.get.mockResolvedValue({ status: 200, data: { question, answer: null } });
+	mockedAxios.get.mockResolvedValue({ status: 200, data: { question, phase: "open", answer: null, feedback: null } });
 	mockedAxios.put.mockImplementation(async (_url: string, body: { answer: unknown }) => ({
 		status: 200,
 		data: { answer: body.answer, updatedAt: "2026-11-19T10:00:01.000Z" },
@@ -88,7 +88,7 @@ describe("StudentQuestion", () => {
 		expect(document.activeElement).toBe(elsewhere);
 
 		const next: Question = { ...question, id: uuid(2), prompt: "Next?" };
-		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: next, answer: null } });
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: next, phase: "open", answer: null, feedback: null } });
 		await wrapper!.setProps({ openQuestionId: next.id });
 		await settle();
 
@@ -110,7 +110,7 @@ describe("StudentQuestion", () => {
 		expect(document.activeElement, "the closed question's button keeps focus").toBe(sendButton());
 
 		const next: Question = { ...question, id: uuid(2), prompt: "Next?" };
-		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: next, answer: null } });
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: next, phase: "open", answer: null, feedback: null } });
 		await w.setProps({ openQuestionId: next.id });
 		await settle();
 
@@ -123,7 +123,7 @@ describe("StudentQuestion", () => {
 		const w = await mountQuestion();
 		radio(0).focus();
 		const next: Question = { ...question, id: uuid(2), prompt: "Next?" };
-		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: next, answer: null } });
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: next, phase: "open", answer: null, feedback: null } });
 		await w.setProps({ openQuestionId: next.id });
 		await settle();
 
@@ -146,7 +146,7 @@ describe("StudentQuestion", () => {
 		await mountQuestion();
 
 		expect(status()).toMatch(/loading/i);
-		pending.resolve({ status: 200, data: { question, answer: null } });
+		pending.resolve({ status: 200, data: { question, phase: "open", answer: null, feedback: null } });
 		await settle();
 		expect(promptText()).toBe(question.prompt);
 		expect(prompt()?.id).toBe(`student-question-${question.id}-prompt`);
@@ -223,7 +223,7 @@ describe("StudentQuestion", () => {
 		expect(mockedAxios.get).toHaveBeenCalledTimes(1);
 
 		const next: Question = { ...question, id: uuid(2), prompt: "Next?" };
-		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question: next, answer: null } });
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question: next, phase: "open", answer: null, feedback: null } });
 		await w.setProps({ openQuestionId: next.id });
 		await settle();
 		expect(promptText()).toBe("Next?");
@@ -237,7 +237,7 @@ describe("StudentQuestion", () => {
 		await w.setProps({ openQuestionId: null });
 		await settle();
 		const edited: Question = { ...question, prompt: "Favourite colour, really?" };
-		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: edited, answer: null } });
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: edited, phase: "open", answer: null, feedback: null } });
 
 		await w.setProps({ openQuestionId: question.id });
 		await settle();
@@ -248,7 +248,7 @@ describe("StudentQuestion", () => {
 	});
 
 	test("a question that closed before it could be fetched says it is closed, with nothing to send", async () => {
-		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question: null, answer: null } });
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question: null, phase: null, answer: null, feedback: null } });
 		await mountQuestion();
 
 		expect(status()).toContain(QUESTION_CLOSED);
@@ -260,10 +260,10 @@ describe("StudentQuestion", () => {
 		mockedAxios.get.mockReturnValueOnce(slow.promise);
 		const w = await mountQuestion();
 		const next: Question = { ...question, id: uuid(2), prompt: "Next?" };
-		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question: next, answer: null } });
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question: next, phase: "open", answer: null, feedback: null } });
 		await w.setProps({ openQuestionId: next.id });
 		await settle();
-		slow.resolve({ status: 200, data: { question, answer: null } });
+		slow.resolve({ status: 200, data: { question, phase: "open", answer: null, feedback: null } });
 		await settle();
 
 		expect(promptText()).toBe("Next?");

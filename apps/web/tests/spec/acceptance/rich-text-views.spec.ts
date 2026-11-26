@@ -246,6 +246,8 @@ describe("the session page", () => {
 							joinCode: "K7PX3M",
 							status: "live",
 							currentQuestionId: null,
+							questionPhase: null,
+							answerRevealed: false,
 							startedAt: "2026-11-17T10:00:00.000Z",
 							endedAt: null,
 							updatedAt: "2026-11-17T10:00:00.000Z",
@@ -335,7 +337,7 @@ describe("the results (QuestionResults and McqResults)", () => {
 
 describe("the student's question (StudentQuestion)", () => {
 	async function mountStudentQuestion(question: Question = studentQuestion(), options: { focusPrompt?: boolean, name?: string } = {}) {
-		mockedAxios.get.mockResolvedValue({ status: 200, data: { question, answer: null } });
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { question, phase: "open", answer: null, feedback: null } });
 		wrapper = mount(StudentQuestion, {
 			props: { openQuestionId: question.id, title: "Week 3 quiz", name: options.name ?? "Sam", focusPrompt: options.focusPrompt ?? false },
 			global: { plugins: [vuetify] },
@@ -390,7 +392,7 @@ describe("the student's question (StudentQuestion)", () => {
 		const first = studentQuestion();
 		await mountStudentQuestion(first);
 		const next = studentQuestion("Next: is $\\frac{1}{2} = 0.5$?", false, uuid(2));
-		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: next, answer: null } });
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: next, phase: "open", answer: null, feedback: null } });
 		(document.activeElement as HTMLElement | null)?.blur();
 
 		await wrapper!.setProps({ openQuestionId: next.id });

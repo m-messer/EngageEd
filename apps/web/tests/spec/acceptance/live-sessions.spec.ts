@@ -32,7 +32,14 @@ Object.defineProperty(window, "visualViewport", {
 	configurable: true,
 });
 
-type State = { sessionId: string, status: "live" | "ended", currentQuestionId: string | null, updatedAt: string };
+type State = {
+	sessionId: string
+	status: "live" | "ended"
+	currentQuestionId: string | null
+	questionPhase: "open" | "closed" | null
+	answerRevealed: boolean
+	updatedAt: string
+};
 
 /**
  * A fake Socket.IO server and client. Sockets connect asynchronously, buffer
@@ -85,11 +92,25 @@ const realtime = vi.hoisted(() => {
 	const server = {
 		sockets: [] as FakeSocket[],
 		/** What a watch acks with, by session id. */
-		states: new Map<string, { sessionId: string, status: string, currentQuestionId: string | null, updatedAt: string }>(),
+		states: new Map<string, {
+			sessionId: string
+			status: string
+			currentQuestionId: string | null
+			questionPhase: "open" | "closed" | null
+			answerRevealed: boolean
+			updatedAt: string
+		}>(),
 		/** Every session:watch payload received, in order, with whether the socket was connected. */
 		watches: [] as unknown[],
 		/** Sends session:state to every connected socket watching the session. */
-		push(state: { sessionId: string, status: string, currentQuestionId: string | null, updatedAt: string }) {
+		push(state: {
+			sessionId: string
+			status: string
+			currentQuestionId: string | null
+			questionPhase: "open" | "closed" | null
+			answerRevealed: boolean
+			updatedAt: string
+		}) {
 			server.states.set(state.sessionId, state);
 			for (const socket of server.sockets) {
 				if (socket.connected && socket.rooms.has(state.sessionId)) {
@@ -241,6 +262,8 @@ type SessionFixture = {
 	joinCode: string
 	status: "live" | "ended"
 	currentQuestionId: string | null
+	questionPhase: "open" | "closed" | null
+	answerRevealed: boolean
 	startedAt: string
 	endedAt: string | null
 	updatedAt: string
@@ -266,6 +289,8 @@ function liveSession(overrides: Partial<SessionFixture> = {}): SessionFixture {
 		joinCode: "K7PX3M",
 		status: "live",
 		currentQuestionId: null,
+		questionPhase: (overrides.currentQuestionId ?? null) === null ? null : "open",
+		answerRevealed: false,
 		startedAt: "2026-11-17T10:00:00.000Z",
 		endedAt: null,
 		updatedAt: "2026-11-17T10:00:00.000Z",
@@ -273,7 +298,14 @@ function liveSession(overrides: Partial<SessionFixture> = {}): SessionFixture {
 	};
 }
 
-const stateOf = (s: SessionFixture): State => ({ sessionId: s.id, status: s.status, currentQuestionId: s.currentQuestionId, updatedAt: s.updatedAt });
+const stateOf = (s: SessionFixture): State => ({
+	sessionId: s.id,
+	status: s.status,
+	currentQuestionId: s.currentQuestionId,
+	questionPhase: s.questionPhase,
+	answerRevealed: s.answerRevealed,
+	updatedAt: s.updatedAt,
+});
 
 /** As the API does on every change: moves updatedAt forward. */
 const later = (iso: string, ms = 1000) => new Date(Date.parse(iso) + ms).toISOString();
@@ -338,6 +370,8 @@ function serve(axios: Axios, server: Server) {
 					...server.session,
 					status: "ended",
 					currentQuestionId: null,
+					questionPhase: null,
+					answerRevealed: false,
 					endedAt: "2026-11-17T11:00:00.000Z",
 					updatedAt: later(server.session.updatedAt),
 				};
@@ -352,7 +386,12 @@ function serve(axios: Axios, server: Server) {
 			if (server.session.status === "ended") {
 				throw httpError(409, { error: "This session has ended." }, url);
 			}
-			server.session = { ...server.session, currentQuestionId: body.questionId, updatedAt: later(server.session.updatedAt) };
+			server.session = {
+				...server.session,
+				currentQuestionId: body.questionId,
+				questionPhase: body.questionId === null ? null : "open",
+				updatedAt: later(server.session.updatedAt),
+			};
 			realtime.server.push(stateOf(server.session));
 			return { status: 200, data: { session: { ...server.session } } };
 		}
@@ -696,11 +735,25 @@ describe("rule 27: live updates over Socket.IO", () => {
 		const { axios } = await boot(sessionPath);
 		await vi.waitFor(() => expect(watchesOf(SESSION_ID)).toBeGreaterThan(0));
 
-		realtime.server.push({ sessionId: SESSION_ID, status: "live", currentQuestionId: q2.id, updatedAt: "2026-11-17T10:05:00.000Z" });
+		realtime.server.push({
+			sessionId: SESSION_ID,
+			status: "live",
+			currentQuestionId: q2.id,
+			questionPhase: "open",
+			answerRevealed: false,
+			updatedAt: "2026-11-17T10:05:00.000Z",
+		});
 		await settle();
 		expect(openNowItems()).toEqual([q2.prompt]);
 
-		realtime.server.push({ sessionId: SESSION_ID, status: "ended", currentQuestionId: null, updatedAt: "2026-11-17T10:06:00.000Z" });
+		realtime.server.push({
+			sessionId: SESSION_ID,
+			status: "ended",
+			currentQuestionId: null,
+			questionPhase: null,
+			answerRevealed: false,
+			updatedAt: "2026-11-17T10:06:00.000Z",
+		});
 		await settle();
 		expect(mainText()).toContain("This session has ended.");
 		expect(queryControl(/^End session$/i)).toBeUndefined();
@@ -730,7 +783,14 @@ describe("rule 27: live updates over Socket.IO", () => {
 		expect(openNowItems()).toEqual([q3.prompt]);
 		expect(mainText()).not.toMatch(lost);
 
-		realtime.server.push({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:06:00.000Z" });
+		realtime.server.push({
+			sessionId: SESSION_ID,
+			status: "live",
+			currentQuestionId: q1.id,
+			questionPhase: "open",
+			answerRevealed: false,
+			updatedAt: "2026-11-17T10:06:00.000Z",
+		});
 		await settle();
 		expect(openNowItems()).toEqual([q1.prompt]);
 	});

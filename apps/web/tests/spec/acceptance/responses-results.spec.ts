@@ -39,7 +39,14 @@ Object.defineProperty(window, "visualViewport", {
 	configurable: true,
 });
 
-type State = { sessionId: string, status: "live" | "ended", currentQuestionId: string | null, updatedAt: string };
+type State = {
+	sessionId: string
+	status: "live" | "ended"
+	currentQuestionId: string | null
+	questionPhase: "open" | "closed" | null
+	answerRevealed: boolean
+	updatedAt: string
+};
 
 /**
  * A fake Socket.IO server and client, as in live-sessions.spec.ts. Sockets
@@ -92,11 +99,25 @@ const realtime = vi.hoisted(() => {
 	const server = {
 		sockets: [] as FakeSocket[],
 		/** What a watch acks with, by session id. */
-		states: new Map<string, { sessionId: string, status: string, currentQuestionId: string | null, updatedAt: string }>(),
+		states: new Map<string, {
+			sessionId: string
+			status: string
+			currentQuestionId: string | null
+			questionPhase: "open" | "closed" | null
+			answerRevealed: boolean
+			updatedAt: string
+		}>(),
 		/** Every session:watch payload received, in order, with whether the socket was connected. */
 		watches: [] as unknown[],
 		/** Sends session:state to every connected socket watching the session. */
-		push(state: { sessionId: string, status: string, currentQuestionId: string | null, updatedAt: string }) {
+		push(state: {
+			sessionId: string
+			status: string
+			currentQuestionId: string | null
+			questionPhase: "open" | "closed" | null
+			answerRevealed: boolean
+			updatedAt: string
+		}) {
 			server.states.set(state.sessionId, state);
 			for (const socket of server.sockets) {
 				if (socket.connected && socket.rooms.has(state.sessionId)) {
@@ -260,6 +281,8 @@ type SessionFixture = {
 	joinCode: string
 	status: "live" | "ended"
 	currentQuestionId: string | null
+	questionPhase: "open" | "closed" | null
+	answerRevealed: boolean
 	startedAt: string
 	endedAt: string | null
 	updatedAt: string
@@ -323,6 +346,8 @@ function liveSession(overrides: Partial<SessionFixture> = {}): SessionFixture {
 		joinCode: "K7PX3M",
 		status: "live",
 		currentQuestionId: null,
+		questionPhase: (overrides.currentQuestionId ?? null) === null ? null : "open",
+		answerRevealed: false,
 		startedAt: "2026-11-17T10:00:00.000Z",
 		endedAt: null,
 		updatedAt: "2026-11-17T10:00:00.000Z",
@@ -330,7 +355,14 @@ function liveSession(overrides: Partial<SessionFixture> = {}): SessionFixture {
 	};
 }
 
-const stateOf = (s: SessionFixture): State => ({ sessionId: s.id, status: s.status, currentQuestionId: s.currentQuestionId, updatedAt: s.updatedAt });
+const stateOf = (s: SessionFixture): State => ({
+	sessionId: s.id,
+	status: s.status,
+	currentQuestionId: s.currentQuestionId,
+	questionPhase: s.questionPhase,
+	answerRevealed: s.answerRevealed,
+	updatedAt: s.updatedAt,
+});
 
 /** As the API does on every change: moves updatedAt forward. */
 const later = (iso: string, ms = 1000) => new Date(Date.parse(iso) + ms).toISOString();
@@ -386,7 +418,12 @@ function serve(axios: Axios, server: Server) {
 	});
 	axios.put.mockImplementation(async (url: string, body: { questionId: string | null }) => {
 		if (url === CURRENT) {
-			server.session = { ...server.session, currentQuestionId: body.questionId, updatedAt: later(server.session.updatedAt) };
+			server.session = {
+				...server.session,
+				currentQuestionId: body.questionId,
+				questionPhase: body.questionId === null ? null : "open",
+				updatedAt: later(server.session.updatedAt),
+			};
 			realtime.server.push(stateOf(server.session));
 			return { status: 200, data: { session: { ...server.session } } };
 		}

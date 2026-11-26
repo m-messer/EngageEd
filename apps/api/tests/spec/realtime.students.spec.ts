@@ -94,6 +94,8 @@ function participantOf(sessionId = randomUUID(), name = "Sam"): ParticipantSessi
 			sessionId,
 			status: "live",
 			currentQuestionId: null,
+			questionPhase: null,
+			answerRevealed: false,
 			updatedAt: "2026-11-19T20:00:00.000Z",
 			joinCode: "ABC234",
 			collectionTitle: "Week 7",
@@ -101,12 +103,14 @@ function participantOf(sessionId = randomUUID(), name = "Sam"): ParticipantSessi
 	};
 }
 
-/** Exactly the four fields of the contract's state, from a participant's session. */
+/** Exactly the six fields of the contract's state, from a participant's session. */
 function stateOf({ session }: ParticipantSessionResponse): SessionState {
 	return {
 		sessionId: session.sessionId,
 		status: session.status,
 		currentQuestionId: session.currentQuestionId,
+		questionPhase: session.questionPhase,
+		answerRevealed: session.answerRevealed,
 		updatedAt: session.updatedAt,
 	};
 }
@@ -147,6 +151,8 @@ const anySession = {
 		sessionId,
 		status: "live",
 		currentQuestionId: null,
+		questionPhase: null,
+		answerRevealed: false,
 		updatedAt: "2026-11-19T20:00:00.000Z",
 	}),
 };
@@ -230,6 +236,7 @@ describe("rule 10: a socket carrying only a participant cookie", () => {
 	it("student:watch acks { ok: true, state } with exactly the session's current state", async () => {
 		const sam = participantOf();
 		sam.session.currentQuestionId = randomUUID();
+		sam.session.questionPhase = "open";
 		const server = await serve({ participants: memoryParticipants(sam).store });
 		const w = await watching(server, cookieFor(sam));
 
@@ -256,14 +263,49 @@ describe("rule 10: a socket carrying only a participant cookie", () => {
 		const sessionId = sam.session.sessionId;
 		const questionId = randomUUID();
 
-		server.realtime.sessionChanged({ sessionId: randomUUID(), status: "live", currentQuestionId: null, updatedAt: "2026-11-19T20:00:00.500Z" });
+		server.realtime.sessionChanged({
+			sessionId: randomUUID(),
+			status: "live",
+			currentQuestionId: null,
+			questionPhase: null,
+			answerRevealed: false,
+			updatedAt: "2026-11-19T20:00:00.500Z",
+		});
 		let next = w.nextState();
-		server.realtime.sessionChanged({ sessionId, status: "live", currentQuestionId: questionId, updatedAt: "2026-11-19T20:00:01.000Z" });
-		expect(await next).toEqual({ sessionId, status: "live", currentQuestionId: questionId, updatedAt: "2026-11-19T20:00:01.000Z" });
+		server.realtime.sessionChanged({
+			sessionId,
+			status: "live",
+			currentQuestionId: questionId,
+			questionPhase: "open",
+			answerRevealed: false,
+			updatedAt: "2026-11-19T20:00:01.000Z",
+		});
+		expect(await next).toEqual({
+			sessionId,
+			status: "live",
+			currentQuestionId: questionId,
+			questionPhase: "open",
+			answerRevealed: false,
+			updatedAt: "2026-11-19T20:00:01.000Z",
+		});
 
 		next = w.nextState();
-		server.realtime.sessionChanged({ sessionId, status: "ended", currentQuestionId: null, updatedAt: "2026-11-19T20:00:02.000Z" });
-		expect(await next).toEqual({ sessionId, status: "ended", currentQuestionId: null, updatedAt: "2026-11-19T20:00:02.000Z" });
+		server.realtime.sessionChanged({
+			sessionId,
+			status: "ended",
+			currentQuestionId: null,
+			questionPhase: null,
+			answerRevealed: false,
+			updatedAt: "2026-11-19T20:00:02.000Z",
+		});
+		expect(await next).toEqual({
+			sessionId,
+			status: "ended",
+			currentQuestionId: null,
+			questionPhase: null,
+			answerRevealed: false,
+			updatedAt: "2026-11-19T20:00:02.000Z",
+		});
 		await quietPeriod(200);
 		expect(w.states.map((state) => state.sessionId)).toEqual([sessionId, sessionId]);
 	});
@@ -452,7 +494,14 @@ describe("an instructor whose browser also holds a participant cookie", () => {
 		expect(await w.studentWatch()).toEqual({ ok: true, state: stateOf(sam) });
 
 		const next = w.nextState();
-		server.realtime.sessionChanged({ sessionId: ownSession, status: "ended", currentQuestionId: null, updatedAt: "2026-11-19T20:00:03.000Z" });
+		server.realtime.sessionChanged({
+			sessionId: ownSession,
+			status: "ended",
+			currentQuestionId: null,
+			questionPhase: null,
+			answerRevealed: false,
+			updatedAt: "2026-11-19T20:00:03.000Z",
+		});
 		expect((await next).sessionId).toBe(ownSession);
 	});
 });

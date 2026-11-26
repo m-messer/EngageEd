@@ -164,10 +164,17 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 	const end = (r: Replica, sessionId: string, who: SignedInInstructor) =>
 		http(r).post(`/api/sessions/${sessionId}/end`).set("Cookie", who.cookie).send({});
 
-	/** The payload is exactly the contract's state: these four keys and nothing else. */
+	/** The payload is exactly the contract's state: these six keys and nothing else. */
 	function expectExactState(received: unknown, expected: SessionState) {
 		expect(sessionStateSchema.strict().parse(received)).toEqual(expected);
-		expect(Object.keys(received as object).sort()).toEqual(["currentQuestionId", "sessionId", "status", "updatedAt"]);
+		expect(Object.keys(received as object).sort()).toEqual([
+			"answerRevealed",
+			"currentQuestionId",
+			"questionPhase",
+			"sessionId",
+			"status",
+			"updatedAt",
+		]);
 	}
 
 	/** The session a successful change answered with: its updatedAt is the one the matching state must carry. */
@@ -192,6 +199,8 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 				sessionId: session.id,
 				status: "live",
 				currentQuestionId: null,
+				questionPhase: null,
+				answerRevealed: false,
 				updatedAt: session.updatedAt,
 			});
 
@@ -200,7 +209,14 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 			const later = await watching(single, ada);
 			expect(await later.watch(session.id)).toEqual({
 				ok: true,
-				state: { sessionId: session.id, status: "live", currentQuestionId: q1.id, updatedAt: opened.updatedAt },
+				state: {
+					sessionId: session.id,
+					status: "live",
+					currentQuestionId: q1.id,
+					questionPhase: "open",
+					answerRevealed: false,
+					updatedAt: opened.updatedAt,
+				},
 			});
 		});
 
@@ -212,7 +228,14 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 			const w = await watching(single, ada);
 			expect(await w.watch(session.id)).toEqual({
 				ok: true,
-				state: { sessionId: session.id, status: "ended", currentQuestionId: null, updatedAt: ended.updatedAt },
+				state: {
+					sessionId: session.id,
+					status: "ended",
+					currentQuestionId: null,
+					questionPhase: null,
+					answerRevealed: false,
+					updatedAt: ended.updatedAt,
+				},
 			});
 		});
 
@@ -259,7 +282,14 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 
 			expect(await w.watch(session.id)).toEqual({
 				ok: true,
-				state: { sessionId: session.id, status: "live", currentQuestionId: null, updatedAt: session.updatedAt },
+				state: {
+					sessionId: session.id,
+					status: "live",
+					currentQuestionId: null,
+					questionPhase: null,
+					answerRevealed: false,
+					updatedAt: session.updatedAt,
+				},
 			});
 			const another = await watching(single, ada);
 			expect((await another.watch(session.id)).ok).toBe(true);
@@ -276,11 +306,26 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 			expect((await second.watch(session.id)).ok).toBe(true);
 
 			const steps: [() => ReturnType<typeof end>, Omit<SessionState, "updatedAt">][] = [
-				[() => setCurrent(single, session.id, ada, q1.id), { sessionId: session.id, status: "live", currentQuestionId: q1.id }],
-				[() => setCurrent(single, session.id, ada, q2.id), { sessionId: session.id, status: "live", currentQuestionId: q2.id }],
-				[() => setCurrent(single, session.id, ada, null), { sessionId: session.id, status: "live", currentQuestionId: null }],
-				[() => setCurrent(single, session.id, ada, q1.id), { sessionId: session.id, status: "live", currentQuestionId: q1.id }],
-				[() => end(single, session.id, ada), { sessionId: session.id, status: "ended", currentQuestionId: null }],
+				[
+					() => setCurrent(single, session.id, ada, q1.id),
+					{ sessionId: session.id, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false },
+				],
+				[
+					() => setCurrent(single, session.id, ada, q2.id),
+					{ sessionId: session.id, status: "live", currentQuestionId: q2.id, questionPhase: "open", answerRevealed: false },
+				],
+				[
+					() => setCurrent(single, session.id, ada, null),
+					{ sessionId: session.id, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false },
+				],
+				[
+					() => setCurrent(single, session.id, ada, q1.id),
+					{ sessionId: session.id, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false },
+				],
+				[
+					() => end(single, session.id, ada),
+					{ sessionId: session.id, status: "ended", currentQuestionId: null, questionPhase: null, answerRevealed: false },
+				],
 			];
 			let previous = session.updatedAt;
 			for (const [change, expected] of steps) {
@@ -317,14 +362,42 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 
 			let [l, r] = [onLeft.nextState(), onRight.nextState()];
 			const opened = changed(await setCurrent(right, session.id, ada, q1.id));
-			expectExactState(await l, { sessionId: session.id, status: "live", currentQuestionId: q1.id, updatedAt: opened.updatedAt });
-			expectExactState(await r, { sessionId: session.id, status: "live", currentQuestionId: q1.id, updatedAt: opened.updatedAt });
+			expectExactState(await l, {
+				sessionId: session.id,
+				status: "live",
+				currentQuestionId: q1.id,
+				questionPhase: "open",
+				answerRevealed: false,
+				updatedAt: opened.updatedAt,
+			});
+			expectExactState(await r, {
+				sessionId: session.id,
+				status: "live",
+				currentQuestionId: q1.id,
+				questionPhase: "open",
+				answerRevealed: false,
+				updatedAt: opened.updatedAt,
+			});
 
 			[l, r] = [onLeft.nextState(), onRight.nextState()];
 			const ended = changed(await end(left, session.id, ada));
 			expect(Date.parse(ended.updatedAt)).toBeGreaterThan(Date.parse(opened.updatedAt));
-			expectExactState(await l, { sessionId: session.id, status: "ended", currentQuestionId: null, updatedAt: ended.updatedAt });
-			expectExactState(await r, { sessionId: session.id, status: "ended", currentQuestionId: null, updatedAt: ended.updatedAt });
+			expectExactState(await l, {
+				sessionId: session.id,
+				status: "ended",
+				currentQuestionId: null,
+				questionPhase: null,
+				answerRevealed: false,
+				updatedAt: ended.updatedAt,
+			});
+			expectExactState(await r, {
+				sessionId: session.id,
+				status: "ended",
+				currentQuestionId: null,
+				questionPhase: null,
+				answerRevealed: false,
+				updatedAt: ended.updatedAt,
+			});
 		});
 	});
 
@@ -457,6 +530,8 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 				sessionId: session.id,
 				status: "live",
 				currentQuestionId: q1.id,
+				questionPhase: "open",
+				answerRevealed: false,
 				updatedAt: opened.updatedAt,
 			});
 		});
@@ -469,10 +544,22 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 			expect((await w.studentWatch()).ok).toBe(true);
 
 			const steps: [() => ReturnType<typeof end>, Omit<SessionState, "updatedAt">][] = [
-				[() => setCurrent(single, session.id, ada, q1.id), { sessionId: session.id, status: "live", currentQuestionId: q1.id }],
-				[() => setCurrent(single, session.id, ada, q2.id), { sessionId: session.id, status: "live", currentQuestionId: q2.id }],
-				[() => setCurrent(single, session.id, ada, null), { sessionId: session.id, status: "live", currentQuestionId: null }],
-				[() => end(single, session.id, ada), { sessionId: session.id, status: "ended", currentQuestionId: null }],
+				[
+					() => setCurrent(single, session.id, ada, q1.id),
+					{ sessionId: session.id, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false },
+				],
+				[
+					() => setCurrent(single, session.id, ada, q2.id),
+					{ sessionId: session.id, status: "live", currentQuestionId: q2.id, questionPhase: "open", answerRevealed: false },
+				],
+				[
+					() => setCurrent(single, session.id, ada, null),
+					{ sessionId: session.id, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false },
+				],
+				[
+					() => end(single, session.id, ada),
+					{ sessionId: session.id, status: "ended", currentQuestionId: null, questionPhase: null, answerRevealed: false },
+				],
 			];
 			for (const [change, expected] of steps) {
 				const next = w.nextState();
@@ -495,13 +582,27 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 			let pending = [onRight.nextState(), onLeft.nextState(), instructor.nextState()];
 			const opened = changed(await setCurrent(left, session.id, ada, q1.id));
 			for (const received of await Promise.all(pending)) {
-				expectExactState(received, { sessionId: session.id, status: "live", currentQuestionId: q1.id, updatedAt: opened.updatedAt });
+				expectExactState(received, {
+					sessionId: session.id,
+					status: "live",
+					currentQuestionId: q1.id,
+					questionPhase: "open",
+					answerRevealed: false,
+					updatedAt: opened.updatedAt,
+				});
 			}
 
 			pending = [onRight.nextState(), onLeft.nextState(), instructor.nextState()];
 			const ended = changed(await end(right, session.id, ada));
 			for (const received of await Promise.all(pending)) {
-				expectExactState(received, { sessionId: session.id, status: "ended", currentQuestionId: null, updatedAt: ended.updatedAt });
+				expectExactState(received, {
+					sessionId: session.id,
+					status: "ended",
+					currentQuestionId: null,
+					questionPhase: null,
+					answerRevealed: false,
+					updatedAt: ended.updatedAt,
+				});
 			}
 		});
 
@@ -535,14 +636,28 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 			const again = await student(single, sam.cookie);
 			expect(await again.studentWatch()).toEqual({
 				ok: true,
-				state: { sessionId: session.id, status: "live", currentQuestionId: q1.id, updatedAt: opened.updatedAt },
+				state: {
+					sessionId: session.id,
+					status: "live",
+					currentQuestionId: q1.id,
+					questionPhase: "open",
+					answerRevealed: false,
+					updatedAt: opened.updatedAt,
+				},
 			});
 
 			const ended = changed(await end(single, session.id, ada));
 			const afterEnd = await student(right, sam.cookie);
 			expect(await afterEnd.studentWatch()).toEqual({
 				ok: true,
-				state: { sessionId: session.id, status: "ended", currentQuestionId: null, updatedAt: ended.updatedAt },
+				state: {
+					sessionId: session.id,
+					status: "ended",
+					currentQuestionId: null,
+					questionPhase: null,
+					answerRevealed: false,
+					updatedAt: ended.updatedAt,
+				},
 			});
 		});
 
@@ -602,12 +717,26 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 
 			expect(await both.watch(session.id)).toEqual({
 				ok: true,
-				state: { sessionId: session.id, status: "live", currentQuestionId: null, updatedAt: session.updatedAt },
+				state: {
+					sessionId: session.id,
+					status: "live",
+					currentQuestionId: null,
+					questionPhase: null,
+					answerRevealed: false,
+					updatedAt: session.updatedAt,
+				},
 			});
 			expect((await both.studentWatch()).ok, "and may student:watch the session the token is for").toBe(true);
 			const next = both.nextState();
 			const opened = changed(await setCurrent(single, session.id, ada, q1.id));
-			expectExactState(await next, { sessionId: session.id, status: "live", currentQuestionId: q1.id, updatedAt: opened.updatedAt });
+			expectExactState(await next, {
+				sessionId: session.id,
+				status: "live",
+				currentQuestionId: q1.id,
+				questionPhase: "open",
+				answerRevealed: false,
+				updatedAt: opened.updatedAt,
+			});
 		});
 
 		it("a message to the instructor room reaches the instructor on the other replica and no student, through Valkey", async () => {
@@ -621,7 +750,14 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 			expect((await studentOnLeft.studentWatch()).ok).toBe(true);
 			expect((await studentOnRight.studentWatch()).ok).toBe(true);
 
-			const forInstructors = { sessionId: session.id, status: "live", currentQuestionId: null, updatedAt: "2026-11-19T21:00:00.000Z" } as const;
+			const forInstructors = {
+				sessionId: session.id,
+				status: "live",
+				currentQuestionId: null,
+				questionPhase: null,
+				answerRevealed: false,
+				updatedAt: "2026-11-19T21:00:00.000Z",
+			} as const;
 			const next = instructor.nextState();
 			(right.realtime as unknown as SourceRealtime).toInstructors(session.id, "session:state", forInstructors);
 			expect(await next).toEqual(forInstructors);

@@ -102,6 +102,8 @@ describe.skipIf(!reachable && !servicesRequired)("createParticipantStore against
 					sessionId: live.id,
 					status: "live",
 					currentQuestionId: null,
+					questionPhase: null,
+					answerRevealed: false,
 					updatedAt: live.updatedAt,
 					joinCode: "ABC234",
 					collectionTitle: "Week 6",

@@ -416,7 +416,12 @@ describe.skipIf(!reachable)("question versions authoring acceptance against live
 			expect((await setCurrent(two, second.id, ada, questions[0].id)).status).toBe(200);
 			const lee = await joined(second, "Lee");
 
-			expect((await currentQuestion(one, lee.cookie)).body).toEqual({ question: studentView(head), answer: null });
+			expect((await currentQuestion(one, lee.cookie)).body).toEqual({
+				question: studentView(head),
+				phase: "open",
+				answer: null,
+				feedback: null,
+			});
 			const firstResults = await results(two, ada, first.id, questions[0].id);
 			expect(firstResults.body.results).toMatchObject({ responseCount: 1, options: tally(questions[0], [0, 0, 1]) });
 		});
@@ -434,10 +439,17 @@ describe.skipIf(!reachable)("question versions authoring acceptance against live
 			expect(head.prompt).not.toBe(questions[0].prompt);
 			expect((await currentQuestion(one, sam.cookie)).body).toEqual({
 				question: studentView(questions[0]),
+				phase: "open",
 				answer: answer(questions[0], 2).answer,
+				feedback: null,
 			});
 			const kim = await joined(session, "Kim");
-			expect((await currentQuestion(two, kim.cookie)).body).toEqual({ question: studentView(questions[0]), answer: null });
+			expect((await currentQuestion(two, kim.cookie)).body).toEqual({
+				question: studentView(questions[0]),
+				phase: "open",
+				answer: null,
+				feedback: null,
+			});
 			await answered(two, kim.cookie, questions[0], 2);
 			const tallied = await results(one, ada, session.id, questions[0].id);
 			expect(tallied.body.results).toMatchObject({ responseCount: 2, options: tally(questions[0], [0, 0, 2]) });

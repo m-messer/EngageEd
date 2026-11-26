@@ -195,7 +195,7 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			await store.submit(claims, questionIds[0], mcq(optionIds[1]));
 			expect((await store.current(claims))?.answer).toEqual(mcq(optionIds[1]));
 			await postgres.db.update(sessions).set({ currentQuestionId: null }).where(eq(sessions.id, sessionId));
-			expect(await store.current(claims)).toEqual({ question: null, answer: null });
+			expect(await store.current(claims)).toEqual({ question: null, phase: null, answer: null, feedback: null });
 			expect(await store.current({ ...claims, participantId: randomUUID() })).toBeUndefined();
 		});
 

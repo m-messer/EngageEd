@@ -41,7 +41,14 @@ Object.defineProperty(window, "visualViewport", {
 	configurable: true,
 });
 
-type State = { sessionId: string, status: "live" | "ended", currentQuestionId: string | null, updatedAt: string };
+type State = {
+	sessionId: string
+	status: "live" | "ended"
+	currentQuestionId: string | null
+	questionPhase: "open" | "closed" | null
+	answerRevealed: boolean
+	updatedAt: string
+};
 
 /**
  * A fake Socket.IO server and client, as in student-join.spec.ts, kept to
@@ -51,7 +58,14 @@ type State = { sessionId: string, status: "live" | "ended", currentQuestionId: s
  */
 const realtime = vi.hoisted(() => {
 	type Handler = (...args: any[]) => void;
-	type FakeState = { sessionId: string, status: string, currentQuestionId: string | null, updatedAt: string };
+	type FakeState = {
+		sessionId: string
+		status: string
+		currentQuestionId: string | null
+		questionPhase: "open" | "closed" | null
+		answerRevealed: boolean
+		updatedAt: string
+	};
 
 	class Emitter {
 		private handlers = new Map<string, Handler[]>();
@@ -345,7 +359,12 @@ function serve(axios: Axios, server: Server) {
 		if (url === ME_QUESTION) {
 			const id = server.state.status === "live" ? server.state.currentQuestionId : null;
 			const question = server.questions.find((q) => q.id === id) ?? null;
-			return { status: 200, data: { question, answer: (question && server.answers.get(question.id)) ?? null } };
+			return { status: 200, data: {
+				question,
+				phase: question === null ? null : "open",
+				answer: (question && server.answers.get(question.id)) ?? null,
+				feedback: null,
+			} };
 		}
 		throw httpError(404, { error: "Not found." }, url);
 	});
@@ -405,7 +424,7 @@ function runInterceptors(axios: Axios) {
 
 function newServer(overrides: Partial<Server> = {}): Server {
 	return {
-		state: { sessionId: SESSION_ID, status: "live", currentQuestionId: null, updatedAt: STARTED },
+		state: { sessionId: SESSION_ID, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, updatedAt: STARTED },
 		questions: [single, multiple, another],
 		answers: new Map(),
 		joined: true,
@@ -458,8 +477,8 @@ async function change(server: Server, changes: Partial<Omit<State, "sessionId" |
 	await settle();
 }
 
-const openQuestion = (server: Server, q: StudentQuestion) => change(server, { currentQuestionId: q.id });
-const closeQuestion = (server: Server) => change(server, { currentQuestionId: null });
+const openQuestion = (server: Server, q: StudentQuestion) => change(server, { currentQuestionId: q.id, questionPhase: "open" });
+const closeQuestion = (server: Server) => change(server, { currentQuestionId: null, questionPhase: null });
 
 async function settle() {
 	for (let i = 0; i < 8; i++) {
@@ -709,7 +728,14 @@ describe("criterion 12: the open question appears without a reload", () => {
 	});
 
 	test("a reloaded student whose session has a question open sees it straight away", async () => {
-		const server = newServer({ state: { sessionId: SESSION_ID, status: "live", currentQuestionId: single.id, updatedAt: STARTED } });
+		const server = newServer({ state: {
+			sessionId: SESSION_ID,
+			status: "live",
+			currentQuestionId: single.id,
+			questionPhase: "open",
+			answerRevealed: false,
+			updatedAt: STARTED,
+		} });
 		const { axios } = await boot(server);
 
 		expect(questionCalls(axios)).toBeGreaterThan(0);
@@ -724,7 +750,7 @@ describe("criterion 12: the open question appears without a reload", () => {
 		realtime.server.drop();
 		await settle();
 		// Opened while this phone could not hear it.
-		server.state = { ...server.state, currentQuestionId: single.id, updatedAt: later(server.state.updatedAt) };
+		server.state = { ...server.state, currentQuestionId: single.id, questionPhase: "open", updatedAt: later(server.state.updatedAt) };
 		realtime.server.states.set(SESSION_ID, { ...server.state });
 		realtime.server.reconnect();
 		await settle();
@@ -824,7 +850,14 @@ describe("criterion 13: sending an answer, and changing it", () => {
 
 	test("a stored answer with several options shows each of them ticked", async () => {
 		const server = newServer({
-			state: { sessionId: SESSION_ID, status: "live", currentQuestionId: multiple.id, updatedAt: STARTED },
+			state: {
+				sessionId: SESSION_ID,
+				status: "live",
+				currentQuestionId: multiple.id,
+				questionPhase: "open",
+				answerRevealed: false,
+				updatedAt: STARTED,
+			},
 			answers: new Map([[multiple.id, { type: "mcq", optionIds: [optionId(multiple, "Three"), optionId(multiple, "Four")] }]]),
 		});
 		await boot(server);
@@ -899,7 +932,7 @@ describe("criterion 14: the question closes", () => {
 		await openQuestion(server, single);
 		expect(choices().map(accessibleName), "the question was shown").toEqual(["Paris", "Lyon", "Marseille"]);
 
-		await change(server, { status: "ended", currentQuestionId: null });
+		await change(server, { status: "ended", currentQuestionId: null, questionPhase: null });
 
 		expectAnnounced(new RegExp(`${CLOSED}|has ended`));
 		await expectCannotSend(axios);
@@ -924,7 +957,7 @@ describe("criterion 14: the question closes", () => {
 		await openQuestion(server, single);
 		await pick("Paris");
 		// Closed at the API before this phone heard about it.
-		server.state = { ...server.state, currentQuestionId: null, updatedAt: later(server.state.updatedAt) };
+		server.state = { ...server.state, currentQuestionId: null, questionPhase: null, updatedAt: later(server.state.updatedAt) };
 
 		await send();
 

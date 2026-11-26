@@ -33,7 +33,14 @@ Object.defineProperty(window, "visualViewport", {
 	configurable: true,
 });
 
-type State = { sessionId: string, status: "live" | "ended", currentQuestionId: string | null, updatedAt: string };
+type State = {
+	sessionId: string
+	status: "live" | "ended"
+	currentQuestionId: string | null
+	questionPhase: "open" | "closed" | null
+	answerRevealed: boolean
+	updatedAt: string
+};
 
 /**
  * A fake Socket.IO server and client, enough for the session page to watch a
@@ -84,8 +91,22 @@ const realtime = vi.hoisted(() => {
 
 	const server = {
 		sockets: [] as FakeSocket[],
-		states: new Map<string, { sessionId: string, status: string, currentQuestionId: string | null, updatedAt: string }>(),
-		push(state: { sessionId: string, status: string, currentQuestionId: string | null, updatedAt: string }) {
+		states: new Map<string, {
+			sessionId: string
+			status: string
+			currentQuestionId: string | null
+			questionPhase: "open" | "closed" | null
+			answerRevealed: boolean
+			updatedAt: string
+		}>(),
+		push(state: {
+			sessionId: string
+			status: string
+			currentQuestionId: string | null
+			questionPhase: "open" | "closed" | null
+			answerRevealed: boolean
+			updatedAt: string
+		}) {
 			server.states.set(state.sessionId, state);
 			for (const socket of server.sockets) {
 				if (socket.connected && socket.rooms.has(state.sessionId)) {
@@ -208,6 +229,8 @@ type SessionFixture = {
 	joinCode: string
 	status: "live" | "ended"
 	currentQuestionId: string | null
+	questionPhase: "open" | "closed" | null
+	answerRevealed: boolean
 	startedAt: string
 	endedAt: string | null
 	updatedAt: string
@@ -251,6 +274,8 @@ function liveSession(overrides: Partial<SessionFixture> = {}): SessionFixture {
 		joinCode: "K7PX3M",
 		status: "live",
 		currentQuestionId: null,
+		questionPhase: (overrides.currentQuestionId ?? null) === null ? null : "open",
+		answerRevealed: false,
 		startedAt: "2026-11-17T10:00:00.000Z",
 		endedAt: null,
 		updatedAt: "2026-11-17T10:00:00.000Z",
@@ -262,6 +287,8 @@ const stateOf = (session: SessionFixture): State => ({
 	sessionId: session.id,
 	status: session.status,
 	currentQuestionId: session.currentQuestionId,
+	questionPhase: session.questionPhase,
+	answerRevealed: session.answerRevealed,
 	updatedAt: session.updatedAt,
 });
 
@@ -320,7 +347,12 @@ function serve(axios: Axios, server: Server) {
 	});
 	axios.put.mockImplementation(async (url: string, body: { questionId: string | null }) => {
 		if (url === CURRENT) {
-			server.session = { ...server.session, currentQuestionId: body.questionId, updatedAt: later(server.session.updatedAt) };
+			server.session = {
+				...server.session,
+				currentQuestionId: body.questionId,
+				questionPhase: body.questionId === null ? null : "open",
+				updatedAt: later(server.session.updatedAt),
+			};
 			realtime.server.push(stateOf(server.session));
 			return { status: 200, data: { session: { ...server.session } } };
 		}

@@ -26,6 +26,8 @@ const body = (displayName: string): ParticipantSessionResponse => ({
 		sessionId,
 		status: "live",
 		currentQuestionId: null,
+		questionPhase: null,
+		answerRevealed: false,
 		updatedAt: "2026-11-19T20:00:00.000Z",
 		joinCode: "ABC234",
 		collectionTitle: "Week 7",
@@ -56,7 +58,7 @@ function fakeResponses() {
 	const state = { failWith: undefined as Error | undefined };
 	const responses: ResponseStore = {
 		async current() {
-			return { question: null, answer: null };
+			return { question: null, phase: null, answer: null, feedback: null };
 		},
 		async submit(claims, questionId, answer) {
 			if (state.failWith) {
@@ -201,7 +203,7 @@ describe("GET /api/participants/me/question", () => {
 		const res = await request(app()).get("/api/participants/me/question").set("Cookie", validCookie());
 
 		expect(res.status).toBe(200);
-		expect(res.body).toEqual({ question: null, answer: null });
+		expect(res.body).toEqual({ question: null, phase: null, answer: null, feedback: null });
 		expect(res.headers["cache-control"]).toBe("no-store");
 	});
 

@@ -52,6 +52,8 @@ function sessionOf(overrides: Record<string, unknown> = {}) {
 		joinCode: "K7PX3M",
 		status: "live",
 		currentQuestionId: null,
+		questionPhase: (overrides.currentQuestionId ?? null) === null ? null : "open",
+		answerRevealed: false,
 		startedAt: "2026-11-17T10:00:00.000Z",
 		endedAt: null,
 		updatedAt: "2026-11-17T10:00:00.000Z",
@@ -184,7 +186,14 @@ describe("session page: join link and QR code", () => {
 
 	test("once the session ends, the QR code and the link go", async () => {
 		await openPage();
-		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "ended", currentQuestionId: null, updatedAt: "2026-11-17T10:02:00.000Z" });
+		lastWatch().handlers.onState({
+			sessionId: SESSION_ID,
+			status: "ended",
+			currentQuestionId: null,
+			questionPhase: null,
+			answerRevealed: false,
+			updatedAt: "2026-11-17T10:02:00.000Z",
+		});
 		await settle();
 
 		expect(document.getElementById("join-qr")).toBeNull();
@@ -258,7 +267,14 @@ describe("session page: focus", () => {
 		await openPage();
 		byId(`open-question-${q1.id}`).focus();
 
-		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:01:00.000Z" });
+		lastWatch().handlers.onState({
+			sessionId: SESSION_ID,
+			status: "live",
+			currentQuestionId: q1.id,
+			questionPhase: "open",
+			answerRevealed: false,
+			updatedAt: "2026-11-17T10:01:00.000Z",
+		});
 		await settle();
 
 		expect(activeId()).toBe("session-questions-heading");
@@ -291,12 +307,33 @@ describe("session page: live updates", () => {
 		await openPage();
 		const { handlers } = lastWatch();
 
-		handlers.onState({ sessionId: OTHER_SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:01:00.000Z" });
+		handlers.onState({
+			sessionId: OTHER_SESSION_ID,
+			status: "live",
+			currentQuestionId: q1.id,
+			questionPhase: "open",
+			answerRevealed: false,
+			updatedAt: "2026-11-17T10:01:00.000Z",
+		});
 		await settle();
 		expect(text()).not.toContain("Open now");
 
-		handlers.onState({ sessionId: SESSION_ID, status: "ended", currentQuestionId: null, updatedAt: "2026-11-17T10:02:00.000Z" });
-		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:03:00.000Z" });
+		handlers.onState({
+			sessionId: SESSION_ID,
+			status: "ended",
+			currentQuestionId: null,
+			questionPhase: null,
+			answerRevealed: false,
+			updatedAt: "2026-11-17T10:02:00.000Z",
+		});
+		handlers.onState({
+			sessionId: SESSION_ID,
+			status: "live",
+			currentQuestionId: q1.id,
+			questionPhase: "open",
+			answerRevealed: false,
+			updatedAt: "2026-11-17T10:03:00.000Z",
+		});
 		await settle();
 		expect(text()).toContain("This session has ended.");
 		expect(document.getElementById("end-session")).toBeNull();
@@ -340,7 +377,14 @@ describe("session page: live updates", () => {
 		sessionReply = () => pending.promise;
 
 		handlers.onReconnect();
-		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q2.id, updatedAt: "2026-11-17T10:05:00.000Z" });
+		handlers.onState({
+			sessionId: SESSION_ID,
+			status: "live",
+			currentQuestionId: q2.id,
+			questionPhase: "open",
+			answerRevealed: false,
+			updatedAt: "2026-11-17T10:05:00.000Z",
+		});
 		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, collectionTitle: "Renamed", updatedAt: "2026-11-17T10:04:00.000Z" }) } });
 		await settle();
 
@@ -352,8 +396,22 @@ describe("session page: live updates", () => {
 		await openPage();
 		const { handlers } = lastWatch();
 
-		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q2.id, updatedAt: "2026-11-17T10:05:00.000Z" });
-		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:04:00.000Z" });
+		handlers.onState({
+			sessionId: SESSION_ID,
+			status: "live",
+			currentQuestionId: q2.id,
+			questionPhase: "open",
+			answerRevealed: false,
+			updatedAt: "2026-11-17T10:05:00.000Z",
+		});
+		handlers.onState({
+			sessionId: SESSION_ID,
+			status: "live",
+			currentQuestionId: q1.id,
+			questionPhase: "open",
+			answerRevealed: false,
+			updatedAt: "2026-11-17T10:04:00.000Z",
+		});
 		await settle();
 
 		expect(byId("close-question").closest("li")?.textContent).toContain(q2.prompt);
@@ -363,7 +421,14 @@ describe("session page: live updates", () => {
 		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: q2.id, updatedAt: "2026-11-17T10:05:00.000Z" }) } });
 		await openPage();
 
-		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:04:00.000Z" });
+		lastWatch().handlers.onState({
+			sessionId: SESSION_ID,
+			status: "live",
+			currentQuestionId: q1.id,
+			questionPhase: "open",
+			answerRevealed: false,
+			updatedAt: "2026-11-17T10:04:00.000Z",
+		});
 		await settle();
 
 		expect(byId("close-question").closest("li")?.textContent).toContain(q2.prompt);
@@ -375,7 +440,14 @@ describe("session page: live updates", () => {
 		await openPage();
 
 		await click(`open-question-${q1.id}`);
-		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q2.id, updatedAt: "2026-11-17T10:05:00.000Z" });
+		lastWatch().handlers.onState({
+			sessionId: SESSION_ID,
+			status: "live",
+			currentQuestionId: q2.id,
+			questionPhase: "open",
+			answerRevealed: false,
+			updatedAt: "2026-11-17T10:05:00.000Z",
+		});
 		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, updatedAt: "2026-11-17T10:04:00.000Z" }) } });
 		await settle();
 
@@ -389,7 +461,14 @@ describe("session page: live updates", () => {
 		sessionReply = () => pending.promise;
 
 		handlers.onReconnect();
-		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q2.id, updatedAt: "2026-11-17T10:05:00.000Z" });
+		handlers.onState({
+			sessionId: SESSION_ID,
+			status: "live",
+			currentQuestionId: q2.id,
+			questionPhase: "open",
+			answerRevealed: false,
+			updatedAt: "2026-11-17T10:05:00.000Z",
+		});
 		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, updatedAt: "2026-11-17T10:06:00.000Z" }) } });
 		await settle();
 
@@ -520,13 +599,34 @@ describe("session page: pins", () => {
 		const afterLoad = pinsRequests();
 		expect(afterLoad).toBe(1);
 
-		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:01:00.000Z" });
+		handlers.onState({
+			sessionId: SESSION_ID,
+			status: "live",
+			currentQuestionId: q1.id,
+			questionPhase: "open",
+			answerRevealed: false,
+			updatedAt: "2026-11-17T10:01:00.000Z",
+		});
 		await settle();
-		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, updatedAt: "2026-11-17T10:02:00.000Z" });
+		handlers.onState({
+			sessionId: SESSION_ID,
+			status: "live",
+			currentQuestionId: q1.id,
+			questionPhase: "open",
+			answerRevealed: false,
+			updatedAt: "2026-11-17T10:02:00.000Z",
+		});
 		await settle();
 		expect(pinsRequests()).toBe(afterLoad);
 
-		handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q2.id, updatedAt: "2026-11-17T10:03:00.000Z" });
+		handlers.onState({
+			sessionId: SESSION_ID,
+			status: "live",
+			currentQuestionId: q2.id,
+			questionPhase: "open",
+			answerRevealed: false,
+			updatedAt: "2026-11-17T10:03:00.000Z",
+		});
 		await settle();
 		expect(pinsRequests()).toBe(afterLoad + 1);
 	});

@@ -69,7 +69,14 @@ const { watchSession, WATCH_FAILED_MESSAGE, LIVE_UPDATES_UNAVAILABLE_MESSAGE, SE
 const SESSION_ID = "5d9c1b2e-7a3f-4e61-9b0c-2f4a6d8e1c35";
 const OTHER_ID = "6e0d2c3f-8b4a-4f72-8c1d-3a5b7e9f2d46";
 const QUESTION_ID = "00000000-0000-4000-8000-000000000001";
-const state = { sessionId: SESSION_ID, status: "live", currentQuestionId: QUESTION_ID, updatedAt: "2026-11-17T10:01:00.000Z" };
+const state = {
+	sessionId: SESSION_ID,
+	status: "live",
+	currentQuestionId: QUESTION_ID,
+	questionPhase: "open",
+	answerRevealed: false,
+	updatedAt: "2026-11-17T10:01:00.000Z",
+};
 
 function handlers() {
 	return { onState: vi.fn(), onConnectionChange: vi.fn(), onReconnect: vi.fn(), onStopped: vi.fn() };
@@ -186,7 +193,7 @@ describe("watchSession", () => {
 		watchSession(SESSION_ID, h);
 		const [socket] = fake.sockets;
 		socket.accept();
-		const newer = { ...state, currentQuestionId: null, updatedAt: "2026-11-17T10:02:00.000Z" };
+		const newer = { ...state, currentQuestionId: null, questionPhase: null, updatedAt: "2026-11-17T10:02:00.000Z" };
 
 		socket.fire("session:state", newer);
 		socket.fire("session:state", state);
@@ -204,7 +211,7 @@ describe("watchSession", () => {
 
 		socket.fire("session:state", { ...state, updatedAt: "2026-11-17T10:01:00.5Z" });
 		// Later as an instant, though it sorts first as a string.
-		socket.fire("session:state", { ...state, currentQuestionId: null, updatedAt: "2026-11-17T10:01:00.900Z" });
+		socket.fire("session:state", { ...state, currentQuestionId: null, questionPhase: null, updatedAt: "2026-11-17T10:01:00.900Z" });
 
 		expect(h.onState).toHaveBeenCalledTimes(2);
 	});
@@ -214,7 +221,7 @@ describe("watchSession", () => {
 		watchSession(SESSION_ID, h);
 		const [socket] = fake.sockets;
 		socket.accept();
-		const pushed = { ...state, currentQuestionId: null, updatedAt: "2026-11-17T10:02:00.000Z" };
+		const pushed = { ...state, currentQuestionId: null, questionPhase: null, updatedAt: "2026-11-17T10:02:00.000Z" };
 
 		socket.fire("session:state", pushed);
 		socket.ack(null, { ok: true, state });

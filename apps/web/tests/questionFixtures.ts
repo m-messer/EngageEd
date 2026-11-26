@@ -31,6 +31,8 @@ export interface McqFixture {
 	type: "mcq"
 	position: number
 	prompt: string
+	explanation: string
+	revealOnClose: boolean
 	hasResponses: boolean
 	inUse: boolean
 	createdAt: string
@@ -54,6 +56,8 @@ export function mcqQuestion(n: number, { content, ...overrides }: McqFixtureOver
 		type: "mcq",
 		position: n - 1,
 		prompt: `Question text ${n}`,
+		explanation: "",
+		revealOnClose: false,
 		hasResponses: false,
 		inUse: false,
 		createdAt: "2026-11-12T09:00:00.000Z",

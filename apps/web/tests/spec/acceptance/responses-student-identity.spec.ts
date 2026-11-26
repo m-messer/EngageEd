@@ -30,7 +30,14 @@ Object.defineProperty(window, "visualViewport", {
 	configurable: true,
 });
 
-type State = { sessionId: string, status: "live" | "ended", currentQuestionId: string | null, updatedAt: string };
+type State = {
+	sessionId: string
+	status: "live" | "ended"
+	currentQuestionId: string | null
+	questionPhase: "open" | "closed" | null
+	answerRevealed: boolean
+	updatedAt: string
+};
 
 /**
  * A fake Socket.IO server and client, as in student-join.spec.ts, kept to
@@ -40,7 +47,14 @@ type State = { sessionId: string, status: "live" | "ended", currentQuestionId: s
  */
 const realtime = vi.hoisted(() => {
 	type Handler = (...args: any[]) => void;
-	type FakeState = { sessionId: string, status: string, currentQuestionId: string | null, updatedAt: string };
+	type FakeState = {
+		sessionId: string
+		status: string
+		currentQuestionId: string | null
+		questionPhase: "open" | "closed" | null
+		answerRevealed: boolean
+		updatedAt: string
+	};
 
 	class Emitter {
 		private handlers = new Map<string, Handler[]>();
@@ -277,7 +291,14 @@ let wrapper: VueWrapper | undefined;
 
 /** The fake API: a live session with `question` open, which a POST to /api/participants joins. */
 function serve(axios: Axios, server: Server) {
-	const state = { sessionId: SESSION_ID, status: "live" as const, currentQuestionId: question.id, updatedAt: STARTED };
+	const state = {
+		sessionId: SESSION_ID,
+		status: "live" as const,
+		currentQuestionId: question.id,
+		questionPhase: "open" as const,
+		answerRevealed: false,
+		updatedAt: STARTED,
+	};
 	realtime.server.states.set(SESSION_ID, { ...state });
 	realtime.server.participantOf = server.name ? SESSION_ID : null;
 	const response = () => ({
@@ -295,7 +316,7 @@ function serve(axios: Axios, server: Server) {
 			return { status: 200, data: response() };
 		}
 		if (url === ME_QUESTION) {
-			return { status: 200, data: { question, answer: null } };
+			return { status: 200, data: { question, phase: "open", answer: null, feedback: null } };
 		}
 		throw httpError(404, { error: "Not found." }, url);
 	});

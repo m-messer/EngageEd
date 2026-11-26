@@ -39,7 +39,14 @@ describe("createRealtime when Valkey is unreachable", () => {
 		const server = createServer();
 		realtime.attach(server);
 		try {
-			expect(() => realtime.sessionChanged({ sessionId: randomUUID(), status: "live", currentQuestionId: null, updatedAt: new Date().toISOString() })).not.toThrow();
+			expect(() => realtime.sessionChanged({
+				sessionId: randomUUID(),
+				status: "live",
+				currentQuestionId: null,
+				questionPhase: null,
+				answerRevealed: false,
+				updatedAt: new Date().toISOString(),
+			})).not.toThrow();
 
 			const started = Date.now();
 			await realtime.close();

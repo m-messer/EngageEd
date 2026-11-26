@@ -12,6 +12,8 @@ const joined = {
 		sessionId: "5d9c1b2e-7a3f-4e61-9b0c-2f4a6d8e1c35",
 		status: "live",
 		currentQuestionId: null,
+		questionPhase: null,
+		answerRevealed: false,
 		updatedAt: "2026-11-19T10:00:00.000Z",
 		joinCode: "K7PX3M",
 		collectionTitle: "Week 3 quiz",
@@ -66,9 +68,9 @@ describe("participants API client", () => {
 	const answer = { type: "mcq" as const, optionIds: ["1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed"] };
 
 	test("currentQuestion reads the open question and this participant's answer", async () => {
-		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question, answer } });
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question, phase: "open", answer, feedback: null } });
 
-		await expect(currentQuestion()).resolves.toEqual({ question, answer });
+		await expect(currentQuestion()).resolves.toEqual({ question, phase: "open", answer, feedback: null });
 		expect(mockedAxios.get).toHaveBeenCalledWith("/api/participants/me/question", expect.anything());
 	});
 

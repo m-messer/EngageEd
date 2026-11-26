@@ -273,7 +273,7 @@ describe.skipIf(!reachable)("responses acceptance against live Postgres and Valk
 			for (const r of [one, two]) {
 				const res = await currentQuestion(r, cookie);
 				expect(res.status, res.text).toBe(200);
-				expect(res.body).toEqual({ question: studentView(questions[0]), answer: null });
+				expect(res.body).toEqual({ question: studentView(questions[0]), phase: "open", answer: null, feedback: null });
 				expect(res.text).not.toMatch(/correct/i);
 				expect(res.text).not.toContain(questions[0].collectionId);
 			}
@@ -302,15 +302,25 @@ describe.skipIf(!reachable)("responses acceptance against live Postgres and Valk
 			const upper = { ...sent, answer: { ...sent.answer, optionIds: sent.answer.optionIds.map((id) => id.toUpperCase()) } };
 			expect((await respond(one, sam.cookie, upper)).status).toBe(200);
 
-			expect((await currentQuestion(two, sam.cookie)).body).toEqual({ question: studentView(questions[0]), answer: sent.answer });
-			expect((await currentQuestion(two, kim.cookie)).body).toEqual({ question: studentView(questions[0]), answer: null });
+			expect((await currentQuestion(two, sam.cookie)).body).toEqual({
+				question: studentView(questions[0]),
+				phase: "open",
+				answer: sent.answer,
+				feedback: null,
+			});
+			expect((await currentQuestion(two, kim.cookie)).body).toEqual({
+				question: studentView(questions[0]),
+				phase: "open",
+				answer: null,
+				feedback: null,
+			});
 		});
 
 		it("answers { question: null, answer: null } between questions, after a close and once the session has ended", async () => {
 			const ada = await instructor("Ada");
 			const { session, questions } = await started(ada, [mcq("Q1")], { open: false });
 			const { cookie } = await joined(session);
-			const empty = { question: null, answer: null };
+			const empty = { question: null, phase: null, answer: null, feedback: null };
 
 			expect((await currentQuestion(one, cookie)).body).toEqual(empty);
 			await setCurrent(one, session.id, ada, questions[0].id);
@@ -333,11 +343,18 @@ describe.skipIf(!reachable)("responses acceptance against live Postgres and Valk
 			expect((await respond(one, cookie, answer(questions[0], 2))).status).toBe(200);
 
 			await setCurrent(one, session.id, ada, questions[1].id);
-			expect((await currentQuestion(one, cookie)).body).toEqual({ question: studentView(questions[1]), answer: null });
+			expect((await currentQuestion(one, cookie)).body).toEqual({
+				question: studentView(questions[1]),
+				phase: "open",
+				answer: null,
+				feedback: null,
+			});
 			await setCurrent(one, session.id, ada, questions[0].id);
 			expect((await currentQuestion(one, cookie)).body).toEqual({
 				question: studentView(questions[0]),
+				phase: "open",
 				answer: answer(questions[0], 2).answer,
+				feedback: null,
 			});
 		});
 
