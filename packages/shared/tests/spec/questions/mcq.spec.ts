@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
 	MCQ_MAX_OPTIONS,
+	feedbackForMcq,
 	mcqAnswerSchema,
 	mcqContentInputSchema,
 	mcqContentSchema,
+	mcqFeedbackSchema,
 	mcqResultsSchema,
 	mcqStudentContentSchema,
 	mcqStudentQuestionSchema,
@@ -145,5 +147,147 @@ describe("summariseMcq", () => {
 
 	it("counts nothing without answers", () => {
 		expect(summariseMcq(content, []).options.map((option) => option.count)).toEqual([0, 0, 0]);
+	});
+});
+
+describe("mcqFeedbackSchema", () => {
+	const feedback = { type: "mcq", verdict: "partlyCorrect", explanation: "Because.", correctOptionIds: [A, C] };
+
+	it("carries the verdict, the explanation and the correct option ids", () => {
+		expect(mcqFeedbackSchema.parse(feedback)).toEqual(feedback);
+		expect(mcqFeedbackSchema.parse({ ...feedback, verdict: "ungraded", explanation: "", correctOptionIds: [] })).toEqual({
+			...feedback,
+			verdict: "ungraded",
+			explanation: "",
+			correctOptionIds: [],
+		});
+	});
+
+	it("refuses an unknown verdict, a missing explanation and an id that is not a UUID", () => {
+		expect(mcqFeedbackSchema.safeParse({ ...feedback, verdict: "wrong" }).success).toBe(false);
+		const { explanation: _, ...withoutExplanation } = feedback;
+		expect(mcqFeedbackSchema.safeParse(withoutExplanation).success).toBe(false);
+		expect(mcqFeedbackSchema.safeParse({ ...feedback, correctOptionIds: ["a"] }).success).toBe(false);
+		expect(mcqFeedbackSchema.safeParse({ ...feedback, type: "essay" }).success).toBe(false);
+	});
+});
+
+describe("feedbackForMcq", () => {
+	const single = content;
+	const multiple: McqContent = {
+		allowMultiple: true,
+		options: [
+			{ id: A, text: "A", correct: true },
+			{ id: B, text: "B", correct: false },
+			{ id: C, text: "C", correct: true },
+		],
+	};
+	const poll: McqContent = {
+		allowMultiple: false,
+		options: [
+			{ id: A, text: "A", correct: false },
+			{ id: B, text: "B", correct: false },
+		],
+	};
+
+	const verdict = (question: McqContent, given: McqAnswer | null) => feedbackForMcq(question, given).verdict;
+
+	it("gives the type, the verdict and the correct option ids, and no explanation", () => {
+		expect(feedbackForMcq(single, answer(A))).toEqual({ type: "mcq", verdict: "correct", correctOptionIds: [A] });
+	});
+
+	it("lists the correct options in display order, whatever the answer", () => {
+		expect(feedbackForMcq(multiple, answer(C, A)).correctOptionIds).toEqual([A, C]);
+		expect(feedbackForMcq(multiple, answer(B)).correctOptionIds).toEqual([A, C]);
+		expect(feedbackForMcq(multiple, null).correctOptionIds).toEqual([A, C]);
+		const reversed: McqContent = { ...multiple, options: [...multiple.options].reverse() };
+		expect(feedbackForMcq(reversed, answer(A)).correctOptionIds).toEqual([C, A]);
+	});
+
+	it("is what the feedback schema carries once the explanation is added", () => {
+		const feedback = { ...feedbackForMcq(multiple, answer(A)), explanation: "" };
+		expect(mcqFeedbackSchema.parse(feedback)).toEqual(feedback);
+	});
+
+	describe("single choice", () => {
+		it("is correct when the chosen option is correct", () => {
+			expect(verdict(single, answer(A))).toBe("correct");
+		});
+
+		it("is incorrect when the chosen option is not correct", () => {
+			expect(verdict(single, answer(B))).toBe("incorrect");
+			expect(verdict(single, answer(C))).toBe("incorrect");
+		});
+
+		it("is correct when any of several correct options is chosen", () => {
+			const twoCorrect: McqContent = { ...multiple, allowMultiple: false };
+			expect(verdict(twoCorrect, answer(A))).toBe("correct");
+			expect(verdict(twoCorrect, answer(C))).toBe("correct");
+			expect(verdict(twoCorrect, answer(B))).toBe("incorrect");
+		});
+
+		it("is incorrect for an option the question does not have", () => {
+			expect(verdict(single, answer(UNKNOWN))).toBe("incorrect");
+		});
+	});
+
+	describe("select all that apply", () => {
+		it("is correct only for exactly the correct set, in any order", () => {
+			expect(verdict(multiple, answer(A, C))).toBe("correct");
+			expect(verdict(multiple, answer(C, A))).toBe("correct");
+		});
+
+		it("is partly correct when some correct options are missing", () => {
+			expect(verdict(multiple, answer(A))).toBe("partlyCorrect");
+			expect(verdict(multiple, answer(C))).toBe("partlyCorrect");
+		});
+
+		it("is partly correct when a wrong option is chosen beside correct ones", () => {
+			expect(verdict(multiple, answer(A, B))).toBe("partlyCorrect");
+			expect(verdict(multiple, answer(A, B, C))).toBe("partlyCorrect");
+		});
+
+		it("is incorrect when no correct option is chosen", () => {
+			expect(verdict(multiple, answer(B))).toBe("incorrect");
+		});
+
+		it("counts an option the question does not have as a wrong choice", () => {
+			expect(verdict(multiple, answer(UNKNOWN))).toBe("incorrect");
+			expect(verdict(multiple, answer(A, C, UNKNOWN))).toBe("partlyCorrect");
+			expect(verdict(multiple, answer(A, UNKNOWN))).toBe("partlyCorrect");
+		});
+
+		it("is correct when the only correct option is chosen alone, and partly correct with a wrong one", () => {
+			const oneCorrect: McqContent = { ...single, allowMultiple: true };
+			expect(verdict(oneCorrect, answer(A))).toBe("correct");
+			expect(verdict(oneCorrect, answer(A, B))).toBe("partlyCorrect");
+			expect(verdict(oneCorrect, answer(B, C))).toBe("incorrect");
+		});
+
+		it("is correct when every option is correct and all are chosen", () => {
+			const allCorrect: McqContent = {
+				allowMultiple: true,
+				options: multiple.options.map((option) => ({ ...option, correct: true })),
+			};
+			expect(verdict(allCorrect, answer(A, B, C))).toBe("correct");
+			expect(verdict(allCorrect, answer(B))).toBe("partlyCorrect");
+		});
+	});
+
+	describe("no answer", () => {
+		it("is unanswered whatever the question", () => {
+			expect(verdict(single, null)).toBe("unanswered");
+			expect(verdict(multiple, null)).toBe("unanswered");
+			expect(verdict(poll, null)).toBe("unanswered");
+			expect(verdict({ ...poll, allowMultiple: true }, null)).toBe("unanswered");
+		});
+	});
+
+	describe("a poll, which has no correct option", () => {
+		it("is ungraded for any answer and shows no correct options", () => {
+			expect(feedbackForMcq(poll, answer(A))).toEqual({ type: "mcq", verdict: "ungraded", correctOptionIds: [] });
+			expect(verdict({ ...poll, allowMultiple: true }, answer(A, B))).toBe("ungraded");
+			expect(verdict(poll, answer(UNKNOWN))).toBe("ungraded");
+		});
 	});
 });
