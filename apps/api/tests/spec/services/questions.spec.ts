@@ -33,6 +33,8 @@ describe("toQuestion", () => {
 		type: "mcq",
 		position: 0,
 		prompt: "Q",
+		explanation: "Because.",
+		revealOnClose: true,
 		hasResponses: false,
 		inUse: false,
 		createdAt: new Date("2026-11-17T09:00:00.000Z"),
@@ -46,6 +48,7 @@ describe("toQuestion", () => {
 		];
 		const question = toQuestion({ ...row, content: { options, more: 1 } });
 		expect(question.createdAt).toBe("2026-11-17T09:00:00.000Z");
+		expect(question).toMatchObject({ explanation: "Because.", revealOnClose: true });
 		expect(question.content).toEqual({ allowMultiple: false, options: options.map(({ id, text, correct }) => ({ id, text, correct })) });
 	});
 

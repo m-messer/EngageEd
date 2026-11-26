@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
 	type AnyPgColumn,
+	boolean,
 	check,
 	foreignKey,
 	index,
@@ -117,6 +118,10 @@ export const questions = pgTable(
 		position: integer().notNull(),
 		prompt: text().notNull(),
 		content: jsonb().notNull(),
+		// Shown to students once the answer is revealed; "" for none (ADR-011).
+		explanation: text().notNull().default(""),
+		// Whether closing the question reveals its answer. Not versioned (ADR-011).
+		revealOnClose: boolean("reveal_on_close").notNull().default(false),
 		// Null while the question is in its collection (ADR-010).
 		deletedAt: instant("deleted_at"),
 		createdAt: createdAt(),
@@ -148,6 +153,7 @@ export const questionVersions = pgTable(
 		type: text().notNull(),
 		prompt: text().notNull(),
 		content: jsonb().notNull(),
+		explanation: text().notNull().default(""),
 		createdAt: createdAt(),
 	},
 	(table) => [
