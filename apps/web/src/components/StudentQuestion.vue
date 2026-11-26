@@ -78,6 +78,12 @@ const sent = ref(false);
 /** A question has just loaded and the student has not acted on it yet. */
 const fresh = ref(false);
 const error = ref("");
+/**
+ * The question held was fetched for the phase and reveal on screen now. Any
+ * change clears it until its refetch answers, so feedback held from an earlier
+ * reveal never shows for a later one, even when that refetch fails.
+ */
+const fetchedForCurrentState = ref(false);
 /** The prompt's own element, rendered at once so focus never waits for RichText to load. */
 const promptElement = ref<HTMLElement | null>(null);
 // Deliberately not reactive: only the question the student arrived at is focused.
@@ -91,8 +97,12 @@ const closedOnScreen = computed(() => props.openQuestionId !== null && (props.ph
 const closed = computed(() => props.openQuestionId === null
   || props.phase !== "open"
   || (loaded.value !== null && (question.value === null || loaded.value.phase !== "open")));
-/** This student's feedback, shown only while the session says the answer is revealed, so a hide takes it away at once. */
-const feedback = computed(() => (props.phase === "closed" && props.answerRevealed ? loaded.value?.feedback ?? null : null));
+/**
+ * This student's feedback, shown only while the session says the answer is
+ * revealed, so a hide takes it away at once, and only from the fetch made for
+ * that reveal.
+ */
+const feedback = computed(() => (props.phase === "closed" && props.answerRevealed && fetchedForCurrentState.value ? loaded.value?.feedback ?? null : null));
 const verdict = computed(() => (feedback.value && feedback.value.verdict !== "ungraded" ? VERDICTS[feedback.value.verdict] : null));
 
 const statusText = computed(() => {
@@ -124,6 +134,7 @@ async function load() {
   }
   loading.value = true;
   loadFailed.value = false;
+  fetchedForCurrentState.value = false;
   sent.value = false;
   fresh.value = false;
   error.value = "";
@@ -133,6 +144,7 @@ async function load() {
       return;
     }
     loaded.value = current;
+    fetchedForCurrentState.value = true;
     const loadedQuestion = current.question;
     draft.value = current.answer ?? (loadedQuestion ? questionType(loadedQuestion.type)?.emptyAnswer(loadedQuestion) : null);
     fresh.value = loadedQuestion !== null && current.phase === "open";
@@ -158,6 +170,7 @@ async function load() {
 watch(() => [props.openQuestionId, props.phase, props.answerRevealed], () => {
   if (props.openQuestionId === null) {
     error.value = "";
+    fetchedForCurrentState.value = false;
   } else {
     // A new question, one reopened (it may have been edited while closed), or a close, reveal or hide.
     void load();

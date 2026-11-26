@@ -378,6 +378,47 @@ describe("StudentQuestion, a closed question that stays on screen (ADR-011)", ()
 		expect(status()).toContain(QUESTION_CLOSED);
 	});
 
+	test("feedback from an earlier reveal never shows again: cleared, reopened and closed revealed with the refetch failing", async () => {
+		mockedAxios.get.mockResolvedValue(closedBody(revealed("incorrect", "The old explanation.")));
+		const w = await mountQuestion(question.id, false, "closed", true);
+		expect(text()).toContain("Correct answer");
+
+		await w.setProps({ openQuestionId: null, phase: null, answerRevealed: false });
+		await settle();
+		const reopened = deferred<unknown>();
+		mockedAxios.get.mockReturnValueOnce(reopened.promise);
+		await w.setProps({ openQuestionId: question.id, phase: "open", answerRevealed: false });
+		await settle();
+		mockedAxios.get.mockRejectedValueOnce(networkError());
+		await w.setProps({ phase: "closed", answerRevealed: true });
+		await settle();
+
+		expect(text(), "no feedback the student was not sent for this reveal").not.toContain("Correct answer");
+		expect(headingTexts()).not.toContain("Explanation");
+		expect(text()).not.toContain("The old explanation.");
+		reopened.resolve({ status: 200, data: { question, phase: "open", answer: null, feedback: null } });
+		await settle();
+		expect(text()).not.toContain("Correct answer");
+	});
+
+	test("a reveal shows the feedback the refetch brings, not the one held from before", async () => {
+		mockedAxios.get.mockResolvedValue(closedBody(revealed("incorrect", "The old explanation.")));
+		const w = await mountQuestion(question.id, false, "closed", true);
+		await w.setProps({ answerRevealed: false });
+		await settle();
+		const refetch = deferred<unknown>();
+		mockedAxios.get.mockReturnValueOnce(refetch.promise);
+
+		await w.setProps({ answerRevealed: true });
+		await settle();
+		expect(text(), "nothing while the reveal's refetch is in flight").not.toContain("The old explanation.");
+
+		refetch.resolve(closedBody(revealed("correct", "The new explanation.")));
+		await settle();
+		expect(headingTexts()).toContain("Explanation");
+		await vi.waitFor(() => expect(text()).toContain("The new explanation."), { timeout: 5000 });
+	});
+
 	test("reopening the same question refetches and makes it answerable again", async () => {
 		mockedAxios.get.mockResolvedValue(closedBody());
 		const w = await mountQuestion(question.id, false, "closed");
