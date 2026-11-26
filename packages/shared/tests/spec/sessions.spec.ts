@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { questionResultsResponseSchema, sessionInstructorRoom, sessionPinsResponseSchema, sessionRoom } from "../../src/sessions.js";
+import {
+	closeQuestionRequestSchema,
+	questionResultsResponseSchema,
+	sessionInstructorRoom,
+	sessionPinsResponseSchema,
+	sessionRoom,
+	setAnswerRevealedRequestSchema,
+} from "../../src/sessions.js";
 
 const SESSION_ID = "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
 const QUESTION_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
@@ -69,5 +76,32 @@ describe("sessionPinsResponseSchema", () => {
 	it("requires the pins array", () => {
 		expect(sessionPinsResponseSchema.safeParse({}).success).toBe(false);
 		expect(sessionPinsResponseSchema.safeParse({ pins: pin }).success).toBe(false);
+	});
+});
+
+describe("closeQuestionRequestSchema", () => {
+	it("names the question to close by its lower-case id", () => {
+		expect(closeQuestionRequestSchema.parse({ questionId: QUESTION_ID.toUpperCase() })).toEqual({ questionId: QUESTION_ID });
+	});
+
+	it("requires a UUID question id and nothing else", () => {
+		expect(closeQuestionRequestSchema.safeParse({}).success).toBe(false);
+		expect(closeQuestionRequestSchema.safeParse({ questionId: "not-a-uuid" }).success).toBe(false);
+		expect(closeQuestionRequestSchema.safeParse({ questionId: QUESTION_ID, revealed: true }).success).toBe(false);
+	});
+});
+
+describe("setAnswerRevealedRequestSchema", () => {
+	it("names the question by its lower-case id and says whether its answer is revealed", () => {
+		expect(setAnswerRevealedRequestSchema.parse({ questionId: QUESTION_ID.toUpperCase(), revealed: true })).toEqual({
+			questionId: QUESTION_ID,
+			revealed: true,
+		});
+	});
+
+	it("requires a UUID question id and the revealed flag", () => {
+		expect(setAnswerRevealedRequestSchema.safeParse({ revealed: true }).success).toBe(false);
+		expect(setAnswerRevealedRequestSchema.safeParse({ questionId: "not-a-uuid", revealed: true }).success).toBe(false);
+		expect(setAnswerRevealedRequestSchema.safeParse({ questionId: QUESTION_ID }).success).toBe(false);
 	});
 });

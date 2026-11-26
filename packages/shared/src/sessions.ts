@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { questionResultsSchema, questionSchema, type QuestionResults } from "./questions/index.js";
+import { idInputSchema, questionResultsSchema, questionSchema, type QuestionResults } from "./questions/index.js";
 
 /**
  * Live sessions: an instructor runs one of their collections, opening one
@@ -92,21 +92,30 @@ export const setCurrentQuestionRequestSchema = z.object({
 export type SetCurrentQuestionRequest = z.infer<typeof setCurrentQuestionRequestSchema>;
 
 /**
- * `POST /api/sessions/:sessionId/close-question` request body: `{}`. Closes
- * the open question and keeps it on students' screens; its answer is revealed
- * at once when the question's `revealOnClose` is set. 409 when no question is
- * open (none on screen, or it is already closed) or the session has ended.
+ * `POST /api/sessions/:sessionId/close-question` request body: the id of the
+ * question to close. Closes the open question and keeps it on students'
+ * screens; its answer is revealed at once when the question's `revealOnClose`
+ * is set. The question named must be the one on screen, so a stale page never
+ * closes another question: 409 when it is not, when no question is open (none
+ * on screen, or it is already closed) or when the session has ended.
  */
-export const closeQuestionRequestSchema = z.object({}).strict();
+export const closeQuestionRequestSchema = z
+	.object({
+		questionId: idInputSchema,
+	})
+	.strict();
 
 export type CloseQuestionRequest = z.infer<typeof closeQuestionRequestSchema>;
 
 /**
  * `PUT /api/sessions/:sessionId/answer-revealed` request body: reveals or
- * hides the answer of the closed question on students' screens. 409 unless a
- * question is on screen closed in a live session.
+ * hides the answer of the closed question on students' screens. The question
+ * named must be the one on screen, so a stale page never reveals another
+ * question's answer: 409 unless that question is on screen closed in a live
+ * session.
  */
 export const setAnswerRevealedRequestSchema = z.object({
+	questionId: idInputSchema,
 	revealed: z.boolean({ error: "You must say whether the answer is revealed." }),
 });
 
