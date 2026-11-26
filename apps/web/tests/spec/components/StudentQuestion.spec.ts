@@ -1,7 +1,7 @@
-import { QUESTION_CLOSED, type StudentQuestion as Question } from "@engageed/shared";
+import { QUESTION_CLOSED, type QuestionPhase, type StudentQuestion as Question } from "@engageed/shared";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import axios from "axios";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import StudentQuestion from "../../../src/components/StudentQuestion.vue";
 import { type MockedAxios, settle, uuid, vuetify } from "../../questions";
 import { deferred, httpError, networkError } from "../../utils";
@@ -29,9 +29,9 @@ const question: Question = {
 
 let wrapper: VueWrapper | undefined;
 
-async function mountQuestion(openQuestionId: string | null = question.id, focusPrompt = false) {
+async function mountQuestion(openQuestionId: string | null = question.id, focusPrompt = false, phase: QuestionPhase | null = openQuestionId ? "open" : null, answerRevealed = false) {
 	wrapper = mount(StudentQuestion, {
-		props: { openQuestionId, title: "Week 3 quiz", name: "Sam", focusPrompt },
+		props: { openQuestionId, phase, answerRevealed, title: "Week 3 quiz", name: "Sam", focusPrompt },
 		global: { plugins: [vuetify] },
 		attachTo: document.body,
 	});
@@ -267,5 +267,128 @@ describe("StudentQuestion", () => {
 		await settle();
 
 		expect(promptText()).toBe("Next?");
+	});
+});
+
+describe("StudentQuestion, a closed question that stays on screen (ADR-011)", () => {
+	const blue = uuid(12);
+	const closedBody = (feedback: unknown = null, answer: unknown = { type: "mcq", optionIds: [blue] }) => ({
+		status: 200,
+		data: { question, phase: "closed", answer, feedback },
+	});
+	const revealed = (verdict: string, explanation = "") => ({ type: "mcq", verdict, explanation, correctOptionIds: [red] });
+	const text = () => document.body.textContent?.replace(/\s+/g, " ") ?? "";
+	const headingTexts = () => [...document.querySelectorAll("h1, h2, h3")].map((el) => el.textContent?.trim());
+
+	test("closing refetches and keeps the same prompt element, shows the sent answer read-only and removes Send answer", async () => {
+		const w = await mountQuestion();
+		const shownPrompt = prompt();
+		radio(0).click();
+		await settle();
+		mockedAxios.get.mockResolvedValue(closedBody());
+
+		await w.setProps({ phase: "closed" });
+		await settle();
+
+		expect(mockedAxios.get).toHaveBeenCalledTimes(2);
+		expect(prompt(), "the question is not replaced while it refetches").toBe(shownPrompt);
+		expect(radio(1).checked, "the answer the API holds, not the unsent choice").toBe(true);
+		expect(radio(0).checked).toBe(false);
+		expect(radio(0).disabled && radio(1).disabled).toBe(true);
+		expect(sendButton()).toBeUndefined();
+		expect(status()).toContain(QUESTION_CLOSED);
+	});
+
+	test("Send answer goes the moment session:state says closed, before the refetch answers", async () => {
+		const w = await mountQuestion();
+		const pending = deferred<unknown>();
+		mockedAxios.get.mockReturnValueOnce(pending.promise);
+
+		await w.setProps({ phase: "closed" });
+		await settle();
+
+		expect(sendButton()).toBeUndefined();
+		expect(radio(0).disabled).toBe(true);
+		expect(status()).toContain(QUESTION_CLOSED);
+		pending.resolve(closedBody());
+		await settle();
+	});
+
+	test("focus on Send answer when the question closes moves to the prompt", async () => {
+		const w = await mountQuestion();
+		sendButton().focus();
+		mockedAxios.get.mockResolvedValue(closedBody());
+
+		await w.setProps({ phase: "closed" });
+		await settle();
+
+		expect(document.activeElement).toBe(prompt());
+	});
+
+	test("revealed: the verdict in words beside an icon, the type's feedback, the explanation under its heading, and the status says so", async () => {
+		mockedAxios.get.mockResolvedValue(closedBody(revealed("incorrect", "Red is **warm**.")));
+		await mountQuestion(question.id, false, "closed", true);
+
+		const verdict = [...document.querySelectorAll("span, p")].find((el) => el.textContent?.trim() === "Incorrect");
+		expect(verdict).toBeDefined();
+		expect(verdict!.parentElement!.querySelector(".v-icon")).not.toBeNull();
+		expect(text()).toContain("Correct answer");
+		expect(text()).toContain("Your choice");
+		expect(headingTexts()).toContain("Explanation");
+		await vi.waitFor(() => expect([...document.querySelectorAll("strong")].map((el) => el.textContent)).toContain("warm"), { timeout: 5000 });
+		expect(status()).toContain(QUESTION_CLOSED);
+		expect(status()).toMatch(/revealed/i);
+	});
+
+	test.each([
+		["correct", "Correct"],
+		["partlyCorrect", "Partly correct"],
+		["incorrect", "Incorrect"],
+		["unanswered", "You didn’t answer"],
+	])("the %s verdict reads \"%s\"", async (verdict, words) => {
+		mockedAxios.get.mockResolvedValue(closedBody(revealed(verdict)));
+		await mountQuestion(question.id, false, "closed", true);
+
+		expect([...document.querySelectorAll("span")].some((el) => el.textContent?.trim() === words)).toBe(true);
+	});
+
+	test("ungraded: no verdict words, and no Explanation heading when there is none", async () => {
+		mockedAxios.get.mockResolvedValue(closedBody(revealed("ungraded")));
+		await mountQuestion(question.id, false, "closed", true);
+
+		expect(text()).toContain("Your choice");
+		expect(text()).not.toMatch(/Incorrect|Partly correct|You didn’t answer/);
+		expect(headingTexts()).not.toContain("Explanation");
+	});
+
+	test("hiding takes the feedback away at once, and refetches", async () => {
+		mockedAxios.get.mockResolvedValue(closedBody(revealed("incorrect", "Because.")));
+		const w = await mountQuestion(question.id, false, "closed", true);
+		const pending = deferred<unknown>();
+		mockedAxios.get.mockReturnValueOnce(pending.promise);
+
+		await w.setProps({ answerRevealed: false });
+		await settle();
+
+		expect(mockedAxios.get).toHaveBeenCalledTimes(2);
+		expect(text()).not.toContain("Correct answer");
+		expect(headingTexts()).not.toContain("Explanation");
+		pending.resolve(closedBody());
+		await settle();
+		expect(status()).toContain(QUESTION_CLOSED);
+	});
+
+	test("reopening the same question refetches and makes it answerable again", async () => {
+		mockedAxios.get.mockResolvedValue(closedBody());
+		const w = await mountQuestion(question.id, false, "closed");
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { question, phase: "open", answer: { type: "mcq", optionIds: [blue] }, feedback: null } });
+
+		await w.setProps({ phase: "open" });
+		await settle();
+
+		expect(mockedAxios.get).toHaveBeenCalledTimes(2);
+		expect(radio(1).checked).toBe(true);
+		expect(radio(0).disabled).toBe(false);
+		expect(sendButton().disabled).toBe(false);
 	});
 });
