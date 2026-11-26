@@ -8,6 +8,7 @@ import { registerQuestionType } from "../../../src/question-types";
 import { defineQuestionType, type InputParser } from "../../../src/question-types/types";
 import { resetAuth, setUser } from "../../../src/stores/auth";
 import {
+	accessibleName,
 	byId,
 	click,
 	mcqQuestion,
@@ -188,6 +189,15 @@ describe("a second question type, registered only in this test", () => {
 			prompt: "What is six times seven?",
 			content: { answer: "42" },
 		});
+	});
+
+	test("the shell gives it the explanation field and the reveal-on-close checkbox too, as it owns them (ADR-011)", async () => {
+		wrapper = await mountRoute(`/collections/${week3.id}/questions/new?type=short`);
+
+		const fields = [...document.querySelectorAll<HTMLTextAreaElement>("textarea:not(.v-textarea__sizer)")];
+		expect(fields.map(accessibleName)).toContain("Explanation (optional)");
+		const boxes = [...document.querySelectorAll<HTMLInputElement>("input[type=checkbox]")];
+		expect(boxes.map(accessibleName)).toContain("Reveal the answer when this question closes");
 	});
 
 	test("an issue with the question as a whole, from the type's schema, is shown and nothing is sent", async () => {

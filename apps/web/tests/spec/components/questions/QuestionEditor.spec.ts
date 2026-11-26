@@ -148,7 +148,7 @@ describe("question editor: new multiple-choice question", () => {
 		expect(byId("editor-back").textContent).toContain("Back to Week 3 quiz");
 	});
 
-	test("create sends exactly { type, prompt, content: { allowMultiple, options: [{ text, correct }] } } and returns to the list", async () => {
+	test("create sends exactly { type, prompt, explanation, revealOnClose, content: { allowMultiple, options: [{ text, correct }] } } and returns to the list", async () => {
 		const created = mcqQuestion(1, { prompt: "Capital of France?" });
 		mockedAxios.post.mockImplementationOnce(async () => {
 			stored = [created];
@@ -166,6 +166,8 @@ describe("question editor: new multiple-choice question", () => {
 		expect(body).toStrictEqual({
 			type: "mcq",
 			prompt: "Capital of France?",
+			explanation: "",
+			revealOnClose: false,
 			content: { allowMultiple: false, options: [{ text: "Paris", correct: true }, { text: "Lyon", correct: false }] },
 		});
 		expect(options).toEqual(expect.objectContaining({ headers: expect.objectContaining({ "Content-Type": "application/json" }) }));
@@ -334,6 +336,8 @@ describe("question editor: editing", () => {
 			{
 				type: "mcq",
 				prompt: "Pick the primes!",
+				explanation: "",
+				revealOnClose: false,
 				content: {
 					allowMultiple: false,
 					options: [

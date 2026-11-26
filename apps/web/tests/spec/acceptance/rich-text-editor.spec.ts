@@ -562,6 +562,8 @@ describe("the editor keeps its behaviour with previews showing", () => {
 		expect(mockedAxios.post.mock.calls[0][1]).toStrictEqual({
 			type: "mcq",
 			prompt: MATHS_PROMPT,
+			explanation: "",
+			revealOnClose: false,
 			content: { allowMultiple: false, options: [{ text: ROOT_OPTION, correct: false }, { text: CODE_OPTION, correct: false }] },
 		});
 		await vi.waitFor(() => expect(router.currentRoute.value.path).toBe(COLLECTION_PAGE), { timeout: 5000 });
