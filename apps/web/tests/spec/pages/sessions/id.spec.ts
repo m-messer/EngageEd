@@ -643,3 +643,24 @@ describe("session page: pins", () => {
 		expect(pinsRequests()).toBe(afterLoad + 1);
 	});
 });
+
+describe("session page: results of a closed question", () => {
+	const RESULTS = `/api/sessions/${SESSION_ID}/questions/${q1.id}/results`;
+
+	test("say \"Closed\" while the closed question stays on screen, and \"Open now\" again once it reopens", async () => {
+		const others = mockedAxios.get.getMockImplementation() as (url: string, ...rest: unknown[]) => Promise<unknown>;
+		mockedAxios.get.mockImplementation(async (url: string, ...rest: unknown[]) => (url === RESULTS
+			? { status: 200, data: { results: { sessionId: SESSION_ID, questionId: q1.id, type: "mcq", version: 1, responseCount: 0, options: q1.content.options.map((option) => ({ optionId: option.id, count: 0 })) }, question: q1 } }
+			: others(url, ...rest)));
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, questionPhase: "closed" }) } });
+		await openPage();
+
+		const resultsText = () => byId("question-results").textContent?.replace(/\s+/g, " ") ?? "";
+		expect(resultsText()).toContain("Closed");
+		expect(resultsText()).not.toContain("Open now");
+
+		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false, updatedAt: "2026-11-17T10:01:00.000Z" });
+		await settle();
+		expect(resultsText()).toContain("Open now");
+	});
+});
