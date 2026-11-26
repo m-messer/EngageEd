@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
 	feedbackBaseShape,
+	type FeedbackVerdict,
 	idInputSchema,
 	multilineText,
 	questionBaseShape,
@@ -194,4 +195,37 @@ export function summariseMcq(
 		type: "mcq",
 		options: content.options.map((option) => ({ optionId: option.id, count: counts.get(option.id) ?? 0 })),
 	};
+}
+
+/**
+ * One student's feedback on a multiple-choice question, without the
+ * explanation the caller adds (ADR-011). An id the question does not have
+ * counts as a wrong choice. Pure, like `summariseMcq`.
+ */
+export function feedbackForMcq(content: McqContent, answer: McqAnswer | null): Omit<McqFeedback, "explanation"> {
+	const correctOptionIds = content.options.filter((option) => option.correct).map((option) => option.id);
+	return { type: "mcq", verdict: mcqVerdict(content.allowMultiple, correctOptionIds, answer), correctOptionIds };
+}
+
+/**
+ * Single choice is right when the chosen option is right. Select-all is right
+ * only for exactly the right set, and partly right when it has some of it.
+ */
+function mcqVerdict(allowMultiple: boolean, correctOptionIds: readonly string[], answer: McqAnswer | null): FeedbackVerdict {
+	if (answer === null) {
+		return "unanswered";
+	}
+	if (correctOptionIds.length === 0) {
+		return "ungraded";
+	}
+	const correct = new Set(correctOptionIds);
+	const chosen = new Set(answer.optionIds);
+	const chosenCorrect = [...chosen].filter((optionId) => correct.has(optionId)).length;
+	if (chosenCorrect === 0) {
+		return "incorrect";
+	}
+	if (chosenCorrect === chosen.size && (!allowMultiple || chosenCorrect === correct.size)) {
+		return "correct";
+	}
+	return allowMultiple ? "partlyCorrect" : "incorrect";
 }

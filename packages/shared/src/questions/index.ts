@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idInputSchema, MAX_QUESTIONS_PER_COLLECTION } from "./base.js";
 import {
+	feedbackForMcq,
 	mcqAnswerSchema,
 	mcqFeedbackSchema,
 	mcqQuestionInputSchema,
@@ -106,6 +107,31 @@ export function summariseResponses<T extends QuestionType>(
 	// TypeScript cannot follow T from the lookup to its argument; the mapped type keeps each entry right.
 	const summarise = summarisers[question.type] as (content: ContentOf<T>, answers: AnswerOf<T>[]) => object;
 	return { ...summarise(question.content, own), responseCount: own.length } as QuestionSummary<T>;
+}
+
+type FeedbackOf<T extends QuestionType> = Omit<Extract<QuestionFeedback, { type: T }>, "explanation">;
+
+/** Each type's feedback to one student. A mapped type, so leaving a type out does not compile. */
+const feedbackers: {
+	[T in QuestionType]: (content: ContentOf<T>, answer: AnswerOf<T> | null) => FeedbackOf<T>;
+} = {
+	mcq: feedbackForMcq,
+};
+
+/**
+ * One student's feedback on a question once its answer is revealed
+ * (ADR-011), through its type's feedbacker. An answer of another type than
+ * the question's counts as no answer. The caller adds the explanation of the
+ * version the session showed. Pure, like `summariseResponses`.
+ */
+export function feedbackFor<T extends QuestionType>(
+	question: { type: T; content: ContentOf<T> },
+	answer: Answer | null,
+): FeedbackOf<T> {
+	const own = answer !== null && answer.type === question.type ? (answer as AnswerOf<T>) : null;
+	// TypeScript cannot follow T from the lookup to its argument; the mapped type keeps each entry right.
+	const feedback = feedbackers[question.type] as (content: ContentOf<T>, answer: AnswerOf<T> | null) => FeedbackOf<T>;
+	return feedback(question.content, own);
 }
 
 /**
