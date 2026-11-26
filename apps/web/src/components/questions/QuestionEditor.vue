@@ -377,7 +377,7 @@ const explanationRules = [questionExplanationRule];
 
     <div v-else-if="locked" id="question-editor-locked">
       <v-alert type="info" class="mb-4">
-        This question is on screen in a live session, so it cannot be changed until you open another question, clear it in the session or end the session.
+        This question is on screen in a live session, so it cannot be changed until you open another question, close and clear it in the session, or end the session.
       </v-alert>
       <v-btn variant="outlined" :to="backPath">{{ backLabel }}</v-btn>
     </div>
