@@ -160,6 +160,18 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			expect(await stored(sessionId)).toEqual([]);
 		});
 
+		it("throws QuestionClosedError once the question on screen is closed, keeping the answer sent while it was open (ADR-011)", async () => {
+			const store = createResponseStore(postgres.db);
+			const { claims, questionIds, optionIds, sessionId } = await live();
+			await store.submit(claims, questionIds[0], mcq(optionIds[1]));
+			await postgres.db.update(sessions).set({ questionClosed: true }).where(eq(sessions.id, sessionId));
+
+			await expect(store.submit(claims, questionIds[0], mcq(optionIds[2]))).rejects.toBeInstanceOf(QuestionClosedError);
+			expect(await stored(sessionId)).toEqual([
+				{ participant_id: claims.participantId, question_id: questionIds[0], answer: mcq(optionIds[1]) },
+			]);
+		});
+
 		it("throws ParticipantNotFoundError when the participant is not one of the session's", async () => {
 			const store = createResponseStore(postgres.db);
 			const { claims, questionIds, optionIds } = await live();
@@ -197,6 +209,20 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			await postgres.db.update(sessions).set({ currentQuestionId: null }).where(eq(sessions.id, sessionId));
 			expect(await store.current(claims)).toEqual({ question: null, phase: null, answer: null, feedback: null });
 			expect(await store.current({ ...claims, participantId: randomUUID() })).toBeUndefined();
+		});
+
+		it("gives the closed question on screen with phase closed, the participant's answer and no feedback (ADR-011)", async () => {
+			const store = createResponseStore(postgres.db);
+			const { claims, questionIds, optionIds, sessionId } = await live();
+			expect((await store.current(claims))?.phase).toBe("open");
+			await store.submit(claims, questionIds[0], mcq(optionIds[1]));
+			await postgres.db.update(sessions).set({ questionClosed: true }).where(eq(sessions.id, sessionId));
+
+			const closed = await store.current(claims);
+
+			expect(closed).toMatchObject({ phase: "closed", answer: mcq(optionIds[1]), feedback: null });
+			expect(closed?.question).toMatchObject({ id: questionIds[0], type: "mcq", prompt: "Which?" });
+			expect(JSON.stringify(closed)).not.toMatch(/correct/);
 		});
 
 		it("gives a null answer when the stored one no longer parses", async () => {

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { participantSessionResponseSchema } from "@engageed/shared";
-import { collections, databaseNow, participants, sessions, users } from "@engageed/db";
+import { collections, databaseNow, participants, questions, sessions, users } from "@engageed/db";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { createParticipantStore } from "../../../src/services/participants";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
@@ -195,6 +195,29 @@ describe.skipIf(!reachable && !servicesRequired)("createParticipantStore against
 
 			expect(current?.participant).toEqual(joined?.body.participant);
 			expect(current?.session).toMatchObject({ sessionId: live.id, status: "ended", collectionTitle: "Week 6" });
+		});
+
+		it("answers the phase of the question on screen and whether its answer is revealed (ADR-011)", async () => {
+			const store = createParticipantStore(postgres.db);
+			const live = await session("ABC234");
+			const joined = await store.join("ABC234", "Sam");
+			const claims = { participantId: joined?.body.participant.id ?? "", sessionId: live.id };
+			const [{ collectionId }] = await postgres.db
+				.select({ collectionId: sessions.collectionId })
+				.from(sessions)
+				.where(eq(sessions.id, live.id));
+			const [{ id: questionId }] = await postgres.db
+				.insert(questions)
+				.values({ collectionId, type: "mcq", position: 0, prompt: "Q", content: {} })
+				.returning({ id: questions.id });
+
+			expect(joined?.body.session).toMatchObject({ currentQuestionId: null, questionPhase: null, answerRevealed: false });
+			await postgres.db.update(sessions).set({ currentQuestionId: questionId }).where(eq(sessions.id, live.id));
+			expect((await store.current(claims))?.session).toMatchObject({ currentQuestionId: questionId, questionPhase: "open", answerRevealed: false });
+			await postgres.db.update(sessions).set({ questionClosed: true }).where(eq(sessions.id, live.id));
+			expect((await store.current(claims))?.session).toMatchObject({ questionPhase: "closed", answerRevealed: false });
+			await postgres.db.update(sessions).set({ answerRevealed: true }).where(eq(sessions.id, live.id));
+			expect((await store.current(claims))?.session).toMatchObject({ questionPhase: "closed", answerRevealed: true });
 		});
 
 		it("answers undefined when the participant is gone or is of another session", async () => {

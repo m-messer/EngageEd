@@ -2,6 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { type ParticipantSessionResponse, sessionStatusSchema } from "@engageed/shared";
 import { collections, participants, schema, sessions } from "@engageed/db";
+import { toQuestionPhase } from "./live-sessions";
 import type { ParticipantClaims } from "./participant-tokens";
 import { queryFailure } from "./pg-errors";
 
@@ -38,11 +39,16 @@ const sessionColumns = {
 	joinCode: sessions.joinCode,
 	status: sessions.status,
 	currentQuestionId: sessions.currentQuestionId,
+	questionClosed: sessions.questionClosed,
+	answerRevealed: sessions.answerRevealed,
 	updatedAt: sessions.updatedAt,
 	collectionTitle: collections.title,
 };
 
-type SessionRow = Pick<typeof sessions.$inferSelect, "joinCode" | "status" | "currentQuestionId" | "updatedAt"> & {
+type SessionRow = Pick<
+	typeof sessions.$inferSelect,
+	"joinCode" | "status" | "currentQuestionId" | "questionClosed" | "answerRevealed" | "updatedAt"
+> & {
 	sessionId: string;
 	collectionTitle: string;
 };
@@ -54,14 +60,13 @@ function toResponse(participant: ParticipantRow, session: SessionRow): Participa
 	if (!status.success) {
 		throw new Error(`${STORE}: session has status ${session.status}`);
 	}
+	const { questionClosed, ...shown } = session;
 	return {
 		participant: { id: participant.id, displayName: participant.displayName },
 		session: {
-			...session,
+			...shown,
 			status: status.data,
-			// A question on screen is open until closing it exists (ADR-011).
-			questionPhase: session.currentQuestionId === null ? null : "open",
-			answerRevealed: false,
+			questionPhase: toQuestionPhase({ currentQuestionId: session.currentQuestionId, questionClosed }),
 			updatedAt: session.updatedAt.toISOString(),
 		},
 	};

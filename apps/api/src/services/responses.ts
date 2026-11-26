@@ -35,7 +35,7 @@ export type StoredAnswer = { answer: Answer; updatedAt: string };
  * that does not exist.
  */
 export type ResponseStore = {
-	/** The open question as the participant sees it (the version the session pins) and their answer to it; undefined if the participant is gone. */
+	/** The question on screen, open or closed, as the participant sees it (the version the session pins) and their answer to it; undefined if the participant is gone. */
 	current(claims: ParticipantClaims): Promise<CurrentQuestionResponse | undefined>;
 	/**
 	 * Stores the participant's answer to `questionId`, checked against and
@@ -141,7 +141,7 @@ export function createResponseStore(db: Db): ResponseStore {
 				"lookup",
 				async () => {
 					const [row] = await db
-						.select({ question: questionColumns, version: versionColumns, answer: responses.answer })
+						.select({ question: questionColumns, version: versionColumns, answer: responses.answer, questionClosed: sessions.questionClosed })
 						.from(participants)
 						.innerJoin(sessions, eq(sessions.id, participants.sessionId))
 						.leftJoin(
@@ -178,8 +178,8 @@ export function createResponseStore(db: Db): ResponseStore {
 					}
 					return {
 						question: toStudentQuestion(toStoredQuestion(row.question, row.version)),
-						// Open until closing it exists (ADR-011), so never any feedback yet.
-						phase: "open",
+						// Still shown once closed (ADR-011); feedback comes with the reveal.
+						phase: row.questionClosed ? "closed" : "open",
 						answer: row.answer === null ? null : (toAnswer(row.answer) ?? null),
 						feedback: null,
 					};
@@ -208,11 +208,19 @@ export function createResponseStore(db: Db): ResponseStore {
 						}
 						// The session row FOR SHARE: opening, closing or ending it waits
 						// for this commit, and if one committed first, Postgres re-checks
-						// the WHERE against the changed row and this finds nothing.
+						// the WHERE against the changed row and this finds nothing. A
+						// closed question on screen takes no answers (ADR-011).
 						const [open] = await tx
 							.select({ id: sessions.id })
 							.from(sessions)
-							.where(and(eq(sessions.id, sessionId), eq(sessions.status, "live"), eq(sessions.currentQuestionId, questionId)))
+							.where(
+								and(
+									eq(sessions.id, sessionId),
+									eq(sessions.status, "live"),
+									eq(sessions.currentQuestionId, questionId),
+									eq(sessions.questionClosed, false),
+								),
+							)
 							.for("share");
 						if (!open) {
 							throw new QuestionClosedError();
