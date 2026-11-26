@@ -52,6 +52,14 @@ export class NoOpenQuestionError extends Error {
 	}
 }
 
+/** The live session has no closed question whose answer could be revealed or hidden: nothing is on screen, or it is open. */
+export class NoClosedQuestionError extends Error {
+	constructor() {
+		super("no closed question");
+		this.name = "NoClosedQuestionError";
+	}
+}
+
 /** The question is not one of the session's collection (or does not exist). */
 export class QuestionNotFoundError extends Error {
 	constructor() {
@@ -98,6 +106,13 @@ export type LiveSessionStore = {
 	 * `NoOpenQuestionError`, changing nothing.
 	 */
 	closeQuestion(ownerId: string, sessionId: string): Promise<Session>;
+	/**
+	 * Reveals or hides the answer of the closed question on screen (ADR-011);
+	 * asking for what is already so answers the session as it is, its
+	 * `updatedAt` moved. Throws `SessionNotFoundError`, `SessionEndedError` or
+	 * `NoClosedQuestionError`, changing nothing.
+	 */
+	setAnswerRevealed(ownerId: string, sessionId: string, revealed: boolean): Promise<Session>;
 	/** Ends the session and clears its screen; an ended session comes back unchanged. Throws `SessionNotFoundError`. */
 	end(ownerId: string, sessionId: string): Promise<Session>;
 	/** What watchers are told: undefined if there is no such session of this owner. */
@@ -328,6 +343,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 				error instanceof SessionNotFoundError ||
 				error instanceof SessionEndedError ||
 				error instanceof NoOpenQuestionError ||
+				error instanceof NoClosedQuestionError ||
 				error instanceof QuestionNotFoundError ||
 				error instanceof CollectionNotFoundError ||
 				error instanceof CollectionHasNoQuestionsError
@@ -539,6 +555,34 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 						throw new SessionEndedError();
 					}
 					throw new NoOpenQuestionError();
+				},
+				notFound,
+			);
+		},
+
+		async setAnswerRevealed(ownerId, sessionId, revealed) {
+			requireOwner(ownerId);
+			const notFound = () => {
+				throw new SessionNotFoundError();
+			};
+			return attempt(
+				"reveal",
+				async () => {
+					// The question-closed check stands for a question on screen too.
+					const [row] = await db
+						.update(sessions)
+						.set({ answerRevealed: revealed, updatedAt: touchUpdatedAt(sessions) })
+						.from(collections)
+						.where(and(ownedLiveSession(ownerId, sessionId), eq(sessions.questionClosed, true)))
+						.returning(sessionColumns);
+					if (row) {
+						return toSession(row);
+					}
+					const session = await whyNotUpdated(ownerId, sessionId);
+					if (session.status === "ended") {
+						throw new SessionEndedError();
+					}
+					throw new NoClosedQuestionError();
 				},
 				notFound,
 			);
