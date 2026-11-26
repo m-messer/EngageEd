@@ -192,14 +192,16 @@ type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /**
  * True when the version (a select joined to its question) has the head's
- * text: the same type, prompt and content, the content compared as jsonb so
- * key order does not matter (ADR-010). Not `updated_at`, which reordering and
+ * text: the same type, prompt, content and explanation, the content compared
+ * as jsonb so key order does not matter (ADR-010). Not `reveal_on_close`,
+ * which is never versioned (ADR-011). Not `updated_at`, which reordering and
  * deleting another question also move.
  */
 export const versionMatchesHead = and(
 	eq(questionVersions.type, questions.type),
 	eq(questionVersions.prompt, questions.prompt),
 	eq(questionVersions.content, questions.content),
+	eq(questionVersions.explanation, questions.explanation),
 ) as SQL;
 
 /**
@@ -214,7 +216,7 @@ export const versionMatchesHead = and(
  */
 async function pinVersion(tx: Transaction, ownerId: string, session: Row, questionId: string): Promise<void> {
 	const [head] = await tx
-		.select({ type: questions.type, prompt: questions.prompt, content: questions.content })
+		.select({ type: questions.type, prompt: questions.prompt, content: questions.content, explanation: questions.explanation })
 		.from(questions)
 		.where(
 			and(

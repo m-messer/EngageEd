@@ -68,10 +68,18 @@ type Db = NodePgDatabase<typeof schema>;
 /** Every column of a question, which `toStoredQuestion` reads. */
 const questionColumns = getTableColumns(questions);
 
-/** What a pinned version replaces in the question's head (ADR-010). */
-const versionColumns = { type: questionVersions.type, prompt: questionVersions.prompt, content: questionVersions.content };
+/**
+ * What a pinned version replaces in the question's head (ADR-010). Never
+ * `revealOnClose`, which is not versioned (ADR-011), so it stays the head's.
+ */
+const versionColumns = {
+	type: questionVersions.type,
+	prompt: questionVersions.prompt,
+	content: questionVersions.content,
+	explanation: questionVersions.explanation,
+};
 
-type VersionRow = { type: string; prompt: string; content: unknown };
+type VersionRow = { type: string; prompt: string; content: unknown; explanation: string };
 
 /**
  * The version as the results show it: when it was made stands in for the
@@ -82,8 +90,8 @@ const shownVersionColumns = { ...versionColumns, updatedAt: questionVersions.cre
 
 /**
  * Checked with the shared stored schema, so unvalidated content never reaches
- * a student or a tally. With a version, its type, prompt and content stand in
- * for the head's; the id stays the head's.
+ * a student or a tally. With a version, its type, prompt, content and
+ * explanation stand in for the head's; the id stays the head's.
  */
 function toStoredQuestion(row: typeof questions.$inferSelect, version?: VersionRow | null): Question {
 	// Placeholders: neither the student view nor the answer check reads hasResponses or inUse.
