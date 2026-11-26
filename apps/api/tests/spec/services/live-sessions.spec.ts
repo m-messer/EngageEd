@@ -349,6 +349,23 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 		});
 	});
 
+	describe("closeQuestion revealing on close (ADR-011)", () => {
+		const setRevealOnClose = (questionId: string, revealOnClose: boolean) =>
+			postgres.db.update(questions).set({ revealOnClose, updatedAt: touchUpdatedAt(questions) }).where(eq(questions.id, questionId));
+
+		it("reveals the answer at once when the question's head has revealOnClose set, and not otherwise", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id, questions: [q1, q2] } = await collection(ada, 2);
+			await setRevealOnClose(q1, true);
+			const { session } = await store.start(ada, id);
+
+			await store.setCurrentQuestion(ada, session.id, q1);
+			expect(await store.closeQuestion(ada, session.id)).toMatchObject({ questionPhase: "closed", answerRevealed: true });
+			await store.setCurrentQuestion(ada, session.id, q2);
+			expect(await store.closeQuestion(ada, session.id)).toMatchObject({ questionPhase: "closed", answerRevealed: false });
+		});
+	});
+
 	describe("setCurrentQuestion pinning a version (ADR-010)", () => {
 		const versions = (questionId: string) =>
 			postgres.db

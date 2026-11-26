@@ -92,7 +92,8 @@ export type LiveSessionStore = {
 	 */
 	setCurrentQuestion(ownerId: string, sessionId: string, questionId: string | null): Promise<Session>;
 	/**
-	 * Closes the open question and keeps it on screen, not revealed (ADR-011).
+	 * Closes the open question and keeps it on screen, its answer revealed
+	 * exactly when the question's head has `revealOnClose` set (ADR-011).
 	 * Throws `SessionNotFoundError`, `SessionEndedError` or
 	 * `NoOpenQuestionError`, changing nothing.
 	 */
@@ -203,6 +204,24 @@ const ownedLiveSession = (ownerId: string, sessionId: string) =>
 		eq(collections.ownerId, ownerId),
 		eq(sessions.status, "live"),
 	);
+
+/**
+ * True when the head of the session's question on screen has `revealOnClose`
+ * set, read in the closing UPDATE itself (ADR-011). The head cannot change
+ * under it: a question on screen is locked.
+ */
+const revealsOnClose = exists(
+	new QueryBuilder()
+		.select({ id: questions.id })
+		.from(questions)
+		.where(
+			and(
+				eq(questions.id, sessions.currentQuestionId),
+				eq(questions.collectionId, sessions.collectionId),
+				eq(questions.revealOnClose, true),
+			),
+		),
+);
 
 /** Every move that puts a question on screen or clears it leaves it open and not revealed (ADR-011). */
 const screenReset = { questionClosed: false, answerRevealed: false };
@@ -508,7 +527,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 				async () => {
 					const [row] = await db
 						.update(sessions)
-						.set({ questionClosed: true, updatedAt: touchUpdatedAt(sessions) })
+						.set({ questionClosed: true, answerRevealed: revealsOnClose, updatedAt: touchUpdatedAt(sessions) })
 						.from(collections)
 						.where(and(ownedLiveSession(ownerId, sessionId), isNotNull(sessions.currentQuestionId), eq(sessions.questionClosed, false)))
 						.returning(sessionColumns);
