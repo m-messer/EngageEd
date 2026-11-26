@@ -1,6 +1,6 @@
 import axios from "axios";
 import { describe, expect, test } from "vitest";
-import { endSession, getQuestionResults, getSession, getSessionPins, setCurrentQuestion, startSession } from "../../../src/api/sessions";
+import { closeQuestion, endSession, getQuestionResults, getSession, getSessionPins, setAnswerRevealed, setCurrentQuestion, startSession } from "../../../src/api/sessions";
 import { type MockedAxios, mcqQuestion, uuid, week3 } from "../../questionFixtures";
 import { httpError } from "../../utils";
 
@@ -51,6 +51,32 @@ describe("sessions API client", () => {
 		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session } });
 		await setCurrentQuestion(session.id, null);
 		expect(mockedAxios.put).toHaveBeenLastCalledWith(`/api/sessions/${session.id}/current-question`, { questionId: null }, json);
+	});
+
+	test("closeQuestion posts {} to close-question and returns the session with the question still on screen", async () => {
+		const closed = { ...session, currentQuestionId: uuid(1), questionPhase: "closed", answerRevealed: true };
+		mockedAxios.post.mockResolvedValueOnce({ status: 200, data: { session: closed } });
+
+		await expect(closeQuestion(session.id)).resolves.toEqual(closed);
+		expect(mockedAxios.post).toHaveBeenCalledWith(`/api/sessions/${session.id}/close-question`, {}, json);
+	});
+
+	test("setAnswerRevealed puts { revealed } to answer-revealed and returns the session", async () => {
+		const revealed = { ...session, currentQuestionId: uuid(1), questionPhase: "closed", answerRevealed: true };
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: revealed } });
+		await expect(setAnswerRevealed(session.id, true)).resolves.toEqual(revealed);
+		expect(mockedAxios.put).toHaveBeenLastCalledWith(`/api/sessions/${session.id}/answer-revealed`, { revealed: true }, json);
+
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: { ...revealed, answerRevealed: false } } });
+		await setAnswerRevealed(session.id, false);
+		expect(mockedAxios.put).toHaveBeenLastCalledWith(`/api/sessions/${session.id}/answer-revealed`, { revealed: false }, json);
+	});
+
+	test("closeQuestion and setAnswerRevealed reject with the API's 409", async () => {
+		mockedAxios.post.mockRejectedValueOnce(httpError(409, { error: "There is no open question to close." }));
+		await expect(closeQuestion(session.id)).rejects.toMatchObject({ response: { status: 409 } });
+		mockedAxios.put.mockRejectedValueOnce(httpError(409, { error: "Not closed." }));
+		await expect(setAnswerRevealed(session.id, true)).rejects.toMatchObject({ response: { status: 409 } });
 	});
 
 	test("endSession posts {} and returns the ended session", async () => {
