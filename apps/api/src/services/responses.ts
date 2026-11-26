@@ -1,7 +1,7 @@
 import { and, eq, getTableColumns, inArray, ne } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { type Answer, answerSchema, type CurrentQuestionResponse, type Question } from "@engageed/shared";
+import { type Answer, answerSchema, type CurrentQuestionResponse, feedbackFor, type Question } from "@engageed/shared";
 import { participants, questions, questionVersions, responses, schema, sessionQuestions, sessions, touchUpdatedAt } from "@engageed/db";
 import { AnswerError, toStudentQuestion, validateAnswer } from "../question-types";
 import { ownedCollection } from "./collections";
@@ -35,7 +35,12 @@ export type StoredAnswer = { answer: Answer; updatedAt: string };
  * that does not exist.
  */
 export type ResponseStore = {
-	/** The question on screen, open or closed, as the participant sees it (the version the session pins) and their answer to it; undefined if the participant is gone. */
+	/**
+	 * The question on screen, open or closed, as the participant sees it (the
+	 * version the session pins), their answer to it and, only while it is
+	 * closed and its answer revealed, their feedback from that version
+	 * (ADR-011); undefined if the participant is gone.
+	 */
 	current(claims: ParticipantClaims): Promise<CurrentQuestionResponse | undefined>;
 	/**
 	 * Stores the participant's answer to `questionId`, checked against and
@@ -141,7 +146,13 @@ export function createResponseStore(db: Db): ResponseStore {
 				"lookup",
 				async () => {
 					const [row] = await db
-						.select({ question: questionColumns, version: versionColumns, answer: responses.answer, questionClosed: sessions.questionClosed })
+						.select({
+							question: questionColumns,
+							version: versionColumns,
+							answer: responses.answer,
+							questionClosed: sessions.questionClosed,
+							answerRevealed: sessions.answerRevealed,
+						})
 						.from(participants)
 						.innerJoin(sessions, eq(sessions.id, participants.sessionId))
 						.leftJoin(
@@ -176,12 +187,16 @@ export function createResponseStore(db: Db): ResponseStore {
 					if (row.question === null || row.version === null) {
 						return { question: null, phase: null, answer: null, feedback: null };
 					}
+					const shown = toStoredQuestion(row.question, row.version);
+					const answer = row.answer === null ? null : (toAnswer(row.answer) ?? null);
+					// Still shown once closed (ADR-011); feedback only while its answer is
+					// revealed, from the pinned version, explanation included.
+					const revealed = row.questionClosed && row.answerRevealed;
 					return {
-						question: toStudentQuestion(toStoredQuestion(row.question, row.version)),
-						// Still shown once closed (ADR-011); feedback comes with the reveal.
+						question: toStudentQuestion(shown),
 						phase: row.questionClosed ? "closed" : "open",
-						answer: row.answer === null ? null : (toAnswer(row.answer) ?? null),
-						feedback: null,
+						answer,
+						feedback: revealed ? { ...feedbackFor(shown, answer), explanation: shown.explanation } : null,
 					};
 				},
 				() => undefined,
