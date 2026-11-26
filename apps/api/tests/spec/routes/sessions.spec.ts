@@ -378,7 +378,7 @@ describe("PUT /api/sessions/:sessionId/answer-revealed", () => {
 		const { app: test, ada, told } = await app();
 
 		for (const revealed of [true, false]) {
-			const res = await request(test).put(`/api/sessions/${session.id.toUpperCase()}/answer-revealed`).set("Cookie", ada.cookie).send({ revealed });
+			const res = await request(test).put(`/api/sessions/${session.id.toUpperCase()}/answer-revealed`).set("Cookie", ada.cookie).send({ questionId: question.id, revealed });
 
 			expect(res.status, res.text).toBe(200);
 			expect(res.headers["cache-control"]).toBe("no-store");
@@ -406,10 +406,19 @@ describe("PUT /api/sessions/:sessionId/answer-revealed", () => {
 		}
 	});
 
-	it("answers 400 to a body without a boolean revealed without asking the store or telling anyone", async () => {
+	it("answers 400 to a body without a boolean revealed or the question's UUID without asking the store or telling anyone", async () => {
 		const { app: test, ada, told } = await app();
 
-		for (const body of [{}, { revealed: "true" }, { revealed: 1 }, { revealed: null }, []]) {
+		const questionId = question.id;
+		for (const body of [
+			{ questionId },
+			{ questionId, revealed: "true" },
+			{ questionId, revealed: 1 },
+			{ questionId, revealed: null },
+			{ revealed: true },
+			{ questionId: "not-a-uuid", revealed: true },
+			[],
+		]) {
 			const res = await request(test).put(`/api/sessions/${session.id}/answer-revealed`).set("Cookie", ada.cookie).send(body);
 			expect(res.status, JSON.stringify(body)).toBe(400);
 			expect(typeof res.body.error).toBe("string");
@@ -431,8 +440,9 @@ describe("PUT /api/sessions/:sessionId/answer-revealed", () => {
 	it("answers the same 404 for an unknown session as for an id that is not a UUID, with no-store, telling no one", async () => {
 		const { app: test, ada, told } = await app();
 
-		const unknown = await request(test).put(`/api/sessions/${randomUUID()}/answer-revealed`).set("Cookie", ada.cookie).send({ revealed: true });
-		const malformed = await request(test).put("/api/sessions/abc/answer-revealed").set("Cookie", ada.cookie).send({ revealed: true });
+		const body = { questionId: question.id, revealed: true };
+		const unknown = await request(test).put(`/api/sessions/${randomUUID()}/answer-revealed`).set("Cookie", ada.cookie).send(body);
+		const malformed = await request(test).put("/api/sessions/abc/answer-revealed").set("Cookie", ada.cookie).send(body);
 
 		expect(unknown.status).toBe(404);
 		expect(malformed.status).toBe(404);
@@ -445,7 +455,7 @@ describe("PUT /api/sessions/:sessionId/answer-revealed", () => {
 	it("answers 401 signed out without asking the store", async () => {
 		const { app: test, told } = await app();
 
-		const res = await request(test).put(`/api/sessions/${session.id}/answer-revealed`).send({ revealed: true });
+		const res = await request(test).put(`/api/sessions/${session.id}/answer-revealed`).send({ questionId: question.id, revealed: true });
 
 		expect(res.status).toBe(401);
 		expect(revealCalls).toEqual([]);

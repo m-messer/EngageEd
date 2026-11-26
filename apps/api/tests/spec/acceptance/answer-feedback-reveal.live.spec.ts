@@ -361,13 +361,26 @@ describe.skipIf(!reachable)("answer feedback reveal acceptance against live Post
 			.where(eq(questionVersions.questionId, questionId))
 			.orderBy(asc(questionVersions.number));
 
+	/**
+	 * The question each session was last asked to put on screen, as the
+	 * instructor's page would show it. A close and a reveal name it, as the
+	 * page does; a session that never showed one gets an id it does not hold.
+	 */
+	const onScreen = new Map<string, string | null>();
+	const shownOn = (sessionId: string) => onScreen.get(sessionId) ?? randomUUID();
+	/** An object body with the question on screen named first, unless it names one itself; any other body as it is. */
+	const naming = (sessionId: string, body: unknown) =>
+		typeof body === "object" && body !== null && !Array.isArray(body) ? { questionId: shownOn(sessionId), ...body } : body;
+
 	// REST calls, each through whichever replica is given.
 	const setRevealed = (target: Replica, sessionId: string, who: SignedInInstructor, body: unknown = { revealed: true }) =>
-		http(target).put(`/api/sessions/${sessionId}/answer-revealed`).set("Cookie", who.cookie).send(body as object);
+		http(target).put(`/api/sessions/${sessionId}/answer-revealed`).set("Cookie", who.cookie).send(naming(sessionId, body) as object);
 	const closeQuestion = (target: Replica, sessionId: string, who: SignedInInstructor) =>
-		http(target).post(`/api/sessions/${sessionId}/close-question`).set("Cookie", who.cookie).send({});
-	const setCurrent = (target: Replica, sessionId: string, who: SignedInInstructor, questionId: string | null) =>
-		http(target).put(`/api/sessions/${sessionId}/current-question`).set("Cookie", who.cookie).send({ questionId });
+		http(target).post(`/api/sessions/${sessionId}/close-question`).set("Cookie", who.cookie).send({ questionId: shownOn(sessionId) });
+	const setCurrent = (target: Replica, sessionId: string, who: SignedInInstructor, questionId: string | null) => {
+		onScreen.set(sessionId, questionId);
+		return http(target).put(`/api/sessions/${sessionId}/current-question`).set("Cookie", who.cookie).send({ questionId });
+	};
 	const end = (target: Replica, sessionId: string, who: SignedInInstructor) =>
 		http(target).post(`/api/sessions/${sessionId}/end`).set("Cookie", who.cookie).send({});
 	const read = (target: Replica, sessionId: string, who: SignedInInstructor) =>
@@ -575,7 +588,7 @@ describe.skipIf(!reachable)("answer feedback reveal acceptance against live Post
 			expect(parsedSession(await read(one, session.id, ada))).toEqual(ended);
 		});
 
-		it("answers 400 { error } to a body without a boolean revealed, changing nothing", async () => {
+		it("answers 400 { error } to a body without a boolean revealed or the question's UUID, changing nothing", async () => {
 			const ada = await instructor("Ada");
 			const { session } = await started(ada);
 			const closedSession = await closed(one, session.id, ada);
@@ -583,8 +596,8 @@ describe.skipIf(!reachable)("answer feedback reveal acceptance against live Post
 			for (const body of [{}, { revealed: "true" }, { revealed: 1 }, { revealed: null }, { reveal: true }, []]) {
 				expectJsonError(await setRevealed(one, session.id, ada, body), 400);
 			}
-			// Sent as raw JSON: supertest sends a bare string as a form, which the guard refuses with 415.
-			for (const rawBody of ["null", "true", '"reveal"']) {
+			// Sent as raw JSON, as the helper names the question on screen: supertest sends a bare string as a form, which the guard refuses with 415.
+			for (const rawBody of ["null", "true", '"reveal"', '{"revealed":true}', '{"questionId":"not-a-uuid","revealed":true}']) {
 				const res = await http(one)
 					.put(`/api/sessions/${session.id}/answer-revealed`)
 					.set("Cookie", ada.cookie)
@@ -602,9 +615,10 @@ describe.skipIf(!reachable)("answer feedback reveal acceptance against live Post
 			const closedSession = await closed(one, session.id, ada);
 			const url = `/api/sessions/${session.id}/answer-revealed`;
 
-			const signedOut = await http(one).put(url).send({ revealed: true });
-			const asParticipant = await http(one).put(url).set("Cookie", sam.cookie).send({ revealed: true });
-			const notJson = await http(one).put(url).set("Cookie", ada.cookie).set("Content-Type", "text/plain").send('{"revealed":true}');
+			const body = { questionId: closedSession.currentQuestionId, revealed: true };
+			const signedOut = await http(one).put(url).send(body);
+			const asParticipant = await http(one).put(url).set("Cookie", sam.cookie).send(body);
+			const notJson = await http(one).put(url).set("Cookie", ada.cookie).set("Content-Type", "text/plain").send(JSON.stringify(body));
 
 			expectJsonError(signedOut, 401, NOT_SIGNED_IN);
 			expectJsonError(asParticipant, 401, NOT_SIGNED_IN);
