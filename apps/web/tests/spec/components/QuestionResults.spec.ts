@@ -46,6 +46,7 @@ function mcqQuestionTypeStub() {
 		inputSchema: { safeParse: (value: unknown) => ({ success: true as const, data: value }) },
 		answer: none,
 		emptyAnswer: () => ({}),
+		feedback: none,
 	};
 }
 

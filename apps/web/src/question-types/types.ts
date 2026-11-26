@@ -80,6 +80,17 @@ export interface QuestionTypeDefinition<StoredQuestion extends StoredQuestionLik
 	/** The answer a student starts from, with nothing chosen or entered. */
 	emptyAnswer(question: StudentQuestion): Answer
 	/**
+	 * Shows a student what the type tells of the right answer once a closed
+	 * question's answer is revealed (ADR-011), below their own answer, which
+	 * the shell shows read-only. Props: `question: StudentQuestion`, `answer:
+	 * Answer | null` (what the student sent, if anything), `feedback` (the
+	 * type's member of the shared `QuestionFeedback`, e.g. `McqFeedback`),
+	 * `idPrefix: string`. The shell shows the verdict and the explanation.
+	 * Mark everything in words, not by colour alone. Import it eagerly: it
+	 * shows the moment the answer is revealed.
+	 */
+	feedback: Component
+	/**
 	 * Shows a question's results to its instructor, below the shell's heading
 	 * and response count. Props: `question: StoredQuestion`, `results` (the type's member
 	 * of the shared `QuestionResults`, e.g. `McqResults`), `idPrefix: string`.
