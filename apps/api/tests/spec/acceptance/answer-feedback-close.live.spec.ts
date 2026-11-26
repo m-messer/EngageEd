@@ -382,11 +382,21 @@ describe.skipIf(!reachable)("answer feedback close acceptance against live Postg
 			.where(eq(questionVersions.questionId, questionId))
 			.orderBy(asc(questionVersions.number));
 
+	/**
+	 * The question each session was last asked to put on screen, as the
+	 * instructor's page would show it. A close names it by default, as the page
+	 * does; a session that never showed one gets an id it does not hold.
+	 */
+	const onScreen = new Map<string, string | null>();
+	const shownOn = (sessionId: string) => onScreen.get(sessionId) ?? randomUUID();
+
 	// REST calls, each through whichever replica is given.
-	const closeQuestion = (target: Replica, sessionId: string, who: SignedInInstructor, body: unknown = {}) =>
+	const closeQuestion = (target: Replica, sessionId: string, who: SignedInInstructor, body: unknown = { questionId: shownOn(sessionId) }) =>
 		http(target).post(`/api/sessions/${sessionId}/close-question`).set("Cookie", who.cookie).send(body as object);
-	const setCurrent = (target: Replica, sessionId: string, who: SignedInInstructor, questionId: string | null) =>
-		http(target).put(`/api/sessions/${sessionId}/current-question`).set("Cookie", who.cookie).send({ questionId });
+	const setCurrent = (target: Replica, sessionId: string, who: SignedInInstructor, questionId: string | null) => {
+		onScreen.set(sessionId, questionId);
+		return http(target).put(`/api/sessions/${sessionId}/current-question`).set("Cookie", who.cookie).send({ questionId });
+	};
 	const end = (target: Replica, sessionId: string, who: SignedInInstructor) =>
 		http(target).post(`/api/sessions/${sessionId}/end`).set("Cookie", who.cookie).send({});
 	const read = (target: Replica, sessionId: string, who: SignedInInstructor) =>
@@ -519,11 +529,11 @@ describe.skipIf(!reachable)("answer feedback close acceptance against live Postg
 			expect(parsedSession(await read(two, session.id, ada))).toEqual(ended);
 		});
 
-		it("answers 400 { error } to a body other than {}, changing nothing", async () => {
+		it("answers 400 { error } to a body without the question's UUID or with other keys, changing nothing", async () => {
 			const ada = await instructor("Ada");
 			const { session } = await started(ada);
 
-			for (const body of [{ questionId: session.currentQuestionId }, { revealed: true }, []]) {
+			for (const body of [{}, { questionId: "not-a-uuid" }, { questionId: session.currentQuestionId, revealed: true }, { revealed: true }, []]) {
 				expectJsonError(await closeQuestion(one, session.id, ada, body), 400);
 			}
 			// Sent as raw JSON: supertest sends a bare string as a form, which the guard refuses with 415.
@@ -543,13 +553,14 @@ describe.skipIf(!reachable)("answer feedback close acceptance against live Postg
 			const { session } = await started(ada);
 			const sam = await joined(session);
 
-			const signedOut = await http(one).post(`/api/sessions/${session.id}/close-question`).send({});
-			const asParticipant = await http(one).post(`/api/sessions/${session.id}/close-question`).set("Cookie", sam.cookie).send({});
+			const body = { questionId: session.currentQuestionId };
+			const signedOut = await http(one).post(`/api/sessions/${session.id}/close-question`).send(body);
+			const asParticipant = await http(one).post(`/api/sessions/${session.id}/close-question`).set("Cookie", sam.cookie).send(body);
 			const notJson = await http(one)
 				.post(`/api/sessions/${session.id}/close-question`)
 				.set("Cookie", ada.cookie)
 				.set("Content-Type", "text/plain")
-				.send("{}");
+				.send(JSON.stringify(body));
 
 			expectJsonError(signedOut, 401, NOT_SIGNED_IN);
 			expectJsonError(asParticipant, 401, NOT_SIGNED_IN);
@@ -1112,7 +1123,7 @@ describe.skipIf(!reachable)("answer feedback close acceptance against live Postg
 			]);
 		});
 
-		it("pushes nothing for a refused close: another instructor's, a body other than {}, or one already closed", async () => {
+		it("pushes nothing for a refused close: another instructor's, a body with other keys, or one already closed", async () => {
 			const ada = await signIn(left.app, oidc, "Ada");
 			const bob = await signIn(left.app, oidc, "Bob");
 			const { session } = await started(ada, undefined, { through: left });
@@ -1123,7 +1134,7 @@ describe.skipIf(!reachable)("answer feedback close acceptance against live Postg
 			expect((await teacher.watch(session.id)).ok).toBe(true);
 
 			expect((await closeQuestion(left, session.id, bob)).status).toBe(404);
-			expect((await closeQuestion(left, session.id, ada, { extra: true })).status).toBe(400);
+			expect((await closeQuestion(left, session.id, ada, { questionId: session.currentQuestionId, extra: true })).status).toBe(400);
 			const pending = [student.nextState(), teacher.nextState()];
 			await closed(left, session.id, ada);
 			await Promise.all(pending);

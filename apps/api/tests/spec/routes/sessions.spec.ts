@@ -150,8 +150,8 @@ describe("session routes", () => {
 			["open missing", () => request(test.app).put(`/api/sessions/${missing}/current-question`).send({ questionId: null })],
 			["end", () => request(test.app).post(`/api/sessions/${session.id}/end`).send({})],
 			["end missing", () => request(test.app).post(`/api/sessions/${missing}/end`).send({})],
-			["close", () => request(test.app).post(`/api/sessions/${session.id}/close-question`).send({})],
-			["close missing", () => request(test.app).post(`/api/sessions/${missing}/close-question`).send({})],
+			["close", () => request(test.app).post(`/api/sessions/${session.id}/close-question`).send({ questionId: question.id })],
+			["close missing", () => request(test.app).post(`/api/sessions/${missing}/close-question`).send({ questionId: question.id })],
 			["results", () => request(test.app).get(`/api/sessions/${session.id}/questions/${question.id}/results`)],
 			["results missing", () => request(test.app).get(`/api/sessions/${missing}/questions/${question.id}/results`)],
 			["pins", () => request(test.app).get(`/api/sessions/${session.id}/pins`)],
@@ -278,7 +278,7 @@ describe("POST /api/sessions/:sessionId/close-question", () => {
 	it("answers 200 with the session the store closed, and then tells everyone watching its state", async () => {
 		const { app: test, ada, told } = await app();
 
-		const res = await request(test).post(`/api/sessions/${session.id}/close-question`).set("Cookie", ada.cookie).send({});
+		const res = await request(test).post(`/api/sessions/${session.id}/close-question`).set("Cookie", ada.cookie).send({ questionId: question.id });
 
 		expect(res.status, res.text).toBe(200);
 		expect(sessionResponseSchema.strict().parse(res.body)).toEqual({ session: closedSession });
@@ -296,10 +296,10 @@ describe("POST /api/sessions/:sessionId/close-question", () => {
 		expect(Object.keys(told[0]).sort()).toEqual(["answerRevealed", "currentQuestionId", "questionPhase", "sessionId", "status", "updatedAt"]);
 	});
 
-	it("answers 400 to a body other than {} without asking the store or telling anyone", async () => {
+	it("answers 400 to a body without the question's UUID or with other keys without asking the store or telling anyone", async () => {
 		const { app: test, ada, told } = await app();
 
-		for (const body of [{ extra: true }, { questionId: question.id }, []]) {
+		for (const body of [{}, { extra: true }, { questionId: "not-a-uuid" }, { questionId: question.id, extra: true }, []]) {
 			const res = await request(test).post(`/api/sessions/${session.id}/close-question`).set("Cookie", ada.cookie).send(body);
 			expect(res.status, JSON.stringify(body)).toBe(400);
 			expect(typeof res.body.error).toBe("string");
@@ -311,8 +311,8 @@ describe("POST /api/sessions/:sessionId/close-question", () => {
 	it("answers the same 404 for an unknown session as for an id that is not a UUID, telling no one", async () => {
 		const { app: test, ada, told } = await app();
 
-		const unknown = await request(test).post(`/api/sessions/${randomUUID()}/close-question`).set("Cookie", ada.cookie).send({});
-		const malformed = await request(test).post("/api/sessions/abc/close-question").set("Cookie", ada.cookie).send({});
+		const unknown = await request(test).post(`/api/sessions/${randomUUID()}/close-question`).set("Cookie", ada.cookie).send({ questionId: question.id });
+		const malformed = await request(test).post("/api/sessions/abc/close-question").set("Cookie", ada.cookie).send({ questionId: question.id });
 
 		expect(unknown.status).toBe(404);
 		expect(malformed.status).toBe(404);
