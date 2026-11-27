@@ -1,6 +1,6 @@
 # ADR-011: Closed questions stay on screen and reveal feedback
 
-Status: Accepted (2026-11-26)
+Status: Accepted (2026-11-26), amended 2026-11-27 (ADR-013)
 
 ## Decision
 
@@ -16,7 +16,7 @@ Students learn more from a question when they find out how they did, so closing 
 
 **Answers.** A closed question takes no answers: `PUT /api/participants/me/response` answers 409 `QUESTION_CLOSED`. The answer write already holds the session row `FOR SHARE` and checks the question is the one on screen (ADR-009); it also checks the question is not closed, so a close racing an answer either waits for the answer to commit, and the answer counts, or commits first, and the answer is refused.
 
-**Feedback.** Each question type has a feedback schema and a pure feedbacker beside its summariser: given the version's content and one student's answer (or none), it gives a verdict and what the type shows of the right answer (MCQ: the ids of the correct options). The verdict is shared by every type: `correct`, `partlyCorrect`, `incorrect`, `unanswered` for a student who sent nothing, and `ungraded` for an answer to a question without a right answer, such as an MCQ poll. An MCQ that allows one option is correct when the chosen option is correct. One that allows several is correct only for exactly the correct set, partly correct when the answer includes at least one correct option but is not exactly the set, and incorrect otherwise.
+**Feedback.** Each question type has a feedback schema and a pure feedbacker beside its summariser: given the version's content and one student's answer (or none), it gives a verdict and what the type shows of the right answer (MCQ: the ids of the correct options). The verdict is shared by every type: `correct`, `partlyCorrect`, `incorrect`, `unanswered` for a student who sent nothing, and `ungraded` for an answer to a question without a right answer, such as an MCQ poll. A type with a checker (ADR-012, ADR-013) gives its feedbacker the answer's stored check and the question's answer groups too: its verdict is `checking` until the check is stored, and `ungraded` with `checkFailed` when the check failed; the student's page polls `GET /api/participants/me/question` while it is `checking`. An MCQ that allows one option is correct when the chosen option is correct. One that allows several is correct only for exactly the correct set, partly correct when the answer includes at least one correct option but is not exactly the set, and incorrect otherwise.
 
 **Who sees correctness.** `session:state` and the shared room carry only `questionPhase` and `answerRevealed`, never which answer is right. A student gets feedback only from `GET /api/participants/me/question`, which is scoped to their participant token and returns `feedback` only while the question on screen is closed and revealed, computed from the version the session pinned. A student's page refetches it when the phase or the reveal changes. The instructor's session page is unchanged apart from the controls; marking the correct options on the class results is left to the Stage 4 presenter view.
 
