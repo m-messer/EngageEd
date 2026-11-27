@@ -19,6 +19,11 @@ export type AnswerOf<T extends QuestionType> = Extract<Answer, { type: T }>;
  */
 export type QuestionTypeModule<T extends QuestionType> = {
 	/**
+	 * Whether the type's answers are checked by a checker (ADR-012). Each
+	 * stored answer to a checked type queues an evaluate job (ADR-013).
+	 */
+	checked: boolean;
+	/**
 	 * The content to store for what the instructor sent. `previous` is the
 	 * stored content when replacing a question, undefined when creating one.
 	 * Anything that needs a stable identity (an MCQ option) gets a fresh

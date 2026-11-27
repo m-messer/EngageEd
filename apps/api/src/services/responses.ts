@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, inArray, ne } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, ne, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { type Answer, answerSchema, type CurrentQuestionResponse, feedbackFor, type Question } from "@engageed/shared";
@@ -25,8 +25,11 @@ export class ParticipantNotFoundError extends Error {
 	}
 }
 
-/** What `submit` stored. */
-export type StoredAnswer = { answer: Answer; updatedAt: string };
+/**
+ * What `submit` stored. `responseId` and `revision` name the stored answer
+ * for its check (ADR-013); they stay on the server.
+ */
+export type StoredAnswer = { answer: Answer; updatedAt: string; responseId?: string; revision?: number };
 
 /**
  * Students' answers (ADR-009). The participant methods trust the claims they
@@ -256,14 +259,38 @@ export function createResponseStore(db: Db): ResponseStore {
 						validateAnswer(toStoredQuestion(question, pinned.version), answer);
 						const [stored] = await tx
 							.insert(responses)
-							.values({ sessionId, collectionId: question.collectionId, participantId, questionId: question.id, questionVersionId, answer })
+							.values({
+								sessionId,
+								collectionId: question.collectionId,
+								participantId,
+								questionId: question.id,
+								questionVersionId,
+								answer,
+								answerRevision: 1,
+							})
 							.onConflictDoUpdate({
 								target: [responses.sessionId, responses.questionId, responses.participantId],
-								// $onUpdate does not run for ON CONFLICT DO UPDATE.
-								set: { answer, updatedAt: touchUpdatedAt(responses) },
+								// $onUpdate does not run for ON CONFLICT DO UPDATE. A new answer
+								// drops the old one's check and makes any check in flight stale (ADR-013).
+								set: {
+									answer,
+									evaluation: null,
+									answerRevision: sql`${responses.answerRevision} + 1`,
+									updatedAt: touchUpdatedAt(responses),
+								},
 							})
-							.returning({ answer: responses.answer, updatedAt: responses.updatedAt });
-						return { answer: answerSchema.parse(stored.answer), updatedAt: stored.updatedAt.toISOString() };
+							.returning({
+								id: responses.id,
+								answer: responses.answer,
+								answerRevision: responses.answerRevision,
+								updatedAt: responses.updatedAt,
+							});
+						return {
+							answer: answerSchema.parse(stored.answer),
+							updatedAt: stored.updatedAt.toISOString(),
+							responseId: stored.id,
+							revision: stored.answerRevision,
+						};
 					}),
 				closed,
 			);
