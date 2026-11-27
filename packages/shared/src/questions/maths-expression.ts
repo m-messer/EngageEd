@@ -10,11 +10,13 @@ import type { AnswerEvaluation, AnswerGroup, ResponseEntry } from "./evaluation.
 import {
 	DEFAULT_MAX_GROUPS,
 	groupedFeedbackShape,
+	groupedVerdict,
 	groupedResultsShape,
 	MATHS_LATEX_MAX_LENGTH,
 	mathsLatex,
 	mathsLatexSchema,
 	maxGroupsSchema,
+	summariseGrouped,
 } from "./grouped.js";
 
 /**
@@ -144,7 +146,7 @@ export function summariseMathsExpression(
 	entries: readonly MathsExpressionEntry[],
 	groups: readonly AnswerGroup[],
 ): Pick<MathsExpressionResults, "type" | "groups" | "otherCount" | "checkingCount" | "uncheckedCount"> {
-	throw new Error("not implemented");
+	return { type: "mathsExpression", ...summariseGrouped(entries, groups) };
 }
 
 /**
@@ -164,5 +166,5 @@ export function feedbackForMathsExpression(
 	evaluation: AnswerEvaluation | null,
 	groups: readonly AnswerGroup[],
 ): Omit<MathsExpressionFeedback, "explanation"> {
-	throw new Error("not implemented");
+	return { type: "mathsExpression", ...groupedVerdict(answer !== null, evaluation), acceptedAnswers: [...content.acceptedAnswers] };
 }
