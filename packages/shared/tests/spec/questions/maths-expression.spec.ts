@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { AnswerEvaluation, AnswerGroup } from "../../../src/questions/evaluation.js";
 import {
+	feedbackForMathsExpression,
 	mathsExpressionAnswerSchema,
 	mathsExpressionContentInputSchema,
 	mathsExpressionContentSchema,
@@ -7,6 +9,11 @@ import {
 	mathsExpressionQuestionInputSchema,
 	mathsExpressionResultsSchema,
 	mathsExpressionStudentContentSchema,
+	mathsExpressionStudentQuestionSchema,
+	summariseMathsExpression,
+	type MathsExpressionAnswer,
+	type MathsExpressionContent,
+	type MathsExpressionEntry,
 } from "../../../src/questions/maths-expression.js";
 
 const GROUP_ID = "6f1c8d3a-1b2c-4d5e-8f90-1234567890ab";
@@ -90,5 +97,261 @@ describe("mathsExpressionFeedbackSchema", () => {
 		const feedback = { type: "mathsExpression", verdict: "checking", explanation: "", acceptedAnswers: ["x"], checkFailed: false };
 		expect(mathsExpressionFeedbackSchema.parse(feedback)).toEqual(feedback);
 		expect(mathsExpressionFeedbackSchema.safeParse({ ...feedback, checkFailed: undefined }).success).toBe(false);
+	});
+});
+
+describe("mathsExpressionStudentQuestionSchema", () => {
+	it("is a prompt with empty content, and refuses a question that carries an accepted answer", () => {
+		const studentQuestion = { id: QUESTION_ID, prompt: "Simplify", type: "mathsExpression", content: {} };
+		expect(mathsExpressionStudentQuestionSchema.parse(studentQuestion)).toEqual(studentQuestion);
+		const leaking = { ...studentQuestion, content: { acceptedAnswers: ["x"], maxGroups: 10 } };
+		expect(mathsExpressionStudentQuestionSchema.safeParse(leaking).success).toBe(false);
+	});
+});
+
+const FIRST_GROUP_ID = "0d4f6a2b-3c5d-4e6f-9a0b-1c2d3e4f5a6b";
+const SECOND_GROUP_ID = "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e";
+const THIRD_GROUP_ID = "3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f";
+const UNKNOWN_GROUP_ID = "4d5e6f7a-8b9c-4d0e-9f1a-3b4c5d6e7f8a";
+
+const content: MathsExpressionContent = { acceptedAnswers: ["2x+2", "2(x+1)"], maxGroups: 10 };
+
+const firstGroup: AnswerGroup = { id: FIRST_GROUP_ID, position: 0, latex: "2x+2", correct: true };
+const secondGroup: AnswerGroup = { id: SECOND_GROUP_ID, position: 1, latex: "2x+1", correct: false };
+const thirdGroup: AnswerGroup = { id: THIRD_GROUP_ID, position: 2, latex: "x^2", correct: false };
+
+function answer(latex: string): MathsExpressionAnswer {
+	return { type: "mathsExpression", latex };
+}
+
+function inGroup(groupId: string | null, correct = false): AnswerEvaluation {
+	return { status: "evaluated", correct, groupId, latex: null };
+}
+
+function entry(evaluation: AnswerEvaluation | null, latex = "x"): MathsExpressionEntry {
+	return { answer: answer(latex), evaluation };
+}
+
+describe("summariseMathsExpression", () => {
+	it("lists every group given with a count of zero when nobody has answered", () => {
+		expect(summariseMathsExpression(content, [], [firstGroup, secondGroup])).toEqual({
+			type: "mathsExpression",
+			groups: [
+				{ id: FIRST_GROUP_ID, latex: "2x+2", count: 0, correct: true },
+				{ id: SECOND_GROUP_ID, latex: "2x+1", count: 0, correct: false },
+			],
+			otherCount: 0,
+			checkingCount: 0,
+			uncheckedCount: 0,
+		});
+	});
+
+	it("gives all zeros and no groups when there are neither answers nor groups", () => {
+		expect(summariseMathsExpression(content, [], [])).toEqual({
+			type: "mathsExpression",
+			groups: [],
+			otherCount: 0,
+			checkingCount: 0,
+			uncheckedCount: 0,
+		});
+	});
+
+	it("counts an answer not checked yet as checking", () => {
+		const summary = summariseMathsExpression(content, [entry(null), entry(null)], [firstGroup]);
+		expect(summary).toEqual({
+			type: "mathsExpression",
+			groups: [{ id: FIRST_GROUP_ID, latex: "2x+2", count: 0, correct: true }],
+			otherCount: 0,
+			checkingCount: 2,
+			uncheckedCount: 0,
+		});
+	});
+
+	it("counts a failed check, for any reason, as could not check", () => {
+		const failures: AnswerEvaluation[] = [
+			{ status: "failed", reason: "timeout" },
+			{ status: "failed", reason: "unavailable" },
+			{ status: "failed", reason: "rejected" },
+		];
+		const summary = summariseMathsExpression(content, failures.map((failure) => entry(failure)), [firstGroup]);
+		expect(summary).toEqual({
+			type: "mathsExpression",
+			groups: [{ id: FIRST_GROUP_ID, latex: "2x+2", count: 0, correct: true }],
+			otherCount: 0,
+			checkingCount: 0,
+			uncheckedCount: 3,
+		});
+	});
+
+	it("counts a checked answer in the group it joined", () => {
+		const summary = summariseMathsExpression(
+			content,
+			[entry(inGroup(FIRST_GROUP_ID, true)), entry(inGroup(SECOND_GROUP_ID)), entry(inGroup(FIRST_GROUP_ID, true))],
+			[firstGroup, secondGroup],
+		);
+		expect(summary).toEqual({
+			type: "mathsExpression",
+			groups: [
+				{ id: FIRST_GROUP_ID, latex: "2x+2", count: 2, correct: true },
+				{ id: SECOND_GROUP_ID, latex: "2x+1", count: 1, correct: false },
+			],
+			otherCount: 0,
+			checkingCount: 0,
+			uncheckedCount: 0,
+		});
+	});
+
+	it("counts a checked answer in no group, or in a group not given, as Other", () => {
+		const summary = summariseMathsExpression(
+			content,
+			[entry(inGroup(null)), entry(inGroup(UNKNOWN_GROUP_ID, true)), entry(inGroup(FIRST_GROUP_ID, true))],
+			[firstGroup],
+		);
+		expect(summary).toEqual({
+			type: "mathsExpression",
+			groups: [{ id: FIRST_GROUP_ID, latex: "2x+2", count: 1, correct: true }],
+			otherCount: 2,
+			checkingCount: 0,
+			uncheckedCount: 0,
+		});
+	});
+
+	it("counts every checked answer as Other when the question has no groups", () => {
+		const summary = summariseMathsExpression(content, [entry(inGroup(FIRST_GROUP_ID, true)), entry(inGroup(null))], []);
+		expect(summary).toEqual({ type: "mathsExpression", groups: [], otherCount: 2, checkingCount: 0, uncheckedCount: 0 });
+	});
+
+	it("counts each answer in exactly one place", () => {
+		const entries = [
+			entry(null),
+			entry({ status: "failed", reason: "timeout" }),
+			entry(inGroup(FIRST_GROUP_ID, true)),
+			entry(inGroup(SECOND_GROUP_ID)),
+			entry(inGroup(SECOND_GROUP_ID)),
+			entry(inGroup(null)),
+			entry(inGroup(UNKNOWN_GROUP_ID)),
+		];
+		const summary = summariseMathsExpression(content, entries, [firstGroup, secondGroup, thirdGroup]);
+		const inGroups = summary.groups.reduce((total, group) => total + group.count, 0);
+		expect(inGroups + summary.otherCount + summary.checkingCount + summary.uncheckedCount).toBe(entries.length);
+		expect(summary).toEqual({
+			type: "mathsExpression",
+			groups: [
+				{ id: SECOND_GROUP_ID, latex: "2x+1", count: 2, correct: false },
+				{ id: FIRST_GROUP_ID, latex: "2x+2", count: 1, correct: true },
+				{ id: THIRD_GROUP_ID, latex: "x^2", count: 0, correct: false },
+			],
+			otherCount: 2,
+			checkingCount: 1,
+			uncheckedCount: 1,
+		});
+	});
+
+	it("orders the groups by count, highest first, then by position, whatever order they are given in", () => {
+		const entries = [entry(inGroup(THIRD_GROUP_ID)), entry(inGroup(SECOND_GROUP_ID))];
+		const summary = summariseMathsExpression(content, entries, [thirdGroup, secondGroup, firstGroup]);
+		expect(summary.groups.map((group) => group.id)).toEqual([SECOND_GROUP_ID, THIRD_GROUP_ID, FIRST_GROUP_ID]);
+	});
+
+	it("leaves the groups it is given in their order", () => {
+		const groups = [thirdGroup, secondGroup, firstGroup];
+		summariseMathsExpression(content, [entry(inGroup(FIRST_GROUP_ID, true))], groups);
+		expect(groups).toEqual([thirdGroup, secondGroup, firstGroup]);
+	});
+
+	it("takes each group's maths and correctness from the group, not from the answers' checks", () => {
+		const readBack: AnswerEvaluation = { status: "evaluated", correct: false, groupId: FIRST_GROUP_ID, latex: "2\\cdot x+2" };
+		const summary = summariseMathsExpression(content, [entry(readBack, "2*x+2")], [firstGroup]);
+		expect(summary.groups).toEqual([{ id: FIRST_GROUP_ID, latex: "2x+2", count: 1, correct: true }]);
+	});
+
+	it("lists every group, however few the question shows at first", () => {
+		const summary = summariseMathsExpression(
+			{ ...content, maxGroups: 1 },
+			[entry(inGroup(SECOND_GROUP_ID)), entry(inGroup(THIRD_GROUP_ID))],
+			[firstGroup, secondGroup, thirdGroup],
+		);
+		expect(summary.groups).toHaveLength(3);
+		expect(summary.otherCount).toBe(0);
+	});
+
+	it("gives what the caller completes into a valid results payload", () => {
+		const summary = summariseMathsExpression(content, [entry(inGroup(FIRST_GROUP_ID, true)), entry(null)], [firstGroup]);
+		const results = { sessionId: SESSION_ID, questionId: QUESTION_ID, version: 1, responseCount: 2, ...summary };
+		expect(mathsExpressionResultsSchema.parse(results)).toEqual(results);
+	});
+});
+
+describe("feedbackForMathsExpression", () => {
+	const correctCheck = inGroup(FIRST_GROUP_ID, true);
+
+	it("gives unanswered without an answer, even when a check is passed", () => {
+		const unanswered = { type: "mathsExpression", verdict: "unanswered", acceptedAnswers: ["2x+2", "2(x+1)"], checkFailed: false };
+		expect(feedbackForMathsExpression(content, null, null, [])).toEqual(unanswered);
+		expect(feedbackForMathsExpression(content, null, correctCheck, [firstGroup])).toEqual(unanswered);
+		expect(feedbackForMathsExpression(content, null, { status: "failed", reason: "timeout" }, [])).toEqual(unanswered);
+	});
+
+	it("gives checking for an answer not checked yet", () => {
+		expect(feedbackForMathsExpression(content, answer("2x+2"), null, [firstGroup])).toEqual({
+			type: "mathsExpression",
+			verdict: "checking",
+			acceptedAnswers: ["2x+2", "2(x+1)"],
+			checkFailed: false,
+		});
+	});
+
+	it("gives no verdict and says the check failed, for any reason", () => {
+		for (const reason of ["timeout", "unavailable", "rejected"] as const) {
+			expect(feedbackForMathsExpression(content, answer("2x+2"), { status: "failed", reason }, [firstGroup])).toEqual({
+				type: "mathsExpression",
+				verdict: "ungraded",
+				acceptedAnswers: ["2x+2", "2(x+1)"],
+				checkFailed: true,
+			});
+		}
+	});
+
+	it("gives correct or incorrect from the stored check", () => {
+		expect(feedbackForMathsExpression(content, answer("2(1+x)"), correctCheck, [firstGroup])).toEqual({
+			type: "mathsExpression",
+			verdict: "correct",
+			acceptedAnswers: ["2x+2", "2(x+1)"],
+			checkFailed: false,
+		});
+		expect(feedbackForMathsExpression(content, answer("2x+1"), inGroup(SECOND_GROUP_ID, false), [firstGroup, secondGroup])).toEqual({
+			type: "mathsExpression",
+			verdict: "incorrect",
+			acceptedAnswers: ["2x+2", "2(x+1)"],
+			checkFailed: false,
+		});
+	});
+
+	it("takes the verdict from the check even when the answer counts as Other", () => {
+		expect(feedbackForMathsExpression(content, answer("2+2x"), inGroup(null, true), []).verdict).toBe("correct");
+		expect(feedbackForMathsExpression(content, answer("y"), inGroup(null, false), []).verdict).toBe("incorrect");
+	});
+
+	it("is not changed by the groups", () => {
+		const contradicting: AnswerGroup = { ...firstGroup, correct: false };
+		const withoutGroups = feedbackForMathsExpression(content, answer("2x+2"), correctCheck, []);
+		expect(feedbackForMathsExpression(content, answer("2x+2"), correctCheck, [contradicting])).toEqual(withoutGroups);
+		expect(withoutGroups.verdict).toBe("correct");
+	});
+
+	it("shows every accepted answer in the content's order", () => {
+		const five: MathsExpressionContent = { acceptedAnswers: ["e", "d", "c", "b", "a"], maxGroups: 3 };
+		expect(feedbackForMathsExpression(five, answer("a"), correctCheck, []).acceptedAnswers).toEqual(["e", "d", "c", "b", "a"]);
+	});
+
+	it("gives what the caller completes into a valid feedback payload with the version's explanation", () => {
+		const feedback = { ...feedbackForMathsExpression(content, answer("2x+2"), correctCheck, [firstGroup]), explanation: "Expand it." };
+		expect(mathsExpressionFeedbackSchema.parse(feedback)).toEqual({
+			type: "mathsExpression",
+			verdict: "correct",
+			explanation: "Expand it.",
+			acceptedAnswers: ["2x+2", "2(x+1)"],
+			checkFailed: false,
+		});
 	});
 });

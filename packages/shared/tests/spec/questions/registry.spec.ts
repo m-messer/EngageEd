@@ -73,6 +73,23 @@ describe("summariseResponses", () => {
 		});
 	});
 
+	it("leaves an answer of another type than the question's out of the tally and the response count", () => {
+		// The maths types are not in the answer union yet, so the stray entry is cast past it.
+		const stray = {
+			answer: { type: "mathsExpression", latex: "x" },
+			evaluation: { status: "evaluated", correct: true, groupId: null, latex: null },
+		} as unknown as Parameters<typeof summariseResponses>[1][number];
+		const summary = summariseResponses(question, [stray, { answer: { type: "mcq", optionIds: [A] }, evaluation: null }], []);
+		expect(summary).toEqual({
+			type: "mcq",
+			responseCount: 1,
+			options: [
+				{ optionId: A, count: 1 },
+				{ optionId: B, count: 0 },
+			],
+		});
+	});
+
 	it("gives what the caller completes into a valid results payload", () => {
 		const results = questionResultsSchema.parse({
 			sessionId: SESSION_ID,
