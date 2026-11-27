@@ -23,6 +23,10 @@ const envSchema = z.object({
 	// latest completed ones by count, and failed ones for a while to look into.
 	RESULTS_KEEP_COMPLETED_JOBS: nonNegativeInt.default(DEFAULT_RESULTS_RETENTION.completedJobs),
 	RESULTS_KEEP_FAILED_SECONDS: positiveInt.default(DEFAULT_RESULTS_RETENTION.failedSeconds),
+	// How many answers one worker checks at once (ADR-013).
+	EVALUATE_CONCURRENCY: positiveInt.default(2),
+	// The time limit of each checker call, in milliseconds (ADR-012).
+	CHECKER_TIMEOUT_MS: positiveInt.default(5000),
 });
 
 export type Config = {
@@ -32,6 +36,8 @@ export type Config = {
 	resultsConcurrency: number;
 	resultsKeepCompletedJobs: number;
 	resultsKeepFailedSeconds: number;
+	evaluateConcurrency: number;
+	checkerTimeoutMs: number;
 };
 
 /** The repository root's .env, for running the app outside the compose stack. */
@@ -69,5 +75,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV
 		resultsConcurrency: parsed.data.RESULTS_CONCURRENCY,
 		resultsKeepCompletedJobs: parsed.data.RESULTS_KEEP_COMPLETED_JOBS,
 		resultsKeepFailedSeconds: parsed.data.RESULTS_KEEP_FAILED_SECONDS,
+		evaluateConcurrency: parsed.data.EVALUATE_CONCURRENCY,
+		checkerTimeoutMs: parsed.data.CHECKER_TIMEOUT_MS,
 	};
 }
