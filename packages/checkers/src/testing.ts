@@ -1,3 +1,4 @@
+import { CheckerRejectedError } from "./errors.js";
 import type { Checker, CheckResult } from "./types.js";
 
 /**
@@ -48,14 +49,61 @@ export interface FakeChecker<Settings> extends Checker<Settings> {
 
 /** Builds a fake checker that behaves as configured. */
 export function createFakeChecker<Settings = unknown>(behaviour: FakeCheckerBehaviour): FakeChecker<Settings> {
-	void behaviour;
+	const calls: FakeCheckerCalls<Settings> = { check: [], equivalent: [] };
+
+	function respond<Answer>(signal: AbortSignal, answer: (tables: AnswerBehaviour) => Answer): Promise<Answer> {
+		switch (behaviour.mode) {
+			case "answer":
+				return Promise.resolve(answer(behaviour));
+			case "hang":
+				return waitForAbort(signal);
+			case "fail":
+				return Promise.reject(new TypeError("fetch failed"));
+			case "reject":
+				return Promise.reject(new CheckerRejectedError());
+		}
+	}
+
 	return {
-		calls: { check: [], equivalent: [] },
-		async check() {
-			throw new Error("not implemented");
+		calls,
+		check(request, signal) {
+			calls.check.push({ references: request.references, response: request.response, settings: request.settings });
+			return respond(signal, (tables) => {
+				const configured = tables.results?.[request.response];
+				if (configured === undefined) {
+					return { correct: false };
+				}
+				return { ...configured };
+			});
 		},
-		async equivalent() {
-			throw new Error("not implemented");
+		equivalent(first, second, settings, signal) {
+			calls.equivalent.push({ first, second, settings });
+			return respond(signal, (tables) => {
+				if (first === second) {
+					return true;
+				}
+				const classes = tables.equivalentClasses ?? [];
+				return classes.some((answers) => answers.includes(first) && answers.includes(second));
+			});
 		},
 	};
+}
+
+type AnswerBehaviour = Extract<FakeCheckerBehaviour, { mode: "answer" }>;
+
+/** Settles only when the signal fires, rejecting with its reason; at once if it already has. */
+function waitForAbort(signal: AbortSignal): Promise<never> {
+	return new Promise((_resolve, reject) => {
+		if (signal.aborted) {
+			reject(signal.reason);
+			return;
+		}
+		signal.addEventListener(
+			"abort",
+			() => {
+				reject(signal.reason);
+			},
+			{ once: true },
+		);
+	});
 }
