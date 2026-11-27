@@ -1,12 +1,16 @@
 import type { Redis } from "ioredis";
-import { RESULTS_KEY_TTL_SECONDS, type ResultsJob, resultsSeqKey } from "@engageed/shared";
+import {
+	DEFAULT_RESULTS_BATCH_MS,
+	RESULTS_JOB_NAME,
+	RESULTS_KEY_TTL_SECONDS,
+	type ResultsJob,
+	resultsJobOptions,
+	type ResultsJobOptions,
+	resultsSeqKey,
+} from "@engageed/shared";
 import { DependencyUnavailableError } from "./errors";
 
-/** The name of every results job; the worker reads the job's data, not its name. */
-export const RESULTS_JOB_NAME = "tally";
-
-/** RESULTS_BATCH_MS's default: how long a job waits, so a burst of answers is tallied a few times rather than once each. */
-export const DEFAULT_RESULTS_BATCH_MS = 150;
+export { RESULTS_JOB_NAME } from "@engageed/shared";
 
 /**
  * How long adding a job may take. BullMQ waits for its connection to become
@@ -14,27 +18,9 @@ export const DEFAULT_RESULTS_BATCH_MS = 150;
  */
 export const DEFAULT_ADD_TIMEOUT_MS = 2000;
 
-/**
- * How many times a job runs before BullMQ gives up on it. Without retries a
- * failed tally of a burst's last answer would leave the instructor's counts
- * stale until the next answer, since no later job would correct them. The
- * worker's processor is idempotent, so running it again is safe.
- */
-export const RESULTS_JOB_ATTEMPTS = 5;
-
-/** The delay before the first retry, doubling each time (0.5s, 1s, 2s, 4s). */
-export const RESULTS_JOB_BACKOFF_MS = 500;
-
-/** The options of a job the producer adds. */
-export type ResultsJobOptions = {
-	delay?: number;
-	attempts?: number;
-	backoff?: { type: "exponential"; delay: number };
-};
-
 /** The part of a BullMQ Queue (on RESULTS_QUEUE_NAME) the producer uses. */
 export type ResultsJobQueue = {
-	add(name: string, data: ResultsJob, options?: ResultsJobOptions): Promise<unknown>;
+	add(name: string, data: ResultsJob, options?: Partial<ResultsJobOptions>): Promise<unknown>;
 };
 
 /**
@@ -69,12 +55,7 @@ export function createResultsQueue(
 			timer = setTimeout(() => reject(new Error(`adding the job took over ${addTimeoutMs}ms`)), addTimeoutMs);
 		});
 		try {
-			const options: ResultsJobOptions = {
-				delay: batchMs,
-				attempts: RESULTS_JOB_ATTEMPTS,
-				backoff: { type: "exponential", delay: RESULTS_JOB_BACKOFF_MS },
-			};
-			await Promise.race([queue.add(RESULTS_JOB_NAME, job, options), timeout]);
+			await Promise.race([queue.add(RESULTS_JOB_NAME, job, resultsJobOptions(batchMs)), timeout]);
 		} finally {
 			clearTimeout(timer);
 		}
