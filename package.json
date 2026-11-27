@@ -3,12 +3,14 @@
 	"private": true,
 	"license": "AGPL-3.0-or-later",
 	"workspaces": [
-		"packages/*",
+		"packages/shared",
+		"packages/checkers",
+		"packages/db",
 		"apps/*",
 		"e2e"
 	],
 	"scripts": {
-		"build:packages": "npm run build -w @engageed/shared -w @engageed/db",
+		"build:packages": "npm run build -w @engageed/shared -w @engageed/checkers -w @engageed/db",
 		"build": "npm run build --workspaces --if-present",
 		"test": "npm run build:packages && npm run test --workspaces --if-present",
 		"type-check": "npm run build:packages && npm run type-check --workspaces --if-present",

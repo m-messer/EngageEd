@@ -13,6 +13,7 @@
 		"type-check": "tsc --noEmit && tsc -p tsconfig.test.json"
 	},
 	"dependencies": {
+		"@engageed/checkers": "*",
 		"@engageed/db": "*",
 		"@engageed/shared": "*",
 		"@socket.io/redis-emitter": "^5.1.0",
