@@ -66,6 +66,7 @@ const VERDICTS: Record<Exclude<FeedbackVerdict, "ungraded">, { words: string, ic
   partlyCorrect: { words: "Partly correct", icon: "mdi-circle-half-full" },
   incorrect: { words: "Incorrect", icon: "mdi-close-circle" },
   unanswered: { words: "You didn’t answer", icon: "mdi-minus-circle-outline" },
+  checking: { words: "Checking your answer", icon: "mdi-timer-sand" },
 };
 
 const loaded = ref<CurrentQuestionResponse | null>(null);
