@@ -74,6 +74,8 @@ export type WorkerEvaluate = {
 	facade: CheckerFacade;
 	/** DEFAULT_RESULTS_RETENTION when not given. */
 	retention?: ResultsRetention;
+	/** The time one job may spend on its checker calls, in milliseconds; the processor's default when not given. */
+	jobBudgetMs?: number;
 };
 
 /** The part of a BullMQ Job the evaluate consumer reads to tell its last attempt. */
@@ -190,6 +192,7 @@ export function startWorker({
 				facade: evaluate.facade,
 				notifyResults: createResultsNotifier(results.redis, tallyQueue),
 				log,
+				jobBudgetMs: evaluate.jobBudgetMs,
 			}),
 			log,
 		});

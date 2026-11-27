@@ -27,6 +27,9 @@ const envSchema = z.object({
 	EVALUATE_CONCURRENCY: positiveInt.default(2),
 	// The time limit of each checker call, in milliseconds (ADR-012).
 	CHECKER_TIMEOUT_MS: positiveInt.default(5000),
+	// The time one answer check may spend on its checker calls, in milliseconds;
+	// grouping stops once it is spent and the answer counts as "Other" (ADR-013).
+	EVALUATE_JOB_BUDGET_MS: positiveInt.default(20000),
 });
 
 export type Config = {
@@ -38,6 +41,7 @@ export type Config = {
 	resultsKeepFailedSeconds: number;
 	evaluateConcurrency: number;
 	checkerTimeoutMs: number;
+	evaluateJobBudgetMs: number;
 };
 
 /** The repository root's .env, for running the app outside the compose stack. */
@@ -77,5 +81,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV
 		resultsKeepFailedSeconds: parsed.data.RESULTS_KEEP_FAILED_SECONDS,
 		evaluateConcurrency: parsed.data.EVALUATE_CONCURRENCY,
 		checkerTimeoutMs: parsed.data.CHECKER_TIMEOUT_MS,
+		evaluateJobBudgetMs: parsed.data.EVALUATE_JOB_BUDGET_MS,
 	};
 }

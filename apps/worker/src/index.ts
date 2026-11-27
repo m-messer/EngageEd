@@ -42,6 +42,7 @@ const worker = startWorker({
 	evaluate: {
 		concurrency: config.evaluateConcurrency,
 		facade: createCheckerFacade({ checkers: {}, timeoutMs: config.checkerTimeoutMs, log: console.log }),
+		jobBudgetMs: config.evaluateJobBudgetMs,
 		retention: { completedJobs: config.resultsKeepCompletedJobs, failedSeconds: config.resultsKeepFailedSeconds },
 	},
 });

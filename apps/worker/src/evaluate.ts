@@ -45,7 +45,12 @@ export type EvaluateProcessorDeps = {
 	log?: (message: string) => void;
 	/** The most groups one question has in one session, seeds included; MAX_ANSWER_GROUPS unless tests lower it. */
 	maxAnswerGroups?: number;
+	/** The time one job may spend on its checker calls, in milliseconds; DEFAULT_EVALUATE_JOB_BUDGET_MS when not given. */
+	jobBudgetMs?: number;
 };
+
+/** The time one evaluate job may spend on its checker calls unless configured otherwise (ADR-013, "Bounds"). */
+export const DEFAULT_EVALUATE_JOB_BUDGET_MS = 20_000;
 
 /** Whether this run is the job's last attempt, after which BullMQ gives up on it. */
 export type EvaluateAttempt = { finalAttempt: boolean };
@@ -57,7 +62,9 @@ export type EvaluateAttempt = { finalAttempt: boolean };
  * the session with the same LaTeX, but for whitespace, gives its check with
  * no checker call. Otherwise a check is grouped with groupAnswer; a
  * comparison that times out or is rejected, or is unavailable on the last
- * attempt, keeps the check with no group ("Other"). A stored question or
+ * attempt, keeps the check with no group ("Other"), as does a job whose
+ * budget, `jobBudgetMs` from the start of the job, is spent before a
+ * comparison. A stored question or
  * answer that no longer parses, a timeout or a rejection is stored as a
  * failure at once.
  * An unavailable checker rejects, for BullMQ to retry, except on the last
@@ -72,8 +79,11 @@ export function createEvaluateProcessor({
 	notifyResults,
 	log = console.log,
 	maxAnswerGroups = MAX_ANSWER_GROUPS,
+	jobBudgetMs = DEFAULT_EVALUATE_JOB_BUDGET_MS,
 }: EvaluateProcessorDeps) {
 	return async (data: unknown, { finalAttempt }: EvaluateAttempt): Promise<void> => {
+		const budgetEnds = performance.now() + jobBudgetMs;
+		const budgetSpent = () => performance.now() >= budgetEnds;
 		const { sessionId, questionId, responseId, revision } = evaluateJobSchema.parse(data);
 		// The version the response names is the one its session pins (ADR-010).
 		const [stored] = await database
@@ -108,7 +118,7 @@ export function createEvaluateProcessor({
 			const scope = { sessionId, collectionId: stored.collectionId, questionId, questionVersionId: stored.questionVersionId };
 			evaluation =
 				(await identicalEvaluation(database, { responseId, sessionId, questionId }, request.response, latexOf)) ??
-				(await checkAndGroup(stored.type, request, scope, finalAttempt));
+				(await checkAndGroup(stored.type, request, scope, { finalAttempt, budgetSpent }));
 		}
 		const written = await database
 			.update(responses)
@@ -128,7 +138,7 @@ export function createEvaluateProcessor({
 		type: Type,
 		request: CheckRequest<CheckerSettingsByType[Type]>,
 		scope: GroupScope,
-		finalAttempt: boolean,
+		{ finalAttempt, budgetSpent }: EvaluateAttempt & { budgetSpent: () => boolean },
 	): Promise<AnswerEvaluation> {
 		let result: CheckResult;
 		try {
@@ -138,7 +148,7 @@ export function createEvaluateProcessor({
 		}
 		let groupId: string | null;
 		try {
-			groupId = await groupAnswer({ database, facade, maxAnswerGroups }, scope, type, request, result.correct);
+			groupId = await groupAnswer({ database, facade, maxAnswerGroups, budgetSpent }, scope, type, request, result.correct);
 		} catch (error) {
 			groupId = ungrouped(error, finalAttempt);
 		}

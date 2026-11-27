@@ -82,6 +82,8 @@ export type GroupingDeps = {
 	facade: CheckerFacade;
 	/** The most groups the question has in the session, seeds included. */
 	maxAnswerGroups: number;
+	/** Whether the job's time budget is spent, which stops grouping before the next comparison. */
+	budgetSpent: () => boolean;
 };
 
 /**
@@ -90,11 +92,12 @@ export type GroupingDeps = {
  * groups, when it has none in the session. Then compares the answer with
  * each group in position order through the facade and joins the first it is
  * equivalent to; failing that, starts a group at the next position with the
- * answer's LaTeX and `correct`, unless the groups are at the cap. Rejects
+ * answer's LaTeX and `correct`, unless the groups are at the cap. Null, too,
+ * when the budget is spent before a comparison, starting no group. Rejects
  * with the facade's error when a comparison fails, and with Postgres's.
  */
 export async function groupAnswer<Type extends CheckedQuestionType>(
-	{ database, facade, maxAnswerGroups }: GroupingDeps,
+	{ database, facade, maxAnswerGroups, budgetSpent }: GroupingDeps,
 	scope: GroupScope,
 	type: Type,
 	request: CheckRequest<CheckerSettingsByType[Type]>,
@@ -124,6 +127,9 @@ export async function groupAnswer<Type extends CheckedQuestionType>(
 	while (true) {
 		for (; compared < groups.length; compared++) {
 			const group = groups[compared];
+			if (budgetSpent()) {
+				return null;
+			}
 			if (await facade.equivalent(type, request.response, group.latex, request.settings)) {
 				return group.id;
 			}
