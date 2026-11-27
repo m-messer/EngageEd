@@ -1,5 +1,6 @@
 import { Redis } from "ioredis";
 import { Pool } from "pg";
+import { createCheckerFacade } from "@engageed/checkers";
 import { loadConfig } from "./config";
 import { startWorker } from "./worker";
 
@@ -34,6 +35,13 @@ const worker = startWorker({
 		pool,
 		redis: resultsRedis,
 		concurrency: config.resultsConcurrency,
+		retention: { completedJobs: config.resultsKeepCompletedJobs, failedSeconds: config.resultsKeepFailedSeconds },
+	},
+	// Answer checks (ADR-013). No adapter is registered yet, so a check fails
+	// as unavailable and, after the retries, is stored as "could not check".
+	evaluate: {
+		concurrency: config.evaluateConcurrency,
+		facade: createCheckerFacade({ checkers: {}, timeoutMs: config.checkerTimeoutMs, log: console.log }),
 		retention: { completedJobs: config.resultsKeepCompletedJobs, failedSeconds: config.resultsKeepFailedSeconds },
 	},
 });
