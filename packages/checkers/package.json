@@ -23,7 +23,8 @@
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json",
 		"type-check": "tsc --noEmit",
-		"test": "vitest run"
+		"test": "vitest run",
+		"test:integration": "REQUIRE_TEST_SERVICES=1 vitest run tests/spec/maths-expression.live.spec.ts"
 	},
 	"dependencies": {
 		"@engageed/shared": "*"

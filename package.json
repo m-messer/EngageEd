@@ -14,7 +14,7 @@
 		"build": "npm run build --workspaces --if-present",
 		"test": "npm run build:packages && npm run test --workspaces --if-present",
 		"type-check": "npm run build:packages && npm run type-check --workspaces --if-present",
-		"test:integration": "npm run build:packages && npm run test:integration -w @engageed/api -w @engageed/worker",
+		"test:integration": "npm run build:packages && npm run test:integration -w @engageed/checkers -w @engageed/api -w @engageed/worker",
 		"db:generate": "npm run db:generate -w @engageed/db",
 		"db:migrate": "npm run db:migrate -w @engageed/api",
 		"e2e": "npm run build:packages && npm run e2e -w @engageed/e2e"
