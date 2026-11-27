@@ -115,6 +115,10 @@ services:
       OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-http://localhost:${WEB_PORT:-8080}/api/auth/callback}
       OIDC_SCOPES: ${OIDC_SCOPES:-}
       OIDC_ALLOW_INSECURE_HTTP: ${OIDC_ALLOW_INSECURE_HTTP:-true}
+    # The checkers network reaches the checker backends (ADR-012).
+    networks:
+      - default
+      - checkers
     # On 127.0.0.1 only: see the header. For more than one replica give a
     # range with a port for each, for example API_PORT=3000-3001 with
     # --scale api=2.
@@ -172,6 +176,11 @@ services:
       EVALUATE_CONCURRENCY: ${EVALUATE_CONCURRENCY:-2}
       CHECKER_TIMEOUT_MS: ${CHECKER_TIMEOUT_MS:-5000}
       EVALUATE_JOB_BUDGET_MS: ${EVALUATE_JOB_BUDGET_MS:-20000}
+      CHECKER_MATHS_EXPRESSION_URL: http://checker-maths-expression:8080
+    # The checkers network reaches the checker backends (ADR-012).
+    networks:
+      - default
+      - checkers
     depends_on:
       postgres:
         condition: service_healthy
@@ -179,6 +188,59 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+    restart: unless-stopped
+
+  # The maths expression checker (ADR-012): Lambda Feedback's
+  # compareExpressions (MIT, SymPy), built from its repository at a pinned
+  # commit. Its image runs the AWS Lambda runtime interface emulator on port
+  # 8080, which serves one call at a time, hence two replicas. It sits on the
+  # internal checkers network only: no published port, no internet, no
+  # database, no secrets. For the live contract test, run the built image on
+  # 127.0.0.1:8090 (see CLAUDE.md); never publish this service.
+  checker-maths-expression:
+    image: engageed-checker-maths-expression:${ENGAGEED_TAG:-dev}
+    build:
+      context: https://github.com/lambda-feedback/compareExpressions.git#6f29fd32fe43c713a826de6272732256d02ca75c:app
+      # compareExpressions's own app/Dockerfile, with two changes. Its base
+      # image is a moving tag, so this pins the digest it was verified
+      # against: bump it with the commit above. And BuildKit does not apply
+      # a git context's .dockerignore, which keeps the repository's empty
+      # __init__.py, its Dockerfile and .dockerignore from replacing the base
+      # image's app package, so the COPY excludes them itself.
+      dockerfile_inline: |
+        FROM ghcr.io/lambda-feedback/baseevalutionfunctionlayer@sha256:42cf0df33b0dbba874c7ee10768a668387d20f63b125d918cf68d757fc1b2b01
+        RUN dnf install -y git findutils && dnf clean all
+        WORKDIR /app
+        ENV PYTHONPATH=/app
+        COPY requirements.txt .
+        RUN pip3 install -r requirements.txt
+        COPY --exclude=__init__.py --exclude=Dockerfile --exclude=.dockerignore --exclude=**/__pycache__ . ./app/
+        RUN chmod 644 $$(find . -type f) && chmod 755 $$(find . -type d)
+        CMD [ "app.handler" ]
+    environment:
+      # Seconds the emulator lets one call run: a few above the worker's
+      # CHECKER_TIMEOUT_MS, so a call the worker gave up on stops soon after.
+      AWS_LAMBDA_FUNCTION_TIMEOUT: ${CHECKER_FUNCTION_TIMEOUT_SECONDS:-8}
+    networks:
+      - checkers
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: "1"
+          memory: 1G
+    # Whether the emulator takes connections, without invoking it. The
+    # emulator serves one call at a time and crashes (a nil pointer panic,
+    # exit 2) when a second arrives while one runs, so a µEd call here could
+    # take down a replica in the middle of a real check. The image's own
+    # /evaluate/health runs its pytest suite and does not finish within the
+    # function timeout anyway.
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
 
   postgres:
@@ -250,6 +312,13 @@ services:
       retries: 30
       start_period: 30s
     restart: unless-stopped
+
+networks:
+  default:
+  # The checker backends' network (ADR-012). Internal: nothing on it can
+  # reach the internet, and only the API and the worker share it.
+  checkers:
+    internal: true
 
 volumes:
   postgres-data:
