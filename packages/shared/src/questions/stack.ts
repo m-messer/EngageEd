@@ -10,11 +10,13 @@ import type { AnswerEvaluation, AnswerGroup, ResponseEntry } from "./evaluation.
 import {
 	DEFAULT_MAX_GROUPS,
 	groupedFeedbackShape,
+	groupedVerdict,
 	groupedResultsShape,
 	MATHS_LATEX_MAX_LENGTH,
 	mathsLatex,
 	mathsLatexSchema,
 	maxGroupsSchema,
+	summariseGrouped,
 } from "./grouped.js";
 
 /**
@@ -147,7 +149,7 @@ export function summariseStack(
 	entries: readonly StackEntry[],
 	groups: readonly AnswerGroup[],
 ): Pick<StackResults, "type" | "groups" | "otherCount" | "checkingCount" | "uncheckedCount"> {
-	throw new Error("not implemented");
+	return { type: "stack", ...summariseGrouped(entries, groups) };
 }
 
 /**
@@ -164,5 +166,5 @@ export function feedbackForStack(
 	evaluation: AnswerEvaluation | null,
 	groups: readonly AnswerGroup[],
 ): Omit<StackFeedback, "explanation"> {
-	throw new Error("not implemented");
+	return { type: "stack", ...groupedVerdict(answer !== null, evaluation), acceptedAnswers: [content.teacherAnswer] };
 }
