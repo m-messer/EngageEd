@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { Queue } from "bullmq";
-import { RESULTS_QUEUE_NAME, type ResultsJob } from "@engageed/shared";
+import { EVALUATE_QUEUE_NAME, type EvaluateJob, RESULTS_QUEUE_NAME, type ResultsJob } from "@engageed/shared";
 import { createApp } from "./app";
 import { loadConfig } from "./config";
 import { createRealtime } from "./realtime";
@@ -10,6 +10,7 @@ import { createQuestionsRouter } from "./routes/questions";
 import { createCollectionSessionsRouter, createSessionsRouter } from "./routes/sessions";
 import { createAuthService } from "./services/auth";
 import { createCollectionStore } from "./services/collections";
+import { createEvaluateQueue } from "./services/evaluate-queue";
 import { createHealthCheck } from "./services/health";
 import { createLiveSessionStore } from "./services/live-sessions";
 import { createOpenIdClient } from "./services/oidc";
@@ -58,6 +59,10 @@ const resultsJobs = new Queue<ResultsJob>(RESULTS_QUEUE_NAME, { connection: resu
 // Without a listener an 'error' event would crash the process; the message names no answer.
 resultsJobs.on("error", (error) => console.error("results queue:", error.message));
 const resultsQueue = createResultsQueue(resultsRedis, resultsJobs, { batchMs: config.resultsBatchMs });
+// Answer checks (ADR-013) are queued on the same request connection.
+const evaluateJobs = new Queue<EvaluateJob>(EVALUATE_QUEUE_NAME, { connection: resultsRedis });
+evaluateJobs.on("error", (error) => console.error("evaluate queue:", error.message));
+const evaluateQueue = createEvaluateQueue(evaluateJobs);
 // Socket.IO on /socket.io, with the Redis adapter so every replica shares rooms.
 const realtime = createRealtime({
 	auth,
@@ -98,6 +103,7 @@ const app = createApp({
 				keyPrefix: "engageed:ratelimit:",
 				responses,
 				resultsQueue,
+				evaluateQueue,
 			}),
 		},
 	],
@@ -120,8 +126,8 @@ const shutdown = createShutdown({
 			postgres.close(),
 			redisProbe.close(),
 			authRedis.quit(),
-			// The queue first: it runs commands on its connection while closing.
-			resultsJobs.close().finally(() => resultsRedis.quit()),
+			// The queues first: they run commands on their connection while closing.
+			Promise.allSettled([resultsJobs.close(), evaluateJobs.close()]).finally(() => resultsRedis.quit()),
 		]),
 });
 
