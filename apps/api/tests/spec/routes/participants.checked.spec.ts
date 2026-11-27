@@ -46,7 +46,7 @@ function fakeResponses(): ResponseStore {
 	};
 }
 
-function setUp({ evaluateFailing = false } = {}) {
+function setUp({ evaluateFailing = false, withoutEvaluateQueue = false } = {}) {
 	const order: string[] = [];
 	const enqueued: unknown[] = [];
 	const evaluateQueue: EvaluateQueue = {
@@ -71,7 +71,7 @@ function setUp({ evaluateFailing = false } = {}) {
 			},
 			version: async () => 0,
 		},
-		evaluateQueue,
+		evaluateQueue: withoutEvaluateQueue ? undefined : evaluateQueue,
 	});
 	const app = createTestApp({ routers: [{ path: "/api/participants", router }] }).app;
 	const cookie = `engageed_participant=${signParticipantToken({ participantId, sessionId }, TOKEN)}`;
@@ -108,6 +108,15 @@ describe("PUT /api/participants/me/response for a checked type", () => {
 		const res = await put();
 
 		expect(res.status, res.text).toBe(503);
+		expect(order).toEqual(["notify"]);
+	});
+
+	it("fails as a server error, rather than leaving the answer unchecked, when it was given no evaluate queue", async () => {
+		const { put, order } = setUp({ withoutEvaluateQueue: true });
+
+		const res = await put();
+
+		expect(res.status).toBe(500);
 		expect(order).toEqual(["notify"]);
 	});
 });
