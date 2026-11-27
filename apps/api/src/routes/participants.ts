@@ -61,8 +61,12 @@ export type ParticipantsRouterOptions = {
 	responses: ResponseStore;
 	/** Told about every stored answer, after it is committed. */
 	resultsQueue: ResultsQueue;
-	/** Given every stored answer to a checked type, after its tally is queued (ADR-013). */
-	evaluateQueue: EvaluateQueue;
+	/**
+	 * Given every stored answer to a checked type, after its tally is queued
+	 * (ADR-013). The app always passes it; only tests of multiple-choice
+	 * answers leave it out, and a checked answer without it is a 500.
+	 */
+	evaluateQueue?: EvaluateQueue;
 };
 
 /** Answers name one participant; no shared cache may keep them. */
@@ -194,6 +198,9 @@ export function createParticipantsRouter({
 		// Then its check (ADR-013): the answer already counts, as checking. The
 		// answer's type is its question's, which the store has checked.
 		if (questionTypes[answer.type].checked) {
+			if (evaluateQueue === undefined) {
+				throw new Error("participants: a checked answer was stored with no evaluate queue to check it");
+			}
 			if (stored.responseId === undefined || stored.revision === undefined) {
 				throw new Error("participants: the response store did not say which response it stored");
 			}
