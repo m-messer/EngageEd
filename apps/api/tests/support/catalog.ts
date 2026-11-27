@@ -21,6 +21,7 @@ export const catalogColumns = informationSchema.table("columns", {
 	columnName: text("column_name").notNull(),
 	dataType: text("data_type").notNull(),
 	isNullable: text("is_nullable").notNull(),
+	columnDefault: text("column_default"),
 });
 
 /*

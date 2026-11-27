@@ -10,6 +10,7 @@ import type { ParticipantStore } from "../../../src/services/participants";
 import type { RateLimiter } from "../../../src/services/rate-limit";
 import { ParticipantNotFoundError, QuestionClosedError, type ResponseStore } from "../../../src/services/responses";
 import type { ResultsQueue } from "../../../src/services/results-queue";
+import type { EvaluateQueue } from "../../../src/services/evaluate-queue";
 import { createMemoryRateLimiter, createTestApp } from "../../support/auth";
 
 // What the acceptance tests do not show about the participant routes without
@@ -89,12 +90,31 @@ function fakeResultsQueue() {
 	return { resultsQueue, notified, state };
 }
 
+/**
+ * Records each evaluate job (ADR-013); `failing` makes it reject as an outage
+ * would. The router takes it as `evaluateQueue`.
+ */
+function fakeEvaluateQueue() {
+	const enqueued: unknown[] = [];
+	const state = { failing: false };
+	const evaluateQueue: EvaluateQueue = {
+		async enqueue(job) {
+			if (state.failing) {
+				throw new DependencyUnavailableError("valkey");
+			}
+			enqueued.push(job);
+		},
+	};
+	return { evaluateQueue, enqueued, state };
+}
+
 function app(
 	options: {
 		store?: ParticipantStore;
 		joinMaxPerIp?: number;
 		responses?: ResponseStore;
 		resultsQueue?: ResultsQueue;
+		evaluateQueue?: EvaluateQueue;
 		limiter?: RateLimiter;
 		responseMaxPerParticipant?: number;
 	} = {},
@@ -112,6 +132,7 @@ function app(
 		cookie: { secure: false },
 		responses: options.responses ?? fakeResponses().responses,
 		resultsQueue: options.resultsQueue ?? fakeResultsQueue().resultsQueue,
+		evaluateQueue: options.evaluateQueue ?? fakeEvaluateQueue().evaluateQueue,
 	});
 	return createTestApp({ routers: [{ path: "/api/participants", router }] }).app;
 }
@@ -290,6 +311,28 @@ describe("PUT /api/participants/me/response", () => {
 		expect(gone.status).toBe(401);
 		expect(String(gone.headers["set-cookie"])).toMatch(/^engageed_participant=;/);
 		expect(notified).toEqual([]);
+	});
+
+	it("queues no check for a multiple-choice answer, which has no checker (F12, ADR-013)", async () => {
+		const { resultsQueue, notified } = fakeResultsQueue();
+		const { evaluateQueue, enqueued } = fakeEvaluateQueue();
+		const test = app({ resultsQueue, evaluateQueue });
+
+		const first = await put(test);
+		const replaced = await put(test);
+
+		expect([first.status, replaced.status]).toEqual([200, 200]);
+		expect(notified).toHaveLength(2);
+		expect(enqueued).toEqual([]);
+	});
+
+	it("answers a multiple-choice answer 200 even while the evaluate queue is down, since it queues no check", async () => {
+		const { evaluateQueue, state } = fakeEvaluateQueue();
+		state.failing = true;
+
+		const res = await put(app({ evaluateQueue }));
+
+		expect(res.status, res.text).toBe(200);
 	});
 
 	it("answers 503 when the results queue is down, after the answer was stored", async () => {
