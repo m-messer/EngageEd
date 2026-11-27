@@ -1,0 +1,195 @@
+import { describe, expect, it } from "vitest";
+import { CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError } from "../../src/errors.js";
+import { createFakeChecker } from "../../src/testing.js";
+import type { StackCheckSettings } from "../../src/types.js";
+
+const settings: StackCheckSettings = { answerTest: "AlgEquiv" };
+
+function freshSignal(): AbortSignal {
+	return new AbortController().signal;
+}
+
+/** Resolves to "pending" when the promise has not settled after a short wait. */
+async function stateAfterAWhile(promise: Promise<unknown>): Promise<string> {
+	const settled = promise.then(
+		() => "resolved",
+		() => "rejected",
+	);
+	const pending = new Promise<string>((resolve) => setTimeout(() => resolve("pending"), 30));
+	return Promise.race([settled, pending]);
+}
+
+describe("createFakeChecker", () => {
+	describe("answer mode", () => {
+		it("answers check with the result configured for the response", async () => {
+			const checker = createFakeChecker<StackCheckSettings>({
+				mode: "answer",
+				results: {
+					"2(x+1)": { correct: true, responseLatex: "2\\left(x+1\\right)" },
+					"2x+1": { correct: false, responseLatex: "2x+1" },
+				},
+			});
+
+			await expect(
+				checker.check({ references: ["2x+2"], response: "2(x+1)", settings }, freshSignal()),
+			).resolves.toEqual({ correct: true, responseLatex: "2\\left(x+1\\right)" });
+			await expect(
+				checker.check({ references: ["2x+2"], response: "2x+1", settings }, freshSignal()),
+			).resolves.toEqual({ correct: false, responseLatex: "2x+1" });
+		});
+
+		it("answers an unknown response as incorrect with no LaTeX read back", async () => {
+			const checker = createFakeChecker<StackCheckSettings>({
+				mode: "answer",
+				results: { "2(x+1)": { correct: true } },
+			});
+
+			const result = await checker.check({ references: ["2x+2"], response: "x^2", settings }, freshSignal());
+
+			expect(result).toEqual({ correct: false });
+			expect(result).not.toHaveProperty("responseLatex");
+		});
+
+		it("answers every response as incorrect when it has no results table", async () => {
+			const checker = createFakeChecker<StackCheckSettings>({ mode: "answer" });
+
+			await expect(
+				checker.check({ references: ["2x+2"], response: "2x+2", settings }, freshSignal()),
+			).resolves.toEqual({ correct: false });
+		});
+
+		it("says two identical answers are equivalent", async () => {
+			const checker = createFakeChecker<StackCheckSettings>({ mode: "answer" });
+
+			await expect(checker.equivalent("x+1", "x+1", settings, freshSignal())).resolves.toBe(true);
+		});
+
+		it("says two answers in the same class are equivalent, in either order", async () => {
+			const checker = createFakeChecker<StackCheckSettings>({
+				mode: "answer",
+				equivalentClasses: [
+					["2(x+1)", "2x+2", "2+2x"],
+					["x^2", "x\\cdot x"],
+				],
+			});
+
+			await expect(checker.equivalent("2(x+1)", "2+2x", settings, freshSignal())).resolves.toBe(true);
+			await expect(checker.equivalent("2+2x", "2(x+1)", settings, freshSignal())).resolves.toBe(true);
+			await expect(checker.equivalent("x\\cdot x", "x^2", settings, freshSignal())).resolves.toBe(true);
+		});
+
+		it("says answers in different classes, or in none, are not equivalent", async () => {
+			const checker = createFakeChecker<StackCheckSettings>({
+				mode: "answer",
+				equivalentClasses: [
+					["2(x+1)", "2x+2"],
+					["x^2", "x\\cdot x"],
+				],
+			});
+
+			await expect(checker.equivalent("2x+2", "x^2", settings, freshSignal())).resolves.toBe(false);
+			await expect(checker.equivalent("2x+2", "y", settings, freshSignal())).resolves.toBe(false);
+			await expect(checker.equivalent("y", "z", settings, freshSignal())).resolves.toBe(false);
+		});
+
+		it("records every call in order with its arguments", async () => {
+			const checker = createFakeChecker<StackCheckSettings>({ mode: "answer" });
+			const otherSettings: StackCheckSettings = { answerTest: "FacForm" };
+
+			await checker.check({ references: ["2x+2", "2(x+1)"], response: "x", settings }, freshSignal());
+			await checker.equivalent("a", "b", settings, freshSignal());
+			await checker.check({ references: ["y"], response: "z", settings: otherSettings }, freshSignal());
+			await checker.equivalent("c", "d", otherSettings, freshSignal());
+
+			expect(checker.calls.check).toEqual([
+				{ references: ["2x+2", "2(x+1)"], response: "x", settings },
+				{ references: ["y"], response: "z", settings: otherSettings },
+			]);
+			expect(checker.calls.equivalent).toEqual([
+				{ first: "a", second: "b", settings },
+				{ first: "c", second: "d", settings: otherSettings },
+			]);
+		});
+	});
+
+	describe("hang mode", () => {
+		it("does not settle a check until the signal fires, then rejects with the signal's reason", async () => {
+			const checker = createFakeChecker<StackCheckSettings>({ mode: "hang" });
+			const controller = new AbortController();
+			const reason = new Error("stop now");
+
+			const call = checker.check({ references: ["x"], response: "x", settings }, controller.signal);
+			call.catch(() => {});
+
+			expect(await stateAfterAWhile(call)).toBe("pending");
+			controller.abort(reason);
+			await expect(call).rejects.toBe(reason);
+		});
+
+		it("does not settle an equivalent until the signal fires, then rejects with the signal's reason", async () => {
+			const checker = createFakeChecker<StackCheckSettings>({ mode: "hang" });
+			const controller = new AbortController();
+			const reason = new Error("stop now");
+
+			const call = checker.equivalent("x", "x", settings, controller.signal);
+			call.catch(() => {});
+
+			expect(await stateAfterAWhile(call)).toBe("pending");
+			controller.abort(reason);
+			await expect(call).rejects.toBe(reason);
+		});
+
+		it("rejects with the timeout reason of a timeout signal", async () => {
+			const checker = createFakeChecker<StackCheckSettings>({ mode: "hang" });
+			const signal = AbortSignal.timeout(10);
+
+			const error = await checker
+				.check({ references: ["x"], response: "x", settings }, signal)
+				.catch((caught: unknown) => caught);
+
+			expect(error).toBe(signal.reason);
+			expect((error as Error).name).toBe("TimeoutError");
+		});
+
+		it("rejects at once when the signal has already fired", async () => {
+			const checker = createFakeChecker<StackCheckSettings>({ mode: "hang" });
+			const reason = new Error("already stopped");
+
+			await expect(checker.equivalent("x", "y", settings, AbortSignal.abort(reason))).rejects.toBe(reason);
+		});
+	});
+
+	describe("fail mode", () => {
+		it("rejects check and equivalent as fetch does for an unreachable host, not with one of the facade's errors", async () => {
+			const checker = createFakeChecker<StackCheckSettings>({ mode: "fail" });
+
+			const checkError = await checker
+				.check({ references: ["x"], response: "x", settings }, freshSignal())
+				.catch((caught: unknown) => caught);
+			const equivalentError = await checker
+				.equivalent("x", "y", settings, freshSignal())
+				.catch((caught: unknown) => caught);
+
+			for (const error of [checkError, equivalentError]) {
+				expect(error).toBeInstanceOf(TypeError);
+				expect((error as Error).message).toBe("fetch failed");
+				expect(error).not.toBeInstanceOf(CheckerUnavailableError);
+				expect(error).not.toBeInstanceOf(CheckerTimeoutError);
+				expect(error).not.toBeInstanceOf(CheckerRejectedError);
+			}
+		});
+	});
+
+	describe("reject mode", () => {
+		it("rejects check and equivalent with CheckerRejectedError", async () => {
+			const checker = createFakeChecker<StackCheckSettings>({ mode: "reject" });
+
+			await expect(
+				checker.check({ references: ["x"], response: "\\frac{", settings }, freshSignal()),
+			).rejects.toBeInstanceOf(CheckerRejectedError);
+			await expect(checker.equivalent("\\frac{", "x", settings, freshSignal())).rejects.toBeInstanceOf(
+				CheckerRejectedError,
+			);
+		});
+	});
+});
