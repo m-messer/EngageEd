@@ -12,6 +12,7 @@ describe("@engageed/db", () => {
 		["sessions", "sessions"],
 		["participants", "participants"],
 		["responses", "responses"],
+		["answerGroups", "answer_groups"],
 	] as const) {
 		it(`exports the ${table} table as ${name}`, () => {
 			expect(getTableName(db[name])).toBe(table);
@@ -31,6 +32,7 @@ describe("@engageed/db", () => {
 describe("schema", () => {
 	it("holds every table and nothing else", () => {
 		expect(Object.keys(db.schema).sort()).toEqual([
+			"answerGroups",
 			"collections",
 			"participants",
 			"questionVersions",
