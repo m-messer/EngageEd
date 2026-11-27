@@ -321,6 +321,10 @@ export const responses = pgTable(
 		// The version its session pins for the question (ADR-010).
 		questionVersionId: uuid("question_version_id").notNull(),
 		answer: jsonb().notNull(),
+		// The worker's check of the answer (ADR-013): null until it is checked, and always for a type without a checker.
+		evaluation: jsonb(),
+		// Bumped by every answer write, so a check of an older answer is never stored over a newer one (ADR-013).
+		answerRevision: integer("answer_revision").notNull().default(0),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
 	},
