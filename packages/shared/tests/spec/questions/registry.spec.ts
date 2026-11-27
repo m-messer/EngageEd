@@ -55,10 +55,14 @@ describe("answerSchema", () => {
 
 describe("summariseResponses", () => {
 	it("dispatches by type and counts the answers as responses", () => {
-		const summary = summariseResponses(question, [
-			{ type: "mcq", optionIds: [A, B] },
-			{ type: "mcq", optionIds: [B] },
-		]);
+		const summary = summariseResponses(
+			question,
+			[
+				{ answer: { type: "mcq", optionIds: [A, B] }, evaluation: null },
+				{ answer: { type: "mcq", optionIds: [B] }, evaluation: null },
+			],
+			[],
+		);
 		expect(summary).toEqual({
 			type: "mcq",
 			responseCount: 2,
@@ -74,7 +78,7 @@ describe("summariseResponses", () => {
 			sessionId: SESSION_ID,
 			questionId: QUESTION_ID,
 			version: 0,
-			...summariseResponses(question, []),
+			...summariseResponses(question, [], []),
 		});
 		expect(results.responseCount).toBe(0);
 	});
@@ -82,7 +86,7 @@ describe("summariseResponses", () => {
 
 describe("feedbackVerdictSchema", () => {
 	it("is the verdict every question type shares", () => {
-		expect(feedbackVerdictSchema.options).toEqual(["correct", "partlyCorrect", "incorrect", "unanswered", "ungraded"]);
+		expect(feedbackVerdictSchema.options).toEqual(["correct", "partlyCorrect", "incorrect", "unanswered", "ungraded", "checking"]);
 		expect(feedbackVerdictSchema.safeParse("wrong").success).toBe(false);
 	});
 });

@@ -118,8 +118,11 @@ describe("mcqResultsSchema", () => {
 });
 
 describe("summariseMcq", () => {
+	/** An answer as the registry passes it: multiple choice has no checker, so no evaluation. */
+	const unchecked = (given: McqAnswer) => ({ answer: given, evaluation: null });
+
 	it("counts every option in display order, zero included", () => {
-		expect(summariseMcq(content, [answer(B), answer(B), answer(A)])).toEqual({
+		expect(summariseMcq(content, [answer(B), answer(B), answer(A)].map(unchecked))).toEqual({
 			type: "mcq",
 			options: [
 				{ optionId: A, count: 1 },
@@ -130,7 +133,7 @@ describe("summariseMcq", () => {
 	});
 
 	it("counts every option of a multiple selection", () => {
-		expect(summariseMcq({ ...content, allowMultiple: true }, [answer(A, C), answer(C)]).options).toEqual([
+		expect(summariseMcq({ ...content, allowMultiple: true }, [answer(A, C), answer(C)].map(unchecked)).options).toEqual([
 			{ optionId: A, count: 1 },
 			{ optionId: B, count: 0 },
 			{ optionId: C, count: 2 },
@@ -138,7 +141,7 @@ describe("summariseMcq", () => {
 	});
 
 	it("ignores option ids the question does not have, and counts an id repeated in one answer once", () => {
-		expect(summariseMcq(content, [answer(UNKNOWN), answer(A, A)]).options).toEqual([
+		expect(summariseMcq(content, [answer(UNKNOWN), answer(A, A)].map(unchecked)).options).toEqual([
 			{ optionId: A, count: 1 },
 			{ optionId: B, count: 0 },
 			{ optionId: C, count: 0 },

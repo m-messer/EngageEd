@@ -107,7 +107,11 @@ const expectedResults = (question: StoredQuestion, answers: Answer[], version: n
 	sessionId,
 	questionId,
 	version,
-	...summariseResponses(question as { type: "mcq"; content: never }, answers),
+	...summariseResponses(
+		question as { type: "mcq"; content: never },
+		answers.map((answer) => ({ answer, evaluation: null })),
+		[],
+	),
 });
 
 describe("the results processor", () => {

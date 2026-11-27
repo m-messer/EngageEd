@@ -154,9 +154,11 @@ export const resultsBaseShape = {
  * type. `partlyCorrect` is for a type that gives part marks (an MCQ that
  * allows several options). A student who sent nothing gets `unanswered`,
  * whatever the question; an answer to a question that has no correct answer
- * (an MCQ poll) gets `ungraded`.
+ * (an MCQ poll) gets `ungraded`. An answer to a type with a checker gets
+ * `checking` until its check is stored, and `ungraded` when the check failed
+ * (ADR-013).
  */
-export const feedbackVerdictSchema = z.enum(["correct", "partlyCorrect", "incorrect", "unanswered", "ungraded"]);
+export const feedbackVerdictSchema = z.enum(["correct", "partlyCorrect", "incorrect", "unanswered", "ungraded", "checking"]);
 
 export type FeedbackVerdict = z.infer<typeof feedbackVerdictSchema>;
 

@@ -115,7 +115,12 @@ export function createResultsProcessor({ db, counters, emit, log = console.log }
 			sessionId,
 			questionId,
 			version,
-			...summariseResponses(question, answers),
+			// No type has a checker yet, so no answer has a stored check or a group (ADR-013).
+			...summariseResponses(
+				question,
+				answers.map((answer) => ({ answer, evaluation: null })),
+				[],
+			),
 		} as QuestionResults);
 		if (countersReset) {
 			await counters.resetDone(sessionId, questionId, version);

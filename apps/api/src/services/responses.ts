@@ -196,7 +196,7 @@ export function createResponseStore(db: Db): ResponseStore {
 						question: toStudentQuestion(shown),
 						phase: row.questionClosed ? "closed" : "open",
 						answer,
-						feedback: revealed ? { ...feedbackFor(shown, answer), explanation: shown.explanation } : null,
+						feedback: revealed ? { ...feedbackFor(shown, answer, null, []), explanation: shown.explanation } : null,
 					};
 				},
 				() => undefined,
