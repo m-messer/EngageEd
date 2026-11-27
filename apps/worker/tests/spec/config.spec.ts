@@ -12,6 +12,9 @@ const DEFAULTS = {
 	databasePoolMax: 10,
 	resultsKeepCompletedJobs: 1000,
 	resultsKeepFailedSeconds: 24 * 60 * 60,
+	// F12 (ADR-012, ADR-013): how many answers one worker checks at once, and each checker call's time limit.
+	evaluateConcurrency: 2,
+	checkerTimeoutMs: 5000,
 };
 
 describe("loadConfig", () => {
@@ -27,6 +30,8 @@ describe("loadConfig", () => {
 			DATABASE_POOL_MAX: "20",
 			RESULTS_KEEP_COMPLETED_JOBS: "50",
 			RESULTS_KEEP_FAILED_SECONDS: "3600",
+			EVALUATE_CONCURRENCY: "3",
+			CHECKER_TIMEOUT_MS: "2500",
 		});
 
 		expect(config).toEqual({
@@ -36,6 +41,20 @@ describe("loadConfig", () => {
 			databasePoolMax: 20,
 			resultsKeepCompletedJobs: 50,
 			resultsKeepFailedSeconds: 3600,
+			evaluateConcurrency: 3,
+			checkerTimeoutMs: 2500,
+		});
+	});
+
+	it("accepts checking one answer at a time", () => {
+		expect(loadConfig({ EVALUATE_CONCURRENCY: "1" })).toMatchObject({ evaluateConcurrency: 1 });
+	});
+
+	it("leaves the results settings alone when only the checking settings are given", () => {
+		expect(loadConfig({ EVALUATE_CONCURRENCY: "6", CHECKER_TIMEOUT_MS: "800" })).toEqual({
+			...DEFAULTS,
+			evaluateConcurrency: 6,
+			checkerTimeoutMs: 800,
 		});
 	});
 
@@ -57,6 +76,9 @@ describe("loadConfig", () => {
 		["DATABASE_POOL_MAX", ["0", "-1", "1.5", "ten", ""]],
 		["RESULTS_KEEP_COMPLETED_JOBS", ["-1", "1.5", "all", ""]],
 		["RESULTS_KEEP_FAILED_SECONDS", ["0", "-1", "1.5", "a day", ""]],
+		// A checker with no time limit could hold a worker for ever (ADR-012).
+		["EVALUATE_CONCURRENCY", ["0", "-1", "1.5", "two", ""]],
+		["CHECKER_TIMEOUT_MS", ["0", "-1", "1.5", "5s", ""]],
 	] as const) {
 		for (const value of values) {
 			it(`refuses ${name}=${JSON.stringify(value)}`, () => {
