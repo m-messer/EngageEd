@@ -244,7 +244,7 @@ describe.skipIf(!reachable)("migrations", () => {
 		await db.delete(users);
 	});
 
-	it("creates exactly the eight tables", async () => {
+	it("creates exactly the nine tables", async () => {
 		const rows = await db
 			.select({ table_name: catalogTables.tableName })
 			.from(catalogTables)
@@ -252,6 +252,7 @@ describe.skipIf(!reachable)("migrations", () => {
 			.orderBy(asc(catalogTables.tableName));
 
 		expect(rows.map((row) => row.table_name)).toEqual([
+			"answer_groups",
 			"collections",
 			"participants",
 			"question_versions",
@@ -274,7 +275,7 @@ describe.skipIf(!reachable)("migrations", () => {
 			.where(and(eq(catalogColumns.tableSchema, "public"), like(catalogColumns.columnName, "%\\_at")));
 
 		// Every table but session_questions, which is keyed by (session, question).
-		expect(ids).toHaveLength(7);
+		expect(ids).toHaveLength(8);
 		expect(new Set(ids.map((row) => row.data_type))).toEqual(new Set(["uuid"]));
 		expect(times).toEqual([{ data_type: "timestamp with time zone" }]);
 	});
