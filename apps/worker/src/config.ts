@@ -30,6 +30,9 @@ const envSchema = z.object({
 	// The time one answer check may spend on its checker calls, in milliseconds;
 	// grouping stops once it is spent and the answer counts as "Other" (ADR-013).
 	EVALUATE_JOB_BUDGET_MS: positiveInt.default(20000),
+	// The maths expression checker's container (ADR-012). The default is the
+	// opt-in test publish on the host; compose sets the service name.
+	CHECKER_MATHS_EXPRESSION_URL: z.url().default("http://localhost:8090"),
 });
 
 export type Config = {
@@ -42,6 +45,7 @@ export type Config = {
 	evaluateConcurrency: number;
 	checkerTimeoutMs: number;
 	evaluateJobBudgetMs: number;
+	checkerMathsExpressionUrl: string;
 };
 
 /** The repository root's .env, for running the app outside the compose stack. */
@@ -82,5 +86,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV
 		evaluateConcurrency: parsed.data.EVALUATE_CONCURRENCY,
 		checkerTimeoutMs: parsed.data.CHECKER_TIMEOUT_MS,
 		evaluateJobBudgetMs: parsed.data.EVALUATE_JOB_BUDGET_MS,
+		checkerMathsExpressionUrl: parsed.data.CHECKER_MATHS_EXPRESSION_URL,
 	};
 }

@@ -16,6 +16,8 @@ const DEFAULTS = {
 	evaluateConcurrency: 2,
 	checkerTimeoutMs: 5000,
 	evaluateJobBudgetMs: 20000,
+	// The maths expression checker's container, as the dev publish on the host reaches it (ADR-012).
+	checkerMathsExpressionUrl: "http://localhost:8090",
 };
 
 describe("loadConfig", () => {
@@ -34,6 +36,7 @@ describe("loadConfig", () => {
 			EVALUATE_CONCURRENCY: "3",
 			CHECKER_TIMEOUT_MS: "2500",
 			EVALUATE_JOB_BUDGET_MS: "12000",
+			CHECKER_MATHS_EXPRESSION_URL: "http://checker-maths-expression:8080",
 		});
 
 		expect(config).toEqual({
@@ -46,6 +49,7 @@ describe("loadConfig", () => {
 			evaluateConcurrency: 3,
 			checkerTimeoutMs: 2500,
 			evaluateJobBudgetMs: 12000,
+			checkerMathsExpressionUrl: "http://checker-maths-expression:8080",
 		});
 	});
 
@@ -96,6 +100,12 @@ describe("loadConfig", () => {
 
 		expect(attempt).toThrow("Invalid environment variables: REDIS_URL");
 		expect(attempt).not.toThrow(/hunter2/);
+	});
+
+	it("refuses a CHECKER_MATHS_EXPRESSION_URL that is not a URL", () => {
+		expect(() => loadConfig({ CHECKER_MATHS_EXPRESSION_URL: "checker" })).toThrow(
+			"Invalid environment variables: CHECKER_MATHS_EXPRESSION_URL",
+		);
 	});
 
 	it("names a bad DATABASE_URL without repeating it, since it holds the password", () => {
