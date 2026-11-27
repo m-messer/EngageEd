@@ -9,6 +9,7 @@ import {
 	resultsBaseShape,
 	studentQuestionBaseShape,
 } from "./base.js";
+import type { ResponseEntry } from "./evaluation.js";
 
 export const MCQ_MIN_OPTIONS = 2;
 export const MCQ_MAX_OPTIONS = 10;
@@ -176,14 +177,16 @@ export type McqFeedback = z.infer<typeof mcqFeedbackSchema>;
  * Tallies answers to a multiple-choice question: one count per option, in
  * display order, zero included. An id that is not one of the question's
  * options is ignored, and an id repeated within one answer counts once.
- * Pure, so the worker's push and the API's read agree.
+ * Multiple choice has no checker, so each entry's evaluation is ignored, as
+ * are the answer groups the registry passes to every type. Pure, so the
+ * worker's push and the API's read agree.
  */
 export function summariseMcq(
 	content: McqContent,
-	answers: readonly McqAnswer[],
+	entries: readonly ResponseEntry<McqAnswer>[],
 ): Pick<McqResults, "type" | "options"> {
 	const counts = new Map(content.options.map((option) => [option.id, 0]));
-	for (const answer of answers) {
+	for (const { answer } of entries) {
 		for (const optionId of new Set(answer.optionIds)) {
 			const count = counts.get(optionId);
 			if (count !== undefined) {
@@ -200,7 +203,9 @@ export function summariseMcq(
 /**
  * One student's feedback on a multiple-choice question, without the
  * explanation the caller adds (ADR-011). An id the question does not have
- * counts as a wrong choice. Pure, like `summariseMcq`.
+ * counts as a wrong choice. Multiple choice has no checker, so it ignores
+ * the evaluation and the groups the registry passes to every type. Pure,
+ * like `summariseMcq`.
  */
 export function feedbackForMcq(content: McqContent, answer: McqAnswer | null): Omit<McqFeedback, "explanation"> {
 	const correctOptionIds = content.options.filter((option) => option.correct).map((option) => option.id);

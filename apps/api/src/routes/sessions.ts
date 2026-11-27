@@ -157,7 +157,9 @@ export function createSessionsRouter({ sessions, events, responses, resultsQueue
 			// The version before the answers: the tally then covers every answer up to it (ADR-009).
 			const version = await resultsQueue.version(sessionId, questionId);
 			const answers = await responses.answers(req.instructor.id, sessionId, questionId);
-			const results = { sessionId, questionId, version, ...summariseResponses(question, answers) };
+			// No type has a checker yet, so no answer has a stored check or a group (ADR-013).
+			const entries = answers.map((answer) => ({ answer, evaluation: null }));
+			const results = { sessionId, questionId, version, ...summariseResponses(question, entries, []) };
 			res.status(200).json({ results, question } satisfies QuestionResultsResponse);
 		}),
 	);
