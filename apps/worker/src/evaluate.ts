@@ -46,12 +46,13 @@ export type EvaluateAttempt = { finalAttempt: boolean };
 /**
  * Checks one evaluate job; `data` is the job's data (evaluateJobSchema).
  * Ends without a check when the response is gone, its revision is not the
- * job's or its type has no checker. A timeout or a rejection is stored as a
- * failure at once. An unavailable checker rejects, for BullMQ to retry,
- * except on the last attempt, which stores failed/unavailable. After a
- * write that landed it queues one tally. Rejects too when the data does not
- * parse or Postgres or Valkey fails; a retry is safe, since the write is
- * conditional on the revision.
+ * job's or its type has no checker. A stored question or answer that no
+ * longer parses, a timeout or a rejection is stored as a failure at once.
+ * An unavailable checker rejects, for BullMQ to retry, except on the last
+ * attempt, which stores failed/unavailable. After a write that landed it
+ * queues one tally. Rejects too when the data does not parse or Postgres or
+ * Valkey fails; a retry is safe, since the write is conditional on the
+ * revision.
  */
 export function createEvaluateProcessor({ database, facade, notifyResults, log = console.log }: EvaluateProcessorDeps) {
 	return async (data: unknown, { finalAttempt }: EvaluateAttempt): Promise<void> => {
@@ -76,16 +77,17 @@ export function createEvaluateProcessor({ database, facade, notifyResults, log =
 			return;
 		}
 		const request = checkedTypes[stored.type](stored.content, stored.answer);
-		if (request === undefined) {
-			// Its value is never logged.
-			log(`evaluate: a stored ${stored.type} question or answer does not parse; job skipped`);
-			return;
-		}
 		let evaluation: AnswerEvaluation;
-		try {
-			evaluation = evaluated(await facade.check(stored.type, request));
-		} catch (error) {
-			evaluation = failure(error, finalAttempt);
+		if (request === undefined) {
+			// Stored as could not check, never left checking; its value is never logged.
+			log(`evaluate: a stored ${stored.type} question or answer does not parse; stored as rejected`);
+			evaluation = { status: "failed", reason: "rejected" };
+		} else {
+			try {
+				evaluation = evaluated(await facade.check(stored.type, request));
+			} catch (error) {
+				evaluation = failure(error, finalAttempt);
+			}
 		}
 		const written = await database
 			.update(responses)

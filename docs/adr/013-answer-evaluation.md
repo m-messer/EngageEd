@@ -27,6 +27,7 @@ This extends ADR-009 and ADR-011 for question types with a checker (ADR-012). St
 - A check that times out is stored as `failed/timeout` at once and not retried: a hung computer algebra system would hang again.
 - A checker that is unavailable fails the job, and BullMQ retries it with backoff; when the last attempt fails, the worker stores `failed/unavailable`.
 - A checker that rejects the answer gives `failed/rejected` at once.
+- A stored answer, or the pinned version's content, that no longer parses with its type's schema is stored as `failed/rejected` without calling the checker, under the same revision condition, so it never stays checking.
 - Every stored failure is followed by the tally, like a check, and shows as "could not check".
 - A Postgres or Valkey failure mid-job fails it and BullMQ retries it. A retry is safe: the write is conditional on the revision, a group the failed attempt inserted is found again and joined, and the tally only ever raises `done`.
 - A stored evaluation that no longer parses counts as "could not check" in the tally and is logged without its value.
