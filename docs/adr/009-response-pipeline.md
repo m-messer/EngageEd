@@ -1,6 +1,6 @@
 # ADR-009: Answers are stored at once; results are tallied by the worker and versioned
 
-Status: Accepted (2026-11-20)
+Status: Accepted (2026-11-20), amended 2026-11-27 (ADR-013)
 
 ## Decision
 
@@ -25,6 +25,8 @@ The worker, for each job:
 A tally may also include answers committed after its `v` was read; it is never short of any answer up to `v`. Two tallies running at once (worker concurrency above 1, or several workers) can push in either order, so `version` alone orders them: a client keeps, per question, the results with the highest `version` and drops a lower one, including the results of `GET /api/sessions/:sessionId/questions/:questionId/results`, which reads the version before the answers by the same rule. Equal versions carry counts at least as complete as that version requires, so either may be kept.
 
 **The push.** The worker has no Socket.IO server. It emits through `@socket.io/redis-emitter` on the same Valkey pub/sub channel as the API's Redis adapter, so every API replica delivers the event to its own sockets in the instructor room. It does not go through `realtime.toInstructors`, which is in-process. The room names come from `sessionRoom` and `sessionInstructorRoom` in `@engageed/shared`, so the API and the worker agree on them. Students never receive `session:results`: only `session:watch`, after its ownership check, joins the instructor room.
+
+**Checked types (ADR-013).** For a question type with a checker, the upsert also clears the answer's stored check and bumps its revision, and the API queues an evaluate job after the tally. The worker checks the answer, writes the check while the revision still matches, then increments `seq` and queues a tally like the API does, so the argument above covers checks too. The tally reads each answer's stored check and the question's answer groups and never calls a checker.
 
 **Outages.** If Valkey is down when the API increments `seq` or adds the job, the PUT answers 503. The answer is already stored; the student's retry is an idempotent upsert and queues the tally again. If the worker's tally fails (Postgres or Valkey blips mid-job), BullMQ retries it up to 5 times with exponential backoff from 500ms; the processor re-reads `seq` and Postgres and only raises `done`, so a retry is safe, and the last answer of a burst is not left uncounted for want of a later job. A stored answer that no longer parses is left out of the tally and logged without its value.
 
