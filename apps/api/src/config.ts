@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { z } from "zod";
-import { DEFAULT_RESULTS_BATCH_MS } from "./services/results-queue";
+import { DEFAULT_RESULTS_BATCH_MS } from "@engageed/shared";
 import { DEFAULT_SESSION_MAX_AGE_SECONDS } from "./services/sessions";
 
 /** "true"/"false" (or "1"/"0"); z.coerce.boolean would read "false" as true. */
