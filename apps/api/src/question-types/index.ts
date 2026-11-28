@@ -1,4 +1,5 @@
 import type { Answer, Question, QuestionInput, QuestionType, StudentQuestion } from "@engageed/shared";
+import { mathsExpressionQuestionType } from "./maths-expression";
 import { mcqQuestionType } from "./mcq";
 import { ANSWER_WRONG_TYPE, AnswerError, type QuestionTypeModule } from "./types";
 
@@ -13,6 +14,7 @@ export { ANSWER_WRONG_TYPE, AnswerError, QuestionContentError } from "./types";
  */
 export const questionTypes: { readonly [T in QuestionType]: QuestionTypeModule<T> } = {
 	mcq: mcqQuestionType,
+	mathsExpression: mathsExpressionQuestionType,
 };
 
 /**
