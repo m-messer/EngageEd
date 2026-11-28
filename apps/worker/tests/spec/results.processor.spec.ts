@@ -19,6 +19,8 @@ function setup(question: StoredQuestion | null) {
 	const db: ResultsDatabase = {
 		question: vi.fn(async () => question),
 		answers: vi.fn(async () => [{ type: "mcq", optionIds: [options[0].id] }]),
+		entries: vi.fn(async () => [{ answer: { type: "mcq", optionIds: [options[0].id] }, evaluation: null }]),
+		groups: vi.fn(async () => []),
 	};
 	const emit = vi.fn();
 	const log = vi.fn();
@@ -83,6 +85,8 @@ describe("createResultsProcessor after the counters were reset (seq below done)"
 		const db: ResultsDatabase = {
 			question: vi.fn(async () => (calls.push("db"), { type: "mcq", content: { options } })),
 			answers: vi.fn(async () => [{ type: "mcq", optionIds: [options[1].id] }]),
+			entries: vi.fn(async () => [{ answer: { type: "mcq", optionIds: [options[1].id] }, evaluation: null }]),
+			groups: vi.fn(async () => []),
 		};
 		const emit = vi.fn();
 		const process = createResultsProcessor({ db, counters, emit, log: vi.fn() });

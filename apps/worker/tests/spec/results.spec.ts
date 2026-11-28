@@ -82,6 +82,10 @@ function world({
 			}
 			return answers;
 		},
+		// The answers as entries not checked yet, read through `answers` above
+		// so its call record and hooks still apply; multiple choice has no groups.
+		entries: async (s, q) => (await db.answers(s, q)).map((answer) => ({ answer, evaluation: null })),
+		groups: async () => [],
 	};
 	const processor = () =>
 		seams.createResultsProcessor({
