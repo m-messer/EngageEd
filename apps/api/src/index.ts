@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { Queue } from "bullmq";
 import { EVALUATE_QUEUE_NAME, type EvaluateJob, RESULTS_QUEUE_NAME, type ResultsJob } from "@engageed/shared";
 import { createApp } from "./app";
+import { createApiCheckerFacade } from "./checkers";
 import { loadConfig } from "./config";
 import { createRealtime } from "./realtime";
 import { createCollectionsRouter } from "./routes/collections";
@@ -84,7 +85,10 @@ const app = createApp({
 		{ path: "/api/collections", router: createCollectionsRouter({ collections: createCollectionStore(postgres.db) }) },
 		{
 			path: "/api/collections/:collectionId/questions",
-			router: createQuestionsRouter({ questions: createQuestionStore(postgres.db) }),
+			router: createQuestionsRouter({
+				questions: createQuestionStore(postgres.db),
+				checkers: createApiCheckerFacade(config, console.log),
+			}),
 		},
 		{
 			path: "/api/collections/:collectionId/sessions",
