@@ -36,8 +36,9 @@ export interface Checker<Settings> {
 
 /**
  * The question types that have a checker. The question-type unions in
- * `@engageed/shared` do not include these types yet; F13 replaces this list
- * with the types the plugin registry declares as checked.
+ * `@engageed/shared` include the maths expression type but not STACK yet;
+ * F13 replaces this list with the types the plugin registry declares as
+ * checked.
  */
 export type CheckedQuestionType = "mathsExpression" | "stack";
 
