@@ -9,6 +9,7 @@ import {
 	mathsExpressionContentSchema,
 	mathsExpressionQuestionInputSchema,
 	mathsExpressionQuestionSchema,
+	questionResponseSchema,
 } from "@engageed/shared";
 import { QUESTION_NOT_FOUND, QUESTION_TYPE_CHANGED } from "../../../src/routes/questions";
 import { recordedFacade, type RecordedFacade, switchableFacade } from "../../support/checkers";
@@ -85,9 +86,17 @@ async function setup(checkers: RecordedFacade = recordedFacade()) {
 		expect(res.status, res.text).toBe(201);
 		return strictQuestionResponse.parse(res.body).question;
 	};
+	/** Creates a multiple-choice question, read with the contract's own response schema rather than the maths-only one. */
+	const madeMcq = async (who: SignedInInstructor, cid: string, body: unknown) => {
+		const res = await create(test.app, cid, body, who.cookie);
+		expect(res.status, res.text).toBe(201);
+		const { question } = questionResponseSchema.parse(res.body);
+		expect(question.type).toBe("mcq");
+		return question;
+	};
 	const listed = async (who: SignedInInstructor, cid: string) =>
 		strictListResponse.parse((await request(test.app).get(base(cid)).set("Cookie", who.cookie).expect(200)).body).questions;
-	return { ...test, ada, bob, collection, made, listed, checkers };
+	return { ...test, ada, bob, collection, made, madeMcq, listed, checkers };
 }
 
 describe("criterion 1: an instructor creates a maths expression question", () => {
@@ -143,9 +152,9 @@ describe("criterion 1: an instructor creates a maths expression question", () =>
 	});
 
 	it("reads the question back, and lists it with the collection's other questions in position order", async () => {
-		const { app, ada, collection, made, listed } = await setup();
+		const { app, ada, collection, made, madeMcq, listed } = await setup();
 		const c = await collection(ada);
-		const mcq = await made(ada, c.id, mcqInput("Which is a vector?", 2));
+		const mcq = await madeMcq(ada, c.id, mcqInput("Which is a vector?", 2));
 		const maths = await made(ada, c.id, mathsExpressionInput("Simplify", ["2x+2"], { content: { maxGroups: 4 } }));
 
 		const res = await read(app, c.id, maths.id, ada.cookie);
@@ -248,10 +257,10 @@ describe("criterion 1: a maths expression question is replaced whole, and keeps 
 	});
 
 	it("refuses to turn a maths expression question into multiple choice, or multiple choice into maths, with 400", async () => {
-		const { app, ada, collection, made } = await setup();
+		const { app, ada, collection, made, madeMcq } = await setup();
 		const c = await collection(ada);
 		const maths = await made(ada, c.id);
-		const mcq = await made(ada, c.id, mcqInput("Which?", 2));
+		const mcq = await madeMcq(ada, c.id, mcqInput("Which?", 2));
 
 		const toMcq = await replace(app, c.id, maths.id, mcqInput("Which?", 2), ada.cookie);
 		const toMaths = await replace(app, c.id, mcq.id, mathsExpressionInput(), ada.cookie);
@@ -356,10 +365,10 @@ describe("criterion 1: each accepted answer is checked on save through the check
 	});
 
 	it("never calls a checker for a multiple-choice question, on create or on replace", async () => {
-		const { app, ada, collection, made, checkers } = await setup(recordedFacade({ behaviour: { mode: "fail" } }));
+		const { app, ada, collection, madeMcq, checkers } = await setup(recordedFacade({ behaviour: { mode: "fail" } }));
 		const c = await collection(ada);
 
-		const mcq = await made(ada, c.id, mcqInput("Which?", 3));
+		const mcq = await madeMcq(ada, c.id, mcqInput("Which?", 3));
 		const res = await replace(app, c.id, mcq.id, { ...mcqInput("Which now?", 2) }, ada.cookie);
 
 		expect(res.status, res.text).toBe(200);

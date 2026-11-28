@@ -98,6 +98,9 @@ const BATCH_MS = 150;
 /** The accepted answers the questions here are created with: never what a student types. */
 const ACCEPTED = ["2x+2", "2(x+1)"];
 
+/** The prompt of the started question: it contains no accepted answer, so a page that shows it gives none away. */
+const PROMPT = "Simplify $2\\left(x+1\\right)$.";
+
 const strictQuestion = mathsExpressionQuestionSchema.extend({ content: mathsExpressionContentSchema.strict() }).strict();
 const strictQuestionResponse = z.object({ question: strictQuestion }).strict();
 
@@ -252,7 +255,7 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 	 */
 	async function started(who: SignedInInstructor, { explanation = "Expand the bracket." } = {}) {
 		const collection = await createCollection(who);
-		const created = await createQuestion(who, collection.id, mathsExpressionInput("Simplify $2(x+1)$.", ACCEPTED, { explanation }));
+		const created = await createQuestion(who, collection.id, mathsExpressionInput(PROMPT, ACCEPTED, { explanation }));
 		expect(created.status, created.text).toBe(201);
 		const question = strictQuestionResponse.parse(created.body).question;
 		const mcqRes = await createQuestion(who, collection.id, mcqInput("Which is a vector?", 2));
@@ -402,7 +405,7 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 			const { body, text } = await shown(sam.cookie);
 
 			expect(body).toEqual({
-				question: { id: question.id, type: "mathsExpression", prompt: "Simplify $2(x+1)$.", content: {} },
+				question: { id: question.id, type: "mathsExpression", prompt: PROMPT, content: {} },
 				phase: "open",
 				answer: null,
 				feedback: null,
