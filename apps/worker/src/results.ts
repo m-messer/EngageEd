@@ -1,10 +1,13 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import type { Redis } from "ioredis";
-import { questionVersions, responses, schema, sessionQuestions } from "@engageed/db";
+import { answerGroups, questionVersions, responses, schema, sessionQuestions } from "@engageed/db";
 import {
 	type Answer,
+	type AnswerEvaluation,
+	answerEvaluationSchema,
+	type AnswerGroup,
 	answerSchema,
 	type QuestionResults,
 	questionSchema,
@@ -13,6 +16,7 @@ import {
 	resultsJobSchema,
 	resultsSeqKey,
 	sessionInstructorRoom,
+	type ResponseEntry,
 	summariseResponses,
 } from "@engageed/shared";
 
@@ -31,7 +35,14 @@ export type ResultsDatabase = {
 	question(sessionId: string, questionId: string): Promise<StoredQuestion | null>;
 	/** Every stored `answer` to the question in that session, unparsed. */
 	answers(sessionId: string, questionId: string): Promise<unknown[]>;
+	/** Every stored answer to the question in that session with its stored check (ADR-013), both unparsed. */
+	entries(sessionId: string, questionId: string): Promise<StoredEntry[]>;
+	/** The question's answer groups in that session, on the version the session pins, in position order. */
+	groups(sessionId: string, questionId: string): Promise<AnswerGroup[]>;
 };
+
+/** A stored answer and its stored check, as the columns hold them. */
+export type StoredEntry = { answer: unknown; evaluation: unknown };
 
 export type ResultsCounters = {
 	/** The `done` counter, 0 when it does not exist. */
@@ -66,6 +77,45 @@ function parseQuestion({ type, content }: StoredQuestion): ParsedQuestion | unde
 	return parsed?.success ? ({ type, content: parsed.data } as ParsedQuestion) : undefined;
 }
 
+/** What a stored check that no longer parses counts as: one that could not give a verdict (ADR-013). */
+const UNREADABLE_EVALUATION: AnswerEvaluation = { status: "failed", reason: "rejected" };
+
+/**
+ * The stored entries whose answers parse, each with its check: null while
+ * not checked, and a failed check when it no longer parses, so the answer
+ * shows as "could not check" and never stays checking. Logs how many of
+ * each were left out or could not be read, never a value.
+ */
+function parseEntries(stored: readonly StoredEntry[], log: (message: string) => void): ResponseEntry<Answer>[] {
+	const entries: ResponseEntry<Answer>[] = [];
+	let unreadableChecks = 0;
+	for (const { answer, evaluation } of stored) {
+		const parsedAnswer = answerSchema.safeParse(answer);
+		if (!parsedAnswer.success) {
+			continue;
+		}
+		if (evaluation === null) {
+			entries.push({ answer: parsedAnswer.data, evaluation: null });
+			continue;
+		}
+		const parsedEvaluation = answerEvaluationSchema.safeParse(evaluation);
+		if (parsedEvaluation.success) {
+			entries.push({ answer: parsedAnswer.data, evaluation: parsedEvaluation.data });
+		} else {
+			unreadableChecks++;
+			entries.push({ answer: parsedAnswer.data, evaluation: UNREADABLE_EVALUATION });
+		}
+	}
+	if (entries.length < stored.length) {
+		// The count only: an answer's value is never logged.
+		log(`results: left out ${stored.length - entries.length} stored answers that do not parse`);
+	}
+	if (unreadableChecks > 0) {
+		log(`results: counted ${unreadableChecks} stored checks that do not parse as could not check`);
+	}
+	return entries;
+}
+
 /**
  * Tallies one results job; `data` is the job's data (resultsJobSchema). See
  * ADR-009 for why reading `seq` before Postgres loses no answer. Rejects when
@@ -93,34 +143,23 @@ export function createResultsProcessor({ db, counters, emit, log = console.log }
 			// A tally with a version of at least `seq` was pushed, and so counted this answer.
 			return;
 		}
-		const [stored, rawAnswers] = await Promise.all([db.question(sessionId, questionId), db.answers(sessionId, questionId)]);
+		const [stored, storedEntries] = await Promise.all([db.question(sessionId, questionId), db.entries(sessionId, questionId)]);
 		const question = stored === null ? undefined : parseQuestion(stored);
 		if (question === undefined) {
 			// Not marked done: no push covers this answer, and no later job's would either.
 			log("results: no such question in the session; job skipped");
 			return;
 		}
-		const answers: Answer[] = [];
-		for (const raw of rawAnswers) {
-			const parsed = answerSchema.safeParse(raw);
-			if (parsed.success) {
-				answers.push(parsed.data);
-			}
-		}
-		if (answers.length < rawAnswers.length) {
-			// The count only: an answer's value is never logged.
-			log(`results: left out ${rawAnswers.length - answers.length} stored answers that do not parse`);
-		}
+		// After the entries: a check is written after the group it names, so
+		// every group a check read here names is found.
+		const groups = await db.groups(sessionId, questionId);
+		const entries = parseEntries(storedEntries, log);
 		emit(sessionInstructorRoom(sessionId), "session:results", {
 			sessionId,
 			questionId,
 			version,
-			// No type has a checker yet, so no answer has a stored check or a group (ADR-013).
-			...summariseResponses(
-				question,
-				answers.map((answer) => ({ answer, evaluation: null })),
-				[],
-			),
+			// The stored checks and groups, never a checker (ADR-013).
+			...summariseResponses(question, entries, groups),
 		} as QuestionResults);
 		if (countersReset) {
 			await counters.resetDone(sessionId, questionId, version);
@@ -149,6 +188,28 @@ export function createResultsDatabase(pool: Pool): ResultsDatabase {
 				.from(responses)
 				.where(and(eq(responses.sessionId, sessionId), eq(responses.questionId, questionId)));
 			return rows.map((row) => row.answer);
+		},
+		entries(sessionId, questionId) {
+			return db
+				.select({ answer: responses.answer, evaluation: responses.evaluation })
+				.from(responses)
+				.where(and(eq(responses.sessionId, sessionId), eq(responses.questionId, questionId)));
+		},
+		groups(sessionId, questionId) {
+			// The pin ties the groups to the version the session shows.
+			return db
+				.select({ id: answerGroups.id, position: answerGroups.position, latex: answerGroups.latex, correct: answerGroups.correct })
+				.from(answerGroups)
+				.innerJoin(
+					sessionQuestions,
+					and(
+						eq(sessionQuestions.sessionId, answerGroups.sessionId),
+						eq(sessionQuestions.questionId, answerGroups.questionId),
+						eq(sessionQuestions.questionVersionId, answerGroups.questionVersionId),
+					),
+				)
+				.where(and(eq(answerGroups.sessionId, sessionId), eq(answerGroups.questionId, questionId)))
+				.orderBy(asc(answerGroups.position));
 		},
 	};
 }
