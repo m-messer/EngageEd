@@ -274,6 +274,40 @@ describe("loadConfig", () => {
 		});
 	});
 
+	describe("checkers (F12)", () => {
+		// The API checks accepted answers through the checker facade when an
+		// instructor saves a maths question (ADR-012, ADR-013), with the same
+		// variables, defaults and rules as the worker.
+		it("defaults to a 5 second limit per call and the maths expression checker's test publish on the host", () => {
+			expect(loadConfig({})).toMatchObject({
+				checkerTimeoutMs: 5000,
+				checkerMathsExpressionUrl: "http://localhost:8090",
+			});
+		});
+
+		it("reads CHECKER_TIMEOUT_MS and CHECKER_MATHS_EXPRESSION_URL from the environment", () => {
+			const config = loadConfig({
+				CHECKER_TIMEOUT_MS: "2500",
+				CHECKER_MATHS_EXPRESSION_URL: "http://checker-maths-expression:8080",
+			});
+
+			expect(config).toMatchObject({
+				checkerTimeoutMs: 2500,
+				checkerMathsExpressionUrl: "http://checker-maths-expression:8080",
+			});
+		});
+
+		it.each(["0", "-1", "1.5", "5s"])("refuses CHECKER_TIMEOUT_MS=%s", (value) => {
+			expect(() => loadConfig({ CHECKER_TIMEOUT_MS: value })).toThrow("Invalid environment variables: CHECKER_TIMEOUT_MS");
+		});
+
+		it("refuses a CHECKER_MATHS_EXPRESSION_URL that is not a URL", () => {
+			expect(() => loadConfig({ CHECKER_MATHS_EXPRESSION_URL: "checker" })).toThrow(
+				"Invalid environment variables: CHECKER_MATHS_EXPRESSION_URL",
+			);
+		});
+	});
+
 	describe("answers and results (F8)", () => {
 		it("reads the per-participant answer limit and the results batching delay from the environment", () => {
 			const config = loadConfig({

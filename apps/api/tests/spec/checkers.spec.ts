@@ -1,0 +1,101 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+import { type CheckerFacade, CheckerTimeoutError } from "@engageed/checkers";
+import { type Config, loadConfig } from "../../src/config";
+
+// F12 "maths input", slice 6 (maths-expression-api): the API's checker
+// facade, built from its configuration as the worker builds its own
+// (ADR-012): the maths expression adapter at CHECKER_MATHS_EXPRESSION_URL,
+// under CHECKER_TIMEOUT_MS. The API calls it only when an instructor saves a
+// question of a checked type (ADR-013, "Authoring").
+//
+// The facade's module, src/checkers.ts, is loaded dynamically, so that before
+// it exists each test fails by naming what is missing.
+
+const CHECKERS_PATH = "../../src/checkers";
+
+type ApiCheckerFacadeFactory = (config: Config, log?: (message: string) => void) => CheckerFacade;
+
+async function createApiCheckerFacade(config: Config): Promise<CheckerFacade> {
+	let module: Record<string, unknown>;
+	try {
+		module = (await import(/* @vite-ignore */ CHECKERS_PATH)) as Record<string, unknown>;
+	} catch (error) {
+		throw new Error(`src/checkers.ts did not load: ${String(error)}`);
+	}
+	if (typeof module.createApiCheckerFacade !== "function") {
+		throw new Error("src/checkers.ts does not export a function createApiCheckerFacade");
+	}
+	return (module.createApiCheckerFacade as ApiCheckerFacadeFactory)(config, () => undefined);
+}
+
+type Reply = (muEd: { preSubmissionFeedback?: { enabled?: boolean } }) => unknown | "hang";
+
+let server: Server | undefined;
+
+afterEach(async () => {
+	if (server !== undefined) {
+		server.closeAllConnections();
+		await new Promise<void>((resolve) => server?.close(() => resolve()));
+		server = undefined;
+	}
+});
+
+/** A stand-in for the compareExpressions emulator, recording the paths it is called on. */
+async function startBackend(reply: Reply): Promise<{ url: string; paths: string[] }> {
+	const paths: string[] = [];
+	server = createServer((request: IncomingMessage, response: ServerResponse) => {
+		const chunks: Buffer[] = [];
+		request.on("data", (chunk: Buffer) => chunks.push(chunk));
+		request.on("end", () => {
+			paths.push(request.url ?? "");
+			const event = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { body: string };
+			const answer = reply(JSON.parse(event.body));
+			if (answer === "hang") {
+				return;
+			}
+			response.writeHead(200, { "Content-Type": "application/json" });
+			response.end(JSON.stringify({ statusCode: 200, headers: {}, body: JSON.stringify(answer) }));
+		});
+	});
+	await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
+	const { port } = server.address() as AddressInfo;
+	return { url: `http://127.0.0.1:${port}`, paths };
+}
+
+function compareExpressions(muEd: { preSubmissionFeedback?: { enabled?: boolean } }): unknown {
+	if (muEd.preSubmissionFeedback?.enabled === true) {
+		return [{ preSubmissionFeedback: { latex: "2x", sympy: "2*x" } }];
+	}
+	return [{ awardedPoints: 1, responseLatex: "x+x" }];
+}
+
+describe("createApiCheckerFacade", () => {
+	it("has the maths expression checker and no other yet", async () => {
+		const facade = await createApiCheckerFacade(loadConfig({}));
+
+		expect(facade.has("mathsExpression")).toBe(true);
+		expect(facade.has("stack")).toBe(false);
+	});
+
+	it("checks maths expressions with the container at CHECKER_MATHS_EXPRESSION_URL", async () => {
+		const backend = await startBackend(compareExpressions);
+		const facade = await createApiCheckerFacade(loadConfig({ CHECKER_MATHS_EXPRESSION_URL: backend.url }));
+
+		const result = await facade.check("mathsExpression", { references: ["2x"], response: "x+x", settings: {} });
+
+		expect(result.correct).toBe(true);
+		expect(backend.paths.length).toBeGreaterThan(0);
+		expect(backend.paths.every((path) => path === "/2015-03-31/functions/function/invocations")).toBe(true);
+	});
+
+	it("gives each call CHECKER_TIMEOUT_MS", async () => {
+		const backend = await startBackend(() => "hang");
+		const facade = await createApiCheckerFacade(
+			loadConfig({ CHECKER_MATHS_EXPRESSION_URL: backend.url, CHECKER_TIMEOUT_MS: "50" }),
+		);
+
+		await expect(facade.equivalent("mathsExpression", "x+x", "2x", {})).rejects.toBeInstanceOf(CheckerTimeoutError);
+	});
+});

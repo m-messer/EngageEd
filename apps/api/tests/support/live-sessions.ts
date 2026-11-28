@@ -15,6 +15,7 @@ import {
 	type SessionState,
 	type WatchSessionAck,
 } from "@engageed/shared";
+import type { CheckerFacade } from "@engageed/checkers";
 import { type ApiRouter, createApp } from "../../src/app";
 import { type schema } from "@engageed/db";
 import type { SessionCookieOptions } from "../../src/middleware/auth";
@@ -30,6 +31,7 @@ import { createRedisSessionStore } from "../../src/services/sessions";
 import { createRedisSignInFlowStore } from "../../src/services/sign-in-flows";
 import { createUserStore } from "../../src/services/users";
 import { DEFAULT_LIMITS, type FakeOidc, TEST_COOKIE } from "./auth";
+import { questionsRouterOptions } from "./questions";
 import { type ParticipantSeams, type ParticipantStore, TEST_PARTICIPANT_TOKEN } from "./participants";
 import type { ResponseStore, ResultsQueue } from "./responses";
 
@@ -211,6 +213,8 @@ export type ReplicaOptions = {
 	participants?: ParticipantSeams;
 	/** F8: passed to createSessionsRouter with `sessions` and `events`. */
 	results?: { responses: ResponseStore; resultsQueue: ResultsQueue };
+	/** F12: the checker facade the questions router checks accepted answers through. */
+	checkers?: CheckerFacade;
 };
 
 export type Replica = {
@@ -273,7 +277,7 @@ export async function startReplica(options: ReplicaOptions): Promise<Replica> {
 			{ path: "/api/collections", router: createCollectionsRouter({ collections: createCollectionStore(postgres.db) }) },
 			{
 				path: "/api/collections/:collectionId/questions",
-				router: createQuestionsRouter({ questions: createQuestionStore(postgres.db) }),
+				router: createQuestionsRouter(questionsRouterOptions(createQuestionStore(postgres.db), options.checkers)),
 			},
 			{
 				path: "/api/collections/:collectionId/sessions",

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
 import type { Express } from "express";
+import type { CheckerFacade } from "@engageed/checkers";
 import {
 	MAX_QUESTIONS_PER_COLLECTION,
 	questionResponseSchema,
@@ -214,9 +215,28 @@ export const unusedQuestions: QuestionStore = {
 	reorder: () => Promise.reject(new Error("unused")),
 };
 
-/** The real app with the collections and questions routers over the given stores (in memory by default). */
+/**
+ * The options `createQuestionsRouter` is given. F12 slice 6
+ * (maths-expression-api) adds `checkers`, the API's checker facade, through
+ * which a save checks that the checker can read each accepted answer
+ * (ADR-013, "Authoring"); it is passed only when a test gives one.
+ */
+export function questionsRouterOptions(questions: QuestionStore, checkers?: CheckerFacade): Parameters<typeof createQuestionsRouter>[0] {
+	const options = checkers === undefined ? { questions } : { questions, checkers };
+	return options;
+}
+
+/**
+ * The real app with the collections and questions routers over the given
+ * stores (in memory by default), and the checker facade when given.
+ */
 export function createQuestionsTestApp(
-	options: TestAppOptions & { collections?: CollectionStore; questions?: QuestionStore; now?: () => number } = {},
+	options: TestAppOptions & {
+		collections?: CollectionStore;
+		questions?: QuestionStore;
+		now?: () => number;
+		checkers?: CheckerFacade;
+	} = {},
 ) {
 	const collections = createMemoryCollectionStore(options.now);
 	const questions = createMemoryQuestionStore(collections, options.now);
@@ -226,7 +246,7 @@ export function createQuestionsTestApp(
 			{ path: "/api/collections", router: createCollectionsRouter({ collections: options.collections ?? collections }) },
 			{
 				path: "/api/collections/:collectionId/questions",
-				router: createQuestionsRouter({ questions: options.questions ?? questions }),
+				router: createQuestionsRouter(questionsRouterOptions(options.questions ?? questions, options.checkers)),
 			},
 		],
 	});
@@ -242,6 +262,15 @@ export function mcqInput(prompt = "Which is a vector?", count = 2): CreateQuesti
 			options: Array.from({ length: count }, (_, index) => ({ text: `Option ${index + 1}`, correct: index === 0 })),
 		},
 	};
+}
+
+/** A maths expression request body (F12) accepting `acceptedAnswers`, with any extra fields or content. */
+export function mathsExpressionInput(
+	prompt = "Simplify 2(x+1).",
+	acceptedAnswers: string[] = ["2x+2"],
+	{ content = {}, ...extra }: { content?: object; explanation?: unknown; revealOnClose?: unknown } = {},
+) {
+	return { type: "mathsExpression", prompt, content: { acceptedAnswers, ...content }, ...extra };
 }
 
 /** POSTs a question and returns it, parsed with the shared schema. */
