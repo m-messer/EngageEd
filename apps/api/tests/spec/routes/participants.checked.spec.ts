@@ -42,7 +42,7 @@ function fakeResponses(): ResponseStore {
 			return { answer: sent, updatedAt: "2026-11-27T09:00:00.000Z", responseId, revision };
 		},
 		question: async () => undefined,
-		answers: async () => [],
+		answers: async () => ({ entries: [], groups: [] }),
 	};
 }
 

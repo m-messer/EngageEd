@@ -147,6 +147,9 @@ describe.skipIf(!reachable)("session routes against a live Postgres", () => {
 			const unopened = await results(second.id, question.id);
 
 			expect(past.question).toMatchObject({ id: question.id, prompt: "Which is a scalar?", content: question.content, hasResponses: true });
+			if (past.results.type !== "mcq") {
+				throw new Error("an mcq question's results came back as another type");
+			}
 			expect(past.results.options).toContainEqual({ optionId: removed.id, count: 1 });
 			// Nothing the session showed changed, so neither does the question it sends.
 			expect(past).toEqual(beforeEdit);

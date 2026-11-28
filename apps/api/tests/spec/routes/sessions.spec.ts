@@ -62,7 +62,7 @@ function results({ versionFails = false } = {}) {
 		answers: async () => {
 			reads.push("answers");
 			const answers: Answer[] = [{ type: "mcq", optionIds: [a, b] }, { type: "mcq", optionIds: [b] }];
-			return answers;
+			return { entries: answers.map((answer) => ({ answer, evaluation: null })), groups: [] };
 		},
 	};
 	const resultsQueue: ResultsQueue = {

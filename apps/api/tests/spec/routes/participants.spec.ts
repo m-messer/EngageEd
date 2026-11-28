@@ -69,7 +69,7 @@ function fakeResponses() {
 			return { answer, updatedAt: "2026-11-20T20:00:00.000Z" };
 		},
 		question: async () => undefined,
-		answers: async () => [],
+		answers: async () => ({ entries: [], groups: [] }),
 	};
 	return { responses, submitted, state };
 }

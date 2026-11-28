@@ -294,7 +294,10 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			await store.submit(other.claims, other.questionIds[0], mcq(other.optionIds[0]));
 
 			expect(await store.question(ownerId, sessionId, questionIds[1])).toMatchObject({ id: questionIds[1], type: "mcq" });
-			expect(await store.answers(ownerId, sessionId, questionIds[0])).toEqual([mcq(optionIds[1])]);
+			expect(await store.answers(ownerId, sessionId, questionIds[0])).toEqual({
+				entries: [{ answer: mcq(optionIds[1]), evaluation: null }],
+				groups: [],
+			});
 			for (const [owner, session, question] of [
 				[other.ownerId, sessionId, questionIds[0]],
 				[ownerId, sessionId, other.questionIds[0]],
@@ -302,7 +305,7 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 				[ownerId, sessionId, "not-a-uuid"],
 			]) {
 				expect(await store.question(owner, session, question)).toBeUndefined();
-				expect(await store.answers(owner, session, question)).toEqual([]);
+				expect(await store.answers(owner, session, question)).toEqual({ entries: [], groups: [] });
 			}
 		});
 
@@ -312,7 +315,7 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			await store.submit(claims, questionIds[0], mcq(optionIds[1]));
 			await postgres.db.update(responses).set({ answer: { type: "gone" } });
 
-			expect(await store.answers(ownerId, sessionId, questionIds[0])).toEqual([]);
+			expect(await store.answers(ownerId, sessionId, questionIds[0])).toEqual({ entries: [], groups: [] });
 		});
 	});
 
