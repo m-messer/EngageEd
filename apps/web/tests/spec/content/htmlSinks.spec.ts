@@ -2,8 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// ADR-005: RichText is the only place in the web app that sets HTML from a
-// string. Everything else interpolates text, which Vue escapes.
+// ADR-005: RichText and MathsLatex are the only places in the web app that
+// set HTML from a string. Everything else interpolates text, which Vue escapes.
 
 const sourceRoot = resolve(import.meta.dirname, "../../../src");
 
@@ -26,12 +26,12 @@ function filesMatching(pattern: RegExp): string[] {
 }
 
 describe("setting HTML from a string", () => {
-	it("happens through v-html only in components/RichText.vue", () => {
-		expect(filesMatching(/\bv-html\b/)).toEqual(["components/RichText.vue"]);
+	it("happens through v-html only in components/MathsLatex.vue and components/RichText.vue", () => {
+		expect(filesMatching(/\bv-html\b/)).toEqual(["components/MathsLatex.vue", "components/RichText.vue"]);
 	});
 
 	it("is never done with innerHTML, outerHTML or insertAdjacentHTML outside the rendering pipeline", () => {
-		const allowed = (file: string) => file === "components/RichText.vue" || file.startsWith("content/");
+		const allowed = (file: string) => file === "components/RichText.vue" || file === "components/MathsLatex.vue" || file.startsWith("content/");
 		expect(filesMatching(/\b(innerHTML|outerHTML|insertAdjacentHTML)\b/).filter((file) => !allowed(file))).toEqual([]);
 	});
 });
