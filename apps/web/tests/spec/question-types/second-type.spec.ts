@@ -5,7 +5,7 @@ import { defineComponent, h, type PropType } from "vue";
 import { VTextField } from "vuetify/components";
 import * as participantsApi from "../../../src/api/participants";
 import * as questionsApi from "../../../src/api/questions";
-import { registerQuestionType } from "../../../src/question-types";
+import { questionTypes, registerQuestionType } from "../../../src/question-types";
 import type { StudentWatchHandlers } from "../../../src/realtime/studentSocket";
 import { defineQuestionType, type InputParser } from "../../../src/question-types/types";
 import { resetAuth, setUser } from "../../../src/stores/auth";
@@ -218,15 +218,17 @@ describe("a second question type, registered only in this test", () => {
 		expect(byId(`edit-question-${shortQuestion.id}`).getAttribute("href")).toBe(`/collections/${week3.id}/questions/${shortQuestion.id}`);
 	});
 
-	test("with two types, Add a question offers each of them", async () => {
+	test("with several types, Add a question offers each of them, this one last", async () => {
 		wrapper = await mountRoute(`/collections/${week3.id}`);
 
 		await click("add-question-btn");
 		const links = [...document.querySelectorAll<HTMLAnchorElement>("#add-question-menu a")];
-		expect(links.map((a) => [a.textContent?.trim(), a.getAttribute("href")])).toEqual([
-			["Multiple choice", `/collections/${week3.id}/questions/new?type=mcq`],
-			["Short answer", `/collections/${week3.id}/questions/new?type=short`],
-		]);
+		// The built-in types come first, in the registry's order, then the one registered here.
+		expect(links.map((a) => [a.textContent?.trim(), a.getAttribute("href")])).toEqual(
+			questionTypes().map((definition) => [definition.label, `/collections/${week3.id}/questions/new?type=${definition.type}`]),
+		);
+		expect(links[0]?.textContent?.trim()).toBe("Multiple choice");
+		expect(links.at(-1)?.textContent?.trim()).toBe("Short answer");
 	});
 
 	test("the editor shell renders its editor, validates its field and sends its input", async () => {

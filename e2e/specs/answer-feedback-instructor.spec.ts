@@ -54,7 +54,9 @@ test("Alice writes an explanation, then closes, reveals, hides and clears the qu
 
 	// The editor: an explanation with a live preview, and reveal-on-close left unticked.
 	await openCollection(page, collection.id, title);
-	await page.getByRole("link", { name: "Add a question" }).click();
+	// With more than one question type, Add a question opens a menu of them.
+	await page.getByRole("button", { name: "Add a question" }).click();
+	await page.getByRole("link", { name: "Multiple choice", exact: true }).click();
 	await expect(page).toHaveURL((url) => url.pathname === `/collections/${collection.id}/questions/new`);
 	await expect(promptField(page)).toBeVisible();
 	await expect(explanationField(page)).toHaveValue("");
