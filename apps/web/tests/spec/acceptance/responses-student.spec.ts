@@ -2,6 +2,7 @@ import {
 	QUESTION_CLOSED,
 	studentQuestionSchema,
 	submitResponseRequestSchema,
+	type McqAnswer,
 	type StudentQuestion,
 	type SubmitResponseRequest,
 } from "@engageed/shared";
@@ -380,7 +381,8 @@ function serve(axios: Axios, server: Server) {
 		if (!parsed.success) {
 			throw httpError(400, { error: parsed.error.issues[0]?.message ?? "Invalid request." }, url);
 		}
-		const { questionId, answer } = parsed.data;
+		const { questionId } = parsed.data;
+		const answer = parsed.data.answer as McqAnswer;
 		if (server.state.status !== "live" || server.state.currentQuestionId !== questionId) {
 			throw httpError(409, { error: QUESTION_CLOSED }, url);
 		}
@@ -811,7 +813,7 @@ describe("criterion 13: sending an answer, and changing it", () => {
 		const [sent] = sentBodies(axios);
 		expect(sent.questionId).toBe(multiple.id);
 		expect(sent.answer.type).toBe("mcq");
-		expect([...sent.answer.optionIds].sort()).toEqual([optionId(multiple, "Two"), optionId(multiple, "Five")].sort());
+		expect([...(sent.answer as McqAnswer).optionIds].sort()).toEqual([optionId(multiple, "Two"), optionId(multiple, "Five")].sort());
 		expectAnnounced(SENT, ["status"]);
 	});
 

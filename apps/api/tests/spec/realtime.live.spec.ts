@@ -7,7 +7,7 @@ import {
 	collectionResponseSchema,
 	PARTICIPANT_SOCKET_ERRORS,
 	participantSessionResponseSchema,
-	type Question,
+	type McqQuestion,
 	SESSION_SOCKET_ERRORS,
 	sessionResponseSchema,
 	sessionStateSchema,
@@ -150,9 +150,9 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 	async function liveSession(r: Replica, who: SignedInInstructor) {
 		const res = await http(r).post("/api/collections").set("Cookie", who.cookie).send({ title: "Realtime" }).expect(201);
 		const collection = collectionResponseSchema.parse(res.body).collection;
-		const questions: Question[] = [];
+		const questions: McqQuestion[] = [];
 		for (const prompt of ["First?", "Second?"]) {
-			questions.push(await createQuestion(r.app, who, collection.id, mcqInput(prompt)));
+			questions.push((await createQuestion(r.app, who, collection.id, mcqInput(prompt))) as McqQuestion);
 		}
 		const startRes = await http(r).post(`/api/collections/${collection.id}/sessions`).set("Cookie", who.cookie).send({});
 		expect(startRes.status, startRes.text).toBe(201);

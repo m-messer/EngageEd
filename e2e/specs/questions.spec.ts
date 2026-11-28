@@ -1,12 +1,13 @@
-import { MCQ_MAX_OPTIONS, MCQ_MIN_OPTIONS, type Question, questionListResponseSchema } from "@engageed/shared";
+import { MCQ_MAX_OPTIONS, MCQ_MIN_OPTIONS, type McqQuestion, questionListResponseSchema } from "@engageed/shared";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, expectAccessible, test, uniqueTitle } from "../fixtures.js";
 
 /** The questions the API holds for a collection, in order. */
-async function storedQuestions(request: APIRequestContext, collectionId: string): Promise<Question[]> {
+/** The collection's questions, every one multiple choice here. */
+async function storedQuestions(request: APIRequestContext, collectionId: string): Promise<McqQuestion[]> {
 	const response = await request.get(`/api/collections/${collectionId}/questions`);
 	expect(response.status()).toBe(200);
-	return questionListResponseSchema.parse(await response.json()).questions;
+	return questionListResponseSchema.parse(await response.json()).questions as McqQuestion[];
 }
 
 /** Opens a collection page and waits for its question list (or empty state) to load. */

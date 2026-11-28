@@ -313,7 +313,7 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 		}
 	}
 
-	const counts = (results: QuestionResults) => results.options.map((option) => option.count);
+	const counts = (results: QuestionResults) => (results as Extract<QuestionResults, { type: "mcq" }>).options.map((option) => option.count);
 
 	it("starts: src/results.ts and startWorker exist as tests/support/results.ts documents", () => {
 		expect(resultsSeamProblems()).toEqual([]);

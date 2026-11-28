@@ -1,6 +1,6 @@
 import {
 	joinPath,
-	type Question,
+	type McqQuestion,
 	questionListResponseSchema,
 	questionResultsResponseSchema,
 	type QuestionResults,
@@ -48,10 +48,11 @@ const sessionItem = (page: Page, prompt: string) => page.getByRole("listitem").f
 const questionCard = (page: Page, n: number) =>
 	page.getByRole("listitem").filter({ has: page.getByRole("heading", { level: 3, name: `Question ${n}`, exact: true }) });
 
-async function storedQuestions(request: APIRequestContext, collectionId: string): Promise<Question[]> {
+/** The collection's questions, every one multiple choice here. */
+async function storedQuestions(request: APIRequestContext, collectionId: string): Promise<McqQuestion[]> {
 	const response = await request.get(`/api/collections/${collectionId}/questions`);
 	expect(response.status()).toBe(200);
-	return questionListResponseSchema.parse(await response.json()).questions;
+	return questionListResponseSchema.parse(await response.json()).questions as McqQuestion[];
 }
 
 async function storedSession(request: APIRequestContext, sessionId: string): Promise<Session> {
@@ -60,10 +61,11 @@ async function storedSession(request: APIRequestContext, sessionId: string): Pro
 	return sessionResponseSchema.parse(await response.json()).session;
 }
 
-async function results(request: APIRequestContext, sessionId: string, questionId: string): Promise<QuestionResults> {
+/** A multiple-choice question's results. */
+async function results(request: APIRequestContext, sessionId: string, questionId: string): Promise<Extract<QuestionResults, { type: "mcq" }>> {
 	const response = await request.get(`/api/sessions/${sessionId}/questions/${questionId}/results`);
 	expect(response.status(), await response.text()).toBe(200);
-	return questionResultsResponseSchema.parse(await response.json()).results;
+	return questionResultsResponseSchema.parse(await response.json()).results as Extract<QuestionResults, { type: "mcq" }>;
 }
 
 /** Each option's id with its count, in display order. */
@@ -115,7 +117,7 @@ test("an answered question stays editable, the next session shows the edit and p
 	const { page, request } = alice;
 	const title = uniqueTitle(testInfo, "Versions");
 	const collection = await alice.createCollection(title);
-	const planets = await alice.createQuestion(collection.id, mcq("Which planet is largest?", ["Jupiter", "Mars"]));
+	const planets = (await alice.createQuestion(collection.id, mcq("Which planet is largest?", ["Jupiter", "Mars"]))) as McqQuestion;
 	const colours = await alice.createQuestion(collection.id, mcq("Pick a colour", ["Red", "Green"]));
 	const [jupiterId, marsId] = planets.content.options.map((option) => option.id);
 
@@ -263,7 +265,7 @@ test("a session's page shows its results against the question as that session sh
 	const { page, request } = alice;
 	const title = uniqueTitle(testInfo, "Pinned results");
 	const collection = await alice.createCollection(title);
-	const planets = await alice.createQuestion(collection.id, mcq("Which planet is largest?", ["Jupiter", "Mars"]));
+	const planets = (await alice.createQuestion(collection.id, mcq("Which planet is largest?", ["Jupiter", "Mars"]))) as McqQuestion;
 	const [jupiterId, marsId] = planets.content.options.map((option) => option.id);
 
 	// The student answers Mars, and the question is closed.

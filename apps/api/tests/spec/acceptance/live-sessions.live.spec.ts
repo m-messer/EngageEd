@@ -9,6 +9,7 @@ import {
 	collectionResponseSchema,
 	errorResponseSchema,
 	JOIN_CODE_LENGTH,
+	type McqQuestion,
 	type Question,
 	sessionSchema,
 	type Session,
@@ -175,9 +176,9 @@ describe.skipIf(!reachable)("live sessions acceptance against live Postgres and 
 	async function collectionWith(who: SignedInInstructor, n: number, title = "Week 6") {
 		const res = await http(one).post("/api/collections").set("Cookie", who.cookie).send({ title }).expect(201);
 		const collection = collectionResponseSchema.parse(res.body).collection;
-		const questions: Question[] = [];
+		const questions: McqQuestion[] = [];
 		for (let i = 0; i < n; i++) {
-			questions.push(await createQuestion(one.app, who, collection.id, mcqInput(`Question ${i + 1}?`)));
+			questions.push((await createQuestion(one.app, who, collection.id, mcqInput(`Question ${i + 1}?`))) as McqQuestion);
 		}
 		return { collection, questions };
 	}
