@@ -67,13 +67,13 @@ async function join(student: Page, joinCode: string, name: string, scheme: "ligh
 	await nameField(student).press("Enter");
 	await expect(youreIn(student, name)).toBeVisible();
 	await expect(student.getByText(PROMPT)).toBeVisible();
-	await expect(student.getByLabel(PROMPT)).toBeVisible();
+	await expect(student.getByLabel(PROMPT).first()).toBeVisible();
 	await expectPhoneReady(student, scheme, "the open maths question");
 }
 
 /** Types an answer into the maths input named by the prompt and sends it. */
 async function answer(student: Page, keys: string, scheme: "light" | "dark") {
-	await typeMaths(student, student.getByLabel(PROMPT), keys);
+	await typeMaths(student, student.getByLabel(PROMPT).first(), keys);
 	await sendButton(student).click();
 	await expect(student.getByText(SENT)).toBeVisible();
 	await expectPhoneReady(student, scheme, "the sent answer");
@@ -93,7 +93,7 @@ test("an instructor authors a maths expression question, two students answer it,
 	await page.getByRole("menuitem", { name: "Maths expression" }).or(page.getByRole("link", { name: "Maths expression" })).or(page.getByRole("option", { name: "Maths expression" })).click();
 	await expect(page.getByRole("heading", { level: 1, name: "New maths expression question" })).toBeVisible();
 	await page.getByRole("textbox", { name: "Question", exact: true }).fill(PROMPT);
-	const accepted = page.getByLabel("Accepted answer 1", { exact: true });
+	const accepted = page.getByLabel("Accepted answer 1", { exact: true }).first();
 	await expect(accepted).toBeVisible();
 	await expect(page.getByRole("spinbutton", { name: "Groups to show" }).or(page.getByRole("textbox", { name: "Groups to show" }))).toHaveValue("10");
 	await expectAccessible(page);
