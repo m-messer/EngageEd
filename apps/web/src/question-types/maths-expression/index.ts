@@ -28,6 +28,7 @@ export const mathsExpression = defineQuestionType<MathsExpressionQuestion, Maths
 	toDraft: mathsExpressionDraftFromQuestion,
 	toContent: mathsExpressionContentFromDraft,
 	inputSchema: mathsExpressionQuestionInputSchema,
+	unavailableMessage: "The answer checker is unavailable, so the accepted answers could not be checked and the question was not saved. Try again in a moment.",
 	answer: MathsExpressionAnswer,
 	emptyAnswer: () => ({ type: "mathsExpression", latex: "" }),
 	feedback: MathsExpressionFeedback,

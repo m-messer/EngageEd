@@ -415,6 +415,25 @@ describe("question editor: server errors keep the draft", () => {
 		expect(correctBoxes()[0].checked).toBe(true);
 	});
 
+	test("the server's message takes focus, so it is read out and found at once", async () => {
+		mockedAxios.post.mockRejectedValueOnce(httpError(400, { error: "The question must be at most 2000 characters long." }, LIST_URL));
+		await openEditor();
+		await fill("Capital of France?", ["Paris", "Lyon"]);
+		await save();
+
+		expect(document.activeElement?.id).toBe("question-server-error");
+	});
+
+	test("a 503 shows the server's message for a type that has no message of its own for it", async () => {
+		mockedAxios.post.mockRejectedValueOnce(httpError(503, { error: "Service temporarily unavailable. Try again shortly." }, LIST_URL));
+		await openEditor();
+		await fill("Capital of France?", ["Paris", "Lyon"]);
+		await save();
+
+		expect(byId("question-server-error").textContent).toContain("Service temporarily unavailable. Try again shortly.");
+		expect(promptField().value).toBe("Capital of France?");
+	});
+
 	test("409 on edit (it was opened in a session meanwhile) is shown and the edits stay", async () => {
 		const q1 = mcqQuestion(1);
 		stored = [q1];
