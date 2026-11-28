@@ -10,10 +10,13 @@ declare module 'vue' {
   export interface GlobalComponents {
     AddQuestionButton: typeof import('./components/questions/AddQuestionButton.vue')['default']
     CollectionTitleDialog: typeof import('./components/CollectionTitleDialog.vue')['default']
+    GroupedResults: typeof import('./components/GroupedResults.vue')['default']
     Home: typeof import('./components/Home.vue')['default']
     InstructorLayout: typeof import('./components/InstructorLayout.vue')['default']
     JoinForm: typeof import('./components/JoinForm.vue')['default']
     Login: typeof import('./components/Login.vue')['default']
+    MathInput: typeof import('./components/MathInput.vue')['default']
+    MathsLatex: typeof import('./components/MathsLatex.vue')['default']
     OnScreenQuestionControls: typeof import('./components/OnScreenQuestionControls.vue')['default']
     QuestionEditor: typeof import('./components/questions/QuestionEditor.vue')['default']
     QuestionList: typeof import('./components/questions/QuestionList.vue')['default']

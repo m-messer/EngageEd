@@ -33,7 +33,11 @@ export default defineConfig({
 			dts: "src/typed-router.d.ts",
 		}),
 		Vue({
-			template: { transformAssetUrls },
+			template: {
+				transformAssetUrls,
+				// MathLive's maths input, a custom element it defines when it loads.
+				compilerOptions: { isCustomElement: (tag) => tag === "math-field" },
+			},
 		}),
 		// https://github.com/vuetifyjs/vuetify-loader/tree/master/packages/vite-plugin#readme
 		Vuetify({
