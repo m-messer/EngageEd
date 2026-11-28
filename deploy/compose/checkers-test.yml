@@ -1,0 +1,16 @@
+# For the checkers' live contract tests only: publishes the maths expression
+# checker's proxy on the loopback interface. Never use it for an install.
+# Run under a project name of its own, so the stack itself is left alone:
+#
+#   docker compose -p engageed-checkers-test -f deploy/compose/docker-compose.yml -f deploy/compose/checkers-test.yml up -d --build --wait checker-maths-expression checker-maths-expression-proxy
+#   npm run test:integration
+#   docker compose -p engageed-checkers-test -f deploy/compose/docker-compose.yml -f deploy/compose/checkers-test.yml down
+services:
+  checker-maths-expression-proxy:
+    # A port on an internal network is not published, so the proxy also
+    # joins the default network here.
+    networks:
+      - checkers
+      - default
+    ports:
+      - "127.0.0.1:${CHECKER_TEST_PORT:-8090}:8080"
