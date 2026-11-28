@@ -73,3 +73,34 @@ export function mcqQuestion(n: number, { content, ...overrides }: McqFixtureOver
 		...(content && { content: { allowMultiple: false, ...content } }),
 	};
 }
+
+export interface MathsExpressionFixture extends Omit<McqFixture, "type" | "content"> {
+	type: "mathsExpression"
+	content: { acceptedAnswers: string[], maxGroups: number }
+}
+
+/**
+ * A stored maths expression question (F12): `n` is its number (position + 1)
+ * and seeds its id. It accepts `2x` and `x+x` and shows 10 answer groups
+ * unless told otherwise.
+ */
+export function mathsExpressionQuestion(
+	n: number,
+	{ content, ...overrides }: Partial<Omit<MathsExpressionFixture, "content">> & { content?: Partial<MathsExpressionFixture["content"]> } = {},
+): MathsExpressionFixture {
+	return {
+		id: uuid(1000 + n),
+		collectionId: week3.id,
+		type: "mathsExpression",
+		position: n - 1,
+		prompt: `Maths question ${n}`,
+		explanation: "",
+		revealOnClose: false,
+		hasResponses: false,
+		inUse: false,
+		createdAt: "2026-11-12T09:00:00.000Z",
+		updatedAt: "2026-11-12T09:00:00.000Z",
+		...overrides,
+		content: { acceptedAnswers: ["2x", "x+x"], maxGroups: 10, ...content },
+	};
+}
