@@ -7,6 +7,7 @@
  * summary component, editor component) and add one line to `BUILT_IN` below.
  */
 
+import { mathsExpression } from "./maths-expression";
 import { mcq } from "./mcq";
 import type { AnyQuestionTypeDefinition } from "./types";
 
@@ -14,6 +15,7 @@ export type { AnyQuestionTypeDefinition, QuestionTypeDefinition, StoredQuestionL
 
 const BUILT_IN: readonly AnyQuestionTypeDefinition[] = [
 	mcq,
+	mathsExpression,
 ];
 
 const registry = new Map<string, AnyQuestionTypeDefinition>(BUILT_IN.map((definition) => [definition.type, definition]));
