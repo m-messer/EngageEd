@@ -19,8 +19,8 @@ const options = (count: number) =>
 	Array.from({ length: count }, (_, index) => ({ text: `Option ${index + 1}`, correct: index === 0 }));
 
 describe("createQuestionRequestSchema", () => {
-	it("knows the mcq and maths expression types", () => {
-		expect(QUESTION_TYPES).toEqual(["mcq", "mathsExpression"]);
+	it("knows the mcq, maths expression and STACK types", () => {
+		expect(QUESTION_TYPES).toEqual(["mcq", "mathsExpression", "stack"]);
 	});
 
 	it("refuses an unknown type", () => {

@@ -72,11 +72,11 @@ function compareExpressions(muEd: { preSubmissionFeedback?: { enabled?: boolean 
 }
 
 describe("createApiCheckerFacade", () => {
-	it("has the maths expression checker and no other yet", async () => {
+	it("has the maths expression and STACK checkers", async () => {
 		const facade = await createApiCheckerFacade(loadConfig({}));
 
 		expect(facade.has("mathsExpression")).toBe(true);
-		expect(facade.has("stack")).toBe(false);
+		expect(facade.has("stack")).toBe(true);
 	});
 
 	it("checks maths expressions with the container at CHECKER_MATHS_EXPRESSION_URL", async () => {

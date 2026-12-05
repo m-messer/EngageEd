@@ -34,6 +34,7 @@ describe("loadConfig", () => {
 			resultsBatchMs: 150,
 			checkerTimeoutMs: 5000,
 			checkerMathsExpressionUrl: "http://localhost:8090",
+			checkerStackUrl: "http://localhost:8091",
 			oidc: {
 				issuer: "http://localhost:8180/realms/engageed",
 				discoveryUrl: "http://localhost:8180/realms/engageed",
