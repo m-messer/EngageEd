@@ -2,6 +2,7 @@ import type { CheckedQuestionType, CheckerSettingsByType } from "@engageed/check
 import type { Answer, Question, QuestionInput, QuestionType, StudentQuestion } from "@engageed/shared";
 import { mathsExpressionQuestionType } from "./maths-expression";
 import { mcqQuestionType } from "./mcq";
+import { stackQuestionType } from "./stack";
 import { ANSWER_WRONG_TYPE, AnswerError, type QuestionTypeModule, type ReferenceToCheck } from "./types";
 
 export type { AnswerOf, InputContent, QuestionTypeModule, ReferenceToCheck, StoredContent, StudentContent } from "./types";
@@ -16,6 +17,7 @@ export { ANSWER_WRONG_TYPE, AnswerError, QuestionContentError } from "./types";
 export const questionTypes: { readonly [T in QuestionType]: QuestionTypeModule<T> } = {
 	mcq: mcqQuestionType,
 	mathsExpression: mathsExpressionQuestionType,
+	stack: stackQuestionType,
 };
 
 /**
