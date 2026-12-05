@@ -33,6 +33,9 @@ const envSchema = z.object({
 	// The maths expression checker's container (ADR-012). The default is the
 	// opt-in test publish on the host; compose sets the service name.
 	CHECKER_MATHS_EXPRESSION_URL: z.url().default("http://localhost:8090"),
+	// The STACK API's container (ADR-012). The default is the opt-in test
+	// publish on the host; compose sets the service name.
+	CHECKER_STACK_URL: z.url().default("http://localhost:8091"),
 });
 
 export type Config = {
@@ -46,6 +49,7 @@ export type Config = {
 	checkerTimeoutMs: number;
 	evaluateJobBudgetMs: number;
 	checkerMathsExpressionUrl: string;
+	checkerStackUrl: string;
 };
 
 /** The repository root's .env, for running the app outside the compose stack. */
@@ -87,5 +91,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV
 		checkerTimeoutMs: parsed.data.CHECKER_TIMEOUT_MS,
 		evaluateJobBudgetMs: parsed.data.EVALUATE_JOB_BUDGET_MS,
 		checkerMathsExpressionUrl: parsed.data.CHECKER_MATHS_EXPRESSION_URL,
+		checkerStackUrl: parsed.data.CHECKER_STACK_URL,
 	};
 }

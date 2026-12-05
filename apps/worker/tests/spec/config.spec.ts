@@ -18,6 +18,8 @@ const DEFAULTS = {
 	evaluateJobBudgetMs: 20000,
 	// The maths expression checker's container, as the dev publish on the host reaches it (ADR-012).
 	checkerMathsExpressionUrl: "http://localhost:8090",
+	// The STACK API, as the checkers' test publish on the host reaches it (ADR-012).
+	checkerStackUrl: "http://localhost:8091",
 };
 
 describe("loadConfig", () => {
@@ -37,6 +39,7 @@ describe("loadConfig", () => {
 			CHECKER_TIMEOUT_MS: "2500",
 			EVALUATE_JOB_BUDGET_MS: "12000",
 			CHECKER_MATHS_EXPRESSION_URL: "http://checker-maths-expression:8080",
+			CHECKER_STACK_URL: "http://checker-stack:80",
 		});
 
 		expect(config).toEqual({
@@ -50,6 +53,7 @@ describe("loadConfig", () => {
 			checkerTimeoutMs: 2500,
 			evaluateJobBudgetMs: 12000,
 			checkerMathsExpressionUrl: "http://checker-maths-expression:8080",
+			checkerStackUrl: "http://checker-stack:80",
 		});
 	});
 
@@ -106,6 +110,10 @@ describe("loadConfig", () => {
 		expect(() => loadConfig({ CHECKER_MATHS_EXPRESSION_URL: "checker" })).toThrow(
 			"Invalid environment variables: CHECKER_MATHS_EXPRESSION_URL",
 		);
+	});
+
+	it("refuses a CHECKER_STACK_URL that is not a URL", () => {
+		expect(() => loadConfig({ CHECKER_STACK_URL: "checker" })).toThrow("Invalid environment variables: CHECKER_STACK_URL");
 	});
 
 	it("names a bad DATABASE_URL without repeating it, since it holds the password", () => {
