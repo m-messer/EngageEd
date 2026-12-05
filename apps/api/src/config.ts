@@ -72,6 +72,9 @@ const envSchema = z.object({
 	// (ADR-012). The default is the opt-in test publish on the host; compose
 	// sets the proxy's service name.
 	CHECKER_MATHS_EXPRESSION_URL: z.url().default("http://localhost:8090"),
+	// The STACK API's container (ADR-012). The default is the opt-in test
+	// publish on the host, as the worker's; compose sets the service name.
+	CHECKER_STACK_URL: z.url().default("http://localhost:8091"),
 	// OpenID Connect. The defaults are the compose stack's Keycloak realm as
 	// seen from the host; docker-compose.yml sets OIDC_DISCOVERY_URL to reach
 	// it by its service name instead. See deploy/compose/.env.example.
@@ -174,6 +177,8 @@ export type Config = {
 	checkerTimeoutMs: number;
 	/** The base URL of the maths expression checker. */
 	checkerMathsExpressionUrl: string;
+	/** The base URL of the STACK API, the STACK checker's backend. */
+	checkerStackUrl: string;
 	oidc: OidcConfig;
 };
 
@@ -240,6 +245,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV
 		resultsBatchMs: data.RESULTS_BATCH_MS,
 		checkerTimeoutMs: data.CHECKER_TIMEOUT_MS,
 		checkerMathsExpressionUrl: data.CHECKER_MATHS_EXPRESSION_URL,
+		checkerStackUrl: data.CHECKER_STACK_URL,
 		oidc: {
 			issuer: data.OIDC_ISSUER,
 			discoveryUrl,
