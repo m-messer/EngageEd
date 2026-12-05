@@ -108,8 +108,18 @@ describe("latexToMaxima, roots and constants", () => {
 });
 
 describe("latexToMaxima, letters", () => {
-	it("rejects capital letters, which the supported set leaves out", () => {
-		expect(() => latexToMaxima("X")).toThrow(CheckerRejectedError);
+	it.each([
+		["A", "A"],
+		["IR", "I*R"],
+		["2Ax", "2*A*x"],
+		["V^{2}", "V^(2)"],
+		["\\mathrm{N}", "N"],
+	])("reads the capital letters in %s as variables of their own", (latex, maxima) => {
+		expect(latexToMaxima(latex)).toBe(maxima);
+	});
+
+	it.each(["E", "I"])("reads %s as a variable, never as Euler's number or the imaginary unit", (letter) => {
+		expect(latexToMaxima(letter)).toBe(letter);
 	});
 });
 
