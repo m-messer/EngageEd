@@ -21,6 +21,16 @@ import {
 	mcqStudentQuestionSchema,
 	summariseMcq,
 } from "./mcq.js";
+import {
+	feedbackForStack,
+	stackAnswerSchema,
+	stackFeedbackSchema,
+	stackQuestionInputSchema,
+	stackQuestionSchema,
+	stackResultsSchema,
+	stackStudentQuestionSchema,
+	summariseStack,
+} from "./stack.js";
 
 export * from "./base.js";
 export * from "./evaluation.js";
@@ -38,14 +48,16 @@ export * from "./stack.js";
  * brings its adapter in `packages/checkers`; its summariser and feedbacker
  * read the stored checks and never call it (ADR-013).
  */
-export const questionSchema = z.discriminatedUnion("type", [mcqQuestionSchema, mathsExpressionQuestionSchema]);
+export const questionSchema = z.discriminatedUnion("type", [mcqQuestionSchema, mathsExpressionQuestionSchema, stackQuestionSchema]);
 
 export type Question = z.infer<typeof questionSchema>;
 
 /** A question as the instructor sends it; see each type's input schema. */
-export const questionInputSchema = z.discriminatedUnion("type", [mcqQuestionInputSchema, mathsExpressionQuestionInputSchema], {
-	error: "Unknown question type.",
-});
+export const questionInputSchema = z.discriminatedUnion(
+	"type",
+	[mcqQuestionInputSchema, mathsExpressionQuestionInputSchema, stackQuestionInputSchema],
+	{ error: "Unknown question type." },
+);
 
 export type QuestionInput = z.infer<typeof questionInputSchema>;
 
@@ -59,19 +71,23 @@ export type QuestionType = Question["type"];
  * timestamps, and nothing that says which answer is correct. Parsing a stored
  * question with it strips those.
  */
-export const studentQuestionSchema = z.discriminatedUnion("type", [mcqStudentQuestionSchema, mathsExpressionStudentQuestionSchema]);
+export const studentQuestionSchema = z.discriminatedUnion("type", [
+	mcqStudentQuestionSchema,
+	mathsExpressionStudentQuestionSchema,
+	stackStudentQuestionSchema,
+]);
 
 export type StudentQuestion = z.infer<typeof studentQuestionSchema>;
 
 /** A student's answer to a question, of the question's own type; see each type's answer schema. */
-export const answerSchema = z.discriminatedUnion("type", [mcqAnswerSchema, mathsExpressionAnswerSchema], {
+export const answerSchema = z.discriminatedUnion("type", [mcqAnswerSchema, mathsExpressionAnswerSchema, stackAnswerSchema], {
 	error: "Unknown answer type.",
 });
 
 export type Answer = z.infer<typeof answerSchema>;
 
 /** One question's tally in one session; see `resultsBaseShape` and each type's results schema. */
-export const questionResultsSchema = z.discriminatedUnion("type", [mcqResultsSchema, mathsExpressionResultsSchema]);
+export const questionResultsSchema = z.discriminatedUnion("type", [mcqResultsSchema, mathsExpressionResultsSchema, stackResultsSchema]);
 
 export type QuestionResults = z.infer<typeof questionResultsSchema>;
 
@@ -80,7 +96,7 @@ export type QuestionResults = z.infer<typeof questionResultsSchema>;
  * (ADR-011); see `feedbackBaseShape` and each type's feedback schema. Only
  * `GET /api/participants/me/question` carries it.
  */
-export const questionFeedbackSchema = z.discriminatedUnion("type", [mcqFeedbackSchema, mathsExpressionFeedbackSchema]);
+export const questionFeedbackSchema = z.discriminatedUnion("type", [mcqFeedbackSchema, mathsExpressionFeedbackSchema, stackFeedbackSchema]);
 
 export type QuestionFeedback = z.infer<typeof questionFeedbackSchema>;
 
@@ -107,6 +123,7 @@ const summarisers: {
 } = {
 	mcq: summariseMcq,
 	mathsExpression: summariseMathsExpression,
+	stack: summariseStack,
 };
 
 /**
@@ -154,6 +171,7 @@ const feedbackers: {
 } = {
 	mcq: feedbackForMcq,
 	mathsExpression: feedbackForMathsExpression,
+	stack: feedbackForStack,
 };
 
 /**
