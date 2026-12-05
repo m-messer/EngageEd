@@ -10,8 +10,9 @@ import { CheckerRejectedError } from "./errors.js";
  * The Maxima keeps the form that was written, because STACK's form-judging
  * answer tests depend on it: nothing is simplified, reordered or expanded.
  * Implicit multiplication becomes an explicit star, and a run of letters is
- * a product of single-letter variables. The output holds nothing but
- * digits, lowercase letters, Euler's and other Maxima constants, the
+ * a product of single-letter variables. Capital letters are variables of
+ * their own, so `E` and `I` are never Euler's number or the imaginary unit.
+ * The output holds nothing but digits, single letters, Maxima constants, the
  * arithmetic operators and parentheses, so it cannot reach outside the
  * expression it is placed in. Rejection messages never repeat the input.
  */
@@ -107,7 +108,7 @@ function tokenize(latex: string): Token[] {
 		} else if (character === ".") {
 			tokens.push({ kind: "dot", afterSpace });
 			index += 1;
-		} else if (/[a-z]/.test(character)) {
+		} else if (/[a-zA-Z]/.test(character)) {
 			tokens.push({ kind: "letter", text: character });
 			index += 1;
 		} else if (SYMBOLS.has(character)) {
