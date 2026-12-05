@@ -183,6 +183,8 @@ services:
       EVALUATE_JOB_BUDGET_MS: ${EVALUATE_JOB_BUDGET_MS:-20000}
       # Through the proxy, which hands each checker replica one call at a time.
       CHECKER_MATHS_EXPRESSION_URL: http://checker-maths-expression-proxy:8080
+      # Directly: the STACK API serves overlapping calls.
+      CHECKER_STACK_URL: http://checker-stack:80
     # The checkers network reaches the checker backends (ADR-012).
     networks:
       - default
@@ -270,6 +272,79 @@ services:
     # Healthy while at least one replica takes connections.
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/haproxy-health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  # The STACK checker (ADR-012): the STACK API (GPL-3.0), STACK's question
+  # engine as a stateless PHP service on port 80, which grades each answer by
+  # calling checker-stack-maxima. The two images are the same STACK release
+  # and must move together. Callers reach the API directly, without a proxy:
+  # it serves overlapping calls, and goemaxima queues what its pool cannot
+  # take at once. Internal checkers network only: no published port, no
+  # internet, no database, no secrets. The live contract test publishes it
+  # on loopback with checkers-test.yml.
+  checker-stack:
+    image: stackmaths/stackapi:2026101500-1@sha256:5ab64c8c60e128149f32d9d3b2726a80781fa2e0f18db1f52fe6faee06abb84c
+    environment:
+      MAXIMA_URL: http://checker-stack-maxima:8080/maxima
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/apache2
+      - /var/lock/apache2
+    # Apache binds port 80 as root, then serves as www-data.
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+      - SETGID
+      - SETUID
+    networks:
+      - checkers
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+    depends_on:
+      checker-stack-maxima:
+        condition: service_healthy
+    # Whether Apache answers; it redirects the bare path.
+    healthcheck:
+      test: ["CMD", "curl", "-sS", "-o", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  # The Maxima server behind the STACK API (GPL-3.0): goemaxima, which keeps
+  # a pool of preloaded Maxima processes, each under a user of its own, and
+  # queues calls beyond the pool. It switches to those users, hence SETUID
+  # and SETGID; everything else is dropped and the filesystem is read-only.
+  checker-stack-maxima:
+    image: mathinstitut/goemaxima:2026101500-1.2.1@sha256:d9e1fe071bacc86a3ad481b6bf733c4fb58970d4217d8f7f419d3380c1ec8073
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETGID
+      - SETUID
+    networks:
+      - checkers
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+    # The image's own check, run more often than its default of a minute.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/goemaxima?health=1"]
       interval: 10s
       timeout: 3s
       retries: 3

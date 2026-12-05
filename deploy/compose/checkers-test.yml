@@ -1,8 +1,9 @@
 # For the checkers' live contract tests only: publishes the maths expression
-# checker's proxy on the loopback interface. Never use it for an install.
-# Run under a project name of its own, so the stack itself is left alone:
+# checker's proxy and the STACK API on the loopback interface. Never use it
+# for an install. Run under a project name of its own, so the stack itself is
+# left alone:
 #
-#   docker compose -p engageed-checkers-test -f deploy/compose/docker-compose.yml -f deploy/compose/checkers-test.yml up -d --build --wait checker-maths-expression checker-maths-expression-proxy
+#   docker compose -p engageed-checkers-test -f deploy/compose/docker-compose.yml -f deploy/compose/checkers-test.yml up -d --build --wait checker-maths-expression checker-maths-expression-proxy checker-stack checker-stack-maxima
 #   npm run test:integration
 #   docker compose -p engageed-checkers-test -f deploy/compose/docker-compose.yml -f deploy/compose/checkers-test.yml down
 services:
@@ -14,3 +15,9 @@ services:
       - default
     ports:
       - "127.0.0.1:${CHECKER_TEST_PORT:-8090}:8080"
+  checker-stack:
+    networks:
+      - checkers
+      - default
+    ports:
+      - "127.0.0.1:${CHECKER_STACK_TEST_PORT:-8091}:80"
