@@ -7,9 +7,10 @@ import { loadConfig } from "../../src/config";
 
 /**
  * The worker's checker facade, built from its configuration (ADR-012): the
- * maths expression adapter at CHECKER_MATHS_EXPRESSION_URL, under
- * CHECKER_TIMEOUT_MS. A stand-in for the compareExpressions emulator records
- * the paths it is called on.
+ * maths expression adapter at CHECKER_MATHS_EXPRESSION_URL and the STACK
+ * adapter at CHECKER_STACK_URL, under CHECKER_TIMEOUT_MS. Stand-ins for the
+ * compareExpressions emulator and the STACK API record the paths they are
+ * called on.
  */
 
 type Reply = (muEd: { preSubmissionFeedback?: { enabled?: boolean } }) => unknown | "hang";
@@ -45,6 +46,22 @@ async function startBackend(reply: Reply): Promise<{ url: string; paths: string[
 	return { url: `http://127.0.0.1:${port}`, paths };
 }
 
+/** A stand-in for the STACK API that passes every answer. */
+async function startStackApi(): Promise<{ url: string; paths: string[] }> {
+	const paths: string[] = [];
+	server = createServer((request: IncomingMessage, response: ServerResponse) => {
+		request.resume();
+		request.on("end", () => {
+			paths.push(request.url ?? "");
+			response.writeHead(200, { "Content-Type": "application/json" });
+			response.end(JSON.stringify({ isgradable: true, score: 1, prtresults: { prt1: { score: 1, errors: [] } } }));
+		});
+	});
+	await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
+	const { port } = server.address() as AddressInfo;
+	return { url: `http://127.0.0.1:${port}`, paths };
+}
+
 function compareExpressions(muEd: { preSubmissionFeedback?: { enabled?: boolean } }): unknown {
 	if (muEd.preSubmissionFeedback?.enabled === true) {
 		return [{ preSubmissionFeedback: { latex: "2x", sympy: "2*x" } }];
@@ -53,11 +70,25 @@ function compareExpressions(muEd: { preSubmissionFeedback?: { enabled?: boolean 
 }
 
 describe("createWorkerCheckerFacade", () => {
-	it("has the maths expression checker and no other yet", () => {
+	it("has the maths expression and STACK checkers", () => {
 		const facade = createWorkerCheckerFacade(loadConfig({}));
 
 		expect(facade.has("mathsExpression")).toBe(true);
-		expect(facade.has("stack")).toBe(false);
+		expect(facade.has("stack")).toBe(true);
+	});
+
+	it("checks STACK answers with the API at CHECKER_STACK_URL", async () => {
+		const backend = await startStackApi();
+		const facade = createWorkerCheckerFacade(loadConfig({ CHECKER_STACK_URL: backend.url }));
+
+		const result = await facade.check("stack", {
+			references: ["2x"],
+			response: "x+x",
+			settings: { answerTest: "AlgEquiv" },
+		});
+
+		expect(result.correct).toBe(true);
+		expect(backend.paths).toEqual(["/grade"]);
 	});
 
 	it("checks maths expressions with the container at CHECKER_MATHS_EXPRESSION_URL", async () => {
