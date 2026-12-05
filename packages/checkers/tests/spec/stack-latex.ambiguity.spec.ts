@@ -45,6 +45,25 @@ describe("latexToMaxima, fences", () => {
 	});
 });
 
+describe("latexToMaxima, powers and fractions", () => {
+	it.each([
+		["a power of a power", "x^2^3"],
+		["an exponent of a bare minus", "x^-1"],
+		["a group in braces on its own", "{x+1}"],
+		["a product straight after a division sign", "6\\div 2x"],
+	])("rejects %s", (_label, latex) => {
+		expect(() => latexToMaxima(latex)).toThrow(CheckerRejectedError);
+	});
+
+	it("reads a one-character exponent as just that character", () => {
+		expect(latexToMaxima("x^2y")).toBe("x^(2)*y");
+	});
+
+	it("reads a fraction's one-character parts as just those characters", () => {
+		expect(latexToMaxima("\\frac1x")).toBe("(1)/(x)");
+	});
+});
+
 describe("latexToMaxima, letters", () => {
 	it("rejects capital letters, which the supported set leaves out", () => {
 		expect(() => latexToMaxima("X")).toThrow(CheckerRejectedError);

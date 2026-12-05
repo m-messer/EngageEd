@@ -25,7 +25,7 @@ type Token =
 	| { kind: "command"; name: string };
 
 /** The characters that stand for themselves. */
-const SYMBOLS = new Set(["+", "-", "(", ")"]);
+const SYMBOLS = new Set(["+", "-", "(", ")", "^", "{", "}"]);
 
 /** The commands for an operator between two factors, and the Maxima operator each gives. */
 const OPERATOR_COMMANDS = new Map([
@@ -34,8 +34,11 @@ const OPERATOR_COMMANDS = new Map([
 	["div", "/"],
 ]);
 
+/** The commands for a fraction. */
+const FRACTION_COMMANDS = new Set(["frac", "dfrac"]);
+
 /** Every command the converter reads. Any other is rejected as it is read. */
-const COMMANDS = new Set([...OPERATOR_COMMANDS.keys(), "left", "right"]);
+const COMMANDS = new Set([...OPERATOR_COMMANDS.keys(), ...FRACTION_COMMANDS, "left", "right"]);
 
 /** Converts LaTeX to Maxima, or throws `CheckerRejectedError` when it is outside the supported set. */
 export function latexToMaxima(latex: string): string {
@@ -118,14 +121,19 @@ class Parser {
 	/** A product: factors joined by an operator command or written side by side. */
 	private term(): string {
 		let maxima = this.factor();
+		let afterDivision = false;
 		for (;;) {
 			const operator = this.operatorCommand();
 			if (operator !== undefined) {
 				this.position += 1;
 				maxima += operator + this.factor();
+				afterDivision = operator === "/";
 			} else if (this.startsFactor()) {
 				if (this.startsNumber()) {
 					reject("a number is written straight after another factor");
+				}
+				if (afterDivision) {
+					reject("it is unclear how much a division sign divides by");
 				}
 				maxima += "*" + this.factor();
 			} else {
@@ -134,7 +142,22 @@ class Parser {
 		}
 	}
 
+	/** An operand, raised to a power when an exponent follows. */
 	private factor(): string {
+		const base = this.primary();
+		if (!this.isSymbol("^")) {
+			return base;
+		}
+		this.position += 1;
+		const exponent = this.argument();
+		if (this.isSymbol("^")) {
+			reject("a power is raised to another power without braces");
+		}
+		return `${base}^(${exponent})`;
+	}
+
+	/** A number, a variable, a group in brackets or a construct such as a fraction. */
+	private primary(): string {
 		const token = this.peek();
 		if (token?.kind === "digit") {
 			return this.number();
@@ -146,7 +169,32 @@ class Parser {
 		if (this.isSymbol("(") || this.isCommand("left")) {
 			return `(${this.parenthesised()})`;
 		}
+		if (token?.kind === "command" && FRACTION_COMMANDS.has(token.name)) {
+			this.position += 1;
+			const numerator = this.argument();
+			const denominator = this.argument();
+			return `(${numerator})/(${denominator})`;
+		}
 		return reject("an operand is missing or not supported");
+	}
+
+	/**
+	 * A command's argument or an exponent, as LaTeX reads one: an expression
+	 * in braces, or else the single character that follows.
+	 */
+	private argument(): string {
+		if (this.isSymbol("{")) {
+			this.position += 1;
+			const inner = this.expression();
+			this.expectSymbol("}");
+			return inner;
+		}
+		const token = this.peek();
+		if (token?.kind === "digit" || token?.kind === "letter") {
+			this.position += 1;
+			return token.text;
+		}
+		return reject("an argument or exponent is missing or not supported");
 	}
 
 	/** The expression inside a pair of parentheses or a pair of fences, which must match. */
@@ -208,7 +256,8 @@ class Parser {
 			token?.kind === "dot" ||
 			token?.kind === "letter" ||
 			this.isSymbol("(") ||
-			this.isCommand("left")
+			this.isCommand("left") ||
+			(token?.kind === "command" && FRACTION_COMMANDS.has(token.name))
 		);
 	}
 
