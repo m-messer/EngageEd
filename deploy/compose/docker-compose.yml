@@ -101,11 +101,14 @@ services:
       RESPONSE_MAX_PER_PARTICIPANT: ${RESPONSE_MAX_PER_PARTICIPANT:-}
       RESPONSE_WINDOW_SECONDS: ${RESPONSE_WINDOW_SECONDS:-}
       RESULTS_BATCH_MS: ${RESULTS_BATCH_MS:-}
-      # The API checks an instructor's accepted answers when a maths question
-      # is saved (ADR-013), with the worker's time limit per call, through the
-      # proxy, which hands each checker replica one call at a time.
+      # The API checks an instructor's accepted or teacher answers when a
+      # maths question is saved (ADR-013), with the worker's time limit per
+      # call: the maths expression checker through the proxy, which hands each
+      # checker replica one call at a time, and the STACK API directly, since
+      # it serves overlapping calls.
       CHECKER_TIMEOUT_MS: ${CHECKER_TIMEOUT_MS:-}
       CHECKER_MATHS_EXPRESSION_URL: http://checker-maths-expression-proxy:8080
+      CHECKER_STACK_URL: http://checker-stack:80
       # Single sign-on. The defaults use the dev `idp` service below (profile
       # dev-idp): browsers reach it at localhost:IDP_PORT, which is also the
       # issuer in its tokens, while the API fetches its metadata over the
