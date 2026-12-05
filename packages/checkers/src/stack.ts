@@ -1,4 +1,5 @@
 import type { StackAnswerTest } from "@engageed/shared";
+import { CheckerRejectedError, CheckerUnavailableError } from "./errors.js";
 import { latexToMaxima } from "./stack-latex.js";
 import type { Checker, StackCheckSettings } from "./types.js";
 
@@ -18,7 +19,16 @@ import type { Checker, StackCheckSettings } from "./types.js";
  * holds only digits, letters, Maxima constants, arithmetic operators and
  * parentheses, so neither can add a statement to the question variables or
  * markup to the XML.
+ *
+ * `/grade` answers 200 with `isgradable` false when STACK cannot read an
+ * answer, and 500 with a message starting "Error(s) in question-variables"
+ * when it cannot read the teacher answer; both are rejections. Every other
+ * failure is unavailability. STACK echoes answers into its messages, so
+ * every message here is the adapter's own.
  */
+
+/** How STACK's message begins when it cannot read the teacher answer. */
+const TEACHER_ANSWER_ERROR = "Error(s) in question-variables";
 
 /** The input and the teacher answer every question uses. */
 const INPUT = "ans1";
@@ -103,19 +113,48 @@ export function createStackChecker(options: StackCheckerOptions): Checker<StackC
 		answerTest: StackAnswerTest,
 		signal: AbortSignal,
 	): Promise<boolean> {
-		const response = await fetchWith(gradeUrl, {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({
-				questionDefinition: questionDefinition(teacherMaxima, answerTest),
-				seed: null,
-				lang: "en",
-				answers: { [INPUT]: answerMaxima },
-			}),
-			signal,
-		});
-		const body = (await response.json()) as { prtresults: Record<string, { score: number }> };
-		return (body.prtresults[TREE]?.score ?? 0) >= 1;
+		let response: Response;
+		let text: string;
+		try {
+			response = await fetchWith(gradeUrl, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					questionDefinition: questionDefinition(teacherMaxima, answerTest),
+					seed: null,
+					lang: "en",
+					answers: { [INPUT]: answerMaxima },
+				}),
+				signal,
+			});
+			text = await response.text();
+		} catch (error) {
+			if (signal.aborted) {
+				throw error;
+			}
+			throw new CheckerUnavailableError("The STACK API could not be reached.");
+		}
+		const body = parseJson(text);
+		if (!response.ok) {
+			if (isRecord(body) && typeof body.message === "string" && body.message.startsWith(TEACHER_ANSWER_ERROR)) {
+				throw new CheckerRejectedError("STACK could not read the teacher answer.");
+			}
+			throw new CheckerUnavailableError(`The STACK API answered HTTP ${response.status}.`);
+		}
+		if (!isRecord(body)) {
+			throw new CheckerUnavailableError("The STACK API answered with a body that does not parse.");
+		}
+		if (body.isgradable === false) {
+			throw new CheckerRejectedError("STACK could not grade the answer.");
+		}
+		if (body.isgradable !== true) {
+			throw new CheckerUnavailableError("The STACK API answered without saying whether the answer was gradable.");
+		}
+		const tree = isRecord(body.prtresults) ? body.prtresults[TREE] : undefined;
+		if (!isRecord(tree) || typeof tree.score !== "number") {
+			throw new CheckerUnavailableError("The STACK API answered without the response tree's score.");
+		}
+		return tree.score >= 1;
 	}
 
 	return {
@@ -135,4 +174,16 @@ export function createStackChecker(options: StackCheckerOptions): Checker<StackC
 			return grade(latexToMaxima(first), latexToMaxima(second), "AlgEquiv", signal);
 		},
 	};
+}
+
+function parseJson(text: string): unknown {
+	try {
+		return JSON.parse(text) as unknown;
+	} catch {
+		return undefined;
+	}
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
