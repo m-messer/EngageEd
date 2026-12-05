@@ -309,6 +309,20 @@ describe("loadConfig", () => {
 				"Invalid environment variables: CHECKER_MATHS_EXPRESSION_URL",
 			);
 		});
+
+		it("defaults the STACK checker to its test publish on the host, as the worker does (slice 10)", () => {
+			expect(loadConfig({})).toMatchObject({ checkerStackUrl: "http://localhost:8091" });
+		});
+
+		it("reads CHECKER_STACK_URL from the environment", () => {
+			expect(loadConfig({ CHECKER_STACK_URL: "http://checker-stack:80" })).toMatchObject({
+				checkerStackUrl: "http://checker-stack:80",
+			});
+		});
+
+		it("refuses a CHECKER_STACK_URL that is not a URL", () => {
+			expect(() => loadConfig({ CHECKER_STACK_URL: "checker-stack" })).toThrow("Invalid environment variables: CHECKER_STACK_URL");
+		});
 	});
 
 	describe("answers and results (F8)", () => {

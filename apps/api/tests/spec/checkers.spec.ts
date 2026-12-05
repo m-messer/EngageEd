@@ -8,7 +8,8 @@ import { type Config, loadConfig } from "../../src/config";
 // facade, built from its configuration as the worker builds its own
 // (ADR-012): the maths expression adapter at CHECKER_MATHS_EXPRESSION_URL,
 // under CHECKER_TIMEOUT_MS. The API calls it only when an instructor saves a
-// question of a checked type (ADR-013, "Authoring").
+// question of a checked type (ADR-013, "Authoring"). Slice 10 (stack-api)
+// adds the STACK adapter at CHECKER_STACK_URL, as the worker has it.
 //
 // The facade's module, src/checkers.ts, is loaded dynamically, so that before
 // it exists each test fails by naming what is missing.
@@ -64,6 +65,22 @@ async function startBackend(reply: Reply): Promise<{ url: string; paths: string[
 	return { url: `http://127.0.0.1:${port}`, paths };
 }
 
+/** A stand-in for the STACK API that passes every answer, recording the paths it is called on. */
+async function startStackApi(): Promise<{ url: string; paths: string[] }> {
+	const paths: string[] = [];
+	server = createServer((request: IncomingMessage, response: ServerResponse) => {
+		request.resume();
+		request.on("end", () => {
+			paths.push(request.url ?? "");
+			response.writeHead(200, { "Content-Type": "application/json" });
+			response.end(JSON.stringify({ isgradable: true, score: 1, prtresults: { prt1: { score: 1, errors: [] } } }));
+		});
+	});
+	await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
+	const { port } = server.address() as AddressInfo;
+	return { url: `http://127.0.0.1:${port}`, paths };
+}
+
 function compareExpressions(muEd: { preSubmissionFeedback?: { enabled?: boolean } }): unknown {
 	if (muEd.preSubmissionFeedback?.enabled === true) {
 		return [{ preSubmissionFeedback: { latex: "2x", sympy: "2*x" } }];
@@ -88,6 +105,20 @@ describe("createApiCheckerFacade", () => {
 		expect(result.correct).toBe(true);
 		expect(backend.paths.length).toBeGreaterThan(0);
 		expect(backend.paths.every((path) => path === "/2015-03-31/functions/function/invocations")).toBe(true);
+	});
+
+	it("checks STACK answers with the STACK API at CHECKER_STACK_URL (F12 slice 10)", async () => {
+		const backend = await startStackApi();
+		const facade = await createApiCheckerFacade(loadConfig({ CHECKER_STACK_URL: backend.url }));
+
+		const result = await facade.check("stack", {
+			references: ["(x-1)(x+1)"],
+			response: "(x-1)(x+1)",
+			settings: { answerTest: "AlgEquiv" },
+		});
+
+		expect(result.correct).toBe(true);
+		expect(backend.paths).toEqual(["/grade"]);
 	});
 
 	it("gives each call CHECKER_TIMEOUT_MS", async () => {

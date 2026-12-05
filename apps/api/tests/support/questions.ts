@@ -273,6 +273,19 @@ export function mathsExpressionInput(
 	return { type: "mathsExpression", prompt, content: { acceptedAnswers, ...content }, ...extra };
 }
 
+/**
+ * A STACK request body (F12 slice 10) whose teacher answer is `teacherAnswer`
+ * under `answerTest`, with any extra fields or content.
+ */
+export function stackInput(
+	prompt = "Factorise x^2-1.",
+	teacherAnswer = "(x-1)(x+1)",
+	answerTest = "FacForm",
+	{ content = {}, ...extra }: { content?: object; explanation?: unknown; revealOnClose?: unknown } = {},
+) {
+	return { type: "stack", prompt, content: { teacherAnswer, answerTest, ...content }, ...extra };
+}
+
 /** POSTs a question and returns it, parsed with the shared schema. */
 export async function createQuestion(
 	app: Express,
