@@ -25,7 +25,7 @@ type Token =
 	| { kind: "command"; name: string };
 
 /** The characters that stand for themselves. */
-const SYMBOLS = new Set(["+", "-", "(", ")", "^", "{", "}"]);
+const SYMBOLS = new Set(["+", "-", "(", ")", "^", "{", "}", "[", "]"]);
 
 /** The commands for an operator between two factors, and the Maxima operator each gives. */
 const OPERATOR_COMMANDS = new Map([
@@ -37,12 +37,52 @@ const OPERATOR_COMMANDS = new Map([
 /** The commands for a fraction. */
 const FRACTION_COMMANDS = new Set(["frac", "dfrac"]);
 
+/** The commands for a constant, and the Maxima constant each gives. */
+const CONSTANT_COMMANDS = new Map([
+	["pi", "%pi"],
+	["exponentialE", "%e"],
+	["imaginaryI", "%i"],
+]);
+
+/** The letters that are constants rather than variables, and the Maxima constant each gives. */
+const CONSTANT_LETTERS = new Map([
+	["e", "%e"],
+	["i", "%i"],
+]);
+
+/** The commands for a function of one argument, and the Maxima function each gives; both logarithms are natural. */
+const FUNCTION_COMMANDS = new Map([
+	["sin", "sin"],
+	["cos", "cos"],
+	["tan", "tan"],
+	["ln", "log"],
+	["log", "log"],
+	["exp", "exp"],
+]);
+
+/** The commands that begin an operand. */
+const OPERAND_COMMANDS = new Set([
+	...FRACTION_COMMANDS,
+	...CONSTANT_COMMANDS.keys(),
+	...FUNCTION_COMMANDS.keys(),
+	"sqrt",
+	"mathrm",
+	"left",
+]);
+
+/** How deeply expressions may nest, far beyond any answer, so deep nesting is rejected rather than overflowing the stack. */
+const MAX_NESTING = 64;
+
 /** Every command the converter reads. Any other is rejected as it is read. */
-const COMMANDS = new Set([...OPERATOR_COMMANDS.keys(), ...FRACTION_COMMANDS, "left", "right"]);
+const COMMANDS = new Set([...OPERATOR_COMMANDS.keys(), ...OPERAND_COMMANDS, "right"]);
 
 /** Converts LaTeX to Maxima, or throws `CheckerRejectedError` when it is outside the supported set. */
 export function latexToMaxima(latex: string): string {
 	return new Parser(tokenize(latex)).parse();
+}
+
+function letterToMaxima(letter: string): string {
+	return CONSTANT_LETTERS.get(letter) ?? letter;
 }
 
 function reject(reason: string): never {
@@ -73,6 +113,11 @@ function tokenize(latex: string): Token[] {
 		} else if (SYMBOLS.has(character)) {
 			tokens.push({ kind: "symbol", text: character });
 			index += 1;
+		} else if (latex.startsWith("\\,", index)) {
+			// MathLive's thin space.
+			index += 2;
+			afterSpace = true;
+			continue;
 		} else if (character === "\\") {
 			const name = /^[a-zA-Z]+/.exec(latex.slice(index + 1))?.[0];
 			if (name === undefined || !COMMANDS.has(name)) {
@@ -91,6 +136,7 @@ function tokenize(latex: string): Token[] {
 /** A recursive-descent reader over the tokens, giving Maxima as it goes. */
 class Parser {
 	private position = 0;
+	private depth = 0;
 
 	constructor(private readonly tokens: Token[]) {}
 
@@ -142,8 +188,18 @@ class Parser {
 		}
 	}
 
-	/** An operand, raised to a power when an exponent follows. */
+	/** An operand, raised to a power when an exponent follows. Every nested construct comes through here. */
 	private factor(): string {
+		if (this.depth >= MAX_NESTING) {
+			reject("it is nested too deeply");
+		}
+		this.depth += 1;
+		const maxima = this.power();
+		this.depth -= 1;
+		return maxima;
+	}
+
+	private power(): string {
 		const base = this.primary();
 		if (!this.isSymbol("^")) {
 			return base;
@@ -164,18 +220,82 @@ class Parser {
 		}
 		if (token?.kind === "letter") {
 			this.position += 1;
-			return token.text;
+			return letterToMaxima(token.text);
 		}
 		if (this.isSymbol("(") || this.isCommand("left")) {
 			return `(${this.parenthesised()})`;
 		}
-		if (token?.kind === "command" && FRACTION_COMMANDS.has(token.name)) {
+		if (token?.kind !== "command") {
+			return reject("an operand is missing or not supported");
+		}
+		const constant = CONSTANT_COMMANDS.get(token.name);
+		if (constant !== undefined) {
 			this.position += 1;
+			return constant;
+		}
+		const functionName = FUNCTION_COMMANDS.get(token.name);
+		if (functionName !== undefined) {
+			this.position += 1;
+			return this.application(functionName);
+		}
+		this.position += 1;
+		if (FRACTION_COMMANDS.has(token.name)) {
 			const numerator = this.argument();
 			const denominator = this.argument();
 			return `(${numerator})/(${denominator})`;
 		}
+		if (token.name === "sqrt") {
+			return this.root();
+		}
+		if (token.name === "mathrm") {
+			return this.uprightLetter();
+		}
 		return reject("an operand is missing or not supported");
+	}
+
+	/**
+	 * A function applied to its argument. Without brackets the argument is
+	 * one operand, and only another function may follow it straight away:
+	 * anything else leaves unclear where the argument ends.
+	 */
+	private application(functionName: string): string {
+		if (this.isSymbol("(") || this.isCommand("left")) {
+			return `${functionName}(${this.parenthesised()})`;
+		}
+		if (this.isSymbol("{")) {
+			return `${functionName}(${this.argument()})`;
+		}
+		const argument = this.factor();
+		const next = this.peek();
+		const functionFollows = next?.kind === "command" && FUNCTION_COMMANDS.has(next.name);
+		if (this.operatorCommand() !== undefined || (this.startsFactor() && !functionFollows)) {
+			reject("it is unclear where a function's argument ends");
+		}
+		return `${functionName}(${argument})`;
+	}
+
+	/** A square root, or with an index in square brackets, a root of that degree. */
+	private root(): string {
+		if (!this.isSymbol("[")) {
+			return `sqrt(${this.argument()})`;
+		}
+		this.position += 1;
+		const index = this.expression();
+		this.expectSymbol("]");
+		const radicand = this.argument();
+		return `(${radicand})^(1/(${index}))`;
+	}
+
+	/** One upright letter in braces, as MathLive writes Euler's number. */
+	private uprightLetter(): string {
+		this.expectSymbol("{");
+		const token = this.peek();
+		if (token?.kind !== "letter") {
+			return reject("upright text is not a single letter");
+		}
+		this.position += 1;
+		this.expectSymbol("}");
+		return letterToMaxima(token.text);
 	}
 
 	/**
@@ -190,9 +310,18 @@ class Parser {
 			return inner;
 		}
 		const token = this.peek();
-		if (token?.kind === "digit" || token?.kind === "letter") {
+		if (token?.kind === "digit") {
 			this.position += 1;
 			return token.text;
+		}
+		if (token?.kind === "letter") {
+			this.position += 1;
+			return letterToMaxima(token.text);
+		}
+		const constant = token?.kind === "command" ? CONSTANT_COMMANDS.get(token.name) : undefined;
+		if (constant !== undefined) {
+			this.position += 1;
+			return constant;
 		}
 		return reject("an argument or exponent is missing or not supported");
 	}
@@ -256,8 +385,7 @@ class Parser {
 			token?.kind === "dot" ||
 			token?.kind === "letter" ||
 			this.isSymbol("(") ||
-			this.isCommand("left") ||
-			(token?.kind === "command" && FRACTION_COMMANDS.has(token.name))
+			(token?.kind === "command" && OPERAND_COMMANDS.has(token.name))
 		);
 	}
 

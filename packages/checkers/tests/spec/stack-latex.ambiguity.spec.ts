@@ -64,8 +64,67 @@ describe("latexToMaxima, powers and fractions", () => {
 	});
 });
 
+describe("latexToMaxima, functions without brackets", () => {
+	it.each([
+		["a product as the argument", "\\sin 2x"],
+		["a run of letters as the argument", "\\sin xy"],
+		["an explicit product after the argument", "\\sin x\\cdot y"],
+		["a power of the function's name", "\\sin^2 x"],
+		["no argument", "\\sin"],
+		["a function as a variable", "\\sin+1"],
+	])("rejects %s", (_label, latex) => {
+		expect(() => latexToMaxima(latex)).toThrow(CheckerRejectedError);
+	});
+
+	it.each([
+		["\\sin x^2", "sin(x^(2))"],
+		["\\sin x\\cos x", "sin(x)*cos(x)"],
+		["\\sin(x)^2", "sin(x)^(2)"],
+		["2\\sin x", "2*sin(x)"],
+		["\\sin\\sin x", "sin(sin(x))"],
+	])("reads %s as %s", (latex, maxima) => {
+		expect(latexToMaxima(latex)).toBe(maxima);
+	});
+});
+
+describe("latexToMaxima, roots and constants", () => {
+	it.each([
+		["\\sqrt x", "sqrt(x)"],
+		["\\sqrt[n]{x}", "(x)^(1/(n))"],
+		["x^e", "x^(%e)"],
+		["x^\\pi", "x^(%pi)"],
+		["\\mathrm{i}", "%i"],
+	])("reads %s as %s", (latex, maxima) => {
+		expect(latexToMaxima(latex)).toBe(maxima);
+	});
+
+	it.each([
+		["upright text of more than one letter", "\\mathrm{xy}"],
+		["a root with an empty index", "\\sqrt[]{x}"],
+		["a root with an unclosed index", "\\sqrt[3{x}"],
+	])("rejects %s", (_label, latex) => {
+		expect(() => latexToMaxima(latex)).toThrow(CheckerRejectedError);
+	});
+});
+
 describe("latexToMaxima, letters", () => {
 	it("rejects capital letters, which the supported set leaves out", () => {
 		expect(() => latexToMaxima("X")).toThrow(CheckerRejectedError);
+	});
+});
+
+describe("latexToMaxima, nesting", () => {
+	it("rejects brackets nested deeper than any answer needs, rather than running out of stack", () => {
+		const deep = `${"(".repeat(20_000)}x${")".repeat(20_000)}`;
+
+		expect(() => latexToMaxima(deep)).toThrow(CheckerRejectedError);
+	});
+
+	it("rejects functions applied to functions deeper than any answer needs", () => {
+		expect(() => latexToMaxima(`${"\\sin ".repeat(20_000)}x`)).toThrow(CheckerRejectedError);
+	});
+
+	it("reads brackets nested a few levels deep", () => {
+		expect(latexToMaxima("((((x))))")).toBe("((((x))))");
 	});
 });
