@@ -34,6 +34,17 @@ describe("latexToMaxima, signs", () => {
 	});
 });
 
+describe("latexToMaxima, fences", () => {
+	it.each([
+		["a fence closed by a parenthesis", "\\left(x+1)"],
+		["a parenthesis closed by a fence", "(x+1\\right)"],
+		["square brackets", "\\left[x\\right]"],
+		["an empty pair of parentheses", "()"],
+	])("rejects %s", (_label, latex) => {
+		expect(() => latexToMaxima(latex)).toThrow(CheckerRejectedError);
+	});
+});
+
 describe("latexToMaxima, letters", () => {
 	it("rejects capital letters, which the supported set leaves out", () => {
 		expect(() => latexToMaxima("X")).toThrow(CheckerRejectedError);

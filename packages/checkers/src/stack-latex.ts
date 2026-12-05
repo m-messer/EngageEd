@@ -25,17 +25,17 @@ type Token =
 	| { kind: "command"; name: string };
 
 /** The characters that stand for themselves. */
-const SYMBOLS = new Set(["+", "-"]);
+const SYMBOLS = new Set(["+", "-", "(", ")"]);
 
 /** The commands for an operator between two factors, and the Maxima operator each gives. */
-const OPERATOR_COMMANDS: Record<string, string> = {
-	cdot: "*",
-	times: "*",
-	div: "/",
-};
+const OPERATOR_COMMANDS = new Map([
+	["cdot", "*"],
+	["times", "*"],
+	["div", "/"],
+]);
 
 /** Every command the converter reads. Any other is rejected as it is read. */
-const COMMANDS = new Set([...Object.keys(OPERATOR_COMMANDS)]);
+const COMMANDS = new Set([...OPERATOR_COMMANDS.keys(), "left", "right"]);
 
 /** Converts LaTeX to Maxima, or throws `CheckerRejectedError` when it is outside the supported set. */
 export function latexToMaxima(latex: string): string {
@@ -143,7 +143,25 @@ class Parser {
 			this.position += 1;
 			return token.text;
 		}
+		if (this.isSymbol("(") || this.isCommand("left")) {
+			return `(${this.parenthesised()})`;
+		}
 		return reject("an operand is missing or not supported");
+	}
+
+	/** The expression inside a pair of parentheses or a pair of fences, which must match. */
+	private parenthesised(): string {
+		const fenced = this.isCommand("left");
+		if (fenced) {
+			this.position += 1;
+		}
+		this.expectSymbol("(");
+		const inner = this.expression();
+		if (fenced) {
+			this.expectCommand("right");
+		}
+		this.expectSymbol(")");
+		return inner;
 	}
 
 	/** Digits, with at most one decimal point between digits. */
@@ -180,12 +198,18 @@ class Parser {
 		if (token?.kind !== "command") {
 			return undefined;
 		}
-		return OPERATOR_COMMANDS[token.name];
+		return OPERATOR_COMMANDS.get(token.name);
 	}
 
 	private startsFactor(): boolean {
 		const token = this.peek();
-		return token?.kind === "digit" || token?.kind === "dot" || token?.kind === "letter";
+		return (
+			token?.kind === "digit" ||
+			token?.kind === "dot" ||
+			token?.kind === "letter" ||
+			this.isSymbol("(") ||
+			this.isCommand("left")
+		);
 	}
 
 	private startsNumber(): boolean {
@@ -196,6 +220,25 @@ class Parser {
 	private isSymbol(text: string): boolean {
 		const token = this.peek();
 		return token?.kind === "symbol" && token.text === text;
+	}
+
+	private isCommand(name: string): boolean {
+		const token = this.peek();
+		return token?.kind === "command" && token.name === name;
+	}
+
+	private expectSymbol(text: string): void {
+		if (!this.isSymbol(text)) {
+			reject("a bracket or a part of a construct is missing");
+		}
+		this.position += 1;
+	}
+
+	private expectCommand(name: string): void {
+		if (!this.isCommand(name)) {
+			reject("a bracket or a part of a construct is missing");
+		}
+		this.position += 1;
 	}
 
 	private peek(): Token | undefined {
