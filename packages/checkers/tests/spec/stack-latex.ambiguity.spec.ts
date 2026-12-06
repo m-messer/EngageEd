@@ -60,7 +60,7 @@ describe("latexToMaxima, powers and fractions", () => {
 	});
 
 	it("reads a fraction's one-character parts as just those characters", () => {
-		expect(latexToMaxima("\\frac1x")).toBe("(1)/(x)");
+		expect(latexToMaxima("\\frac1x")).toBe("((1)/(x))");
 	});
 });
 
@@ -90,7 +90,7 @@ describe("latexToMaxima, functions without brackets", () => {
 describe("latexToMaxima, roots and constants", () => {
 	it.each([
 		["\\sqrt x", "sqrt(x)"],
-		["\\sqrt[n]{x}", "(x)^(1/(n))"],
+		["\\sqrt[n]{x}", "((x)^(1/(n)))"],
 		["x^e", "x^(%e)"],
 		["x^\\pi", "x^(%pi)"],
 		["\\mathrm{i}", "%i"],
