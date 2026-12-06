@@ -9,7 +9,7 @@
 		"build": "tsc",
 		"serve": "node dist/index.js",
 		"test": "vitest run",
-		"test:integration": "REQUIRE_TEST_SERVICES=1 vitest run tests/spec/results.live.spec.ts tests/spec/results.reset.live.spec.ts tests/spec/evaluate.live.spec.ts tests/spec/evaluate.unparseable.live.spec.ts tests/spec/groups.live.spec.ts tests/spec/groups.budget.live.spec.ts",
+		"test:integration": "REQUIRE_TEST_SERVICES=1 vitest run tests/spec/results.live.spec.ts tests/spec/results.reset.live.spec.ts tests/spec/evaluate.live.spec.ts tests/spec/evaluate.unparseable.live.spec.ts tests/spec/groups.live.spec.ts tests/spec/groups.budget.live.spec.ts tests/spec/evaluate.retry.live.spec.ts",
 		"type-check": "tsc --noEmit && tsc -p tsconfig.test.json"
 	},
 	"dependencies": {
