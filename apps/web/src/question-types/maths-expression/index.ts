@@ -4,6 +4,8 @@ import {
 	mathsExpressionQuestionInputSchema,
 	type MathsExpressionStudentQuestion,
 } from "@engageed/shared";
+import CheckedMathsAnswer from "../checked-maths/CheckedMathsAnswer.vue";
+import CheckedMathsResults from "../checked-maths/CheckedMathsResults.vue";
 import { defineQuestionType, lazyEditor } from "../types";
 import {
 	emptyMathsExpressionDraft,
@@ -11,9 +13,7 @@ import {
 	type MathsExpressionDraft,
 	mathsExpressionDraftFromQuestion,
 } from "./draft";
-import MathsExpressionAnswer from "./MathsExpressionAnswer.vue";
 import MathsExpressionFeedback from "./MathsExpressionFeedback.vue";
-import MathsExpressionResults from "./MathsExpressionResults.vue";
 import MathsExpressionSummary from "./MathsExpressionSummary.vue";
 
 /** Maths expression (ADR-013): the student types maths, which the checker compares with 1–5 accepted answers. */
@@ -29,8 +29,8 @@ export const mathsExpression = defineQuestionType<MathsExpressionQuestion, Maths
 	toContent: mathsExpressionContentFromDraft,
 	inputSchema: mathsExpressionQuestionInputSchema,
 	unavailableMessage: "The answer checker is unavailable, so the accepted answers could not be checked and the question was not saved. Try again in a moment.",
-	answer: MathsExpressionAnswer,
+	answer: CheckedMathsAnswer,
 	emptyAnswer: () => ({ type: "mathsExpression", latex: "" }),
 	feedback: MathsExpressionFeedback,
-	results: MathsExpressionResults,
+	results: CheckedMathsResults,
 });
