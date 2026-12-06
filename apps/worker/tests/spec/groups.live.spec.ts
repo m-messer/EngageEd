@@ -457,7 +457,9 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 		it("seeds once: later checks of the question in the session add no second set", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)", "2x+2"], "2x+2", "2(x+1)", "2 x+2");
-			const processor = processorWith({ mathsExpression: fake<"mathsExpression">({}, [["2(x+1)", "2x+2"]]) });
+			const processor = processorWith({
+				mathsExpression: fake<"mathsExpression">({ "2x+2": { correct: true }, "2(x+1)": { correct: true } }, [["2(x+1)", "2x+2"]]),
+			});
 
 			for (const responseId of responseIds) {
 				await processor(jobFor(room, responseId), firstAttempt);
@@ -518,25 +520,29 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 			]);
 		});
 
-		it("takes correct from the check, not from the group it joins", async () => {
+		it("joins only a group whose correct is the check's, so an equivalent answer the check marks wrong starts its own group", async () => {
+			// Under a STACK form test an answer can be equivalent to the teacher answer and still wrong.
 			const { room, responseIds } = await seedMaths(["2(x+1)"], "x+x+2");
 			const checker = fake<"mathsExpression">({ "x+x+2": { correct: false } }, [["2(x+1)", "x+x+2"]]);
 
 			await processorWith({ mathsExpression: checker })(jobFor(room, responseIds[0]), firstAttempt);
 
-			const [seed] = await groupsOf(room);
-			expect(await evaluatedOf(responseIds[0])).toMatchObject({ correct: false, groupId: seed.id });
+			const groups = await groupsOf(room);
+			expect(groups).toHaveLength(2);
+			expect(groups[1]).toMatchObject({ position: 1, latex: "x+x+2", correct: false });
+			expect(await evaluatedOf(responseIds[0])).toMatchObject({ correct: false, groupId: groups[1].id });
+			expect(checker.calls.equivalent).toEqual([]);
 		});
 
 		it("compares STACK answers under the question's own settings", async () => {
 			const room = await stackRoom("(x-1)(x+1)", "FacForm");
-			const responseId = await addAnswer(room, { type: "stack", latex: "x^2-1" });
-			const stack = fake<"stack">({ "x^2-1": { correct: false } });
+			const responseId = await addAnswer(room, { type: "stack", latex: "(x+1)(x-1)" });
+			const stack = fake<"stack">({ "(x+1)(x-1)": { correct: true } }, [["(x-1)(x+1)", "(x+1)(x-1)"]]);
 
 			await processorWith({ stack })(jobFor(room, responseId), firstAttempt);
 
-			expect(stack.calls.equivalent[0]).toEqual({ first: "x^2-1", second: "(x-1)(x+1)", settings: { answerTest: "FacForm" } });
-			expect((await evaluatedOf(responseId)).groupId).toBe((await groupsOf(room))[1]?.id);
+			expect(stack.calls.equivalent[0]).toEqual({ first: "(x+1)(x-1)", second: "(x-1)(x+1)", settings: { answerTest: "FacForm" } });
+			expect((await evaluatedOf(responseId)).groupId).toBe((await groupsOf(room))[0]?.id);
 		});
 	});
 
@@ -638,11 +644,28 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 			expect(await evaluationOf(responseIds[1])).toEqual(copied);
 		});
 
-		it("does not copy an identical answer whose check failed: it checks the answer", async () => {
+		it.each(["timeout", "rejected"] as const)(
+			"copies an identical answer whose check failed with %s, which the same LaTeX would do again, without calling the checker",
+			async (reason) => {
+				const { room, responseIds } = await seedMaths(["2(x+1)"], "\\frac{1}{0}", "\\frac{1}{0}");
+				await db
+					.update(responses)
+					.set({ evaluation: { status: "failed", reason } })
+					.where(eq(responses.id, responseIds[0]));
+				const checker = fake<"mathsExpression">();
+
+				await processorWith({ mathsExpression: checker })(jobFor(room, responseIds[1]), firstAttempt);
+
+				expect(checker.calls).toEqual({ check: [], equivalent: [] });
+				expect(await evaluationOf(responseIds[1])).toEqual({ status: "failed", reason });
+			},
+		);
+
+		it("does not copy an identical answer whose checker was unavailable: it checks the answer", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)"], "2x+2", "2x+2");
 			await db
 				.update(responses)
-				.set({ evaluation: { status: "failed", reason: "timeout" } })
+				.set({ evaluation: { status: "failed", reason: "unavailable" } })
 				.where(eq(responses.id, responseIds[0]));
 			const checker = fake<"mathsExpression">({ "2x+2": { correct: true } }, [["2(x+1)", "2x+2"]]);
 
@@ -728,7 +751,8 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 			await processorWith({ mathsExpression: checker })(jobFor(room, responseIds[0]), firstAttempt);
 
 			expect(await groupsOf(room)).toHaveLength(50);
-			expect(checker.calls.equivalent).toHaveLength(50);
+			// Every group but the correct seed, the only ones a wrong answer could join.
+			expect(checker.calls.equivalent).toHaveLength(49);
 			expect(await evaluatedOf(responseIds[0])).toMatchObject({ correct: false, groupId: null });
 		});
 	});

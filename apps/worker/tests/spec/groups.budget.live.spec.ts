@@ -147,8 +147,9 @@ describe.skipIf(!reachable)("the evaluate job's budget against a live Postgres",
 	}
 
 	it("stops comparing once the budget is spent, keeping the check as Other, starting no group and queuing one tally", async () => {
-		const { sessionId, questionId, responseId, job } = await seedAnswer("x^2");
-		const inner = createFakeChecker<MathsSettings>({ mode: "answer", results: { "x^2": { correct: false, responseLatex: "x^{2}" } } });
+		// A correct answer, so the comparisons are with the correct seeds.
+		const { sessionId, questionId, responseId, job } = await seedAnswer("2(1+x)");
+		const inner = createFakeChecker<MathsSettings>({ mode: "answer", results: { "2(1+x)": { correct: true, responseLatex: "2(1+x)" } } });
 		const tallies: string[] = [];
 
 		await processorWith(slowed(inner, { equivalentMs: SLOW_CALL_MS }), BUDGET_MS, tallies)(job, { finalAttempt: false });
@@ -156,7 +157,7 @@ describe.skipIf(!reachable)("the evaluate job's budget against a live Postgres",
 		expect(inner.calls.equivalent.length).toBeGreaterThan(0);
 		expect(inner.calls.equivalent.length).toBeLessThan(ACCEPTED_ANSWERS.length);
 		expect(await groupLatexOf(sessionId, questionId)).toEqual(ACCEPTED_ANSWERS);
-		expect(await evaluationOf(responseId)).toEqual({ status: "evaluated", correct: false, groupId: null, latex: "x^{2}" });
+		expect(await evaluationOf(responseId)).toEqual({ status: "evaluated", correct: true, groupId: null, latex: "2(1+x)" });
 		expect(tallies).toEqual([`${sessionId}/${questionId}`]);
 	});
 
@@ -172,13 +173,13 @@ describe.skipIf(!reachable)("the evaluate job's budget against a live Postgres",
 	});
 
 	it("groups as usual within the budget", async () => {
-		const { sessionId, questionId, responseId, job } = await seedAnswer("x^2");
-		const inner = createFakeChecker<MathsSettings>({ mode: "answer" });
+		const { sessionId, questionId, responseId, job } = await seedAnswer("2(1+x)");
+		const inner = createFakeChecker<MathsSettings>({ mode: "answer", results: { "2(1+x)": { correct: true } } });
 
 		await processorWith(inner, BUDGET_MS * 100, [])(job, { finalAttempt: false });
 
 		expect(inner.calls.equivalent).toHaveLength(ACCEPTED_ANSWERS.length);
-		expect(await groupLatexOf(sessionId, questionId)).toEqual([...ACCEPTED_ANSWERS, "x^2"]);
-		expect(await evaluationOf(responseId)).toMatchObject({ status: "evaluated", correct: false });
+		expect(await groupLatexOf(sessionId, questionId)).toEqual([...ACCEPTED_ANSWERS, "2(1+x)"]);
+		expect(await evaluationOf(responseId)).toMatchObject({ status: "evaluated", correct: true });
 	});
 });
