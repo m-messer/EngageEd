@@ -12,7 +12,7 @@ This extends ADR-009 and ADR-011 for question types with a checker (ADR-012). St
 
 **Running a check.** The worker, for each evaluate job:
 
-1. Reads the response with its answer and revision, and the version the session pins (ADR-010). A missing response, or a revision other than the job's, means a newer answer has replaced it: the job ends.
+1. Reads the response with its answer and revision, and the version the session pins (ADR-010). A missing response, or a revision other than the job's, means a newer answer has replaced it: the job ends. A revision that already has a stored evaluation was checked by an earlier attempt whose tally failed: the job skips to step 5, so a retry never overwrites a stored check.
 2. Takes the fast path when it can: if another response to the same question in the session has the same answer, as normalised LaTeX (the same but for whitespace, keeping one space where it ends a command before a letter), and an `evaluated` check, it copies that check without calling the checker.
 3. Otherwise checks the answer through the facade against the version's references, then groups it (below).
 4. Writes the evaluation with `UPDATE … WHERE id = responseId AND answer_revision = revision`. No row updated means a newer answer arrived during the check; the result is dropped.
@@ -30,7 +30,7 @@ This extends ADR-009 and ADR-011 for question types with a checker (ADR-012). St
 - A comparison while grouping that times out or is rejected, or is unavailable on the last attempt, keeps the answer's check and counts it as "Other", starting no group. An unavailable checker on an earlier attempt fails the job for a retry, as for a check.
 - A stored answer, or the pinned version's content, that no longer parses with its type's schema is stored as `failed/rejected` without calling the checker, under the same revision condition, so it never stays checking.
 - Every stored failure is followed by the tally, like a check, and shows as "could not check".
-- A Postgres or Valkey failure mid-job fails it and BullMQ retries it. A retry is safe: the write is conditional on the revision, a group the failed attempt inserted is found again and joined, and the tally only ever raises `done`.
+- A Postgres or Valkey failure mid-job fails it and BullMQ retries it. A retry is safe: the write is conditional on the revision, a check already stored for the revision is kept and only its tally queued, a group the failed attempt inserted is found again and joined, and the tally only ever raises `done`.
 - A stored evaluation that no longer parses counts as "could not check" in the tally and is logged without its value.
 
 **Results.** The type's pure summariser takes each answer with its evaluation, and the question's groups. Every answer counts in exactly one place: a group's `count`, `otherCount`, `checkingCount` (null evaluation) or `uncheckedCount` (failed). Results carry every group, up to 50, the largest first. The worker's tally and `GET /api/sessions/:sessionId/questions/:questionId/results` both read the evaluations and the groups and never call a checker. The question's `maxGroups` (1 to 50, 10 by default) is how many groups the results panel shows at first; the instructor can change it live in the panel, which is not stored and checks nothing again, and groups beyond it fold into "Other".
