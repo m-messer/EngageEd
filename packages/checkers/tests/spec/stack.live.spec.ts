@@ -180,6 +180,11 @@ describe.skipIf(!reachable)("against the live STACK API", () => {
 			["AlgEquiv", "\\frac{x}{2}", "0.5x", true],
 			["AlgEquiv", "\\frac{x}{2}", "\\frac12x", true],
 			["AlgEquiv", "\\exp\\left(x\\right)", "\\exponentialE^{x}", true],
+			// A power or division after a fraction or an nth root applies to the whole of it.
+			["AlgEquiv", "\\frac{x^{2}}{y^{2}}", "\\frac{x}{y}^{2}", true],
+			["AlgEquiv", "\\frac{x}{y^{2}}", "\\frac{x}{y}^{2}", false],
+			["AlgEquiv", "x^{\\frac{2}{3}}", "\\sqrt[3]{x}^{2}", true],
+			["AlgEquiv", "\\frac{bx}{a}", "x\\div\\frac{a}{b}", true],
 			["EqualComAss", "x+1", "1+x", true],
 			["EqualComAss", "2x", "x+x", false],
 			["EqualComAss", "x+x", "x+x", true],

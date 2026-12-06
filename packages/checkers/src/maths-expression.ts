@@ -1,4 +1,4 @@
-import { CheckerRejectedError, CheckerUnavailableError } from "./errors.js";
+import { CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError } from "./errors.js";
 import type { Checker, CheckResult, MathsExpressionCheckSettings } from "./types.js";
 
 /**
@@ -37,6 +37,9 @@ interface Evaluation {
 	responseLatex?: string;
 }
 
+/** The plain-text answer the Lambda runtime interface emulator gives when a call runs past its function timeout. */
+const FUNCTION_TIMED_OUT = /^Task timed out after [\d.]+ seconds$/;
+
 /** Builds the maths expression adapter over the compareExpressions container at the URL. */
 export function createMathsExpressionChecker(options: MathsExpressionCheckerOptions): Checker<MathsExpressionCheckSettings> {
 	const invocationsUrl = `${options.url.replace(/\/+$/, "")}${INVOCATIONS_PATH}`;
@@ -66,6 +69,10 @@ export function createMathsExpressionChecker(options: MathsExpressionCheckerOpti
 		}
 		if (!response.ok) {
 			throw new CheckerUnavailableError(`compareExpressions's emulator answered HTTP ${response.status}.`);
+		}
+		if (FUNCTION_TIMED_OUT.test(text)) {
+			// The emulator stopped a call that ran past its function timeout, which is below the caller's limit.
+			throw new CheckerTimeoutError("compareExpressions's function timed out.");
 		}
 		const proxyResult = parseJson(text);
 		if (!isRecord(proxyResult) || typeof proxyResult.statusCode !== "number" || typeof proxyResult.body !== "string") {

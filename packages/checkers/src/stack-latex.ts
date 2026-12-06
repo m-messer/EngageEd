@@ -243,7 +243,8 @@ class Parser {
 		if (FRACTION_COMMANDS.has(token.name)) {
 			const numerator = this.argument();
 			const denominator = this.argument();
-			return `(${numerator})/(${denominator})`;
+			// Wrapped whole, so a power or a division that follows takes the fraction, not its denominator.
+			return `((${numerator})/(${denominator}))`;
 		}
 		if (token.name === "sqrt") {
 			return this.root();
@@ -284,7 +285,8 @@ class Parser {
 		const index = this.expression();
 		this.expectSymbol("]");
 		const radicand = this.argument();
-		return `(${radicand})^(1/(${index}))`;
+		// Wrapped whole, so a power that follows raises the root, not its exponent.
+		return `((${radicand})^(1/(${index})))`;
 	}
 
 	/** One upright letter in braces, as MathLive writes Euler's number. */

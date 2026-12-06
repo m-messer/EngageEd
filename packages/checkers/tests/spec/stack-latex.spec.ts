@@ -99,13 +99,15 @@ const SUPPORTED: { group: string; cases: [latex: string, maxima: string][] }[] =
 	{
 		group: "fractions",
 		cases: [
-			["\\frac{1}{2}", "(1)/(2)"],
-			["\\frac{x+1}{2}", "(x+1)/(2)"],
-			["\\frac{1}{2}x", "(1)/(2)*x"],
-			["\\frac12", "(1)/(2)"],
-			["\\frac12x", "(1)/(2)*x"],
-			["\\dfrac{1}{2}", "(1)/(2)"],
-			["\\frac{\\sqrt{x}}{2}", "(sqrt(x))/(2)"],
+			["\\frac{1}{2}", "((1)/(2))"],
+			["\\frac{x+1}{2}", "((x+1)/(2))"],
+			["\\frac{1}{2}x", "((1)/(2))*x"],
+			["\\frac12", "((1)/(2))"],
+			["\\frac12x", "((1)/(2))*x"],
+			["\\dfrac{1}{2}", "((1)/(2))"],
+			["\\frac{\\sqrt{x}}{2}", "((sqrt(x))/(2))"],
+			["\\frac{x}{y}^{2}", "((x)/(y))^(2)"],
+			["x\\div\\frac{a}{b}", "x/((a)/(b))"],
 		],
 	},
 	{
@@ -119,7 +121,7 @@ const SUPPORTED: { group: string; cases: [latex: string, maxima: string][] }[] =
 			["(x+1)^2", "(x+1)^(2)"],
 			["2^{x}", "2^(x)"],
 			["x^2y", "x^(2)*y"],
-			["x^{\\frac{1}{2}}", "x^((1)/(2))"],
+			["x^{\\frac{1}{2}}", "x^(((1)/(2)))"],
 		],
 	},
 	{
@@ -127,7 +129,8 @@ const SUPPORTED: { group: string; cases: [latex: string, maxima: string][] }[] =
 		cases: [
 			["\\sqrt{x}", "sqrt(x)"],
 			["\\sqrt{x+1}", "sqrt(x+1)"],
-			["\\sqrt[3]{x}", "(x)^(1/(3))"],
+			["\\sqrt[3]{x}", "((x)^(1/(3)))"],
+			["\\sqrt[3]{x}^{2}", "((x)^(1/(3)))^(2)"],
 		],
 	},
 	{
