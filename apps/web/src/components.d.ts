@@ -16,6 +16,8 @@ declare module 'vue' {
     JoinForm: typeof import('./components/JoinForm.vue')['default']
     Login: typeof import('./components/Login.vue')['default']
     MathInput: typeof import('./components/MathInput.vue')['default']
+    MathsAnswer: typeof import('./components/MathsAnswer.vue')['default']
+    MathsAnswerFeedback: typeof import('./components/MathsAnswerFeedback.vue')['default']
     MathsLatex: typeof import('./components/MathsLatex.vue')['default']
     OnScreenQuestionControls: typeof import('./components/OnScreenQuestionControls.vue')['default']
     QuestionEditor: typeof import('./components/questions/QuestionEditor.vue')['default']

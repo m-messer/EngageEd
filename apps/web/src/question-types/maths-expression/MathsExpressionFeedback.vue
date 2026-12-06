@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
- * What a student sees of a maths expression question's right answer once it
- * is revealed: the feedback both checked maths types share, under this
- * type's own name.
+ * What a student sees of a maths expression question's right answer once it is
+ * revealed: its accepted answers as maths, and a note when their answer could
+ * not be checked.
  */
-import CheckedMathsFeedback from "../checked-maths/CheckedMathsFeedback.vue";
+import MathsAnswerFeedback from "@/components/MathsAnswerFeedback.vue";
 import type {MathsExpressionAnswer, MathsExpressionFeedback, MathsExpressionStudentQuestion} from "@engageed/shared";
 
-const props = defineProps<{
+defineProps<{
   question: MathsExpressionStudentQuestion
   answer: MathsExpressionAnswer | null
   feedback: MathsExpressionFeedback
@@ -16,5 +16,5 @@ const props = defineProps<{
 </script>
 
 <template>
-  <CheckedMathsFeedback v-bind="props"></CheckedMathsFeedback>
+  <MathsAnswerFeedback :accepted-answers="feedback.acceptedAnswers" :check-failed="feedback.checkFailed" :id-prefix="idPrefix"></MathsAnswerFeedback>
 </template>
