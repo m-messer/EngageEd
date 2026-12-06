@@ -64,5 +64,12 @@ describe("MathsAnswerFeedback", () => {
 		const note = checkFailedNote();
 		expect(note).toBeDefined();
 		expect(note!.querySelector(".v-icon")?.getAttribute("aria-hidden")).toBe("true");
+		expect(note!.textContent).toContain("Compare it with the accepted answers below.");
+	});
+
+	test("a failed check with one accepted answer points to it in the singular", () => {
+		mountFeedback(["2x"], true);
+
+		expect(checkFailedNote()!.textContent).toContain("Compare it with the accepted answer below.");
 	});
 });
