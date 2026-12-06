@@ -9,6 +9,7 @@
 
 import { mathsExpression } from "./maths-expression";
 import { mcq } from "./mcq";
+import { stack } from "./stack";
 import type { AnyQuestionTypeDefinition } from "./types";
 
 export type { AnyQuestionTypeDefinition, QuestionTypeDefinition, StoredQuestionLike } from "./types";
@@ -16,6 +17,7 @@ export type { AnyQuestionTypeDefinition, QuestionTypeDefinition, StoredQuestionL
 const BUILT_IN: readonly AnyQuestionTypeDefinition[] = [
 	mcq,
 	mathsExpression,
+	stack,
 ];
 
 const registry = new Map<string, AnyQuestionTypeDefinition>(BUILT_IN.map((definition) => [definition.type, definition]));

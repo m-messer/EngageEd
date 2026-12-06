@@ -1,0 +1,26 @@
+<script setup lang="ts">
+/**
+ * A STACK question's teacher answer in the question list, rendered as maths
+ * by MathsLatex (never as Markdown), the answer test by its label, and how
+ * many answer groups its results show at first.
+ */
+import {LazyMathsLatex} from "@/components/LazyMathsLatex";
+import type {StackQuestion} from "@engageed/shared";
+import {answerTestLabel} from "./answerTests";
+
+defineProps<{
+  question: StackQuestion
+  idPrefix: string
+}>();
+</script>
+
+<template>
+  <div>
+    <p :id="`${idPrefix}-teacher-label`" class="text-body-2 font-weight-medium mb-1">Teacher answer</p>
+    <div class="text-break" role="group" :aria-labelledby="`${idPrefix}-teacher-label`">
+      <LazyMathsLatex :latex="question.content.teacherAnswer"></LazyMathsLatex>
+    </div>
+    <p class="text-body-2 mt-1">Answer test: {{ answerTestLabel(question.content.answerTest) }}.</p>
+    <p class="text-body-2 text-medium-emphasis mt-1">Results show {{ question.content.maxGroups }} answer {{ question.content.maxGroups === 1 ? "group" : "groups" }} at first.</p>
+  </div>
+</template>
