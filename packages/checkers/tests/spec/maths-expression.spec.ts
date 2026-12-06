@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CheckerRejectedError, CheckerUnavailableError } from "../../src/errors.js";
+import { CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError } from "../../src/errors.js";
 import { createMathsExpressionChecker } from "../../src/maths-expression.js";
 import type { Checker, MathsExpressionCheckSettings } from "../../src/types.js";
 import {
@@ -295,13 +295,14 @@ describe("failures", () => {
 		).rejects.toBeInstanceOf(CheckerUnavailableError);
 	});
 
-	it("is unavailable when the emulator's function timed out (HTTP 200, plain-text body)", async () => {
-		// What the real emulator sends when the function runs past its timeout.
-		emulator.answerWith(() => ({ rawBody: "Task timed out after 300.00 seconds" }));
+	it("times out when the emulator's function timed out (HTTP 200, plain-text body)", async () => {
+		// What the real emulator sends when the function runs past its timeout,
+		// which the stack sets below the caller's own limit (ADR-012).
+		emulator.answerWith(() => ({ rawBody: "Task timed out after 4.00 seconds" }));
 
 		await expect(
 			checker.check({ references: ["2x"], response: "x+x", settings }, freshSignal()),
-		).rejects.toBeInstanceOf(CheckerUnavailableError);
+		).rejects.toBeInstanceOf(CheckerTimeoutError);
 	});
 
 	it("is unavailable when the function crashed and the emulator answers with a Lambda error object", async () => {
