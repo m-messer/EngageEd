@@ -90,8 +90,8 @@ export type GroupingDeps = {
  * The id of the group a checked answer belongs to, or null for "Other".
  * Seeds the question's groups with the request's references, as correct
  * groups, when it has none in the session. Then compares the answer with
- * each group in position order through the facade and joins the first it is
- * equivalent to; failing that, starts a group at the next position with the
+ * each group whose `correct` is its own, in position order, through the
+ * facade and joins the first it is equivalent to; failing that, starts a group at the next position with the
  * answer's LaTeX and `correct`, unless the groups are at the cap. Null, too,
  * when the budget is spent before a comparison, starting no group. Rejects
  * with the facade's error when a comparison fails, and with Postgres's.
@@ -106,7 +106,12 @@ export async function groupAnswer<Type extends CheckedQuestionType>(
 	const ofQuestion = and(eq(answerGroups.sessionId, scope.sessionId), eq(answerGroups.questionId, scope.questionId));
 	const groupsFrom = (position: number) =>
 		database
-			.select({ id: answerGroups.id, position: answerGroups.position, latex: answerGroups.latex })
+			.select({
+				id: answerGroups.id,
+				position: answerGroups.position,
+				latex: answerGroups.latex,
+				correct: answerGroups.correct,
+			})
 			.from(answerGroups)
 			.where(and(ofQuestion, gte(answerGroups.position, position)))
 			.orderBy(asc(answerGroups.position));
@@ -127,6 +132,10 @@ export async function groupAnswer<Type extends CheckedQuestionType>(
 	while (true) {
 		for (; compared < groups.length; compared++) {
 			const group = groups[compared];
+			if (group.correct !== correct) {
+				// An answer counts only in a group with its own verdict, whatever it is equivalent to.
+				continue;
+			}
 			if (budgetSpent()) {
 				return null;
 			}
