@@ -33,11 +33,18 @@ export type AnsweredQuestion = {
 	questionId: string;
 };
 
+/** Whether a stored check is what the same LaTeX against the same version would get again, so it can be copied. */
+function reusable(evaluation: AnswerEvaluation): boolean {
+	return evaluation.status === "evaluated" || evaluation.reason === "timeout" || evaluation.reason === "rejected";
+}
+
 /**
- * The evaluated check of another answer to the question in the session whose
- * LaTeX is `latex` but for whitespace, or undefined when there is none.
- * `latexOf` reads a stored answer's LaTeX with its type's schema. A failed
- * check is never copied, so that answer is checked again.
+ * The check of another answer to the question in the session whose LaTeX is
+ * `latex` but for whitespace, or undefined when there is none. `latexOf`
+ * reads a stored answer's LaTeX with its type's schema. An evaluated check
+ * is preferred; a timeout or a rejection is copied too, since the same LaTeX
+ * would hang or be refused again, but an unavailable checker never is, so
+ * that answer is checked again.
  */
 export async function identicalEvaluation(
 	database: Database,
@@ -56,17 +63,22 @@ export async function identicalEvaluation(
 				isNotNull(responses.evaluation),
 			),
 		);
+	let failure: AnswerEvaluation | undefined;
 	for (const other of checked) {
 		const evaluation = answerEvaluationSchema.safeParse(other.evaluation);
-		if (!evaluation.success || evaluation.data.status !== "evaluated") {
+		if (!evaluation.success || !reusable(evaluation.data)) {
 			continue;
 		}
 		const otherLatex = latexOf(other.answer);
-		if (otherLatex !== undefined && sameLatex(otherLatex, latex)) {
+		if (otherLatex === undefined || !sameLatex(otherLatex, latex)) {
+			continue;
+		}
+		if (evaluation.data.status === "evaluated") {
 			return evaluation.data;
 		}
+		failure ??= evaluation.data;
 	}
-	return undefined;
+	return failure;
 }
 
 /** Where a question's groups in a session belong: the session, its collection and the version it pins. */

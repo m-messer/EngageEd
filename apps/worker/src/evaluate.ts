@@ -60,8 +60,9 @@ export type EvaluateAttempt = { finalAttempt: boolean };
  * Ends without a check when the response is gone, its revision is not the
  * job's or its type has no checker. When the revision already has a stored
  * check, from an attempt whose tally failed, it only queues the tally. An
- * evaluated answer to the question in the session with the same LaTeX, but
- * for whitespace, gives its check with no checker call. Otherwise a check is
+ * answer to the question in the session with the same LaTeX, but for
+ * whitespace, gives its check with no checker call when identicalEvaluation
+ * finds one it may copy. Otherwise a check is
  * grouped with groupAnswer; a comparison that times out or is rejected, or
  * is unavailable on the last attempt, keeps the check with no group
  * ("Other"), as does a job whose budget, `jobBudgetMs` from the start of the
