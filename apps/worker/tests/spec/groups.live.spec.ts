@@ -644,11 +644,28 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 			expect(await evaluationOf(responseIds[1])).toEqual(copied);
 		});
 
-		it("does not copy an identical answer whose check failed: it checks the answer", async () => {
+		it.each(["timeout", "rejected"] as const)(
+			"copies an identical answer whose check failed with %s, which the same LaTeX would do again, without calling the checker",
+			async (reason) => {
+				const { room, responseIds } = await seedMaths(["2(x+1)"], "\\frac{1}{0}", "\\frac{1}{0}");
+				await db
+					.update(responses)
+					.set({ evaluation: { status: "failed", reason } })
+					.where(eq(responses.id, responseIds[0]));
+				const checker = fake<"mathsExpression">();
+
+				await processorWith({ mathsExpression: checker })(jobFor(room, responseIds[1]), firstAttempt);
+
+				expect(checker.calls).toEqual({ check: [], equivalent: [] });
+				expect(await evaluationOf(responseIds[1])).toEqual({ status: "failed", reason });
+			},
+		);
+
+		it("does not copy an identical answer whose checker was unavailable: it checks the answer", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)"], "2x+2", "2x+2");
 			await db
 				.update(responses)
-				.set({ evaluation: { status: "failed", reason: "timeout" } })
+				.set({ evaluation: { status: "failed", reason: "unavailable" } })
 				.where(eq(responses.id, responseIds[0]));
 			const checker = fake<"mathsExpression">({ "2x+2": { correct: true } }, [["2(x+1)", "2x+2"]]);
 
