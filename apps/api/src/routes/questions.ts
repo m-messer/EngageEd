@@ -19,7 +19,7 @@ import {
 	QuestionTypeChangeError,
 	type QuestionStore,
 } from "../services/questions";
-import { checkReferencesOnSave } from "../services/reference-checks";
+import { checkReferencesOnCreate, checkReferencesOnReplace } from "../services/reference-checks";
 import { collectionIdParam, toCollectionApiError } from "./collections";
 
 export const QUESTION_NOT_FOUND = "Question not found.";
@@ -86,7 +86,9 @@ export type QuestionsRouterOptions = {
  * store, which matches a question only in that collection of that owner.
  * Nothing here depends on the question type: a create or replace of a
  * checked type has the checker read its accepted answers before anything is
- * written, through `checkReferencesOnSave`, which asks the type's module.
+ * written, but only after an owned read finds nothing the store would
+ * refuse, through `checkReferencesOnCreate` and `checkReferencesOnReplace`,
+ * which ask the type's module.
  */
 export function createQuestionsRouter({ questions, checkers }: QuestionsRouterOptions): Router {
 	const router = Router({ mergeParams: true });
@@ -117,7 +119,7 @@ export function createQuestionsRouter({ questions, checkers }: QuestionsRouterOp
 			const input = parseBody(createQuestionRequestSchema, req);
 			let question;
 			try {
-				await checkReferencesOnSave(checkers, input);
+				await checkReferencesOnCreate(questions, checkers, req.instructor.id, collectionId, input);
 				question = await questions.create(req.instructor.id, collectionId, input);
 			} catch (error) {
 				throw toQuestionApiError(error, "create");
@@ -163,8 +165,8 @@ export function createQuestionsRouter({ questions, checkers }: QuestionsRouterOp
 			const input = parseBody(updateQuestionRequestSchema, req);
 			let question;
 			try {
-				await checkReferencesOnSave(checkers, input);
-				question = await questions.update(req.instructor.id, collectionId, questionId, input);
+				const found = await checkReferencesOnReplace(questions, checkers, req.instructor.id, collectionId, questionId, input);
+				question = found ? await questions.update(req.instructor.id, collectionId, questionId, input) : undefined;
 			} catch (error) {
 				throw toQuestionApiError(error, "update");
 			}
