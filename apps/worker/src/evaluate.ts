@@ -46,7 +46,8 @@ export type EvaluateAttempt = { finalAttempt: boolean };
 /**
  * Checks one evaluate job; `data` is the job's data (evaluateJobSchema).
  * Ends without a check when the response is gone, its revision is not the
- * job's or its type has no checker. A stored question or answer that no
+ * job's or its type has no checker. When the revision already has a stored
+ * check, from an attempt whose tally failed, it only queues the tally. A stored question or answer that no
  * longer parses, a timeout or a rejection is stored as a failure at once.
  * An unavailable checker rejects, for BullMQ to retry, except on the last
  * attempt, which stores failed/unavailable. After a write that landed it
@@ -62,6 +63,7 @@ export function createEvaluateProcessor({ database, facade, notifyResults, log =
 			.select({
 				answer: responses.answer,
 				revision: responses.answerRevision,
+				evaluation: responses.evaluation,
 				type: questionVersions.type,
 				content: questionVersions.content,
 			})
@@ -70,6 +72,12 @@ export function createEvaluateProcessor({ database, facade, notifyResults, log =
 			.where(and(eq(responses.id, responseId), eq(responses.sessionId, sessionId), eq(responses.questionId, questionId)));
 		if (stored === undefined || stored.revision !== revision) {
 			// A newer answer replaced this one, and has its own job.
+			return;
+		}
+		if (stored.evaluation !== null) {
+			// An earlier attempt stored this revision's check and failed to queue
+			// its tally; checking again could overwrite it with a worse result.
+			await notifyResults(sessionId, questionId);
 			return;
 		}
 		if (!isCheckedType(stored.type)) {
