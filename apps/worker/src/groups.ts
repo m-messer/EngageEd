@@ -33,11 +33,18 @@ export type AnsweredQuestion = {
 	questionId: string;
 };
 
+/** Whether a stored check is what the same LaTeX against the same version would get again, so it can be copied. */
+function reusable(evaluation: AnswerEvaluation): boolean {
+	return evaluation.status === "evaluated" || evaluation.reason === "timeout" || evaluation.reason === "rejected";
+}
+
 /**
- * The evaluated check of another answer to the question in the session whose
- * LaTeX is `latex` but for whitespace, or undefined when there is none.
- * `latexOf` reads a stored answer's LaTeX with its type's schema. A failed
- * check is never copied, so that answer is checked again.
+ * The check of another answer to the question in the session whose LaTeX is
+ * `latex` but for whitespace, or undefined when there is none. `latexOf`
+ * reads a stored answer's LaTeX with its type's schema. An evaluated check
+ * is preferred; a timeout or a rejection is copied too, since the same LaTeX
+ * would hang or be refused again, but an unavailable checker never is, so
+ * that answer is checked again.
  */
 export async function identicalEvaluation(
 	database: Database,
@@ -56,17 +63,22 @@ export async function identicalEvaluation(
 				isNotNull(responses.evaluation),
 			),
 		);
+	let failure: AnswerEvaluation | undefined;
 	for (const other of checked) {
 		const evaluation = answerEvaluationSchema.safeParse(other.evaluation);
-		if (!evaluation.success || evaluation.data.status !== "evaluated") {
+		if (!evaluation.success || !reusable(evaluation.data)) {
 			continue;
 		}
 		const otherLatex = latexOf(other.answer);
-		if (otherLatex !== undefined && sameLatex(otherLatex, latex)) {
+		if (otherLatex === undefined || !sameLatex(otherLatex, latex)) {
+			continue;
+		}
+		if (evaluation.data.status === "evaluated") {
 			return evaluation.data;
 		}
+		failure ??= evaluation.data;
 	}
-	return undefined;
+	return failure;
 }
 
 /** Where a question's groups in a session belong: the session, its collection and the version it pins. */
@@ -90,8 +102,8 @@ export type GroupingDeps = {
  * The id of the group a checked answer belongs to, or null for "Other".
  * Seeds the question's groups with the request's references, as correct
  * groups, when it has none in the session. Then compares the answer with
- * each group in position order through the facade and joins the first it is
- * equivalent to; failing that, starts a group at the next position with the
+ * each group whose `correct` is its own, in position order, through the
+ * facade and joins the first it is equivalent to; failing that, starts a group at the next position with the
  * answer's LaTeX and `correct`, unless the groups are at the cap. Null, too,
  * when the budget is spent before a comparison, starting no group. Rejects
  * with the facade's error when a comparison fails, and with Postgres's.
@@ -106,7 +118,12 @@ export async function groupAnswer<Type extends CheckedQuestionType>(
 	const ofQuestion = and(eq(answerGroups.sessionId, scope.sessionId), eq(answerGroups.questionId, scope.questionId));
 	const groupsFrom = (position: number) =>
 		database
-			.select({ id: answerGroups.id, position: answerGroups.position, latex: answerGroups.latex })
+			.select({
+				id: answerGroups.id,
+				position: answerGroups.position,
+				latex: answerGroups.latex,
+				correct: answerGroups.correct,
+			})
 			.from(answerGroups)
 			.where(and(ofQuestion, gte(answerGroups.position, position)))
 			.orderBy(asc(answerGroups.position));
@@ -127,6 +144,10 @@ export async function groupAnswer<Type extends CheckedQuestionType>(
 	while (true) {
 		for (; compared < groups.length; compared++) {
 			const group = groups[compared];
+			if (group.correct !== correct) {
+				// An answer counts only in a group with its own verdict, whatever it is equivalent to.
+				continue;
+			}
 			if (budgetSpent()) {
 				return null;
 			}
