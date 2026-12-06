@@ -58,15 +58,16 @@ export type EvaluateAttempt = { finalAttempt: boolean };
 /**
  * Checks one evaluate job; `data` is the job's data (evaluateJobSchema).
  * Ends without a check when the response is gone, its revision is not the
- * job's or its type has no checker. An evaluated answer to the question in
- * the session with the same LaTeX, but for whitespace, gives its check with
- * no checker call. Otherwise a check is grouped with groupAnswer; a
- * comparison that times out or is rejected, or is unavailable on the last
- * attempt, keeps the check with no group ("Other"), as does a job whose
- * budget, `jobBudgetMs` from the start of the job, is spent before a
- * comparison. A stored question or
- * answer that no longer parses, a timeout or a rejection is stored as a
- * failure at once.
+ * job's or its type has no checker. When the revision already has a stored
+ * check, from an attempt whose tally failed, it only queues the tally. An
+ * answer to the question in the session with the same LaTeX, but for
+ * whitespace, gives its check with no checker call when identicalEvaluation
+ * finds one it may copy. Otherwise a check is
+ * grouped with groupAnswer; a comparison that times out or is rejected, or
+ * is unavailable on the last attempt, keeps the check with no group
+ * ("Other"), as does a job whose budget, `jobBudgetMs` from the start of the
+ * job, is spent before a comparison. A stored question or answer that no
+ * longer parses, a timeout or a rejection is stored as a failure at once.
  * An unavailable checker rejects, for BullMQ to retry, except on the last
  * attempt, which stores failed/unavailable. After a write that landed it
  * queues one tally. Rejects too when the data does not parse or Postgres or
@@ -92,6 +93,7 @@ export function createEvaluateProcessor({
 				revision: responses.answerRevision,
 				collectionId: responses.collectionId,
 				questionVersionId: responses.questionVersionId,
+				evaluation: responses.evaluation,
 				type: questionVersions.type,
 				content: questionVersions.content,
 			})
@@ -100,6 +102,12 @@ export function createEvaluateProcessor({
 			.where(and(eq(responses.id, responseId), eq(responses.sessionId, sessionId), eq(responses.questionId, questionId)));
 		if (stored === undefined || stored.revision !== revision) {
 			// A newer answer replaced this one, and has its own job.
+			return;
+		}
+		if (stored.evaluation !== null) {
+			// An earlier attempt stored this revision's check and failed to queue
+			// its tally; checking again could overwrite it with a worse result.
+			await notifyResults(sessionId, questionId);
 			return;
 		}
 		if (!isCheckedType(stored.type)) {
