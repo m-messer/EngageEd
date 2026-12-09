@@ -228,11 +228,14 @@ services:
         RUN chmod 644 $$(find . -type f) && chmod 755 $$(find . -type d)
         CMD [ "app.handler" ]
     environment:
-      # Seconds the emulator lets one call run: below the worker's
+      # Seconds the emulator lets one call run: well below the worker's
       # CHECKER_TIMEOUT_MS, so a call has stopped by the time its caller gives
       # up. The proxy frees the replica when the caller goes, and a call
       # still running then would crash the emulator when the next one came.
-      AWS_LAMBDA_FUNCTION_TIMEOUT: ${CHECKER_FUNCTION_TIMEOUT_SECONDS:-4}
+      # The margin covers the reference previews sent before the evaluation,
+      # a cold replica's start-up and the emulator's reset after a timeout:
+      # at 4 seconds an abandoned call on a fresh replica still crashed it.
+      AWS_LAMBDA_FUNCTION_TIMEOUT: ${CHECKER_FUNCTION_TIMEOUT_SECONDS:-3}
     networks:
       - checkers
     deploy:
