@@ -284,23 +284,32 @@ describe("loadConfig", () => {
 			expect(loadConfig({})).toMatchObject({
 				checkerTimeoutMs: 5000,
 				checkerMathsExpressionUrl: "http://localhost:8090",
+				checkerMathsExpressionTransport: "lambda-emulator",
 			});
 		});
 
-		it("reads CHECKER_TIMEOUT_MS and CHECKER_MATHS_EXPRESSION_URL from the environment", () => {
+		it("reads CHECKER_TIMEOUT_MS, CHECKER_MATHS_EXPRESSION_URL and CHECKER_MATHS_EXPRESSION_TRANSPORT from the environment", () => {
 			const config = loadConfig({
 				CHECKER_TIMEOUT_MS: "2500",
 				CHECKER_MATHS_EXPRESSION_URL: "http://checker-maths-expression:8080",
+				CHECKER_MATHS_EXPRESSION_TRANSPORT: "http",
 			});
 
 			expect(config).toMatchObject({
 				checkerTimeoutMs: 2500,
 				checkerMathsExpressionUrl: "http://checker-maths-expression:8080",
+				checkerMathsExpressionTransport: "http",
 			});
 		});
 
 		it.each(["0", "-1", "1.5", "5s"])("refuses CHECKER_TIMEOUT_MS=%s", (value) => {
 			expect(() => loadConfig({ CHECKER_TIMEOUT_MS: value })).toThrow("Invalid environment variables: CHECKER_TIMEOUT_MS");
+		});
+
+		it.each(["lambda", "HTTP", "https", ""])("refuses CHECKER_MATHS_EXPRESSION_TRANSPORT=%j", (value) => {
+			expect(() => loadConfig({ CHECKER_MATHS_EXPRESSION_TRANSPORT: value })).toThrow(
+				"Invalid environment variables: CHECKER_MATHS_EXPRESSION_TRANSPORT",
+			);
 		});
 
 		it("refuses a CHECKER_MATHS_EXPRESSION_URL that is not a URL", () => {
