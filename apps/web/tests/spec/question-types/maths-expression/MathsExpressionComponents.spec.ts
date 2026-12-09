@@ -61,9 +61,16 @@ describe("MathsExpressionFeedback", () => {
 	test("a failed check says so in words, beside an icon hidden from screen readers", () => {
 		mountFeedback(feedback(["2x"], true));
 
-		const note = [...document.querySelectorAll("p")].find((paragraph) => /could not check your answer/i.test(paragraph.textContent ?? ""));
+		const note = [...document.querySelectorAll("p")].find((paragraph) => /couldn't check your answer/i.test(paragraph.textContent ?? ""));
 		expect(note).toBeDefined();
 		expect(note!.querySelector(".v-icon")?.getAttribute("aria-hidden")).toBe("true");
+	});
+
+	test("a failed check asks the student to check their answer themselves against the accepted answers", () => {
+		mountFeedback(feedback(["2x", "x+x"], true));
+
+		const note = [...document.querySelectorAll("p")].find((paragraph) => /couldn't check your answer/i.test(paragraph.textContent ?? ""));
+		expect(note?.textContent?.trim()).toBe("We couldn't check your answer this time. Use the accepted answers below to check it yourself.");
 	});
 });
 

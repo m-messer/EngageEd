@@ -26,7 +26,7 @@ import { mathsOf, renderedMaths } from "../../renderedMaths";
 // - Criterion 8: once the answer is revealed, the shell shows the verdict
 //   from the stored check ("Checking your answer" while it is pending, none
 //   when it failed) and the type's feedback shows the accepted answers as
-//   maths, with a "could not check your answer" note when the check failed.
+//   maths, with a "couldn't check your answer" note when the check failed.
 //   While the verdict is "checking" the page asks GET
 //   /api/participants/me/question again every 2 seconds, and stops once a
 //   verdict lands, after about 30 seconds, or when the phase or the reveal
@@ -186,12 +186,12 @@ describe("criterion 8: feedback on a revealed maths expression question", () => 
 		await vi.waitFor(() => expect(renderedMaths()).toEqual(expect.arrayContaining(mathsOf(...ACCEPTED))), { timeout: 5000, interval: 20 });
 	});
 
-	test("a check that failed shows no verdict, a \"could not check your answer\" note and the accepted answers", async () => {
+	test("a check that failed shows no verdict, a \"couldn't check your answer\" note and the accepted answers", async () => {
 		mockedAxios.get.mockResolvedValue(revealed("x+x", "ungraded", true));
 		await mountQuestion("closed", true);
 		await answerField();
 
-		expect(pageText()).toMatch(/could not check your answer/i);
+		expect(pageText()).toMatch(/couldn't check your answer/i);
 		for (const verdict of ["Correct", "Incorrect", "Checking your answer"]) {
 			expect(pageText()).not.toMatch(new RegExp(`(^|[^A-Za-z])${verdict}([^A-Za-z]|$)`));
 		}
