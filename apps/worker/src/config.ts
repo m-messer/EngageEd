@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
+import { MATHS_EXPRESSION_TRANSPORTS, type MathsExpressionTransport } from "@engageed/checkers";
 import { z } from "zod";
 import { DEFAULT_RESULTS_RETENTION } from "./worker";
 
@@ -33,6 +34,10 @@ const envSchema = z.object({
 	// The maths expression checker's container (ADR-012). The default is the
 	// opt-in test publish on the host; compose sets the service name.
 	CHECKER_MATHS_EXPRESSION_URL: z.url().default("http://localhost:8090"),
+	// How the worker reaches it: through the Lambda emulator the bundled
+	// container runs, or "http" for µEd posted straight to <url>/evaluate, as a
+	// deployment behind an HTTP gateway takes it (ADR-012).
+	CHECKER_MATHS_EXPRESSION_TRANSPORT: z.enum(MATHS_EXPRESSION_TRANSPORTS).default("lambda-emulator"),
 	// The STACK API's container (ADR-012). The default is the opt-in test
 	// publish on the host; compose sets the service name.
 	CHECKER_STACK_URL: z.url().default("http://localhost:8091"),
@@ -50,6 +55,7 @@ export type Config = {
 	evaluateJobBudgetMs: number;
 	checkerMathsExpressionUrl: string;
 	checkerStackUrl: string;
+	checkerMathsExpressionTransport: MathsExpressionTransport;
 };
 
 /** The repository root's .env, for running the app outside the compose stack. */
@@ -92,5 +98,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV
 		evaluateJobBudgetMs: parsed.data.EVALUATE_JOB_BUDGET_MS,
 		checkerMathsExpressionUrl: parsed.data.CHECKER_MATHS_EXPRESSION_URL,
 		checkerStackUrl: parsed.data.CHECKER_STACK_URL,
+		checkerMathsExpressionTransport: parsed.data.CHECKER_MATHS_EXPRESSION_TRANSPORT,
 	};
 }

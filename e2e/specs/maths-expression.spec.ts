@@ -152,7 +152,7 @@ test("an instructor authors a maths expression question, two students answer it,
 		await expect(sam.getByText(/Accepted answers?/)).toBeVisible();
 		await expect(formula(sam, "2x")).toHaveCount(1);
 		await expect(sendButton(sam)).toHaveCount(0);
-		await expect(sam.getByText(/could not check/i)).toHaveCount(0);
+		await expect(sam.getByText(/couldn't check/i)).toHaveCount(0);
 		await expectPhoneReady(sam, "light", "Sam's revealed answer");
 
 		await expect(dee.getByText("Incorrect", { exact: true })).toBeVisible();
