@@ -36,7 +36,9 @@ jobs:
 
   integration:
     # Applies the migrations to a real Postgres and checks the tables and
-    # constraints, and runs the health probes against real Postgres and Valkey.
+    # constraints, runs the health probes against real Postgres and Valkey,
+    # and runs the checkers' live contract specs against the checker
+    # containers, started under a compose project of their own.
 
     runs-on: ubuntu-latest
 
@@ -72,11 +74,19 @@ jobs:
         node-version: 24.x
         cache: 'npm'
     - run: npm ci
+    - name: Start the checkers
+      run: docker compose -p engageed-checkers-test -f deploy/compose/docker-compose.yml -f deploy/compose/checkers-test.yml up -d --build --wait checker-maths-expression checker-maths-expression-proxy
     - run: npm run build:packages
     - run: npm run test:integration
       env:
         TEST_DATABASE_URL: postgres://engageed:engageed@localhost:5432/engageed
         TEST_REDIS_URL: redis://localhost:6379
+    - name: Show the checkers' logs
+      if: failure()
+      run: docker compose -p engageed-checkers-test -f deploy/compose/docker-compose.yml -f deploy/compose/checkers-test.yml logs --no-color
+    - name: Stop the checkers
+      if: always()
+      run: docker compose -p engageed-checkers-test -f deploy/compose/docker-compose.yml -f deploy/compose/checkers-test.yml down
 
   compose:
     # Validates the compose file and builds the three images, so neither the
