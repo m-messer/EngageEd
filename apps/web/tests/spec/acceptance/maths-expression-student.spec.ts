@@ -198,13 +198,13 @@ describe("criterion 8: feedback on a revealed maths expression question", () => 
 		await vi.waitFor(() => expect(renderedMaths()).toEqual(expect.arrayContaining(mathsOf(...ACCEPTED))), { timeout: 5000, interval: 20 });
 	});
 
-	test("a check that did not fail has no \"could not check\" note", async () => {
+	test("a check that did not fail has no \"couldn't check\" note", async () => {
 		mockedAxios.get.mockResolvedValue(revealed("3x", "incorrect"));
 		await mountQuestion("closed", true);
 		await answerField();
 
 		expect(pageText()).toMatch(/Accepted answers?/);
-		expect(pageText()).not.toMatch(/could not check/i);
+		expect(pageText()).not.toMatch(/couldn't check/i);
 	});
 });
 
