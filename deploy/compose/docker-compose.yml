@@ -107,7 +107,8 @@ services:
       # checker replica one call at a time, and the STACK API directly, since
       # it serves overlapping calls.
       CHECKER_TIMEOUT_MS: ${CHECKER_TIMEOUT_MS:-}
-      CHECKER_MATHS_EXPRESSION_URL: http://checker-maths-expression-proxy:8080
+      CHECKER_MATHS_EXPRESSION_URL: ${CHECKER_MATHS_EXPRESSION_URL:-http://checker-maths-expression-proxy:8080}
+      CHECKER_MATHS_EXPRESSION_TRANSPORT: ${CHECKER_MATHS_EXPRESSION_TRANSPORT:-lambda-emulator}
       CHECKER_STACK_URL: http://checker-stack:80
       # Single sign-on. The defaults use the dev `idp` service below (profile
       # dev-idp): browsers reach it at localhost:IDP_PORT, which is also the
@@ -184,8 +185,10 @@ services:
       EVALUATE_CONCURRENCY: ${EVALUATE_CONCURRENCY:-2}
       CHECKER_TIMEOUT_MS: ${CHECKER_TIMEOUT_MS:-5000}
       EVALUATE_JOB_BUDGET_MS: ${EVALUATE_JOB_BUDGET_MS:-20000}
-      # Through the proxy, which hands each checker replica one call at a time.
-      CHECKER_MATHS_EXPRESSION_URL: http://checker-maths-expression-proxy:8080
+      # Through the proxy, which hands each checker replica one call at a time,
+      # unless the install points at a compareExpressions of its own.
+      CHECKER_MATHS_EXPRESSION_URL: ${CHECKER_MATHS_EXPRESSION_URL:-http://checker-maths-expression-proxy:8080}
+      CHECKER_MATHS_EXPRESSION_TRANSPORT: ${CHECKER_MATHS_EXPRESSION_TRANSPORT:-lambda-emulator}
       # Directly: the STACK API serves overlapping calls.
       CHECKER_STACK_URL: http://checker-stack:80
     # The checkers network reaches the checker backends (ADR-012).

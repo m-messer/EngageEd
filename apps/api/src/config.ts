@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
+import { MATHS_EXPRESSION_TRANSPORTS, type MathsExpressionTransport } from "@engageed/checkers";
 import { z } from "zod";
 import { DEFAULT_RESULTS_BATCH_MS } from "@engageed/shared";
 import { DEFAULT_SESSION_MAX_AGE_SECONDS } from "./services/sessions";
@@ -72,6 +73,10 @@ const envSchema = z.object({
 	// (ADR-012). The default is the opt-in test publish on the host; compose
 	// sets the proxy's service name.
 	CHECKER_MATHS_EXPRESSION_URL: z.url().default("http://localhost:8090"),
+	// How the API reaches it, as the worker does: through the Lambda emulator
+	// the bundled container runs, or "http" for µEd posted straight to
+	// <url>/evaluate (ADR-012).
+	CHECKER_MATHS_EXPRESSION_TRANSPORT: z.enum(MATHS_EXPRESSION_TRANSPORTS).default("lambda-emulator"),
 	// The STACK API's container (ADR-012). The default is the opt-in test
 	// publish on the host, as the worker's; compose sets the service name.
 	CHECKER_STACK_URL: z.url().default("http://localhost:8091"),
@@ -177,6 +182,7 @@ export type Config = {
 	checkerTimeoutMs: number;
 	/** The base URL of the maths expression checker. */
 	checkerMathsExpressionUrl: string;
+	checkerMathsExpressionTransport: MathsExpressionTransport;
 	/** The base URL of the STACK API, the STACK checker's backend. */
 	checkerStackUrl: string;
 	oidc: OidcConfig;
@@ -245,6 +251,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV
 		resultsBatchMs: data.RESULTS_BATCH_MS,
 		checkerTimeoutMs: data.CHECKER_TIMEOUT_MS,
 		checkerMathsExpressionUrl: data.CHECKER_MATHS_EXPRESSION_URL,
+		checkerMathsExpressionTransport: data.CHECKER_MATHS_EXPRESSION_TRANSPORT,
 		checkerStackUrl: data.CHECKER_STACK_URL,
 		oidc: {
 			issuer: data.OIDC_ISSUER,

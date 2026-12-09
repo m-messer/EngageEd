@@ -2,12 +2,15 @@ import { CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError } fr
 import type { Checker, CheckResult, MathsExpressionCheckSettings } from "./types.js";
 
 /**
- * The maths expression adapter (ADR-012). It speaks to Lambda Feedback's
- * compareExpressions through the AWS Lambda runtime interface emulator its
- * image runs: each call posts a Lambda proxy event for `/evaluate` whose body
- * is a µEd request, and the emulator answers HTTP 200 with the handler's
- * proxy result, the real status in `statusCode` and the µEd answer as a JSON
- * string in `body`.
+ * The maths expression adapter (ADR-012). It speaks µEd to Lambda Feedback's
+ * compareExpressions over one of two transports. By default it goes through
+ * the AWS Lambda runtime interface emulator the bundled container runs: each
+ * call posts a Lambda proxy event for `/evaluate` whose body is a µEd
+ * request, and the emulator answers HTTP 200 with the handler's proxy result,
+ * the real status in `statusCode` and the µEd answer as a JSON string in
+ * `body`. With the "http" transport, for a deployment behind an HTTP gateway,
+ * it posts the µEd request straight to `/evaluate` and reads the µEd answer
+ * with its real status.
  *
  * compareExpressions reads only the response as LaTeX; the reference must be
  * SymPy. So each LaTeX reference is first read back as SymPy with a preview
@@ -17,16 +20,23 @@ import type { Checker, CheckResult, MathsExpressionCheckSettings } from "./types
  * adapter's own: compareExpressions echoes answers into its errors.
  */
 
-/** Where the emulator takes invocations. */
+/** Where the Lambda emulator takes invocations. */
 const INVOCATIONS_PATH = "/2015-03-31/functions/function/invocations";
 
 /** The µEd version compareExpressions serves. */
 const MUED_VERSION = "0.1.0";
 
+/** How the adapter reaches compareExpressions: through the bundled container's Lambda emulator, or µEd over plain HTTP. */
+export const MATHS_EXPRESSION_TRANSPORTS = ["lambda-emulator", "http"] as const;
+
+export type MathsExpressionTransport = (typeof MATHS_EXPRESSION_TRANSPORTS)[number];
+
 /** How to build the maths expression adapter. */
 export interface MathsExpressionCheckerOptions {
-	/** The base URL of the compareExpressions container, from the app's configuration. */
+	/** The base URL of compareExpressions, from the app's configuration. */
 	url: string;
+	/** How to reach it; the Lambda emulator when left out. */
+	transport?: MathsExpressionTransport;
 	/** The fetch to call it with; the global one when left out. */
 	fetch?: typeof fetch;
 }
@@ -42,33 +52,62 @@ const FUNCTION_TIMED_OUT = /^Task timed out after [\d.]+ seconds$/;
 
 /** Builds the maths expression adapter over the compareExpressions container at the URL. */
 export function createMathsExpressionChecker(options: MathsExpressionCheckerOptions): Checker<MathsExpressionCheckSettings> {
-	const invocationsUrl = `${options.url.replace(/\/+$/, "")}${INVOCATIONS_PATH}`;
+	const baseUrl = options.url.replace(/\/+$/, "");
 	const fetchWith = options.fetch ?? fetch;
 
-	/** Sends one µEd request and gives back the µEd answer, parsed. */
-	async function invoke(muEd: unknown, signal: AbortSignal): Promise<unknown> {
-		let response: Response;
-		let text: string;
+	/** Posts a JSON body and gives back the HTTP status and the body's text. */
+	async function post(url: string, headers: Record<string, string>, body: string, signal: AbortSignal): Promise<{ status: number; text: string }> {
 		try {
-			response = await fetchWith(invocationsUrl, {
+			const response = await fetchWith(url, {
 				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					rawPath: "/evaluate",
-					headers: { "X-Api-Version": MUED_VERSION },
-					body: JSON.stringify(muEd),
-				}),
+				headers: { "Content-Type": "application/json", ...headers },
+				body,
 				signal,
 			});
-			text = await response.text();
+			return { status: response.status, text: await response.text() };
 		} catch (error) {
 			if (signal.aborted) {
 				throw error;
 			}
 			throw new CheckerUnavailableError("compareExpressions could not be reached.");
 		}
-		if (!response.ok) {
-			throw new CheckerUnavailableError(`compareExpressions's emulator answered HTTP ${response.status}.`);
+	}
+
+	/** Reads a µEd answer from its real status and body. */
+	function muEdAnswer(status: number, body: string): unknown {
+		if (status === 422) {
+			throw new CheckerRejectedError();
+		}
+		if (status < 200 || status > 299) {
+			throw new CheckerUnavailableError(`compareExpressions answered ${status}.`);
+		}
+		const answer = parseJson(body);
+		if (answer === undefined) {
+			throw new CheckerUnavailableError("compareExpressions answered with a body that does not parse.");
+		}
+		return answer;
+	}
+
+	/** Sends one µEd request straight to `/evaluate` and gives back the µEd answer, parsed. */
+	async function invokeOverHttp(muEd: unknown, signal: AbortSignal): Promise<unknown> {
+		const { status, text } = await post(`${baseUrl}/evaluate`, { "X-Api-Version": MUED_VERSION }, JSON.stringify(muEd), signal);
+		return muEdAnswer(status, text);
+	}
+
+	/** Sends one µEd request through the Lambda emulator and gives back the µEd answer, parsed. */
+	async function invokeThroughEmulator(muEd: unknown, signal: AbortSignal): Promise<unknown> {
+		const { status, text } = await post(
+			`${baseUrl}${INVOCATIONS_PATH}`,
+			{},
+			JSON.stringify({
+				rawPath: "/evaluate",
+				headers: { "X-Api-Version": MUED_VERSION },
+				body: JSON.stringify(muEd),
+			}),
+			signal,
+		);
+		if (status < 200 || status > 299) {
+			throw new CheckerUnavailableError(`compareExpressions's emulator answered HTTP ${status}.`);
 		}
 		if (FUNCTION_TIMED_OUT.test(text)) {
 			// The emulator stopped a call that ran past its function timeout, which is below the caller's limit.
@@ -79,18 +118,10 @@ export function createMathsExpressionChecker(options: MathsExpressionCheckerOpti
 			// The emulator's own answers, such as a function timeout or crash, are not proxy results.
 			throw new CheckerUnavailableError("compareExpressions answered without a proxy result.");
 		}
-		if (proxyResult.statusCode === 422) {
-			throw new CheckerRejectedError();
-		}
-		if (proxyResult.statusCode < 200 || proxyResult.statusCode > 299) {
-			throw new CheckerUnavailableError(`compareExpressions answered ${proxyResult.statusCode}.`);
-		}
-		const answer = parseJson(proxyResult.body);
-		if (answer === undefined) {
-			throw new CheckerUnavailableError("compareExpressions answered with a body that does not parse.");
-		}
-		return answer;
+		return muEdAnswer(proxyResult.statusCode, proxyResult.body);
 	}
+
+	const invoke = options.transport === "http" ? invokeOverHttp : invokeThroughEmulator;
 
 	/** Reads a LaTeX answer back as the SymPy compareExpressions takes as a reference. */
 	async function toSympy(latex: string, signal: AbortSignal): Promise<string> {

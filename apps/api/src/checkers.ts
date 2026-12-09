@@ -10,7 +10,10 @@ import type { Config } from "./config";
 export function createApiCheckerFacade(config: Config, log?: (message: string) => void): CheckerFacade {
 	return createCheckerFacade({
 		checkers: {
-			mathsExpression: createMathsExpressionChecker({ url: config.checkerMathsExpressionUrl }),
+			mathsExpression: createMathsExpressionChecker({
+				url: config.checkerMathsExpressionUrl,
+				transport: config.checkerMathsExpressionTransport,
+			}),
 			stack: createStackChecker({ url: config.checkerStackUrl }),
 		},
 		timeoutMs: config.checkerTimeoutMs,
