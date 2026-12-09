@@ -16,8 +16,35 @@ export { expect };
 /** The WCAG 2.2 AA rules axe checks (CLAUDE.md: student-facing views must meet 2.2 AA). */
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
-/** Fails the test if axe finds a WCAG 2.2 AA violation on the page as it is now. */
+/**
+ * Waits until nothing on the page is part-way through a transition. axe reads
+ * colours as drawn, so text still fading in (a Vuetify message, a dialog)
+ * fails contrast until it has finished. Vue puts a transition's active class
+ * on a frame before the CSS transition starts, so that class counts too.
+ * Animations that never end, such as a spinner, are not waited for.
+ */
+async function waitForTransitions(page: Page): Promise<void> {
+	// A function, not a string: the app's Content-Security-Policy refuses eval.
+	await page.waitForFunction(() => {
+		const { document } = globalThis as unknown as BrowserGlobals;
+		const running = document.getAnimations().some((animation) => {
+			return animation.playState === "running" && Number(animation.effect?.getComputedTiming().endTime) !== Infinity;
+		});
+		return !running && document.querySelector("[class*='-enter-active'], [class*='-leave-active']") === null;
+	});
+}
+
+/** The little of the browser's DOM that waitForTransitions reads, which this package's tsconfig does not type. */
+interface BrowserGlobals {
+	document: {
+		getAnimations(): { playState: string; effect: { getComputedTiming(): { endTime?: number | string } } | null }[];
+		querySelector(selector: string): unknown;
+	};
+}
+
+/** Fails the test if axe finds a WCAG 2.2 AA violation on the page once its transitions have finished. */
 export async function expectAccessible(page: Page): Promise<void> {
+	await waitForTransitions(page);
 	const { violations } = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
 	expect(
 		violations.map(({ id, help, nodes }) => ({ id, help, targets: nodes.map((node) => node.target.join(" ")) })),
