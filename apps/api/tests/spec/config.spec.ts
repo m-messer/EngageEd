@@ -34,6 +34,7 @@ describe("loadConfig", () => {
 			resultsBatchMs: 150,
 			checkerTimeoutMs: 5000,
 			checkerMathsExpressionUrl: "http://localhost:8090",
+			checkerMathsExpressionTransport: "lambda-emulator",
 			oidc: {
 				issuer: "http://localhost:8180/realms/engageed",
 				discoveryUrl: "http://localhost:8180/realms/engageed",
@@ -306,7 +307,7 @@ describe("loadConfig", () => {
 			expect(() => loadConfig({ CHECKER_TIMEOUT_MS: value })).toThrow("Invalid environment variables: CHECKER_TIMEOUT_MS");
 		});
 
-		it.each(["lambda", "HTTP", "https", ""])("refuses CHECKER_MATHS_EXPRESSION_TRANSPORT=%j", (value) => {
+		it.each(["lambda", "HTTP", "https"])("refuses CHECKER_MATHS_EXPRESSION_TRANSPORT=%j", (value) => {
 			expect(() => loadConfig({ CHECKER_MATHS_EXPRESSION_TRANSPORT: value })).toThrow(
 				"Invalid environment variables: CHECKER_MATHS_EXPRESSION_TRANSPORT",
 			);
