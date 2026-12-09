@@ -321,6 +321,10 @@ export const responses = pgTable(
 		// The version its session pins for the question (ADR-010).
 		questionVersionId: uuid("question_version_id").notNull(),
 		answer: jsonb().notNull(),
+		// The worker's check of the answer (ADR-013): null until it is checked, and always for a type without a checker.
+		evaluation: jsonb(),
+		// Bumped by every answer write, so a check of an older answer is never stored over a newer one (ADR-013).
+		answerRevision: integer("answer_revision").notNull().default(0),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
 	},
@@ -362,6 +366,48 @@ export const responses = pgTable(
 	],
 );
 
+/**
+ * The groups of equivalent answers to a question in a session (ADR-013),
+ * which the worker fills as it checks answers: the references first, as
+ * correct groups, then each answer equivalent to none of them at the next
+ * position, with its own LaTeX and its check's verdict. A group belongs to
+ * the version its session pins, and goes with the session.
+ */
+export const answerGroups = pgTable(
+	"answer_groups",
+	{
+		id: id(),
+		sessionId: uuid("session_id").notNull(),
+		// The session's collection, copied in as for responses.
+		collectionId: uuid("collection_id").notNull(),
+		questionId: uuid("question_id").notNull(),
+		questionVersionId: uuid("question_version_id").notNull(),
+		position: integer().notNull(),
+		// The representative answer every member was found equivalent to.
+		latex: text().notNull(),
+		correct: boolean().notNull(),
+		createdAt: createdAt(),
+	},
+	(table) => [
+		// (session_id, collection_id) must be the session and its collection.
+		foreignKey({
+			name: "answer_groups_session_id_collection_id_sessions_fk",
+			columns: [table.sessionId, table.collectionId],
+			foreignColumns: [sessions.id, sessions.collectionId],
+		}).onDelete("cascade"),
+		// The version must be the one the session pins for the question.
+		foreignKey({
+			name: "answer_groups_session_question_version_fk",
+			columns: [table.sessionId, table.questionId, table.questionVersionId],
+			foreignColumns: [sessionQuestions.sessionId, sessionQuestions.questionId, sessionQuestions.questionVersionId],
+		}).onDelete("cascade"),
+		// The target of the worker's optimistic insert: one group per position.
+		unique("answer_groups_session_id_question_id_position_unique").on(table.sessionId, table.questionId, table.position),
+		// MAX_ANSWER_GROUPS in @engageed/shared is 50.
+		check("answer_groups_position_range", sql`${table.position} between 0 and 49`),
+	],
+);
+
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 export type Collection = typeof collections.$inferSelect;
@@ -377,3 +423,5 @@ export type Participant = typeof participants.$inferSelect;
 export type NewParticipant = typeof participants.$inferInsert;
 export type Response = typeof responses.$inferSelect;
 export type NewResponse = typeof responses.$inferInsert;
+export type AnswerGroup = typeof answerGroups.$inferSelect;
+export type NewAnswerGroup = typeof answerGroups.$inferInsert;

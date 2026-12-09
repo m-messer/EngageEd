@@ -1,8 +1,12 @@
-import { Worker as BullWorker } from "bullmq";
+import { Worker as BullWorker, Queue } from "bullmq";
 import { Emitter } from "@socket.io/redis-emitter";
+import { drizzle } from "drizzle-orm/node-postgres";
 import type { Redis } from "ioredis";
 import type { Pool } from "pg";
-import { RESULTS_QUEUE_NAME } from "@engageed/shared";
+import type { CheckerFacade } from "@engageed/checkers";
+import { schema } from "@engageed/db";
+import { EVALUATE_QUEUE_NAME, RESULTS_QUEUE_NAME } from "@engageed/shared";
+import { createEvaluateProcessor, createResultsNotifier, type EvaluateAttempt, type ResultsJobQueue } from "./evaluate";
 import { createResultsCounters, createResultsDatabase, createResultsProcessor } from "./results";
 
 /** The part of an ioredis client the worker uses, so tests can pass a fake. */
@@ -62,6 +66,56 @@ const createBullConsumer: ResultsConsumerFactory = ({ connection, concurrency, r
 	return consumer;
 };
 
+/** What the evaluate consumer needs (ADR-013), beside the results consumer's pool and connection. */
+export type WorkerEvaluate = {
+	/** How many answers are checked at once. */
+	concurrency: number;
+	/** The checker facade (ADR-012), with the checker time limit. */
+	facade: CheckerFacade;
+	/** DEFAULT_RESULTS_RETENTION when not given. */
+	retention?: ResultsRetention;
+	/** The time one job may spend on its checker calls, in milliseconds; the processor's default when not given. */
+	jobBudgetMs?: number;
+};
+
+/** The part of a BullMQ Job the evaluate consumer reads to tell its last attempt. */
+export type AttemptedJob = { attemptsMade: number; opts: { attempts?: number } };
+
+/** Whether this run of the job is its last: BullMQ counts `attemptsMade` before the run. */
+export function isFinalAttempt({ attemptsMade, opts }: AttemptedJob): boolean {
+	return attemptsMade + 1 >= (opts.attempts ?? 1);
+}
+
+export type EvaluateConsumerFactory = (options: {
+	connection: Redis;
+	concurrency: number;
+	retention: ResultsRetention;
+	process: (data: unknown, attempt: EvaluateAttempt) => Promise<void>;
+	log: (message: string) => void;
+}) => ResultsConsumer;
+
+/** A BullMQ Worker on EVALUATE_QUEUE_NAME; it does not close `connection`, which was given to it. */
+const createBullEvaluateConsumer: EvaluateConsumerFactory = ({ connection, concurrency, retention, process, log }) => {
+	const consumer = new BullWorker(EVALUATE_QUEUE_NAME, (job) => process(job.data, { finalAttempt: isFinalAttempt(job) }), {
+		connection,
+		concurrency,
+		removeOnComplete: { count: retention.completedJobs },
+		removeOnFail: { age: retention.failedSeconds },
+	});
+	// The messages name no answer: the facade's errors never carry one.
+	consumer.on("error", (error) => log(`evaluate: consumer error: ${error.message}`));
+	consumer.on("failed", (_job, error) => log(`evaluate: job failed: ${error.message}`));
+	return consumer;
+};
+
+/** The queue the tally after a check is added to. */
+export type TallyQueue = ResultsJobQueue & { close(): Promise<void> };
+
+export type TallyQueueFactory = (redis: Redis) => TallyQueue;
+
+/** A BullMQ Queue on RESULTS_QUEUE_NAME; it does not close `redis`, which was given to it. */
+const createBullTallyQueue: TallyQueueFactory = (redis) => new Queue(RESULTS_QUEUE_NAME, { connection: redis });
+
 export type WorkerDependencies = {
 	/** BullMQ's connection (maxRetriesPerRequest: null); a real ioredis client when `results` is given. */
 	connection: WorkerConnection;
@@ -70,6 +124,12 @@ export type WorkerDependencies = {
 	results?: WorkerResults;
 	/** How the results consumer is created; tests replace it. */
 	createConsumer?: ResultsConsumerFactory;
+	/** Starts the evaluate consumer when given with `results`, whose pool and connection it shares. */
+	evaluate?: WorkerEvaluate;
+	/** How the evaluate consumer is created; tests replace it. */
+	createEvaluateConsumer?: EvaluateConsumerFactory;
+	/** How the queue of tallies after a check is created; tests replace it. */
+	createTallyQueue?: TallyQueueFactory;
 };
 
 export type Worker = {
@@ -87,9 +147,18 @@ async function close(connection: { quit(): Promise<unknown>; disconnect(): void 
 /**
  * Starts the worker process: waits for Valkey and, with `results`, starts the
  * BullMQ consumer that tallies live results and pushes them through the
- * redis-emitter to every API replica's instructor room.
+ * redis-emitter to every API replica's instructor room. With `evaluate` too,
+ * it starts the consumer that checks answers and queues a tally after each.
  */
-export function startWorker({ connection, log = console.log, results, createConsumer = createBullConsumer }: WorkerDependencies): Worker {
+export function startWorker({
+	connection,
+	log = console.log,
+	results,
+	createConsumer = createBullConsumer,
+	evaluate,
+	createEvaluateConsumer = createBullEvaluateConsumer,
+	createTallyQueue = createBullTallyQueue,
+}: WorkerDependencies): Worker {
 	let stopping: Promise<void> | undefined;
 	let isReady = false;
 
@@ -110,7 +179,26 @@ export function startWorker({ connection, log = console.log, results, createCons
 		});
 	}
 
-	const ready = Promise.all([connection.ping(), consumer?.waitUntilReady()]).then(() => {
+	let evaluateConsumer: ResultsConsumer | undefined;
+	let tallyQueue: TallyQueue | undefined;
+	if (results && evaluate) {
+		tallyQueue = createTallyQueue(results.redis);
+		evaluateConsumer = createEvaluateConsumer({
+			connection: connection as Redis,
+			concurrency: evaluate.concurrency,
+			retention: evaluate.retention ?? DEFAULT_RESULTS_RETENTION,
+			process: createEvaluateProcessor({
+				database: drizzle(results.pool, { schema }),
+				facade: evaluate.facade,
+				notifyResults: createResultsNotifier(results.redis, tallyQueue),
+				log,
+				jobBudgetMs: evaluate.jobBudgetMs,
+			}),
+			log,
+		});
+	}
+
+	const ready = Promise.all([connection.ping(), consumer?.waitUntilReady(), evaluateConsumer?.waitUntilReady()]).then(() => {
 		isReady = true;
 		log("Worker ready");
 	});
@@ -123,7 +211,16 @@ export function startWorker({ connection, log = console.log, results, createCons
 			stopping ??= (async () => {
 				log("Worker shutting down");
 				// Lets jobs in flight finish; before `ready` there are none to wait for.
-				await consumer?.close(!isReady).catch(() => undefined);
+				await Promise.all([
+					consumer?.close(!isReady).catch(() => undefined),
+					evaluateConsumer?.close(!isReady).catch(() => undefined),
+				]);
+				// Before its connection, as it runs commands on it while closing. Before
+				// `ready` it would wait for Valkey, so it is left to the disconnect.
+				const tallyQueueClosed = tallyQueue?.close().catch(() => undefined);
+				if (isReady) {
+					await tallyQueueClosed;
+				}
 				await results?.pool.end().catch(() => undefined);
 				for (const redis of results ? [results.redis, connection] : [connection]) {
 					if (isReady) {

@@ -12,8 +12,10 @@
  *   schemas; on submit the whole input is then parsed with the type's shared
  *   input schema, the one the API uses, so the form and the API agree. With
  *   errors, focus moves to the first invalid field and nothing is sent.
- * - Server errors (400, 404, 409, network) are shown above the buttons and
- *   the typed content stays as it was.
+ * - Server errors (400, 404, 409, 503, network) are shown above the buttons,
+ *   with focus moved to the message, and the typed content stays as it was.
+ *   A 503 shows the type's own `unavailableMessage` when it has one (a type
+ *   checked on save says its checker is unavailable).
  * - Unsaved changes: leaving the route with changes asks first (an in-app
  *   dialog), and closing or reloading the tab asks through the browser.
  * - The prompt and the explanation each show a live preview below their
@@ -254,9 +256,15 @@ async function save() {
     });
     await router.push(collectionPath(collectionId));
   } catch (error) {
-    serverError.value = toErrorMessage(error);
+    serverError.value = errorStatus(error) === 503 && definition.unavailableMessage
+      ? definition.unavailableMessage
+      : toErrorMessage(error);
   } finally {
     saving.value = false;
+  }
+  if (serverError.value) {
+    await nextTick();
+    document.getElementById("question-server-error")?.focus();
   }
 }
 
@@ -429,7 +437,7 @@ const explanationRules = [questionExplanationRule];
       ></v-checkbox>
 
       <v-alert v-if="formError" id="question-form-error" type="error" tabindex="-1" class="mt-4">{{ formError }}</v-alert>
-      <v-alert v-if="serverError" id="question-server-error" type="error" class="mt-4">{{ serverError }}</v-alert>
+      <v-alert v-if="serverError" id="question-server-error" type="error" tabindex="-1" class="mt-4">{{ serverError }}</v-alert>
 
       <div class="d-flex flex-wrap justify-end ga-2 mt-6">
         <v-btn id="question-cancel" variant="text" :disabled="saving" @click="cancel">Cancel</v-btn>

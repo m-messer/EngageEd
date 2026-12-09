@@ -1,0 +1,36 @@
+{
+	"name": "@engageed/checkers",
+	"version": "0.0.0",
+	"private": true,
+	"license": "AGPL-3.0-or-later",
+	"description": "The checker contract, the facade in front of it and the checker adapters (ADR-012), shared by the EngageEd API and worker.",
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./testing": {
+			"types": "./dist/testing.d.ts",
+			"default": "./dist/testing.js"
+		}
+	},
+	"files": [
+		"dist"
+	],
+	"scripts": {
+		"build": "tsc -p tsconfig.build.json",
+		"type-check": "tsc --noEmit",
+		"test": "vitest run",
+		"test:integration": "REQUIRE_TEST_SERVICES=1 vitest run tests/spec/maths-expression.live.spec.ts tests/spec/maths-expression.overlap.live.spec.ts tests/spec/maths-expression.abandoned.live.spec.ts tests/spec/stack.live.spec.ts tests/spec/stack.overlap.live.spec.ts"
+	},
+	"dependencies": {
+		"@engageed/shared": "*"
+	},
+	"devDependencies": {
+		"typescript": "^5.9.3",
+		"vitest": "^5.1.0"
+	}
+}

@@ -1,8 +1,11 @@
+import type { CheckedQuestionType, CheckerSettingsByType } from "@engageed/checkers";
 import type { Answer, Question, QuestionInput, QuestionType, StudentQuestion } from "@engageed/shared";
+import { mathsExpressionQuestionType } from "./maths-expression";
 import { mcqQuestionType } from "./mcq";
-import { ANSWER_WRONG_TYPE, AnswerError, type QuestionTypeModule } from "./types";
+import { stackQuestionType } from "./stack";
+import { ANSWER_WRONG_TYPE, AnswerError, type QuestionTypeModule, type ReferenceToCheck } from "./types";
 
-export type { AnswerOf, InputContent, QuestionTypeModule, StoredContent, StudentContent } from "./types";
+export type { AnswerOf, InputContent, QuestionTypeModule, ReferenceToCheck, StoredContent, StudentContent } from "./types";
 export { ANSWER_WRONG_TYPE, AnswerError, QuestionContentError } from "./types";
 
 /**
@@ -13,6 +16,8 @@ export { ANSWER_WRONG_TYPE, AnswerError, QuestionContentError } from "./types";
  */
 export const questionTypes: { readonly [T in QuestionType]: QuestionTypeModule<T> } = {
 	mcq: mcqQuestionType,
+	mathsExpression: mathsExpressionQuestionType,
+	stack: stackQuestionType,
 };
 
 /**
@@ -49,4 +54,24 @@ export function validateAnswer(question: Pick<Question, "type" | "content">, ans
 		throw new AnswerError(ANSWER_WRONG_TYPE);
 	}
 	moduleOf(question.type).validateAnswer(question.content as never, answer as never);
+}
+
+/** What a save must have the checker read: the type's references in what the instructor sent, and its settings. */
+export type ReferencesToCheck = {
+	[Type in CheckedQuestionType]: { type: Type; references: ReferenceToCheck[]; settings: CheckerSettingsByType[Type] };
+}[CheckedQuestionType];
+
+/**
+ * The accepted or teacher answers in `input` that the checker must be able
+ * to read before the question is saved (ADR-013, "Authoring"), through its
+ * type's module; undefined for a type without a checker.
+ */
+export function referencesToCheck(input: QuestionInput): ReferencesToCheck | undefined {
+	const module = questionTypes[input.type];
+	if (!("referencesToCheck" in module)) {
+		return undefined;
+	}
+	// The module was looked up by the input's own type, so its content is the one the module takes.
+	const { references, settings } = module.referencesToCheck(input.content as never);
+	return { type: input.type, references, settings } as ReferencesToCheck;
 }

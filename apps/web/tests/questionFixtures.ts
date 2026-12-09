@@ -73,3 +73,65 @@ export function mcqQuestion(n: number, { content, ...overrides }: McqFixtureOver
 		...(content && { content: { allowMultiple: false, ...content } }),
 	};
 }
+
+export interface MathsExpressionFixture extends Omit<McqFixture, "type" | "content"> {
+	type: "mathsExpression"
+	content: { acceptedAnswers: string[], maxGroups: number }
+}
+
+/**
+ * A stored maths expression question (F12): `n` is its number (position + 1)
+ * and seeds its id. It accepts `2x` and `x+x` and shows 10 answer groups
+ * unless told otherwise.
+ */
+export function mathsExpressionQuestion(
+	n: number,
+	{ content, ...overrides }: Partial<Omit<MathsExpressionFixture, "content">> & { content?: Partial<MathsExpressionFixture["content"]> } = {},
+): MathsExpressionFixture {
+	return {
+		id: uuid(1000 + n),
+		collectionId: week3.id,
+		type: "mathsExpression",
+		position: n - 1,
+		prompt: `Maths question ${n}`,
+		explanation: "",
+		revealOnClose: false,
+		hasResponses: false,
+		inUse: false,
+		createdAt: "2026-11-12T09:00:00.000Z",
+		updatedAt: "2026-11-12T09:00:00.000Z",
+		...overrides,
+		content: { acceptedAnswers: ["2x", "x+x"], maxGroups: 10, ...content },
+	};
+}
+
+export interface StackFixture extends Omit<McqFixture, "type" | "content"> {
+	type: "stack"
+	content: { teacherAnswer: string, answerTest: "AlgEquiv" | "EqualComAss" | "FacForm" | "Expanded", maxGroups: number }
+}
+
+/**
+ * A stored STACK question (F12): `n` is its number (position + 1) and seeds
+ * its id. Its teacher answer is `2x+1` under algebraic equivalence, and it
+ * shows 10 answer groups, unless told otherwise.
+ */
+export function stackQuestion(
+	n: number,
+	{ content, ...overrides }: Partial<Omit<StackFixture, "content">> & { content?: Partial<StackFixture["content"]> } = {},
+): StackFixture {
+	return {
+		id: uuid(1000 + n),
+		collectionId: week3.id,
+		type: "stack",
+		position: n - 1,
+		prompt: `STACK question ${n}`,
+		explanation: "",
+		revealOnClose: false,
+		hasResponses: false,
+		inUse: false,
+		createdAt: "2026-11-12T09:00:00.000Z",
+		updatedAt: "2026-11-12T09:00:00.000Z",
+		...overrides,
+		content: { teacherAnswer: "2x+1", answerTest: "AlgEquiv", maxGroups: 10, ...content },
+	};
+}

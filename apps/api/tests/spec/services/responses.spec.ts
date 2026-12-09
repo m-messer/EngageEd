@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Answer } from "@engageed/shared";
 import {
+	answerGroups,
 	collections,
 	databaseNow,
 	participants,
@@ -293,7 +294,10 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			await store.submit(other.claims, other.questionIds[0], mcq(other.optionIds[0]));
 
 			expect(await store.question(ownerId, sessionId, questionIds[1])).toMatchObject({ id: questionIds[1], type: "mcq" });
-			expect(await store.answers(ownerId, sessionId, questionIds[0])).toEqual([mcq(optionIds[1])]);
+			expect(await store.answers(ownerId, sessionId, questionIds[0])).toEqual({
+				entries: [{ answer: mcq(optionIds[1]), evaluation: null }],
+				groups: [],
+			});
 			for (const [owner, session, question] of [
 				[other.ownerId, sessionId, questionIds[0]],
 				[ownerId, sessionId, other.questionIds[0]],
@@ -301,7 +305,7 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 				[ownerId, sessionId, "not-a-uuid"],
 			]) {
 				expect(await store.question(owner, session, question)).toBeUndefined();
-				expect(await store.answers(owner, session, question)).toEqual([]);
+				expect(await store.answers(owner, session, question)).toEqual({ entries: [], groups: [] });
 			}
 		});
 
@@ -311,7 +315,66 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			await store.submit(claims, questionIds[0], mcq(optionIds[1]));
 			await postgres.db.update(responses).set({ answer: { type: "gone" } });
 
-			expect(await store.answers(ownerId, sessionId, questionIds[0])).toEqual([]);
+			expect(await store.answers(ownerId, sessionId, questionIds[0])).toEqual({ entries: [], groups: [] });
+		});
+	});
+
+	describe("stored checks and answer groups (ADR-013)", () => {
+		/** Inserts answer groups for the question in the session, on the version it pins, at the positions given. */
+		async function addGroups(sessionId: string, questionId: string, groups: { position: number; latex: string }[]) {
+			const [pin] = await postgres.db
+				.select({ collectionId: sessionQuestions.collectionId, versionId: sessionQuestions.questionVersionId })
+				.from(sessionQuestions)
+				.where(and(eq(sessionQuestions.sessionId, sessionId), eq(sessionQuestions.questionId, questionId)));
+			const rows = await postgres.db
+				.insert(answerGroups)
+				.values(
+					groups.map(({ position, latex }) => ({
+						sessionId,
+						collectionId: pin.collectionId,
+						questionId,
+						questionVersionId: pin.versionId,
+						position,
+						latex,
+						correct: position === 0,
+					})),
+				)
+				.returning({ id: answerGroups.id, position: answerGroups.position });
+			return new Map(rows.map(({ id, position }) => [position, id]));
+		}
+
+		it("give each answer with its stored check, and this session's groups of the question in position order", async () => {
+			const store = createResponseStore(postgres.db);
+			const { ownerId, claims, questionIds, optionIds, sessionId } = await live();
+			const other = await live();
+			await store.submit(claims, questionIds[0], mcq(optionIds[1]));
+			const ids = await addGroups(sessionId, questionIds[0], [
+				{ position: 1, latex: "second" },
+				{ position: 0, latex: "first" },
+			]);
+			await addGroups(other.sessionId, other.questionIds[0], [{ position: 0, latex: "theirs" }]);
+			const evaluation = { status: "evaluated", correct: false, groupId: ids.get(1), latex: null };
+			await postgres.db.update(responses).set({ evaluation }).where(eq(responses.sessionId, sessionId));
+
+			expect(await store.answers(ownerId, sessionId, questionIds[0])).toEqual({
+				entries: [{ answer: mcq(optionIds[1]), evaluation }],
+				groups: [
+					{ id: ids.get(0), position: 0, latex: "first", correct: true },
+					{ id: ids.get(1), position: 1, latex: "second", correct: false },
+				],
+			});
+			expect(await store.answers(other.ownerId, sessionId, questionIds[0])).toEqual({ entries: [], groups: [] });
+		});
+
+		it("count a stored check that no longer parses as a check that failed", async () => {
+			const store = createResponseStore(postgres.db);
+			const { ownerId, claims, questionIds, optionIds, sessionId } = await live();
+			await store.submit(claims, questionIds[0], mcq(optionIds[1]));
+			await postgres.db.update(responses).set({ evaluation: { status: "evaluated", correct: "secret" } });
+
+			const { entries } = await store.answers(ownerId, sessionId, questionIds[0]);
+
+			expect(entries).toEqual([{ answer: mcq(optionIds[1]), evaluation: { status: "failed", reason: "rejected" } }]);
 		});
 	});
 

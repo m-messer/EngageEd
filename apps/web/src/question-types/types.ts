@@ -69,6 +69,13 @@ export interface QuestionTypeDefinition<StoredQuestion extends StoredQuestionLik
 	/** The type's shared input schema (e.g. `mcqQuestionInputSchema`), the same one the API validates with. */
 	inputSchema: InputParser
 	/**
+	 * Shown instead of the server's message when saving answers 503. A type
+	 * whose content the API checks through a checker on save (ADR-013) says
+	 * here that the checker is unavailable and to try again; without it the
+	 * server's own message shows.
+	 */
+	unavailableMessage?: string
+	/**
 	 * Lets a student answer an open question. Props: `question: StudentQuestion`,
 	 * `modelValue: Answer` (v-model; emit a new value, do not change it in place),
 	 * `idPrefix: string`, `disabled: boolean`. The shell shows the prompt in

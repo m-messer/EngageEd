@@ -1,3 +1,4 @@
+import type { CheckedQuestionType, CheckerSettingsByType } from "@engageed/checkers";
 import type { Answer, Question, QuestionInput, QuestionType, StudentQuestion } from "@engageed/shared";
 
 /** The stored `content` of a question of type `T`, as @engageed/shared's stored schema gives it. */
@@ -17,7 +18,37 @@ export type AnswerOf<T extends QuestionType> = Extract<Answer, { type: T }>;
  * schemas. Everything type-specific on the server lives in one of these, so
  * the routes and the store never look inside `content`.
  */
-export type QuestionTypeModule<T extends QuestionType> = {
+export type QuestionTypeModule<T extends QuestionType> = QuestionTypeBasics<T> & CheckedOnSave<T>;
+
+/** One answer of the instructor's that the checker must be able to read, and how to name it in a 400. */
+export type ReferenceToCheck = {
+	latex: string;
+	/** In lower case, as it reads in the middle of a sentence, such as "accepted answer 2". */
+	name: string;
+};
+
+/**
+ * A type with a checker (ADR-012) has the checker read the instructor's
+ * accepted or teacher answers on create and replace, before anything is
+ * written (ADR-013, "Authoring"), so it must say which they are. A type
+ * without a checker has nothing to add.
+ */
+type CheckedOnSave<T extends QuestionType> = T extends CheckedQuestionType
+	? {
+			/**
+			 * The answers in what the instructor sent, in order, each checked
+			 * against itself, and the settings to check them with.
+			 */
+			referencesToCheck(input: InputContent<T>): { references: ReferenceToCheck[]; settings: CheckerSettingsByType[T] };
+		}
+	: unknown;
+
+type QuestionTypeBasics<T extends QuestionType> = {
+	/**
+	 * Whether the type's answers are checked by a checker (ADR-012). Each
+	 * stored answer to a checked type queues an evaluate job (ADR-013).
+	 */
+	checked: boolean;
 	/**
 	 * The content to store for what the instructor sent. `previous` is the
 	 * stored content when replacing a question, undefined when creating one.

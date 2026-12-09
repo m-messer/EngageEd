@@ -18,6 +18,9 @@ export const MCQ_ANSWER_NO_OPTION = "You must choose an option.";
  * student's answer (F8) refers to the option whatever its text or place.
  */
 export const mcqQuestionType: QuestionTypeModule<"mcq"> = {
+	// Judged against the stored options, without a checker.
+	checked: false,
+
 	toStoredContent(input, previous) {
 		// Stored ids are lower case; the shared input schema lower-cases what the client sends.
 		const stored = new Set((previous?.options ?? []).map(({ id }) => id.toLowerCase()));

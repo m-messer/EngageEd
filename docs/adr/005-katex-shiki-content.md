@@ -1,12 +1,12 @@
 # ADR-005: KaTeX + Shiki for content
 
-Status: Accepted (2026-11-16), amended 2026-11-22 (F9)
+Status: Accepted (2026-11-16), amended 2026-11-22 (F9) and 2026-11-27 (F12)
 
 ## Decision
 
 Question text is Markdown. Inline `$…$` and display maths render with KaTeX, and fenced code highlights with Shiki.
 
-**Where it renders.** In the browser only. The API and the database keep the text exactly as the instructor typed it, and the worker never renders it. One web component, `RichText`, renders question text everywhere it appears: the question list, the editor's live preview, the session page, the results view and the student's phone. It is the only place in the web app that sets HTML from a string (`v-html`).
+**Where it renders.** In the browser only. The API and the database keep the text exactly as the instructor typed it, and the worker never renders it. One web component, `RichText`, renders question text everywhere it appears: the question list, the editor's live preview, the session page, the results view and the student's phone. It and `MathsLatex` (below) are the only places in the web app that set HTML from a string (`v-html`).
 
 **What is allowed.**
 
@@ -22,13 +22,19 @@ Question text is Markdown. Inline `$…$` and display maths render with KaTeX, a
 
 **Shiki** highlights a fixed teaching set of languages: Python, JavaScript, TypeScript, Java, C, C++, C#, SQL, HTML, CSS, JSON, Bash, R and MATLAB. Any other language, or none, is a plain monospace block. It uses Shiki's fine-grained bundle and its JavaScript regular-expression engine, loaded lazily in its own chunks. The default engine is WebAssembly, which the Content-Security-Policy would have to allow with `'wasm-unsafe-eval'`; the JavaScript engine needs no change to it. Code first renders as plain text and gains its colours when the highlighter has loaded. It has a light and a dark theme that follow the device, like the rest of the app, and both meet AA contrast.
 
-**Students' own text.** So far students type only their display name. It is never Markdown and never goes through `RichText`: it is shown as plain text everywhere. Text students type in later features stays plain unless a decision record says otherwise.
+**Students' own text.** Students type their display name, which is never Markdown and never goes through `RichText`: it is shown as plain text everywhere. Text students type in later features stays plain unless a decision record says otherwise.
+
+**Maths answers (F12).** Students answer maths questions with MathLive's `<math-field>` (MIT, version 0.111.1 or later, which fixes its known cross-site scripting issues), which renders the maths as they type, so there is no server preview. It loads lazily, only on a page with a maths question, uses its self-hosted fonts and has its sounds off, so it needs no change to the Content-Security-Policy. It sends LaTeX.
+
+That LaTeX, and the accepted and teacher answers instructors enter with the same input, is maths, not Markdown: it never goes through `RichText` or markdown-it. It renders only through `MathsLatex` (`apps/web/src/components/MathsLatex.vue`), which hands the whole string to KaTeX as one expression with the options above (`throwOnError: false`, `trust: false`, the same limits), passes the HTML through DOMPurify, and labels the `<math>` with its spoken English from Speech Rule Engine. It is the second component allowed `v-html`. The results view on the projector and the student's feedback show maths through it.
 
 ## Why
 
 LaTeX.js renders whole documents. Questions need fast inline maths that look the same in the editor, on the projector and on a phone.
 
 Rendering in the browser keeps the stored text editable as written and keeps the API and the worker free of rendering code. Turning raw HTML off, rather than sanitising an allowed subset, leaves nothing for an author to smuggle in and much less to test. A fixed language list keeps the bundle small and predictable.
+
+A student's maths is untrusted and shown to the whole room. Rendering it as one KaTeX expression, never as Markdown, means a `$`, a `*` or a bracket in it cannot start a link, a list or a second expression; with trust off it cannot make a link or a request either. One component for it keeps that rule in one place to test.
 
 ## Alternatives
 

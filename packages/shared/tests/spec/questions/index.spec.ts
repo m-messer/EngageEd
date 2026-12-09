@@ -19,8 +19,8 @@ const options = (count: number) =>
 	Array.from({ length: count }, (_, index) => ({ text: `Option ${index + 1}`, correct: index === 0 }));
 
 describe("createQuestionRequestSchema", () => {
-	it("knows the mcq type", () => {
-		expect(QUESTION_TYPES).toEqual(["mcq"]);
+	it("knows the mcq, maths expression and STACK types", () => {
+		expect(QUESTION_TYPES).toEqual(["mcq", "mathsExpression", "stack"]);
 	});
 
 	it("refuses an unknown type", () => {
@@ -46,6 +46,9 @@ describe("createQuestionRequestSchema", () => {
 			prompt: "Q",
 			content: { options: [{ id: ID.toUpperCase(), text: "A", correct: true }, { text: "B", correct: false }] },
 		});
+		if (ok.type !== "mcq") {
+			throw new Error("an mcq body parsed as another type");
+		}
 		expect(ok.content.options[0].id).toBe(ID);
 
 		const duplicate = createQuestionRequestSchema.safeParse({

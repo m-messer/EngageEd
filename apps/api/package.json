@@ -14,6 +14,7 @@
 	"license": "AGPL-3.0-or-later",
 	"description": "",
 	"dependencies": {
+		"@engageed/checkers": "*",
 		"@engageed/db": "*",
 		"@engageed/shared": "*",
 		"@socket.io/redis-adapter": "^8.3.0",

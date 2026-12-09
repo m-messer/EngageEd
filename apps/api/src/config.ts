@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
+import { MATHS_EXPRESSION_TRANSPORTS, type MathsExpressionTransport } from "@engageed/checkers";
 import { z } from "zod";
-import { DEFAULT_RESULTS_BATCH_MS } from "./services/results-queue";
+import { DEFAULT_RESULTS_BATCH_MS } from "@engageed/shared";
 import { DEFAULT_SESSION_MAX_AGE_SECONDS } from "./services/sessions";
 
 /** "true"/"false" (or "1"/"0"); z.coerce.boolean would read "false" as true. */
@@ -64,6 +65,21 @@ const envSchema = z.object({
 	// How long a results job waits before the worker tallies (ADR-009), so a
 	// burst of answers costs a few tallies rather than one each.
 	RESULTS_BATCH_MS: z.coerce.number().int().min(0).default(DEFAULT_RESULTS_BATCH_MS),
+	// The time limit of each checker call, in milliseconds (ADR-012). The API
+	// calls a checker only when an instructor saves a question of a checked
+	// type (ADR-013).
+	CHECKER_TIMEOUT_MS: positiveInt.default(5000),
+	// The maths expression checker's container, or the proxy in front of it
+	// (ADR-012). The default is the opt-in test publish on the host; compose
+	// sets the proxy's service name.
+	CHECKER_MATHS_EXPRESSION_URL: z.url().default("http://localhost:8090"),
+	// How the API reaches it, as the worker does: through the Lambda emulator
+	// the bundled container runs, or "http" for µEd posted straight to
+	// <url>/evaluate (ADR-012).
+	CHECKER_MATHS_EXPRESSION_TRANSPORT: z.enum(MATHS_EXPRESSION_TRANSPORTS).default("lambda-emulator"),
+	// The STACK API's container (ADR-012). The default is the opt-in test
+	// publish on the host, as the worker's; compose sets the service name.
+	CHECKER_STACK_URL: z.url().default("http://localhost:8091"),
 	// OpenID Connect. The defaults are the compose stack's Keycloak realm as
 	// seen from the host; docker-compose.yml sets OIDC_DISCOVERY_URL to reach
 	// it by its service name instead. See deploy/compose/.env.example.
@@ -162,6 +178,13 @@ export type Config = {
 	participantToken: { secret: string; ttlSeconds: number };
 	/** The delay of each results job, in milliseconds (ADR-009). */
 	resultsBatchMs: number;
+	/** The time limit of each checker call, in milliseconds (ADR-012). */
+	checkerTimeoutMs: number;
+	/** The base URL of the maths expression checker. */
+	checkerMathsExpressionUrl: string;
+	checkerMathsExpressionTransport: MathsExpressionTransport;
+	/** The base URL of the STACK API, the STACK checker's backend. */
+	checkerStackUrl: string;
 	oidc: OidcConfig;
 };
 
@@ -226,6 +249,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV
 			ttlSeconds: data.PARTICIPANT_TOKEN_TTL_SECONDS,
 		},
 		resultsBatchMs: data.RESULTS_BATCH_MS,
+		checkerTimeoutMs: data.CHECKER_TIMEOUT_MS,
+		checkerMathsExpressionUrl: data.CHECKER_MATHS_EXPRESSION_URL,
+		checkerMathsExpressionTransport: data.CHECKER_MATHS_EXPRESSION_TRANSPORT,
+		checkerStackUrl: data.CHECKER_STACK_URL,
 		oidc: {
 			issuer: data.OIDC_ISSUER,
 			discoveryUrl,

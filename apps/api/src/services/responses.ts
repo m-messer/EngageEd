@@ -1,8 +1,28 @@
-import { and, eq, getTableColumns, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, ne, type SQL, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { type Answer, answerSchema, type CurrentQuestionResponse, feedbackFor, type Question } from "@engageed/shared";
-import { participants, questions, questionVersions, responses, schema, sessionQuestions, sessions, touchUpdatedAt } from "@engageed/db";
+import {
+	type Answer,
+	type AnswerEvaluation,
+	answerEvaluationSchema,
+	type AnswerGroup,
+	answerSchema,
+	type CurrentQuestionResponse,
+	feedbackFor,
+	type Question,
+	type ResponseEntry,
+} from "@engageed/shared";
+import {
+	answerGroups,
+	participants,
+	questions,
+	questionVersions,
+	responses,
+	schema,
+	sessionQuestions,
+	sessions,
+	touchUpdatedAt,
+} from "@engageed/db";
 import { AnswerError, toStudentQuestion, validateAnswer } from "../question-types";
 import { ownedCollection } from "./collections";
 import type { ParticipantClaims } from "./participant-tokens";
@@ -25,8 +45,17 @@ export class ParticipantNotFoundError extends Error {
 	}
 }
 
-/** What `submit` stored. */
-export type StoredAnswer = { answer: Answer; updatedAt: string };
+/**
+ * What `submit` stored. `responseId` and `revision` name the stored answer
+ * for its check (ADR-013); they stay on the server.
+ */
+export type StoredAnswer = { answer: Answer; updatedAt: string; responseId?: string; revision?: number };
+
+/**
+ * What a question's results are tallied from (ADR-013): each stored answer
+ * with its stored check, and the question's answer groups in the session.
+ */
+export type StoredAnswers = { entries: ResponseEntry<Answer>[]; groups: AnswerGroup[] };
 
 /**
  * Students' answers (ADR-009). The participant methods trust the claims they
@@ -60,10 +89,13 @@ export type ResponseStore = {
 	 */
 	question(ownerId: string, sessionId: string, questionId: string): Promise<Question | undefined>;
 	/**
-	 * The stored answers to that question in the owner's session (empty if it
-	 * is not theirs). An answer that no longer parses is left out.
+	 * The stored answers to that question in the owner's session, each with
+	 * its stored check, and the question's answer groups on the version the
+	 * session pins, in position order (both empty if it is not theirs). An
+	 * answer that no longer parses is left out; a check that no longer parses
+	 * counts as one that failed.
 	 */
-	answers(ownerId: string, sessionId: string, questionId: string): Promise<Answer[]>;
+	answers(ownerId: string, sessionId: string, questionId: string): Promise<StoredAnswers>;
 };
 
 const STORE = "responses";
@@ -113,6 +145,37 @@ function toAnswer(value: unknown): Answer | undefined {
 	return parsed.success ? parsed.data : undefined;
 }
 
+/** What a stored check that no longer parses counts as: one that could not give a verdict (ADR-013). */
+const UNREADABLE_EVALUATION: AnswerEvaluation = { status: "failed", reason: "rejected" };
+
+/**
+ * A stored check: null while the answer has not been checked, and a failed
+ * check when it no longer parses, so the answer shows as "could not check"
+ * and never stays checking. Its value is never logged.
+ */
+function toEvaluation(value: unknown): AnswerEvaluation | null {
+	if (value === null) {
+		return null;
+	}
+	const parsed = answerEvaluationSchema.safeParse(value);
+	return parsed.success ? parsed.data : UNREADABLE_EVALUATION;
+}
+
+/** The columns of an answer group as the pure functions read it. */
+const groupColumns = {
+	id: answerGroups.id,
+	position: answerGroups.position,
+	latex: answerGroups.latex,
+	correct: answerGroups.correct,
+};
+
+/** Ties an answer group to the version its session pins for its question (ADR-010, ADR-013). */
+const groupOnPin = and(
+	eq(sessionQuestions.sessionId, answerGroups.sessionId),
+	eq(sessionQuestions.questionId, answerGroups.questionId),
+	eq(sessionQuestions.questionVersionId, answerGroups.questionVersionId),
+);
+
 const isMalformedId = (error: unknown) => driverError(error).code === INVALID_TEXT_REPRESENTATION;
 
 export function createResponseStore(db: Db): ResponseStore {
@@ -140,6 +203,19 @@ export function createResponseStore(db: Db): ResponseStore {
 			ne(sessions.status, "draft"),
 		);
 
+	/**
+	 * The answer groups on the version their session pins, joined to their
+	 * session, that match `condition`, in position order.
+	 */
+	const pinnedGroups = (condition: SQL | undefined): Promise<AnswerGroup[]> =>
+		db
+			.select(groupColumns)
+			.from(answerGroups)
+			.innerJoin(sessionQuestions, groupOnPin)
+			.innerJoin(sessions, eq(sessions.id, answerGroups.sessionId))
+			.where(condition)
+			.orderBy(asc(answerGroups.position));
+
 	return {
 		current({ participantId, sessionId }) {
 			return attempt(
@@ -150,6 +226,7 @@ export function createResponseStore(db: Db): ResponseStore {
 							question: questionColumns,
 							version: versionColumns,
 							answer: responses.answer,
+							evaluation: responses.evaluation,
 							questionClosed: sessions.questionClosed,
 							answerRevealed: sessions.answerRevealed,
 						})
@@ -192,11 +269,18 @@ export function createResponseStore(db: Db): ResponseStore {
 					// Still shown once closed (ADR-011); feedback only while its answer is
 					// revealed, from the pinned version, explanation included.
 					const revealed = row.questionClosed && row.answerRevealed;
+					let feedback = null;
+					if (revealed) {
+						// From the stored check and the groups, never a checker (ADR-013).
+						const evaluation = answer === null ? null : toEvaluation(row.evaluation);
+						const groups = await pinnedGroups(and(eq(sessions.id, sessionId), eq(answerGroups.questionId, shown.id)));
+						feedback = { ...feedbackFor(shown, answer, evaluation, groups), explanation: shown.explanation };
+					}
 					return {
 						question: toStudentQuestion(shown),
 						phase: row.questionClosed ? "closed" : "open",
 						answer,
-						feedback: revealed ? { ...feedbackFor(shown, answer), explanation: shown.explanation } : null,
+						feedback,
 					};
 				},
 				() => undefined,
@@ -256,14 +340,38 @@ export function createResponseStore(db: Db): ResponseStore {
 						validateAnswer(toStoredQuestion(question, pinned.version), answer);
 						const [stored] = await tx
 							.insert(responses)
-							.values({ sessionId, collectionId: question.collectionId, participantId, questionId: question.id, questionVersionId, answer })
+							.values({
+								sessionId,
+								collectionId: question.collectionId,
+								participantId,
+								questionId: question.id,
+								questionVersionId,
+								answer,
+								answerRevision: 1,
+							})
 							.onConflictDoUpdate({
 								target: [responses.sessionId, responses.questionId, responses.participantId],
-								// $onUpdate does not run for ON CONFLICT DO UPDATE.
-								set: { answer, updatedAt: touchUpdatedAt(responses) },
+								// $onUpdate does not run for ON CONFLICT DO UPDATE. A new answer
+								// drops the old one's check and makes any check in flight stale (ADR-013).
+								set: {
+									answer,
+									evaluation: null,
+									answerRevision: sql`${responses.answerRevision} + 1`,
+									updatedAt: touchUpdatedAt(responses),
+								},
 							})
-							.returning({ answer: responses.answer, updatedAt: responses.updatedAt });
-						return { answer: answerSchema.parse(stored.answer), updatedAt: stored.updatedAt.toISOString() };
+							.returning({
+								id: responses.id,
+								answer: responses.answer,
+								answerRevision: responses.answerRevision,
+								updatedAt: responses.updatedAt,
+							});
+						return {
+							answer: answerSchema.parse(stored.answer),
+							updatedAt: stored.updatedAt.toISOString(),
+							responseId: stored.id,
+							revision: stored.answerRevision,
+						};
 					}),
 				closed,
 			);
@@ -295,19 +403,27 @@ export function createResponseStore(db: Db): ResponseStore {
 				"lookup",
 				async () => {
 					const rows = await db
-						.select({ answer: responses.answer })
+						.select({ answer: responses.answer, evaluation: responses.evaluation })
 						.from(responses)
 						.innerJoin(sessions, eq(sessions.id, responses.sessionId))
 						.where(and(ownedSession(ownerId, sessionId), eq(responses.questionId, questionId)));
-					const answers = rows.map((row) => toAnswer(row.answer));
-					const parsed = answers.filter((value): value is Answer => value !== undefined);
-					if (parsed.length < answers.length) {
-						// Counted, never shown: the answers are students' own words.
-						console.warn(`${STORE}: left out ${answers.length - parsed.length} stored answer(s) that do not parse`);
+					// The groups after the answers: a check is written after the group it
+					// names, so every group a check read here names is found.
+					const groups = await pinnedGroups(and(ownedSession(ownerId, sessionId), eq(answerGroups.questionId, questionId)));
+					const entries: ResponseEntry<Answer>[] = [];
+					for (const row of rows) {
+						const answer = toAnswer(row.answer);
+						if (answer !== undefined) {
+							entries.push({ answer, evaluation: toEvaluation(row.evaluation) });
+						}
 					}
-					return parsed;
+					if (entries.length < rows.length) {
+						// Counted, never shown: the answers are students' own words.
+						console.warn(`${STORE}: left out ${rows.length - entries.length} stored answer(s) that do not parse`);
+					}
+					return { entries, groups };
 				},
-				() => [],
+				() => ({ entries: [], groups: [] }),
 			);
 		},
 	};

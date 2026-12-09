@@ -32,6 +32,10 @@ describe("loadConfig", () => {
 				ttlSeconds: 43_200,
 			},
 			resultsBatchMs: 150,
+			checkerTimeoutMs: 5000,
+			checkerMathsExpressionUrl: "http://localhost:8090",
+			checkerMathsExpressionTransport: "lambda-emulator",
+			checkerStackUrl: "http://localhost:8091",
 			oidc: {
 				issuer: "http://localhost:8180/realms/engageed",
 				discoveryUrl: "http://localhost:8180/realms/engageed",
@@ -271,6 +275,63 @@ describe("loadConfig", () => {
 			);
 			expect(() => loadConfig({ JOIN_MAX_PER_IP: "0" })).toThrow("Invalid environment variables: JOIN_MAX_PER_IP");
 			expect(() => loadConfig({ JOIN_WINDOW_SECONDS: "0" })).toThrow("Invalid environment variables: JOIN_WINDOW_SECONDS");
+		});
+	});
+
+	describe("checkers (F12)", () => {
+		// The API checks accepted answers through the checker facade when an
+		// instructor saves a maths question (ADR-012, ADR-013), with the same
+		// variables, defaults and rules as the worker.
+		it("defaults to a 5 second limit per call and the maths expression checker's test publish on the host", () => {
+			expect(loadConfig({})).toMatchObject({
+				checkerTimeoutMs: 5000,
+				checkerMathsExpressionUrl: "http://localhost:8090",
+				checkerMathsExpressionTransport: "lambda-emulator",
+			});
+		});
+
+		it("reads CHECKER_TIMEOUT_MS, CHECKER_MATHS_EXPRESSION_URL and CHECKER_MATHS_EXPRESSION_TRANSPORT from the environment", () => {
+			const config = loadConfig({
+				CHECKER_TIMEOUT_MS: "2500",
+				CHECKER_MATHS_EXPRESSION_URL: "http://checker-maths-expression:8080",
+				CHECKER_MATHS_EXPRESSION_TRANSPORT: "http",
+			});
+
+			expect(config).toMatchObject({
+				checkerTimeoutMs: 2500,
+				checkerMathsExpressionUrl: "http://checker-maths-expression:8080",
+				checkerMathsExpressionTransport: "http",
+			});
+		});
+
+		it.each(["0", "-1", "1.5", "5s"])("refuses CHECKER_TIMEOUT_MS=%s", (value) => {
+			expect(() => loadConfig({ CHECKER_TIMEOUT_MS: value })).toThrow("Invalid environment variables: CHECKER_TIMEOUT_MS");
+		});
+
+		it.each(["lambda", "HTTP", "https"])("refuses CHECKER_MATHS_EXPRESSION_TRANSPORT=%j", (value) => {
+			expect(() => loadConfig({ CHECKER_MATHS_EXPRESSION_TRANSPORT: value })).toThrow(
+				"Invalid environment variables: CHECKER_MATHS_EXPRESSION_TRANSPORT",
+			);
+		});
+
+		it("refuses a CHECKER_MATHS_EXPRESSION_URL that is not a URL", () => {
+			expect(() => loadConfig({ CHECKER_MATHS_EXPRESSION_URL: "checker" })).toThrow(
+				"Invalid environment variables: CHECKER_MATHS_EXPRESSION_URL",
+			);
+		});
+
+		it("defaults the STACK checker to its test publish on the host, as the worker does (slice 10)", () => {
+			expect(loadConfig({})).toMatchObject({ checkerStackUrl: "http://localhost:8091" });
+		});
+
+		it("reads CHECKER_STACK_URL from the environment", () => {
+			expect(loadConfig({ CHECKER_STACK_URL: "http://checker-stack:80" })).toMatchObject({
+				checkerStackUrl: "http://checker-stack:80",
+			});
+		});
+
+		it("refuses a CHECKER_STACK_URL that is not a URL", () => {
+			expect(() => loadConfig({ CHECKER_STACK_URL: "checker-stack" })).toThrow("Invalid environment variables: CHECKER_STACK_URL");
 		});
 	});
 

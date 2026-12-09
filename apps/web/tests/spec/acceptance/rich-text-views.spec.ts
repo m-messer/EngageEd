@@ -1,4 +1,4 @@
-import type { McqResults as Results, StudentQuestion as Question } from "@engageed/shared";
+import type { McqResults as Results, McqStudentQuestion, StudentQuestion as Question } from "@engageed/shared";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -70,7 +70,7 @@ const storedQuestion = mcqQuestion(1, {
 	},
 });
 
-function studentQuestion(prompt = MATHS_PROMPT, allowMultiple = false, id = uuid(1)): Question {
+function studentQuestion(prompt = MATHS_PROMPT, allowMultiple = false, id = uuid(1)): McqStudentQuestion {
 	return {
 		id,
 		type: "mcq",

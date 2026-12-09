@@ -5,7 +5,8 @@ import MarkdownIt from "markdown-it";
 
 // Question text is Markdown with maths (ADR-005). This module turns it into
 // sanitised HTML for RichText, synchronously; RichText colours fenced code
-// with Shiki afterwards.
+// with Shiki afterwards. It also renders one LaTeX expression, never Markdown,
+// for MathsLatex, under the same KaTeX options and sanitiser.
 
 /**
  * KaTeX never throws on bad input, never trusts a command that could make a
@@ -118,6 +119,12 @@ purify.addHook("afterSanitizeAttributes", (node) => {
 	node.setAttribute("rel", "noopener noreferrer");
 });
 
+// DOMPurify drops KaTeX's <semantics> and <annotation> but would keep the
+// annotation's TeX source as stray text in the <math>; its content goes too.
+function sanitize(html: string): string {
+	return purify.sanitize(html, { ADD_FORBID_CONTENTS: ["annotation"] });
+}
+
 /**
  * Renders question text to sanitised HTML.
  * @param source The Markdown the instructor typed.
@@ -126,7 +133,19 @@ purify.addHook("afterSanitizeAttributes", (node) => {
  */
 export function renderMarkdown(source: string, options: { inline?: boolean } = {}): string {
 	const html = options.inline ? inlineMarkdown.renderInline(source) : blockMarkdown.render(source);
-	// DOMPurify drops KaTeX's <semantics> and <annotation> but would keep the
-	// annotation's TeX source as stray text in the <math>; its content goes too.
-	return purify.sanitize(html, { ADD_FORBID_CONTENTS: ["annotation"] });
+	return sanitize(html);
+}
+
+/**
+ * Renders one LaTeX expression, such as a student's maths answer, to
+ * sanitised HTML. The whole string is maths, never Markdown.
+ * @param latex The LaTeX the maths input sent.
+ * @param options display renders it as display maths rather than inline.
+ * @return HTML that is safe for MathsLatex to put in the page, or nothing for blank LaTeX.
+ */
+export function renderLatex(latex: string, options: { display?: boolean } = {}): string {
+	if (latex.trim() === "") {
+		return "";
+	}
+	return sanitize(renderMaths(latex, options.display ?? false));
 }

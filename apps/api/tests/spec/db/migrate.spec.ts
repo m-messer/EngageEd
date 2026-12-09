@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Client, Pool } from "pg";
-import { and, asc, eq, getTableName, like } from "drizzle-orm";
+import { and, asc, eq, getTableName, inArray, like } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
@@ -244,7 +244,7 @@ describe.skipIf(!reachable)("migrations", () => {
 		await db.delete(users);
 	});
 
-	it("creates exactly the eight tables", async () => {
+	it("creates exactly the nine tables", async () => {
 		const rows = await db
 			.select({ table_name: catalogTables.tableName })
 			.from(catalogTables)
@@ -252,6 +252,7 @@ describe.skipIf(!reachable)("migrations", () => {
 			.orderBy(asc(catalogTables.tableName));
 
 		expect(rows.map((row) => row.table_name)).toEqual([
+			"answer_groups",
 			"collections",
 			"participants",
 			"question_versions",
@@ -274,9 +275,47 @@ describe.skipIf(!reachable)("migrations", () => {
 			.where(and(eq(catalogColumns.tableSchema, "public"), like(catalogColumns.columnName, "%\\_at")));
 
 		// Every table but session_questions, which is keyed by (session, question).
-		expect(ids).toHaveLength(7);
+		expect(ids).toHaveLength(8);
 		expect(new Set(ids.map((row) => row.data_type))).toEqual(new Set(["uuid"]));
 		expect(times).toEqual([{ data_type: "timestamp with time zone" }]);
+	});
+
+	it("gives responses a nullable jsonb evaluation and an answer_revision integer, not null, default 0 (ADR-013)", async () => {
+		const rows = await db
+			.select({
+				column: catalogColumns.columnName,
+				type: catalogColumns.dataType,
+				nullable: catalogColumns.isNullable,
+				default: catalogColumns.columnDefault,
+			})
+			.from(catalogColumns)
+			.where(
+				and(
+					eq(catalogColumns.tableSchema, "public"),
+					eq(catalogColumns.tableName, "responses"),
+					inArray(catalogColumns.columnName, ["evaluation", "answer_revision"]),
+				),
+			)
+			.orderBy(asc(catalogColumns.columnName));
+
+		expect(rows).toEqual([
+			{ column: "answer_revision", type: "integer", nullable: "NO", default: "0" },
+			{ column: "evaluation", type: "jsonb", nullable: "YES", default: null },
+		]);
+	});
+
+	it("stores a response written without a check as unchecked, at revision 0, so existing answers need no reset", async () => {
+		const { responseId } = await addClassroom("revision");
+		const columns = responses as unknown as Record<string, unknown>;
+		expect(columns.evaluation, "Drizzle's responses.evaluation").toBeDefined();
+		expect(columns.answerRevision, "Drizzle's responses.answerRevision").toBeDefined();
+
+		const [row] = await db
+			.select({ evaluation: responses.evaluation, revision: responses.answerRevision })
+			.from(responses)
+			.where(eq(responses.id, responseId));
+
+		expect(row).toEqual({ evaluation: null, revision: 0 });
 	});
 
 	it("applies every migration @engageed/db ships, and records each by its hash and journal time", async () => {

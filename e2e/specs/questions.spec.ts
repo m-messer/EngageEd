@@ -1,12 +1,13 @@
-import { MCQ_MAX_OPTIONS, MCQ_MIN_OPTIONS, type Question, questionListResponseSchema } from "@engageed/shared";
+import { MCQ_MAX_OPTIONS, MCQ_MIN_OPTIONS, type McqQuestion, questionListResponseSchema } from "@engageed/shared";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, expectAccessible, test, uniqueTitle } from "../fixtures.js";
 
 /** The questions the API holds for a collection, in order. */
-async function storedQuestions(request: APIRequestContext, collectionId: string): Promise<Question[]> {
+/** The collection's questions, every one multiple choice here. */
+async function storedQuestions(request: APIRequestContext, collectionId: string): Promise<McqQuestion[]> {
 	const response = await request.get(`/api/collections/${collectionId}/questions`);
 	expect(response.status()).toBe(200);
-	return questionListResponseSchema.parse(await response.json()).questions;
+	return questionListResponseSchema.parse(await response.json()).questions as McqQuestion[];
 }
 
 /** Opens a collection page and waits for its question list (or empty state) to load. */
@@ -30,7 +31,9 @@ const questionCard = (page: Page, n: number) =>
 
 /** Opens the new-question editor from a collection page and waits for its form. */
 async function openNewEditor(page: Page, collectionId: string) {
-	await page.getByRole("link", { name: "Add a question" }).click();
+	// With more than one question type, Add a question opens a menu of them.
+	await page.getByRole("button", { name: "Add a question" }).click();
+	await page.getByRole("link", { name: "Multiple choice", exact: true }).click();
 	await expect(page).toHaveURL((url) => url.pathname === `/collections/${collectionId}/questions/new`);
 	await expect(page.getByRole("heading", { level: 1, name: "New multiple-choice question" })).toBeVisible();
 	await expect(promptField(page)).toBeVisible();
@@ -152,7 +155,7 @@ test("add, reopen, edit and delete a multiple-choice question", async ({ alice }
 	await expect(heading).toHaveCount(0);
 	await expect(page.getByText("This collection has no questions yet.")).toBeVisible();
 	// No question took its place, so focus goes to the add button.
-	await expect(page.getByRole("link", { name: "Add a question" })).toBeFocused();
+	await expect(page.getByRole("button", { name: "Add a question" })).toBeFocused();
 	expect(await storedQuestions(alice.request, collection.id)).toEqual([]);
 });
 

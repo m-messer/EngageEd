@@ -68,7 +68,9 @@ for (const scheme of ["light", "dark"] as const) {
 			await expectAccessible(page);
 
 			// The question editor, for a new question.
-			await page.getByRole("link", { name: "Add a question" }).click();
+			// With more than one question type, Add a question opens a menu of them.
+			await page.getByRole("button", { name: "Add a question" }).click();
+			await page.getByRole("link", { name: "Multiple choice", exact: true }).click();
 			await expect(page).toHaveURL((url) => url.pathname === `/collections/${collection.id}/questions/new`);
 			await expect(page.getByRole("heading", { level: 1, name: "New multiple-choice question" })).toBeVisible();
 			await expect(page.getByRole("textbox", { name: "Question", exact: true })).toBeVisible();

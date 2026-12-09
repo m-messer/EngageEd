@@ -399,7 +399,9 @@ test.describe("the question editor's live preview", () => {
 
 		await page.goto(`/collections/${collection.id}`);
 		await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-		await page.getByRole("link", { name: "Add a question" }).click();
+		// With more than one question type, Add a question opens a menu of them.
+		await page.getByRole("button", { name: "Add a question" }).click();
+		await page.getByRole("link", { name: "Multiple choice", exact: true }).click();
 		await expect(page.getByRole("heading", { level: 1, name: "New multiple-choice question" })).toBeVisible();
 		await expect(optionField(page, 2)).toBeVisible();
 		await expect(anyPreview(page), "an empty question has no preview").toHaveCount(0);

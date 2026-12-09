@@ -1,5 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { type ResultsConsumerFactory, startWorker, type WorkerConnection, type WorkerResults } from "../../src/worker";
+import {
+	type EvaluateConsumerFactory,
+	isFinalAttempt,
+	type ResultsConsumerFactory,
+	startWorker,
+	type TallyQueueFactory,
+	type WorkerConnection,
+	type WorkerEvaluate,
+	type WorkerResults,
+} from "../../src/worker";
 
 function fakeConnection(ping: () => Promise<unknown> = async () => "PONG") {
 	return {
@@ -157,5 +166,110 @@ describe("startWorker with results", () => {
 		expect(redis.quit).not.toHaveBeenCalled();
 		expect(redis.disconnect).toHaveBeenCalledTimes(1);
 		expect(connection.disconnect).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("startWorker with answer checks", () => {
+	function fakes(evaluateReady: () => Promise<unknown> = async () => undefined) {
+		const order: string[] = [];
+		const connection = fakeConnection();
+		connection.quit.mockImplementation(async () => {
+			order.push("connection.quit");
+			return "OK";
+		});
+		const pool = { end: vi.fn(async () => void order.push("pool.end")) };
+		const redis = { quit: vi.fn(async () => void order.push("redis.quit")), disconnect: vi.fn() };
+		const resultsConsumer = {
+			waitUntilReady: vi.fn(async () => undefined),
+			close: vi.fn(async () => void order.push("results.close")),
+		};
+		const evaluateConsumer = {
+			waitUntilReady: vi.fn(evaluateReady),
+			close: vi.fn(async () => void order.push("evaluate.close")),
+		};
+		const tallyQueue = { add: vi.fn(async () => undefined), close: vi.fn(async () => void order.push("tallyQueue.close")) };
+		const createEvaluateConsumer = vi.fn(
+			(_options: {
+				concurrency: number;
+				process: (data: unknown, attempt: { finalAttempt: boolean }) => Promise<void>;
+			}) => evaluateConsumer,
+		);
+		const createTallyQueue = vi.fn(() => tallyQueue);
+		const facade = { check: vi.fn(), equivalent: vi.fn(), has: vi.fn(() => false) };
+		const start = () =>
+			startWorker({
+				connection,
+				log: vi.fn(),
+				results: { pool, redis, concurrency: 3 } as unknown as WorkerResults,
+				createConsumer: (() => resultsConsumer) as unknown as ResultsConsumerFactory,
+				evaluate: { concurrency: 2, facade } as unknown as WorkerEvaluate,
+				createEvaluateConsumer: createEvaluateConsumer as unknown as EvaluateConsumerFactory,
+				createTallyQueue: createTallyQueue as unknown as TallyQueueFactory,
+			});
+		return { order, connection, redis, evaluateConsumer, tallyQueue, createEvaluateConsumer, createTallyQueue, facade, start };
+	}
+
+	it("starts the evaluate consumer beside the results one, with its concurrency, over a processor that checks the job", async () => {
+		const { createEvaluateConsumer, createTallyQueue, facade, redis, start } = fakes();
+
+		await start().ready;
+
+		expect(createEvaluateConsumer).toHaveBeenCalledTimes(1);
+		const [options] = createEvaluateConsumer.mock.calls[0];
+		expect(options.concurrency).toBe(2);
+		await expect(options.process({ revision: 1 }, { finalAttempt: false })).rejects.toBeDefined();
+		expect(facade.check).not.toHaveBeenCalled();
+		// The tally after a check goes on the results connection.
+		expect(createTallyQueue).toHaveBeenCalledWith(redis);
+	});
+
+	it("is not ready until the evaluate consumer is", async () => {
+		const { start } = fakes(() => new Promise(() => undefined));
+		let ready = false;
+
+		void start().ready.then(() => {
+			ready = true;
+		});
+		await new Promise((resolve) => setTimeout(resolve, 10));
+
+		expect(ready).toBe(false);
+	});
+
+	it("closes both consumers, then the tally queue, then the pool and the connections, once", async () => {
+		const { order, start } = fakes();
+		const worker = start();
+		await worker.ready;
+
+		await Promise.all([worker.stop(), worker.stop()]);
+
+		expect(order.slice(0, 2).sort()).toEqual(["evaluate.close", "results.close"]);
+		expect(order.slice(2)).toEqual(["tallyQueue.close", "pool.end", "redis.quit", "connection.quit"]);
+	});
+
+	it("drops the evaluate consumer without waiting for checks when stopped before it was ready", async () => {
+		const { evaluateConsumer, start } = fakes(() => new Promise(() => undefined));
+
+		await start().stop();
+
+		expect(evaluateConsumer.close).toHaveBeenCalledWith(true);
+	});
+
+	it("does not wait for the tally queue to close when stopped before Valkey answered, since it never would", async () => {
+		const { redis, tallyQueue, start } = fakes(() => new Promise(() => undefined));
+		tallyQueue.close.mockImplementation(() => new Promise(() => undefined));
+
+		await start().stop();
+
+		expect(tallyQueue.close).toHaveBeenCalledTimes(1);
+		expect(redis.disconnect).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("isFinalAttempt", () => {
+	it("is true only on the job's last attempt, and on the only one of a job without retries", () => {
+		expect(isFinalAttempt({ attemptsMade: 0, opts: { attempts: 5 } })).toBe(false);
+		expect(isFinalAttempt({ attemptsMade: 3, opts: { attempts: 5 } })).toBe(false);
+		expect(isFinalAttempt({ attemptsMade: 4, opts: { attempts: 5 } })).toBe(true);
+		expect(isFinalAttempt({ attemptsMade: 0, opts: {} })).toBe(true);
 	});
 });

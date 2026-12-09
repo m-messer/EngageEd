@@ -121,7 +121,7 @@ describe("question list: states", () => {
 		expect(headings()).toEqual(["Question 1"]);
 	});
 
-	test("empty: says so, with a prominent add action that opens the editor for the registered type", async () => {
+	test("empty: says so, with a prominent add action that opens the editor for a registered type", async () => {
 		lists[week3.id] = [];
 		await openPage();
 
@@ -129,7 +129,9 @@ describe("question list: states", () => {
 		const add = byId("add-question-btn");
 		expect(add.closest("#questions-empty")).not.toBeNull();
 		expect(add.textContent).toContain("Add a question");
-		expect(add.getAttribute("href")).toBe(`/collections/${week3.id}/questions/new?type=mcq`);
+		// With more than one question type it opens a menu of them, each linking to its editor.
+		await click("add-question-btn");
+		expect(byId("add-question-mcq").getAttribute("href")).toBe(`/collections/${week3.id}/questions/new?type=mcq`);
 		expect(document.getElementById("questions-list")).toBeNull();
 	});
 

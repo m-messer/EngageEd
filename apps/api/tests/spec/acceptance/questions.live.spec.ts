@@ -12,6 +12,7 @@ import {
 	mcqContentSchema,
 	mcqOptionSchema,
 	mcqQuestionSchema,
+	type McqQuestion,
 	type Question,
 } from "@engageed/shared";
 import { createApp } from "../../../src/app";
@@ -192,7 +193,7 @@ describe.skipIf(!reachable)("questions acceptance against live Postgres and Valk
 		return session;
 	}
 	/** A student's answer to the question, as F8 will record one. */
-	async function addResponse(ownerId: string, question: Question) {
+	async function addResponse(ownerId: string, question: McqQuestion) {
 		const session = await addSession(ownerId, question.collectionId, undefined, "ended");
 		const [participant] = await postgres.db.insert(participants).values({ sessionId: session.id, displayName: "Student" }).returning();
 		// On a version pinned to the session, as its first open would make (F10).

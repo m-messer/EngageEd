@@ -12,6 +12,16 @@ const DEFAULTS = {
 	databasePoolMax: 10,
 	resultsKeepCompletedJobs: 1000,
 	resultsKeepFailedSeconds: 24 * 60 * 60,
+	// F12 (ADR-012, ADR-013): how many answers one worker checks at once, each checker call's time limit, and each job's budget across its calls.
+	evaluateConcurrency: 2,
+	checkerTimeoutMs: 5000,
+	evaluateJobBudgetMs: 20000,
+	// The maths expression checker's container, as the dev publish on the host reaches it (ADR-012).
+	checkerMathsExpressionUrl: "http://localhost:8090",
+	// The STACK API, as the checkers' test publish on the host reaches it (ADR-012).
+	checkerStackUrl: "http://localhost:8091",
+	// How the adapter reaches it: through the Lambda emulator the bundled container runs (ADR-012).
+	checkerMathsExpressionTransport: "lambda-emulator",
 };
 
 describe("loadConfig", () => {
@@ -27,6 +37,12 @@ describe("loadConfig", () => {
 			DATABASE_POOL_MAX: "20",
 			RESULTS_KEEP_COMPLETED_JOBS: "50",
 			RESULTS_KEEP_FAILED_SECONDS: "3600",
+			EVALUATE_CONCURRENCY: "3",
+			CHECKER_TIMEOUT_MS: "2500",
+			EVALUATE_JOB_BUDGET_MS: "12000",
+			CHECKER_MATHS_EXPRESSION_URL: "http://checker-maths-expression:8080",
+			CHECKER_STACK_URL: "http://checker-stack:80",
+			CHECKER_MATHS_EXPRESSION_TRANSPORT: "http",
 		});
 
 		expect(config).toEqual({
@@ -36,6 +52,24 @@ describe("loadConfig", () => {
 			databasePoolMax: 20,
 			resultsKeepCompletedJobs: 50,
 			resultsKeepFailedSeconds: 3600,
+			evaluateConcurrency: 3,
+			checkerTimeoutMs: 2500,
+			evaluateJobBudgetMs: 12000,
+			checkerMathsExpressionUrl: "http://checker-maths-expression:8080",
+			checkerStackUrl: "http://checker-stack:80",
+			checkerMathsExpressionTransport: "http",
+		});
+	});
+
+	it("accepts checking one answer at a time", () => {
+		expect(loadConfig({ EVALUATE_CONCURRENCY: "1" })).toMatchObject({ evaluateConcurrency: 1 });
+	});
+
+	it("leaves the results settings alone when only the checking settings are given", () => {
+		expect(loadConfig({ EVALUATE_CONCURRENCY: "6", CHECKER_TIMEOUT_MS: "800" })).toEqual({
+			...DEFAULTS,
+			evaluateConcurrency: 6,
+			checkerTimeoutMs: 800,
 		});
 	});
 
@@ -57,6 +91,10 @@ describe("loadConfig", () => {
 		["DATABASE_POOL_MAX", ["0", "-1", "1.5", "ten", ""]],
 		["RESULTS_KEEP_COMPLETED_JOBS", ["-1", "1.5", "all", ""]],
 		["RESULTS_KEEP_FAILED_SECONDS", ["0", "-1", "1.5", "a day", ""]],
+		// A checker with no time limit could hold a worker for ever (ADR-012).
+		["EVALUATE_CONCURRENCY", ["0", "-1", "1.5", "two", ""]],
+		["CHECKER_TIMEOUT_MS", ["0", "-1", "1.5", "5s", ""]],
+		["EVALUATE_JOB_BUDGET_MS", ["0", "-1", "1.5", "20s", ""]],
 	] as const) {
 		for (const value of values) {
 			it(`refuses ${name}=${JSON.stringify(value)}`, () => {
@@ -71,6 +109,23 @@ describe("loadConfig", () => {
 		expect(attempt).toThrow("Invalid environment variables: REDIS_URL");
 		expect(attempt).not.toThrow(/hunter2/);
 	});
+
+	it("refuses a CHECKER_MATHS_EXPRESSION_URL that is not a URL", () => {
+		expect(() => loadConfig({ CHECKER_MATHS_EXPRESSION_URL: "checker" })).toThrow(
+			"Invalid environment variables: CHECKER_MATHS_EXPRESSION_URL",
+		);
+	});
+
+	it("refuses a CHECKER_STACK_URL that is not a URL", () => {
+		expect(() => loadConfig({ CHECKER_STACK_URL: "checker" })).toThrow("Invalid environment variables: CHECKER_STACK_URL");
+	});
+	for (const value of ["lambda", "HTTP", "https", ""]) {
+		it(`refuses CHECKER_MATHS_EXPRESSION_TRANSPORT=${JSON.stringify(value)}`, () => {
+			expect(() => loadConfig({ CHECKER_MATHS_EXPRESSION_TRANSPORT: value })).toThrow(
+				"Invalid environment variables: CHECKER_MATHS_EXPRESSION_TRANSPORT",
+			);
+		});
+	}
 
 	it("names a bad DATABASE_URL without repeating it, since it holds the password", () => {
 		const attempt = () => loadConfig({ DATABASE_URL: "not a url with hunter2 in it" });

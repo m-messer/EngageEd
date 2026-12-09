@@ -22,9 +22,21 @@ describe("the question-type registry", () => {
 		expect(Object.keys(questionTypes).sort()).toEqual([...QUESTION_TYPES].sort());
 	});
 
+	it("says of every type whether it has a checker (ADR-013), as a boolean", () => {
+		for (const [type, module] of Object.entries(questionTypes)) {
+			expect(typeof (module as { checked?: unknown }).checked, `${type}.checked`).toBe("boolean");
+		}
+	});
+
 	it("refuses to replace content with another type's", () => {
 		const previous = { type: "other" } as unknown as Question;
 		expect(() => toStoredContent({ type: "mcq", prompt: "Q", content: { options: [] } }, previous)).toThrow(/cannot replace/);
+	});
+});
+
+describe("mcqQuestionType.checked", () => {
+	it("is false: multiple choice is judged without a checker, so its answers are never queued for checking", () => {
+		expect((mcqQuestionType as { checked?: unknown }).checked).toBe(false);
 	});
 });
 

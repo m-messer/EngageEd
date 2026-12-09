@@ -1,5 +1,6 @@
 import { Redis } from "ioredis";
 import { Pool } from "pg";
+import { createWorkerCheckerFacade } from "./checkers";
 import { loadConfig } from "./config";
 import { startWorker } from "./worker";
 
@@ -34,6 +35,14 @@ const worker = startWorker({
 		pool,
 		redis: resultsRedis,
 		concurrency: config.resultsConcurrency,
+		retention: { completedJobs: config.resultsKeepCompletedJobs, failedSeconds: config.resultsKeepFailedSeconds },
+	},
+	// Answer checks (ADR-013). A check whose checker is unavailable is stored,
+	// after the retries, as "could not check".
+	evaluate: {
+		concurrency: config.evaluateConcurrency,
+		facade: createWorkerCheckerFacade(config, console.log),
+		jobBudgetMs: config.evaluateJobBudgetMs,
 		retention: { completedJobs: config.resultsKeepCompletedJobs, failedSeconds: config.resultsKeepFailedSeconds },
 	},
 });

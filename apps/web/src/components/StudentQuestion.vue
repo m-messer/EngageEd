@@ -19,6 +19,12 @@
  * When `openQuestionId` goes back to null the question also stays, closed, with
  * Send answer disabled. Errors, the API's or the contract's, are shown in an
  * alert. It never names a type.
+ *
+ * A revealed answer whose check is not stored yet has the verdict "checking"
+ * (ADR-013). Correctness never comes on a socket, so while the verdict is
+ * "checking" it asks for the question again every 2 seconds, for up to about
+ * 30 seconds, and stops once a verdict lands; a close, reveal, hide or reopen
+ * starts a fresh load, which ends the polling.
  */
 import {errorMessage} from "@/api/client";
 import {currentQuestion, submitResponse} from "@/api/participants";
@@ -31,7 +37,7 @@ import {
   type QuestionPhase,
   submitResponseRequestSchema,
 } from "@engageed/shared";
-import {computed, nextTick, ref, watch} from "vue";
+import {computed, nextTick, onBeforeUnmount, ref, watch} from "vue";
 
 const props = withDefaults(defineProps<{
   /**
@@ -59,6 +65,9 @@ const SENT = "Answer sent. You can change it until the question closes.";
 const CLOSED = `${QUESTION_CLOSED} Please wait for the next one.`;
 const REVEALED = `${QUESTION_CLOSED} The answer is revealed below.`;
 const NEW_QUESTION = "A new question is open.";
+/** How often to ask again while the answer is being checked, and for how long at most. */
+const CHECKING_POLL_MS = 2_000;
+const CHECKING_POLL_LIMIT_MS = 30_000;
 
 /** Each verdict in words, with an icon beside it so it is never told by colour alone. Ungraded has none. */
 const VERDICTS: Record<Exclude<FeedbackVerdict, "ungraded">, { words: string, icon: string }> = {
@@ -66,6 +75,7 @@ const VERDICTS: Record<Exclude<FeedbackVerdict, "ungraded">, { words: string, ic
   partlyCorrect: { words: "Partly correct", icon: "mdi-circle-half-full" },
   incorrect: { words: "Incorrect", icon: "mdi-close-circle" },
   unanswered: { words: "You didn’t answer", icon: "mdi-minus-circle-outline" },
+  checking: { words: "Checking your answer", icon: "mdi-timer-sand" },
 };
 
 const loaded = ref<CurrentQuestionResponse | null>(null);
@@ -119,6 +129,54 @@ const statusText = computed(() => {
 });
 
 let latestLoad = 0;
+let pollTimer: ReturnType<typeof setTimeout> | undefined;
+/** When the current run of "checking" replies began, or undefined when there is none. */
+let checkingSince: number | undefined;
+
+function stopPolling() {
+  clearTimeout(pollTimer);
+  pollTimer = undefined;
+  checkingSince = undefined;
+}
+
+/** Asks again in 2 seconds while the shown verdict is "checking", until about 30 seconds have passed. */
+function pollWhileChecking(thisLoad: number) {
+  if (feedback.value?.verdict !== "checking") {
+    stopPolling();
+    return;
+  }
+  checkingSince ??= Date.now();
+  if (Date.now() + CHECKING_POLL_MS - checkingSince > CHECKING_POLL_LIMIT_MS) {
+    return;
+  }
+  pollTimer = setTimeout(() => void refresh(thisLoad), CHECKING_POLL_MS);
+}
+
+/**
+ * Fetches the question again for the same phase and reveal, keeping what is
+ * shown until the reply lands. A failed poll is not an error worth showing:
+ * the verdict stays "checking" and the polling stops.
+ */
+async function refresh(thisLoad: number) {
+  pollTimer = undefined;
+  try {
+    const current = await currentQuestion();
+    if (thisLoad !== latestLoad) {
+      return;
+    }
+    loaded.value = current;
+    pollWhileChecking(thisLoad);
+  } catch {
+    if (thisLoad === latestLoad) {
+      stopPolling();
+    }
+  }
+}
+
+onBeforeUnmount(() => {
+  latestLoad++;
+  stopPolling();
+});
 
 /** Focus has fallen to the body, as it does when the element holding it is removed. */
 function focusIsNowhere(): boolean {
@@ -128,6 +186,7 @@ function focusIsNowhere(): boolean {
 
 async function load() {
   const thisLoad = ++latestLoad;
+  stopPolling();
   if (question.value?.id !== props.openQuestionId) {
     // Another question: take the old one away. The same one closing, revealed or reopened stays while it refetches.
     loaded.value = null;
@@ -148,6 +207,7 @@ async function load() {
     const loadedQuestion = current.question;
     draft.value = current.answer ?? (loadedQuestion ? questionType(loadedQuestion.type)?.emptyAnswer(loadedQuestion) : null);
     fresh.value = loadedQuestion !== null && current.phase === "open";
+    pollWhileChecking(thisLoad);
     const takeFocus = focusPending;
     focusPending = false;
     await nextTick();
@@ -169,6 +229,7 @@ async function load() {
 
 watch(() => [props.openQuestionId, props.phase, props.answerRevealed], () => {
   if (props.openQuestionId === null) {
+    stopPolling();
     error.value = "";
     fetchedForCurrentState.value = false;
   } else {

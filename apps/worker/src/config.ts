@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
+import { MATHS_EXPRESSION_TRANSPORTS, type MathsExpressionTransport } from "@engageed/checkers";
 import { z } from "zod";
 import { DEFAULT_RESULTS_RETENTION } from "./worker";
 
@@ -23,6 +24,23 @@ const envSchema = z.object({
 	// latest completed ones by count, and failed ones for a while to look into.
 	RESULTS_KEEP_COMPLETED_JOBS: nonNegativeInt.default(DEFAULT_RESULTS_RETENTION.completedJobs),
 	RESULTS_KEEP_FAILED_SECONDS: positiveInt.default(DEFAULT_RESULTS_RETENTION.failedSeconds),
+	// How many answers one worker checks at once (ADR-013).
+	EVALUATE_CONCURRENCY: positiveInt.default(2),
+	// The time limit of each checker call, in milliseconds (ADR-012).
+	CHECKER_TIMEOUT_MS: positiveInt.default(5000),
+	// The time one answer check may spend on its checker calls, in milliseconds;
+	// grouping stops once it is spent and the answer counts as "Other" (ADR-013).
+	EVALUATE_JOB_BUDGET_MS: positiveInt.default(20000),
+	// The maths expression checker's container (ADR-012). The default is the
+	// opt-in test publish on the host; compose sets the service name.
+	CHECKER_MATHS_EXPRESSION_URL: z.url().default("http://localhost:8090"),
+	// How the worker reaches it: through the Lambda emulator the bundled
+	// container runs, or "http" for µEd posted straight to <url>/evaluate, as a
+	// deployment behind an HTTP gateway takes it (ADR-012).
+	CHECKER_MATHS_EXPRESSION_TRANSPORT: z.enum(MATHS_EXPRESSION_TRANSPORTS).default("lambda-emulator"),
+	// The STACK API's container (ADR-012). The default is the opt-in test
+	// publish on the host; compose sets the service name.
+	CHECKER_STACK_URL: z.url().default("http://localhost:8091"),
 });
 
 export type Config = {
@@ -32,6 +50,12 @@ export type Config = {
 	resultsConcurrency: number;
 	resultsKeepCompletedJobs: number;
 	resultsKeepFailedSeconds: number;
+	evaluateConcurrency: number;
+	checkerTimeoutMs: number;
+	evaluateJobBudgetMs: number;
+	checkerMathsExpressionUrl: string;
+	checkerStackUrl: string;
+	checkerMathsExpressionTransport: MathsExpressionTransport;
 };
 
 /** The repository root's .env, for running the app outside the compose stack. */
@@ -69,5 +93,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV
 		resultsConcurrency: parsed.data.RESULTS_CONCURRENCY,
 		resultsKeepCompletedJobs: parsed.data.RESULTS_KEEP_COMPLETED_JOBS,
 		resultsKeepFailedSeconds: parsed.data.RESULTS_KEEP_FAILED_SECONDS,
+		evaluateConcurrency: parsed.data.EVALUATE_CONCURRENCY,
+		checkerTimeoutMs: parsed.data.CHECKER_TIMEOUT_MS,
+		evaluateJobBudgetMs: parsed.data.EVALUATE_JOB_BUDGET_MS,
+		checkerMathsExpressionUrl: parsed.data.CHECKER_MATHS_EXPRESSION_URL,
+		checkerStackUrl: parsed.data.CHECKER_STACK_URL,
+		checkerMathsExpressionTransport: parsed.data.CHECKER_MATHS_EXPRESSION_TRANSPORT,
 	};
 }

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import type { CheckerFacade } from "@engageed/checkers";
 import {
 	createQuestionRequestSchema,
 	MAX_QUESTIONS_PER_COLLECTION,
@@ -18,6 +19,7 @@ import {
 	QuestionTypeChangeError,
 	type QuestionStore,
 } from "../services/questions";
+import { checkReferencesOnCreate, checkReferencesOnReplace } from "../services/reference-checks";
 import { collectionIdParam, toCollectionApiError } from "./collections";
 
 export const QUESTION_NOT_FOUND = "Question not found.";
@@ -69,6 +71,11 @@ function toQuestionApiError(error: unknown, operation: "create" | "update" | "de
 
 export type QuestionsRouterOptions = {
 	questions: QuestionStore;
+	/**
+	 * The checker facade a save of a checked type reads its accepted answers
+	 * through (ADR-013, "Authoring"). Without it, such a save answers 503.
+	 */
+	checkers?: CheckerFacade;
 };
 
 /**
@@ -77,9 +84,13 @@ export type QuestionsRouterOptions = {
  * `createApp` puts every route behind the sign-in and the JSON Content-Type
  * check; each passes the instructor's id and both ids from the URL to the
  * store, which matches a question only in that collection of that owner.
- * Nothing here depends on the question type.
+ * Nothing here depends on the question type: a create or replace of a
+ * checked type has the checker read its accepted answers before anything is
+ * written, but only after an owned read finds nothing the store would
+ * refuse, through `checkReferencesOnCreate` and `checkReferencesOnReplace`,
+ * which ask the type's module.
  */
-export function createQuestionsRouter({ questions }: QuestionsRouterOptions): Router {
+export function createQuestionsRouter({ questions, checkers }: QuestionsRouterOptions): Router {
 	const router = Router({ mergeParams: true });
 
 	router.use((_req, res, next) => {
@@ -108,6 +119,7 @@ export function createQuestionsRouter({ questions }: QuestionsRouterOptions): Ro
 			const input = parseBody(createQuestionRequestSchema, req);
 			let question;
 			try {
+				await checkReferencesOnCreate(questions, checkers, req.instructor.id, collectionId, input);
 				question = await questions.create(req.instructor.id, collectionId, input);
 			} catch (error) {
 				throw toQuestionApiError(error, "create");
@@ -153,7 +165,8 @@ export function createQuestionsRouter({ questions }: QuestionsRouterOptions): Ro
 			const input = parseBody(updateQuestionRequestSchema, req);
 			let question;
 			try {
-				question = await questions.update(req.instructor.id, collectionId, questionId, input);
+				const found = await checkReferencesOnReplace(questions, checkers, req.instructor.id, collectionId, questionId, input);
+				question = found ? await questions.update(req.instructor.id, collectionId, questionId, input) : undefined;
 			} catch (error) {
 				throw toQuestionApiError(error, "update");
 			}

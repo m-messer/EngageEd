@@ -405,7 +405,9 @@ describe("AC11: the collection page lists its questions", () => {
 describe("AC11: adding a multiple-choice question", () => {
 	test("from the list: prompt, add and remove options, mark correct; POSTs the contract's body and returns to the list", async () => {
 		const { axios, router, state } = await boot(listPath);
+		// With more than one question type, Add a question opens a menu of them.
 		await press(/add a question/i);
+		await press(/^multiple choice$/i);
 		await vi.waitFor(() => expect(router.currentRoute.value.path).toBe(`${listPath}/questions/new`), { timeout: 5000 });
 		await editorReady();
 
@@ -470,6 +472,7 @@ describe("AC11: adding a multiple-choice question", () => {
 	test("with no option correct (a poll) and from the empty state", async () => {
 		const { axios, router } = await boot(listPath, { questions: [] });
 		await press(/add a question/i);
+		await press(/^multiple choice$/i);
 		await editorReady();
 		await type(field(/^question$/i), "Coffee or tea?");
 		await type(optionTexts()[0], "Coffee");
