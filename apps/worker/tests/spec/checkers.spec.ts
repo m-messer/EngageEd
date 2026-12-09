@@ -8,8 +8,10 @@ import { loadConfig } from "../../src/config";
 /**
  * The worker's checker facade, built from its configuration (ADR-012): the
  * maths expression adapter at CHECKER_MATHS_EXPRESSION_URL, under
- * CHECKER_TIMEOUT_MS. A stand-in for the compareExpressions emulator records
- * the paths it is called on.
+ * CHECKER_TIMEOUT_MS, through the emulator unless
+ * CHECKER_MATHS_EXPRESSION_TRANSPORT is "http". A stand-in for
+ * compareExpressions records the paths it is called on and answers as the
+ * emulator does, or as plain HTTP when started so.
  */
 
 type Reply = (muEd: { preSubmissionFeedback?: { enabled?: boolean } }) => unknown | "hang";
@@ -24,20 +26,25 @@ afterEach(async () => {
 	}
 });
 
-async function startBackend(reply: Reply): Promise<{ url: string; paths: string[] }> {
+async function startBackend(reply: Reply, plainHttp = false): Promise<{ url: string; paths: string[] }> {
 	const paths: string[] = [];
 	server = createServer((request: IncomingMessage, response: ServerResponse) => {
 		const chunks: Buffer[] = [];
 		request.on("data", (chunk: Buffer) => chunks.push(chunk));
 		request.on("end", () => {
 			paths.push(request.url ?? "");
-			const event = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { body: string };
-			const answer = reply(JSON.parse(event.body));
+			const text = Buffer.concat(chunks).toString("utf8");
+			const muEd = plainHttp ? JSON.parse(text) : JSON.parse((JSON.parse(text) as { body: string }).body);
+			const answer = reply(muEd);
 			if (answer === "hang") {
 				return;
 			}
 			response.writeHead(200, { "Content-Type": "application/json" });
-			response.end(JSON.stringify({ statusCode: 200, headers: {}, body: JSON.stringify(answer) }));
+			if (plainHttp) {
+				response.end(JSON.stringify(answer));
+			} else {
+				response.end(JSON.stringify({ statusCode: 200, headers: {}, body: JSON.stringify(answer) }));
+			}
 		});
 	});
 	await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
@@ -69,6 +76,19 @@ describe("createWorkerCheckerFacade", () => {
 		expect(result.correct).toBe(true);
 		expect(backend.paths.length).toBeGreaterThan(0);
 		expect(backend.paths.every((path) => path === "/2015-03-31/functions/function/invocations")).toBe(true);
+	});
+
+	it("posts straight to /evaluate when CHECKER_MATHS_EXPRESSION_TRANSPORT is http", async () => {
+		const backend = await startBackend(compareExpressions, true);
+		const facade = createWorkerCheckerFacade(
+			loadConfig({ CHECKER_MATHS_EXPRESSION_URL: backend.url, CHECKER_MATHS_EXPRESSION_TRANSPORT: "http" }),
+		);
+
+		const result = await facade.check("mathsExpression", { references: ["2x"], response: "x+x", settings: {} });
+
+		expect(result.correct).toBe(true);
+		expect(backend.paths.length).toBeGreaterThan(0);
+		expect(backend.paths.every((path) => path === "/evaluate")).toBe(true);
 	});
 
 	it("gives each call CHECKER_TIMEOUT_MS", async () => {

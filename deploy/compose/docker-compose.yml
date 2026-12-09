@@ -181,8 +181,10 @@ services:
       EVALUATE_CONCURRENCY: ${EVALUATE_CONCURRENCY:-2}
       CHECKER_TIMEOUT_MS: ${CHECKER_TIMEOUT_MS:-5000}
       EVALUATE_JOB_BUDGET_MS: ${EVALUATE_JOB_BUDGET_MS:-20000}
-      # Through the proxy, which hands each checker replica one call at a time.
-      CHECKER_MATHS_EXPRESSION_URL: http://checker-maths-expression-proxy:8080
+      # Through the proxy, which hands each checker replica one call at a time,
+      # unless the install points at a compareExpressions of its own.
+      CHECKER_MATHS_EXPRESSION_URL: ${CHECKER_MATHS_EXPRESSION_URL:-http://checker-maths-expression-proxy:8080}
+      CHECKER_MATHS_EXPRESSION_TRANSPORT: ${CHECKER_MATHS_EXPRESSION_TRANSPORT:-lambda-emulator}
     # The checkers network reaches the checker backends (ADR-012).
     networks:
       - default
