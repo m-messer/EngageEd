@@ -140,8 +140,9 @@ export async function groupAnswer<Type extends CheckedQuestionType>(
 	}
 
 	let compared = 0;
-	// Each lost insert finds a group at that position, so the next position only rises, up to the cap.
-	while (true) {
+	let nextPosition = 0;
+	// Each pass either returns or adds the group that took its position, so the next position rises on every pass until the cap ends the loop.
+	while (nextPosition < maxAnswerGroups) {
 		for (; compared < groups.length; compared++) {
 			const group = groups[compared];
 			if (group.correct !== correct) {
@@ -155,9 +156,9 @@ export async function groupAnswer<Type extends CheckedQuestionType>(
 				return group.id;
 			}
 		}
-		const nextPosition = groups.length === 0 ? 0 : groups[groups.length - 1].position + 1;
+		nextPosition = groups.length === 0 ? 0 : groups[groups.length - 1].position + 1;
 		if (nextPosition >= maxAnswerGroups) {
-			return null;
+			break;
 		}
 		const [started] = await database
 			.insert(answerGroups)
@@ -170,4 +171,5 @@ export async function groupAnswer<Type extends CheckedQuestionType>(
 		// Another job took the position: compare with what it and any others started.
 		groups = groups.concat(await groupsFrom(nextPosition));
 	}
+	return null;
 }
