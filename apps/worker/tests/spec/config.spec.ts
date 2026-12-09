@@ -18,6 +18,8 @@ const DEFAULTS = {
 	evaluateJobBudgetMs: 20000,
 	// The maths expression checker's container, as the dev publish on the host reaches it (ADR-012).
 	checkerMathsExpressionUrl: "http://localhost:8090",
+	// How the adapter reaches it: through the Lambda emulator the bundled container runs (ADR-012).
+	checkerMathsExpressionTransport: "lambda-emulator",
 };
 
 describe("loadConfig", () => {
@@ -37,6 +39,7 @@ describe("loadConfig", () => {
 			CHECKER_TIMEOUT_MS: "2500",
 			EVALUATE_JOB_BUDGET_MS: "12000",
 			CHECKER_MATHS_EXPRESSION_URL: "http://checker-maths-expression:8080",
+			CHECKER_MATHS_EXPRESSION_TRANSPORT: "http",
 		});
 
 		expect(config).toEqual({
@@ -50,6 +53,7 @@ describe("loadConfig", () => {
 			checkerTimeoutMs: 2500,
 			evaluateJobBudgetMs: 12000,
 			checkerMathsExpressionUrl: "http://checker-maths-expression:8080",
+			checkerMathsExpressionTransport: "http",
 		});
 	});
 
@@ -107,6 +111,14 @@ describe("loadConfig", () => {
 			"Invalid environment variables: CHECKER_MATHS_EXPRESSION_URL",
 		);
 	});
+
+	for (const value of ["lambda", "HTTP", "https", ""]) {
+		it(`refuses CHECKER_MATHS_EXPRESSION_TRANSPORT=${JSON.stringify(value)}`, () => {
+			expect(() => loadConfig({ CHECKER_MATHS_EXPRESSION_TRANSPORT: value })).toThrow(
+				"Invalid environment variables: CHECKER_MATHS_EXPRESSION_TRANSPORT",
+			);
+		});
+	}
 
 	it("names a bad DATABASE_URL without repeating it, since it holds the password", () => {
 		const attempt = () => loadConfig({ DATABASE_URL: "not a url with hunter2 in it" });
