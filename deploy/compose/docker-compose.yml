@@ -105,7 +105,8 @@ services:
       # is saved (ADR-013), with the worker's time limit per call, through the
       # proxy, which hands each checker replica one call at a time.
       CHECKER_TIMEOUT_MS: ${CHECKER_TIMEOUT_MS:-}
-      CHECKER_MATHS_EXPRESSION_URL: http://checker-maths-expression-proxy:8080
+      CHECKER_MATHS_EXPRESSION_URL: ${CHECKER_MATHS_EXPRESSION_URL:-http://checker-maths-expression-proxy:8080}
+      CHECKER_MATHS_EXPRESSION_TRANSPORT: ${CHECKER_MATHS_EXPRESSION_TRANSPORT:-lambda-emulator}
       # Single sign-on. The defaults use the dev `idp` service below (profile
       # dev-idp): browsers reach it at localhost:IDP_PORT, which is also the
       # issuer in its tokens, while the API fetches its metadata over the
