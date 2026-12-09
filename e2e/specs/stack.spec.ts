@@ -207,7 +207,7 @@ test("an instructor authors a STACK question, two students answer it, and the re
 		await expect(sam.getByText(/Accepted answer/)).toBeVisible();
 		await expect(formula(sam, "2x+1")).toHaveCount(1);
 		await expect(sendButton(sam)).toHaveCount(0);
-		await expect(sam.getByText(/could not check/i)).toHaveCount(0);
+		await expect(sam.getByText(/couldn't check/i)).toHaveCount(0);
 		await expect(sam.getByText(ANSWER_TEST_NAMES)).toHaveCount(0);
 		await expectPhoneReady(sam, "light", "Sam's revealed answer");
 

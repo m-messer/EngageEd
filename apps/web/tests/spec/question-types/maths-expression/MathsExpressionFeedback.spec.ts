@@ -42,13 +42,13 @@ describe("MathsExpressionFeedback when the check failed", () => {
 	test("points to one accepted answer in the singular", () => {
 		const text = mountFeedback(failedCheck(["2x"]));
 
-		expect(text).toContain("Compare it with the accepted answer below.");
+		expect(text).toContain("Use the accepted answer below to check it yourself.");
 		expect(text).not.toContain("accepted answers below");
 	});
 
 	test("points to several in the plural", () => {
 		const text = mountFeedback(failedCheck(["2x", "x+x"]));
 
-		expect(text).toContain("Compare it with the accepted answers below.");
+		expect(text).toContain("Use the accepted answers below to check it yourself.");
 	});
 });

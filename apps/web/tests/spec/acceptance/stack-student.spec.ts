@@ -27,7 +27,7 @@ import { mathsOf, renderedMaths } from "../../renderedMaths";
 //   check ("Checking your answer" while it is pending, none when it failed),
 //   and the type's feedback shows the teacher answer as maths under the same
 //   "Accepted answer" heading as a maths expression question (the contract
-//   sends it as the one accepted answer), with a "could not check your
+//   sends it as the one accepted answer), with a "couldn't check your
 //   answer" note when the check failed. The answer test is never shown to a
 //   student. While the verdict is "checking" the page asks again every 2
 //   seconds and stops once a verdict lands.
@@ -222,28 +222,28 @@ describe("feedback on a revealed STACK question", () => {
 
 		expect(pageText()).toContain("Incorrect");
 		await vi.waitFor(() => expect(renderedMaths()).toEqual(expect.arrayContaining(mathsOf(TEACHER_ANSWER))), { timeout: 5000, interval: 20 });
-		expect(pageText()).not.toMatch(/could not check/i);
+		expect(pageText()).not.toMatch(/couldn't check/i);
 		expectNoAnswerTestShown();
 	});
 
-	test("a check that failed shows no verdict, a \"could not check your answer\" note and the teacher answer", async () => {
+	test("a check that failed shows no verdict, a \"couldn't check your answer\" note and the teacher answer", async () => {
 		mockedAxios.get.mockResolvedValue(revealed("x=1", "ungraded", true));
 		await mountQuestion("closed", true);
 		await answerField();
 
-		expect(pageText()).toMatch(/could not check your answer/i);
+		expect(pageText()).toMatch(/couldn't check your answer/i);
 		for (const verdict of ["Correct", "Incorrect", "Checking your answer"]) {
 			expect(pageText()).not.toMatch(new RegExp(`(^|[^A-Za-z])${verdict}([^A-Za-z]|$)`));
 		}
 		await vi.waitFor(() => expect(renderedMaths()).toEqual(expect.arrayContaining(mathsOf(TEACHER_ANSWER))), { timeout: 5000, interval: 20 });
 	});
 
-	test("an unanswered question shows the teacher answer, with no \"could not check\" note", async () => {
+	test("an unanswered question shows the teacher answer, with no \"couldn't check\" note", async () => {
 		mockedAxios.get.mockResolvedValue(revealed(null, "unanswered"));
 		await mountQuestion("closed", true);
 
 		await vi.waitFor(() => expect(renderedMaths()).toEqual(expect.arrayContaining(mathsOf(TEACHER_ANSWER))), { timeout: 5000, interval: 20 });
-		expect(pageText()).not.toMatch(/could not check/i);
+		expect(pageText()).not.toMatch(/couldn't check/i);
 	});
 });
 

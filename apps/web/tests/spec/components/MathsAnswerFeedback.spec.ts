@@ -39,7 +39,7 @@ function listName(): string {
 
 /** The paragraph saying the answer could not be checked, if there is one. */
 function checkFailedNote(): HTMLParagraphElement | undefined {
-	return [...document.querySelectorAll("p")].find((paragraph) => /could not check your answer/i.test(paragraph.textContent ?? ""));
+	return [...document.querySelectorAll("p")].find((paragraph) => /couldn't check your answer/i.test(paragraph.textContent ?? ""));
 }
 
 describe("MathsAnswerFeedback", () => {
@@ -64,12 +64,12 @@ describe("MathsAnswerFeedback", () => {
 		const note = checkFailedNote();
 		expect(note).toBeDefined();
 		expect(note!.querySelector(".v-icon")?.getAttribute("aria-hidden")).toBe("true");
-		expect(note!.textContent).toContain("Compare it with the accepted answers below.");
+		expect(note!.textContent).toContain("Use the accepted answers below to check it yourself.");
 	});
 
 	test("a failed check with one accepted answer points to it in the singular", () => {
 		mountFeedback(["2x"], true);
 
-		expect(checkFailedNote()!.textContent).toContain("Compare it with the accepted answer below.");
+		expect(checkFailedNote()!.textContent).toContain("Use the accepted answer below to check it yourself.");
 	});
 });

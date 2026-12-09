@@ -33,6 +33,6 @@ test("a failed check points to the teacher answer in the singular", () => {
 	});
 
 	const text = document.body.textContent?.replace(/\s+/g, " ") ?? "";
-	expect(text).toContain("Compare it with the accepted answer below.");
+	expect(text).toContain("Use the accepted answer below to check it yourself.");
 	expect(text).not.toContain("accepted answers below");
 });

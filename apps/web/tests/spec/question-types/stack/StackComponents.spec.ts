@@ -18,7 +18,7 @@ import { mathsOf, renderedMaths } from "../../../renderedMaths";
 //   how many answer groups the results show at first.
 // - Feedback (a student, once revealed): the teacher answer as maths in a
 //   list named "Accepted answer", as a maths expression question with one
-//   accepted answer shows it, and a "could not check your answer" note in
+//   accepted answer shows it, and a "couldn't check your answer" note in
 //   words beside an icon hidden from screen readers when the check failed.
 
 vi.mock("@/content/speech", () => ({ speakMathml: vi.fn(async () => null) }));
@@ -68,13 +68,13 @@ describe("STACK feedback", () => {
 
 		expect(listNames()).toContain("Accepted answer");
 		await vi.waitFor(() => expect(renderedMaths()).toEqual(mathsOf("2x+1")), { timeout: 5000, interval: 20 });
-		expect(text()).not.toMatch(/could not check/i);
+		expect(text()).not.toMatch(/couldn't check/i);
 	});
 
 	test("a failed check says so in words, beside an icon hidden from screen readers", () => {
 		mountFeedback(feedback(true));
 
-		const note = [...document.querySelectorAll("p")].find((paragraph) => /could not check your answer/i.test(paragraph.textContent ?? ""));
+		const note = [...document.querySelectorAll("p")].find((paragraph) => /couldn't check your answer/i.test(paragraph.textContent ?? ""));
 		expect(note).toBeDefined();
 		// Any icon beside the words is decoration, hidden from screen readers.
 		for (const icon of note!.querySelectorAll(".v-icon, svg")) {
