@@ -27,6 +27,11 @@ import type { Checker, PreviewResult, StackCheckSettings } from "./types.js";
  * it is looked for first. A readable answer's begins with a paragraph whose
  * display maths is STACK's reading, which the adapter answers as LaTeX.
  *
+ * A converter refusal is marked as an unsupported form, since the maths may
+ * be good but written in a form the converter does not read. A
+ * `stackinputerror` and every other rejection from STACK stay unmarked: STACK
+ * itself could not accept the answer.
+ *
  * `/grade` answers 200 with `isgradable` false when STACK cannot read an
  * answer, and 500 with a message starting "Error(s) in question-variables"
  * when it cannot read the teacher answer; both are rejections. Every other
