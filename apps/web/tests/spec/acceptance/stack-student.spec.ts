@@ -109,9 +109,20 @@ function expectNoAnswerTestShown() {
 	}
 }
 
+/**
+ * Send answer waits for the preview of what was typed (ADR-014), so the click
+ * waits until the button is enabled, as a student would.
+ */
+async function clickSend() {
+	await vi.waitFor(() => expect((sendButton() as HTMLButtonElement).disabled).toBe(false), { timeout: 5000, interval: 20 });
+	sendButton()!.click();
+}
+
 beforeEach(() => {
 	document.body.innerHTML = "";
 	mockedAxios.get.mockReset();
+	mockedAxios.post.mockReset();
+	mockedAxios.post.mockResolvedValue({ status: 200, data: { status: "read", latex: "x" } });
 	mockedAxios.put.mockReset();
 	mockedAxios.get.mockResolvedValue(open());
 	mockedAxios.put.mockImplementation(async (_url: string, body: { answer: unknown }) => ({
@@ -142,7 +153,7 @@ describe("a student answers a STACK question", () => {
 
 		typeMaths(await answerField(), "1+2x");
 		await settle();
-		sendButton()!.click();
+		await clickSend();
 		await settle();
 
 		expect(mockedAxios.put).toHaveBeenCalledTimes(1);
@@ -156,7 +167,7 @@ describe("a student answers a STACK question", () => {
 		await mountQuestion();
 		await answerField();
 
-		sendButton()!.click();
+		await clickSend();
 		await settle();
 
 		expect(mockedAxios.put).not.toHaveBeenCalled();
@@ -171,11 +182,11 @@ describe("a student answers a STACK question", () => {
 
 		typeMaths(field, "2x");
 		await settle();
-		sendButton()!.click();
+		await clickSend();
 		await settle();
 		typeMaths(field, "2x+1");
 		await settle();
-		sendButton()!.click();
+		await clickSend();
 		await settle();
 
 		expect(mockedAxios.put.mock.calls.map(([, body]) => (body as { answer: unknown }).answer)).toStrictEqual([
