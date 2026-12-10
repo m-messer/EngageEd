@@ -1,7 +1,7 @@
-import type { StackAnswerTest } from "@engageed/shared";
+import { PREVIEW_LATEX_MAX_LENGTH, type StackAnswerTest } from "@engageed/shared";
 import { CheckerRejectedError, CheckerUnavailableError } from "./errors.js";
 import { latexToMaxima } from "./stack-latex.js";
-import type { Checker, StackCheckSettings } from "./types.js";
+import type { Checker, PreviewResult, StackCheckSettings } from "./types.js";
 
 /**
  * The STACK adapter (ADR-012). It speaks to the STACK API, which runs STACK's
@@ -20,6 +20,13 @@ import type { Checker, StackCheckSettings } from "./types.js";
  * parentheses, so neither can add a statement to the question variables or
  * markup to the XML.
  *
+ * A preview (ADR-014) posts the same question to `/validate` with the
+ * student's answer as `ans1`. The API answers 200 with `validation`, HTML. An
+ * element of the class `stackinputerror` means STACK cannot accept the
+ * answer, even when the HTML also holds its reading (as it does for 1/0), so
+ * it is looked for first. A readable answer's begins with a paragraph whose
+ * display maths is STACK's reading, which the adapter answers as LaTeX.
+ *
  * `/grade` answers 200 with `isgradable` false when STACK cannot read an
  * answer, and 500 with a message starting "Error(s) in question-variables"
  * when it cannot read the teacher answer; both are rejections. Every other
@@ -34,6 +41,13 @@ const TEACHER_ANSWER_ERROR = "Error(s) in question-variables";
 const INPUT = "ans1";
 const TEACHER_ANSWER = "ta1";
 const TREE = "prt1";
+
+/** What a readable answer's validation says before STACK's reading, and what ends the reading. */
+const READING_START = "interpreted as follows: \\[ ";
+const READING_END = " \\]";
+
+/** The class of the element STACK's validation holds for an answer it cannot accept. */
+const INPUT_ERROR_CLASS = "stackinputerror";
 
 /** How to build the STACK adapter. */
 export interface StackCheckerOptions {
@@ -103,7 +117,9 @@ function questionDefinition(teacherMaxima: string, answerTest: StackAnswerTest):
 
 /** Builds the STACK adapter over the STACK API at the URL. */
 export function createStackChecker(options: StackCheckerOptions): Checker<StackCheckSettings> {
-	const gradeUrl = `${options.url.replace(/\/+$/, "")}/grade`;
+	const baseUrl = options.url.replace(/\/+$/, "");
+	const gradeUrl = `${baseUrl}/grade`;
+	const validateUrl = `${baseUrl}/validate`;
 	const fetchWith = options.fetch ?? fetch;
 
 	/** Whether the answer passes the answer test against the teacher answer, both as Maxima. */
@@ -113,28 +129,16 @@ export function createStackChecker(options: StackCheckerOptions): Checker<StackC
 		answerTest: StackAnswerTest,
 		signal: AbortSignal,
 	): Promise<boolean> {
-		let response: Response;
-		let text: string;
-		try {
-			response = await fetchWith(gradeUrl, {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					questionDefinition: questionDefinition(teacherMaxima, answerTest),
-					seed: null,
-					lang: "en",
-					answers: { [INPUT]: answerMaxima },
-				}),
-				signal,
-			});
-			text = await response.text();
-		} catch (error) {
-			if (signal.aborted) {
-				throw error;
-			}
-			throw new CheckerUnavailableError("The STACK API could not be reached.");
-		}
-		const body = parseJson(text);
+		const { response, body } = await post(
+			gradeUrl,
+			{
+				questionDefinition: questionDefinition(teacherMaxima, answerTest),
+				seed: null,
+				lang: "en",
+				answers: { [INPUT]: answerMaxima },
+			},
+			signal,
+		);
 		if (!response.ok) {
 			if (isRecord(body) && typeof body.message === "string" && body.message.startsWith(TEACHER_ANSWER_ERROR)) {
 				throw new CheckerRejectedError("STACK could not read the teacher answer.");
@@ -157,6 +161,24 @@ export function createStackChecker(options: StackCheckerOptions): Checker<StackC
 		return tree.score >= 1;
 	}
 
+	/** Posts a JSON body and gives back the HTTP response and its parsed body. */
+	async function post(url: string, payload: object, signal: AbortSignal): Promise<{ response: Response; body: unknown }> {
+		try {
+			const response = await fetchWith(url, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(payload),
+				signal,
+			});
+			return { response, body: parseJson(await response.text()) };
+		} catch (error) {
+			if (signal.aborted) {
+				throw error;
+			}
+			throw new CheckerUnavailableError("The STACK API could not be reached.");
+		}
+	}
+
 	return {
 		async check(request, signal) {
 			const answerMaxima = latexToMaxima(request.response);
@@ -173,7 +195,46 @@ export function createStackChecker(options: StackCheckerOptions): Checker<StackC
 			// Grouping compares values whatever form the question judges.
 			return grade(latexToMaxima(first), latexToMaxima(second), "AlgEquiv", signal);
 		},
+		async preview(latex, _settings, signal) {
+			const answerMaxima = latexToMaxima(latex);
+			const { response, body } = await post(
+				validateUrl,
+				{
+					// The answer test is not run, so the answer stands as its own teacher answer.
+					questionDefinition: questionDefinition(answerMaxima, "AlgEquiv"),
+					seed: null,
+					lang: "en",
+					answers: { [INPUT]: answerMaxima },
+					inputName: INPUT,
+				},
+				signal,
+			);
+			if (!response.ok) {
+				throw new CheckerUnavailableError(`The STACK API answered HTTP ${response.status}.`);
+			}
+			if (!isRecord(body) || typeof body.validation !== "string") {
+				throw new CheckerUnavailableError("The STACK API answered without a validation.");
+			}
+			return readingOf(body.validation);
+		},
 	};
+}
+
+/** STACK's reading of an answer, from its validation HTML, as a preview answers it. */
+function readingOf(validation: string): PreviewResult {
+	if (validation.includes(INPUT_ERROR_CLASS)) {
+		throw new CheckerRejectedError("STACK could not read the answer.");
+	}
+	const start = validation.indexOf(READING_START);
+	const end = start === -1 ? -1 : validation.indexOf(READING_END, start + READING_START.length);
+	if (end === -1) {
+		throw new CheckerUnavailableError("The STACK API answered a validation without its reading.");
+	}
+	const latex = validation.slice(start + READING_START.length, end);
+	if (latex === "" || latex.length > PREVIEW_LATEX_MAX_LENGTH || /[<&]/.test(latex)) {
+		throw new CheckerUnavailableError("The STACK API answered a reading that cannot be shown.");
+	}
+	return { latex };
 }
 
 function parseJson(text: string): unknown {

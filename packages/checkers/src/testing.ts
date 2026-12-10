@@ -22,6 +22,11 @@ export type FakeCheckerBehaviour =
 			 * answers are in the same class, or are the same string.
 			 */
 			equivalentClasses?: string[][];
+			/**
+			 * What `preview` reads each LaTeX back as, by its exact LaTeX. A
+			 * LaTeX not in the table is read back unchanged.
+			 */
+			previews?: Record<string, string>;
 	  }
 	| {
 			/** Never settle until the signal fires, then reject with its reason. */
@@ -40,16 +45,18 @@ export type FakeCheckerBehaviour =
 export interface FakeCheckerCalls<Settings> {
 	check: { references: string[]; response: string; settings: Settings }[];
 	equivalent: { first: string; second: string; settings: Settings }[];
+	preview: { latex: string; settings: Settings }[];
 }
 
 /** A fake checker, with the calls it received. */
 export interface FakeChecker<Settings> extends Checker<Settings> {
+	preview: NonNullable<Checker<Settings>["preview"]>;
 	calls: FakeCheckerCalls<Settings>;
 }
 
 /** Builds a fake checker that behaves as configured. */
 export function createFakeChecker<Settings = unknown>(behaviour: FakeCheckerBehaviour): FakeChecker<Settings> {
-	const calls: FakeCheckerCalls<Settings> = { check: [], equivalent: [] };
+	const calls: FakeCheckerCalls<Settings> = { check: [], equivalent: [], preview: [] };
 
 	function respond<Answer>(signal: AbortSignal, answer: (tables: AnswerBehaviour) => Answer): Promise<Answer> {
 		switch (behaviour.mode) {
@@ -85,6 +92,10 @@ export function createFakeChecker<Settings = unknown>(behaviour: FakeCheckerBeha
 				const classes = tables.equivalentClasses ?? [];
 				return classes.some((answers) => answers.includes(first) && answers.includes(second));
 			});
+		},
+		preview(latex, settings, signal) {
+			calls.preview.push({ latex, settings });
+			return respond(signal, (tables) => ({ latex: tables.previews?.[latex] ?? latex }));
 		},
 	};
 }
