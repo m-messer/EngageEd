@@ -106,3 +106,10 @@ a:focus-visible,
   color: var(--shiki-dark) !important;
   background-color: var(--shiki-dark-bg) !important;
 }
+
+// MathLive lays a long answer out wider than its box. Scrolling inside the
+// field keeps it from widening a 360px page (WCAG 1.4.10).
+math-field.maths-input {
+  max-width: 100%;
+  overflow-x: auto;
+}

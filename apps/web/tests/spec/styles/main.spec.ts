@@ -52,3 +52,15 @@ describe("the scroll box for display maths and read-backs", () => {
 		expect(box?.style.getPropertyValue("overflow-x")).toBe("auto");
 	});
 });
+
+// MathLive lays a long answer out wider than its box, and with overflow left
+// visible that widened a 360px page (WCAG 1.4.10), as the parse preview e2e
+// showed with a long nested fraction.
+describe("the maths input", () => {
+	it("scrolls sideways in its own box rather than widening the page", () => {
+		const field = rule("math-field.maths-input");
+
+		expect(field?.style.getPropertyValue("overflow-x")).toBe("auto");
+		expect(field?.style.getPropertyValue("max-width")).toBe("100%");
+	});
+});
