@@ -1,7 +1,7 @@
 import type { StackAnswerTest } from "@engageed/shared";
 
 /**
- * The checker contract (ADR-012), version 1, which F13 freezes as part of
+ * The checker contract (ADR-012), version 1, which F14 freezes as part of
  * plugin contract v1. A checker decides whether pieces of maths are the same
  * answer. Every input is LaTeX, as the maths input sends it.
  */
@@ -24,7 +24,15 @@ export interface CheckResult {
 }
 
 /**
- * A checker adapter, one per question type with a checker. Both methods must
+ * What `preview` answers for an answer the backend can read: the answer as
+ * the backend read it back, as LaTeX (ADR-014). It is never a verdict.
+ */
+export interface PreviewResult {
+	latex: string;
+}
+
+/**
+ * A checker adapter, one per question type with a checker. Every method must
  * stop work and reject when the signal fires.
  */
 export interface Checker<Settings> {
@@ -32,11 +40,17 @@ export interface Checker<Settings> {
 	check(request: CheckRequest<Settings>, signal: AbortSignal): Promise<CheckResult>;
 	/** Whether two answers are the same answer under the settings. Grouping (ADR-013) is built on it. */
 	equivalent(first: string, second: string, settings: Settings, signal: AbortSignal): Promise<boolean>;
+	/**
+	 * How the backend reads a student's answer before it is sent (ADR-014),
+	 * rejecting with `CheckerRejectedError` when it cannot read it. Optional:
+	 * the facade reports a checker without it as unavailable.
+	 */
+	preview?(latex: string, settings: Settings, signal: AbortSignal): Promise<PreviewResult>;
 }
 
 /**
  * The question types that have a checker, both of which the question-type
- * unions in `@engageed/shared` include. F13 replaces this list with the types
+ * unions in `@engageed/shared` include. F14 replaces this list with the types
  * the plugin registry declares as checked.
  */
 export type CheckedQuestionType = "mathsExpression" | "stack";
