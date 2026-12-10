@@ -26,6 +26,9 @@ const PRODUCT_PROMPT = "Multiply two by x by y.";
 const READ_AS = "We read your answer as";
 const PREVIEW_TIMEOUT = 15_000;
 
+/** A fraction nested deeply enough that its reading is wider than 360px. */
+const LONG_FRACTION_KEYS = "1+2/(3+4/(5+6/(7+8/(9+10/(11+12/(13+14/(15+16)))))))+abcdefghijklmnopqrstuvwxyz";
+
 const nameField = (page: Page) => page.getByRole("textbox", { name: /name/i });
 const youreIn = (page: Page, name: string) => page.getByText(new RegExp(`You[’']re in as ${name}`));
 const sendButton = (page: Page) => page.getByRole("button", { name: /^Send answer$/ });
@@ -108,8 +111,19 @@ test("a student sees why an answer cannot be read, corrects it, and sees how STA
 		await expect(sendButton(sam), "Send answer waits for the preview").toBeDisabled();
 		await expect(previewRegion(sam)).toBeVisible({ timeout: PREVIEW_TIMEOUT });
 		await expect(previewRegion(sam).locator(".katex")).not.toHaveCount(0);
+		// STACK writes the product with a dot (U+22C5), which an echo of 2xy would not.
+		await expect(previewRegion(sam).locator(".katex")).toContainText("\u22C5");
 		await expect(sendButton(sam)).toBeEnabled();
 		await expectPhoneReady(sam, "STACK's reading");
+
+		// A long reading scrolls in its own box instead of widening the page.
+		await stackField.click();
+		await sam.keyboard.press("Control+a");
+		await sam.keyboard.press("Backspace");
+		await typeMaths(sam, stackField, LONG_FRACTION_KEYS);
+		await expect(previewRegion(sam)).toBeVisible({ timeout: PREVIEW_TIMEOUT });
+		await expect(previewRegion(sam).locator(".katex")).not.toHaveCount(0);
+		await expectPhoneReady(sam, "a long reading");
 	} finally {
 		await context.close();
 	}
