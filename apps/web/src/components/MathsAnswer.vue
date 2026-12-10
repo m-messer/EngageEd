@@ -100,15 +100,19 @@ function update(latex: string) {
   ></MathInput>
   <div aria-live="polite" class="mt-2 text-body-1">
     <p v-if="preview.status === 'pending'" :id="previewId" class="mb-0">Checking how we read your answer…</p>
-    <p v-else-if="preview.status === 'read'" class="mb-0">
-      We read your answer as <LazyMathsLatex :latex="preview.latex"></LazyMathsLatex>
-    </p>
+    <template v-else-if="preview.status === 'read'">
+      <p class="mb-1">We read your answer as</p>
+      <!-- A long reading scrolls in its own box, as a display equation does, so it never widens a 360px page. -->
+      <div class="rich-text-scroll" role="group" tabindex="0" aria-label="How we read your answer">
+        <LazyMathsLatex :latex="preview.latex"></LazyMathsLatex>
+      </div>
+    </template>
     <p v-else-if="preview.status === 'unreadable'" :id="previewId" class="d-flex align-start ga-2 mb-0">
-      <v-icon icon="mdi-alert-circle-outline" aria-hidden="true"></v-icon>
+      <v-icon icon="mdi-alert-circle-outline" class="flex-0-0" aria-hidden="true"></v-icon>
       <span>{{ preview.reason }}</span>
     </p>
     <p v-else-if="preview.status === 'unchecked'" class="d-flex align-start ga-2 mb-0">
-      <v-icon icon="mdi-information-outline" aria-hidden="true"></v-icon>
+      <v-icon icon="mdi-information-outline" class="flex-0-0" aria-hidden="true"></v-icon>
       <span>We couldn't check how we read your answer. You can still send it.</span>
     </p>
   </div>

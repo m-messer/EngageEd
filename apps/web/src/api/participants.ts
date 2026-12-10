@@ -76,6 +76,13 @@ export async function submitResponse(request: SubmitResponseRequest): Promise<Su
 	return submitResponseResponseSchema.parse(response.data);
 }
 
+/**
+ * How long the client waits for a reading before it gives up, a little above
+ * the API's 5 second checker limit, so a request that gets no reply and no
+ * error cannot keep the student from sending.
+ */
+export const PREVIEW_TIMEOUT_MS = 8000;
+
 /** Whether a failed request was cancelled through its abort signal. */
 function isAbort(error: unknown): boolean {
 	const failure = error as { code?: unknown, name?: unknown } | null | undefined;
@@ -85,21 +92,35 @@ function isAbort(error: unknown): boolean {
 /**
  * `POST /api/participants/me/preview` (ADR-014): how the checker reads the
  * LaTeX typed for the open question. Everything that only means "could not
- * check" (429, 5xx, no response, a body that is not a reading) resolves to
+ * check" (429, 5xx, no response, no reply within `PREVIEW_TIMEOUT_MS`, a body
+ * that is not a reading) resolves to
  * `unchecked`, so the student can still send. An abort, and 400, 401 and 409,
  * which the caller must not mistake for an outage, reject unchanged.
  */
 export async function previewAnswer(questionId: string, latex: string, signal: AbortSignal): Promise<PreviewAnswerResponse> {
 	const request: PreviewAnswerRequest = { questionId, latex };
-	try {
-		const response = await axios.post(PARTICIPANT_PREVIEW_URL, request, { ...JSON_REQUEST, signal });
-		const parsed = previewAnswerResponseSchema.safeParse(response.data);
-		return parsed.success ? parsed.data : { status: "unchecked" };
-	} catch (error) {
-		const status = errorStatus(error);
-		if (isAbort(error) || status === 400 || status === 401 || status === 409) {
-			throw error;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timedOut = new Promise<PreviewAnswerResponse>((resolve) => {
+		timer = setTimeout(() => resolve({ status: "unchecked" }), PREVIEW_TIMEOUT_MS);
+	});
+	const asked = (async (): Promise<PreviewAnswerResponse> => {
+		try {
+			const response = await axios.post(PARTICIPANT_PREVIEW_URL, request, { ...JSON_REQUEST, signal, timeout: PREVIEW_TIMEOUT_MS });
+			const parsed = previewAnswerResponseSchema.safeParse(response.data);
+			return parsed.success ? parsed.data : { status: "unchecked" };
+		} catch (error) {
+			const status = errorStatus(error);
+			if (isAbort(error) || status === 400 || status === 401 || status === 409) {
+				throw error;
+			}
+			return { status: "unchecked" };
 		}
-		return { status: "unchecked" };
+	})();
+	try {
+		return await Promise.race([asked, timedOut]);
+	} finally {
+		clearTimeout(timer);
+		// A request that lost the race may still fail later; nobody is waiting for it.
+		asked.catch(() => {});
 	}
 }
