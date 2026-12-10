@@ -75,7 +75,7 @@ jobs:
         cache: 'npm'
     - run: npm ci
     - name: Start the checkers
-      run: docker compose -p engageed-checkers-test -f deploy/compose/docker-compose.yml -f deploy/compose/checkers-test.yml up -d --build --wait checker-maths-expression checker-maths-expression-proxy checker-stack checker-stack-maxima
+      run: docker compose -p engageed-checkers-test -f deploy/compose/docker-compose.yml -f deploy/compose/checkers-test.yml up -d --build --wait checker-maths-expression checker-maths-expression-proxy checker-maths-expression-preview checker-maths-expression-preview-proxy checker-stack checker-stack-maxima
     - run: npm run build:packages
     - run: npm run test:integration
       env:

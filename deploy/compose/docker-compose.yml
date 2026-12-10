@@ -110,6 +110,11 @@ services:
       CHECKER_MATHS_EXPRESSION_URL: ${CHECKER_MATHS_EXPRESSION_URL:-http://checker-maths-expression-proxy:8080}
       CHECKER_MATHS_EXPRESSION_TRANSPORT: ${CHECKER_MATHS_EXPRESSION_TRANSPORT:-lambda-emulator}
       CHECKER_STACK_URL: http://checker-stack:80
+      # A student's maths answer is read back while they type (ADR-014). Those
+      # previews go to a pool of their own, so they never queue ahead of the
+      # worker's checks; the STACK API above serves them side by side.
+      CHECKER_MATHS_EXPRESSION_PREVIEW_URL: ${CHECKER_MATHS_EXPRESSION_PREVIEW_URL:-http://checker-maths-expression-preview-proxy:8080}
+      CHECKER_MATHS_EXPRESSION_PREVIEW_TRANSPORT: ${CHECKER_MATHS_EXPRESSION_PREVIEW_TRANSPORT:-lambda-emulator}
       # Single sign-on. The defaults use the dev `idp` service below (profile
       # dev-idp): browsers reach it at localhost:IDP_PORT, which is also the
       # issuer in its tokens, while the API fetches its metadata over the
@@ -270,6 +275,8 @@ services:
   # live contract test publishes it on loopback with checkers-test.yml.
   checker-maths-expression-proxy:
     image: haproxy:3.2.26-alpine@sha256:1c3568e520453cc8ba98c39501febcf450429c80e6cc27ecad779961d76e597c
+    environment:
+      CHECKER_BACKEND: checker-maths-expression
     volumes:
       - ./haproxy/checker-maths-expression.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     read_only: true
@@ -288,6 +295,27 @@ services:
       retries: 3
       start_period: 10s
     restart: unless-stopped
+
+  # The maths expression checker's second pool (ADR-014), for the previews
+  # students ask for as they type: the same image and settings as
+  # checker-maths-expression, so previews never queue with the worker's
+  # checks. Reached only through checker-maths-expression-preview-proxy.
+  checker-maths-expression-preview:
+    extends:
+      service: checker-maths-expression
+    # Built by checker-maths-expression.
+    build: !reset null
+    pull_policy: never
+
+  # The one way to the preview pool: the same HAProxy configuration as
+  # checker-maths-expression-proxy, finding the preview replicas instead. No
+  # published port; the live test publishes it on loopback with
+  # checkers-test.yml.
+  checker-maths-expression-preview-proxy:
+    extends:
+      service: checker-maths-expression-proxy
+    environment:
+      CHECKER_BACKEND: checker-maths-expression-preview
 
   # The STACK checker (ADR-012): the STACK API (GPL-3.0), STACK's question
   # engine as a stateless PHP service on port 80, which grades each answer by
