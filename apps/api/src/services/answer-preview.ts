@@ -4,8 +4,8 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Redis } from "ioredis";
 import { type CheckerFacade, CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError } from "@engageed/checkers";
 import { participants, questionVersions, schema, sessionQuestions, sessions } from "@engageed/db";
-import { type PreviewAnswerResponse, previewAnswerResponseSchema, UNREADABLE_ANSWER } from "@engageed/shared";
-import { previewTarget } from "../question-types";
+import { type PreviewAnswerResponse, previewAnswerResponseSchema, UNREADABLE_ANSWER, UNSUPPORTED_ANSWER } from "@engageed/shared";
+import { type PreviewTarget, previewTarget } from "../question-types";
 import type { ParticipantClaims } from "./participant-tokens";
 import { queryFailure } from "./pg-errors";
 import { ParticipantNotFoundError, QuestionClosedError } from "./responses";
@@ -47,7 +47,7 @@ const CACHE_KEY_PREFIX = "engageed:preview:";
 const CACHE_SECONDS = 10 * 60;
 
 /** A stored outcome that still fits the contract, and is one worth keeping; anything else is a miss. */
-function parseCached(value: string | null): PreviewAnswerResponse | undefined {
+export function parseCached(value: string | null): PreviewAnswerResponse | undefined {
 	if (value === null) {
 		return undefined;
 	}
@@ -59,6 +59,73 @@ function parseCached(value: string | null): PreviewAnswerResponse | undefined {
 	}
 	const parsed = previewAnswerResponseSchema.safeParse(json);
 	return parsed.success && parsed.data.status !== "unchecked" ? parsed.data : undefined;
+}
+
+export type PreviewCache = {
+	/**
+	 * The outcome of previewing `latex` for `target` in a session: cached if
+	 * the same session has had it read, else the checker's, which is then kept
+	 * unless the checker could not answer. A session never sees another's.
+	 */
+	read(sessionId: string, target: PreviewTarget, latex: string): Promise<PreviewAnswerResponse>;
+};
+
+export function createPreviewCache({
+	checkers,
+	redis,
+	log = () => undefined,
+}: Pick<AnswerPreviewOptions, "checkers" | "redis" | "log">): PreviewCache {
+	/** The cached outcome, or undefined on a miss or any failure of the cache; the key is never logged. */
+	async function cachedOutcome(key: string): Promise<PreviewAnswerResponse | undefined> {
+		try {
+			return parseCached(await redis.get(key));
+		} catch {
+			log(`${SERVICE}: the cache could not be read; treated as a miss`);
+			return undefined;
+		}
+	}
+
+	async function remember(key: string, outcome: PreviewAnswerResponse): Promise<void> {
+		try {
+			await redis.set(key, JSON.stringify(outcome), "EX", CACHE_SECONDS);
+		} catch {
+			log(`${SERVICE}: the cache could not be written`);
+		}
+	}
+
+	return {
+		async read(sessionId, target, latex) {
+			const trimmed = latex.trim();
+			const digest = createHash("sha256")
+				.update(JSON.stringify([sessionId, target.type, target.settings, trimmed]))
+				.digest("hex");
+			const key = `${CACHE_KEY_PREFIX}${digest}`;
+			const cached = await cachedOutcome(key);
+			if (cached !== undefined) {
+				return cached;
+			}
+			let outcome: PreviewAnswerResponse;
+			try {
+				const read = await checkers.preview(target.type, trimmed, target.settings);
+				const parsed = previewAnswerResponseSchema.safeParse({ status: "read", latex: read.latex });
+				// A read-back the contract refuses is one the checker could not give us.
+				outcome = parsed.success ? parsed.data : { status: "unchecked" };
+			} catch (error) {
+				if (error instanceof CheckerRejectedError) {
+					outcome = { status: "unreadable", reason: error.unsupportedForm ? UNSUPPORTED_ANSWER : UNREADABLE_ANSWER };
+				} else if (error instanceof CheckerTimeoutError || error instanceof CheckerUnavailableError) {
+					// The facade has logged which; the student may still send the answer.
+					return { status: "unchecked" };
+				} else {
+					throw error;
+				}
+			}
+			if (outcome.status !== "unchecked") {
+				await remember(key, outcome);
+			}
+			return outcome;
+		},
+	};
 }
 
 export function createAnswerPreviewService({ db, checkers, redis, log = () => undefined }: AnswerPreviewOptions): AnswerPreviewService {
@@ -99,54 +166,11 @@ export function createAnswerPreviewService({ db, checkers, redis, log = () => un
 		return target;
 	}
 
-	/** The cached outcome, or undefined on a miss or any failure of the cache; the key is never logged. */
-	async function cachedOutcome(key: string): Promise<PreviewAnswerResponse | undefined> {
-		try {
-			return parseCached(await redis.get(key));
-		} catch {
-			log(`${SERVICE}: the cache could not be read; treated as a miss`);
-			return undefined;
-		}
-	}
-
-	async function remember(key: string, outcome: PreviewAnswerResponse): Promise<void> {
-		try {
-			await redis.set(key, JSON.stringify(outcome), "EX", CACHE_SECONDS);
-		} catch {
-			log(`${SERVICE}: the cache could not be written`);
-		}
-	}
-
+	const cache = createPreviewCache({ checkers, redis, log });
 	return {
 		async preview(claims, questionId, latex) {
 			const target = await onScreen(claims, questionId);
-			const trimmed = latex.trim();
-			const digest = createHash("sha256").update(JSON.stringify([target.type, target.settings, trimmed])).digest("hex");
-			const key = `${CACHE_KEY_PREFIX}${digest}`;
-			const cached = await cachedOutcome(key);
-			if (cached !== undefined) {
-				return cached;
-			}
-			let outcome: PreviewAnswerResponse;
-			try {
-				const read = await checkers.preview(target.type, trimmed, target.settings as never);
-				const parsed = previewAnswerResponseSchema.safeParse({ status: "read", latex: read.latex });
-				// A read-back the contract refuses is one the checker could not give us.
-				outcome = parsed.success ? parsed.data : { status: "unchecked" };
-			} catch (error) {
-				if (error instanceof CheckerRejectedError) {
-					outcome = { status: "unreadable", reason: UNREADABLE_ANSWER };
-				} else if (error instanceof CheckerTimeoutError || error instanceof CheckerUnavailableError) {
-					// The facade has logged which; the student may still send the answer.
-					return { status: "unchecked" };
-				} else {
-					throw error;
-				}
-			}
-			if (outcome.status !== "unchecked") {
-				await remember(key, outcome);
-			}
-			return outcome;
+			return cache.read(claims.sessionId, target, latex);
 		},
 	};
 }
