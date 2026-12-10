@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { STACK_ANSWER_TESTS, type StackAnswerTest } from "@engageed/shared";
+import { PREVIEW_LATEX_MAX_LENGTH, STACK_ANSWER_TESTS, type StackAnswerTest } from "@engageed/shared";
 import { CheckerRejectedError, CheckerUnavailableError } from "../../src/errors.js";
 import { createStackChecker } from "../../src/stack.js";
 import type { Checker, StackCheckSettings } from "../../src/types.js";
@@ -7,14 +7,18 @@ import { refusedUrl } from "../support/lambda-emulator.js";
 import {
 	type FakeStackApi,
 	gradedReply,
+	invalidButReadValidationReply,
 	invalidTeacherAnswerReply,
 	processingErrorReply,
+	readableValidationReply,
 	readStackDefinition,
 	type RecordedStackRequest,
 	stackError,
 	type StackDefinition,
 	startFakeStackApi,
 	ungradableReply,
+	unreadableValidationReply,
+	validationReply,
 } from "../support/stack-api.js";
 
 /**
@@ -487,5 +491,267 @@ describe("error messages", () => {
 
 		expect(error).toBeInstanceOf(CheckerRejectedError);
 		expectNoAnswerIn(error);
+	});
+});
+
+/**
+ * A preview (ADR-014) posts the same one-input question to `/validate` with
+ * the student's answer as Maxima and `inputName` ans1. Recorded: `2*x*y`
+ * answers 200 `{ "validation": "<p>Your last answer was interpreted as
+ * follows: \\[ 2\\cdot x\\cdot y \\]</p><input ... />The variables found in
+ * your answer were: ...", "iframes": [] }`, and an answer STACK cannot read
+ * (`x^`) answers a validation with an element of the class `stackinputerror`.
+ * `1/0` is read, so its validation has both the reading and the error.
+ */
+describe("preview", () => {
+	function previewThrough(
+		adapter: Checker<StackCheckSettings>,
+		latex: string,
+		answerTest: StackAnswerTest = "AlgEquiv",
+		signal: AbortSignal = freshSignal(),
+	) {
+		if (adapter.preview === undefined) {
+			throw new Error("the STACK adapter has no preview");
+		}
+		return adapter.preview(latex, settingsFor(answerTest), signal);
+	}
+
+	function previewOf(latex: string, answerTest: StackAnswerTest = "AlgEquiv", signal: AbortSignal = freshSignal()) {
+		return previewThrough(checker, latex, answerTest, signal);
+	}
+
+	beforeEach(() => {
+		api.answerWith(() => readableValidationReply());
+	});
+
+	it("posts JSON to /validate on the STACK API, and nowhere else", async () => {
+		await previewOf("2xy");
+
+		expect(api.requests).toHaveLength(1);
+		expect(api.requests[0]?.method).toBe("POST");
+		expect(api.requests[0]?.path).toBe("/validate");
+		expect(api.requests[0]?.contentType).toMatch(/^application\/json/);
+	});
+
+	it("finds /validate under a base URL given with a trailing slash", async () => {
+		const slashed = createStackChecker({ url: `${api.url}/` });
+
+		await previewThrough(slashed, "2xy");
+
+		expect(api.requests[0]?.path).toBe("/validate");
+	});
+
+	it("sends the answer as Maxima, as the only answer, with the input to validate, no seed and English", async () => {
+		await previewOf("2xy");
+
+		const body = api.requests[0]?.body;
+		expect(body?.answers).toEqual({ ans1: "2*x*y" });
+		expect(body?.inputName).toBe("ans1");
+		expect(body?.seed).toBeNull();
+		expect(body?.lang).toBe("en");
+	});
+
+	it("sends the one-input question the checks use", async () => {
+		await previewOf("2xy");
+
+		const xml = api.requests[0]?.body?.questionDefinition ?? "";
+		expect(xml).toContain("[[input:ans1]]");
+		expect(xml).toContain("<name>ans1</name>");
+		const definition = definitionSent();
+		expect(definition.questionCount).toBe(1);
+		expect(definition.questionType).toBe("stack");
+		expect(definition.inputs).toHaveLength(1);
+		expect(definition.inputs[0]?.name).toBe("ans1");
+	});
+
+	it.each(STACK_ANSWER_TESTS)("sends a question that STACK can load under %s", async (answerTest) => {
+		await previewOf("2xy", answerTest);
+
+		expect(definitionSent().inputs).toHaveLength(1);
+	});
+
+	it("answers STACK's own reading, the LaTeX between the display maths delimiters", async () => {
+		await expect(previewOf("2xy")).resolves.toEqual({ latex: "2\\cdot x\\cdot y" });
+	});
+
+	it("answers a reading that has fractions and functions as STACK wrote it", async () => {
+		api.answerWith(() => readableValidationReply("\\frac{x^2}{2}+\\sin \\left( x \\right)"));
+
+		await expect(previewOf("\\frac{x^2}{2}+\\sin(x)")).resolves.toEqual({
+			latex: "\\frac{x^2}{2}+\\sin \\left( x \\right)",
+		});
+	});
+
+	it("is rejected when the validation holds an element of the class stackinputerror", async () => {
+		api.answerWith(() => unreadableValidationReply());
+
+		await expect(previewOf("x+1")).rejects.toBeInstanceOf(CheckerRejectedError);
+	});
+
+	it("is rejected when STACK read the answer but found it invalid, though the reading is there too", async () => {
+		api.answerWith(() => invalidButReadValidationReply());
+
+		await expect(previewOf("\\frac{1}{0}")).rejects.toBeInstanceOf(CheckerRejectedError);
+	});
+
+	it.each([
+		["LaTeX the converter does not read", "\\int x\\,\\mathrm{d}x"],
+		["an answer that does not parse", "x^"],
+		["an answer with a text command", "\\text{hello}"],
+	])("is rejected, without calling STACK, for %s", async (_label, latex) => {
+		await expect(previewOf(latex)).rejects.toBeInstanceOf(CheckerRejectedError);
+		expect(api.requests).toHaveLength(0);
+	});
+
+	it("is unavailable when the validation lacks the interpreted-as paragraph", async () => {
+		api.answerWith(() => validationReply("<p>Something else entirely</p>"));
+
+		await expect(previewOf("2xy")).rejects.toBeInstanceOf(CheckerUnavailableError);
+	});
+
+	it("is unavailable when the validation is empty", async () => {
+		api.answerWith(() => validationReply(""));
+
+		await expect(previewOf("2xy")).rejects.toBeInstanceOf(CheckerUnavailableError);
+	});
+
+	it("is unavailable when the answer has no validation string", async () => {
+		api.answerWith(() => ({ rawBody: JSON.stringify({ iframes: [] }) }));
+
+		await expect(previewOf("2xy")).rejects.toBeInstanceOf(CheckerUnavailableError);
+	});
+
+	it.each([
+		["a tag", "x<y"],
+		["a tag opening", "<b>x</b>"],
+		["an ampersand", "x&y"],
+		["an entity", "x&lt;y"],
+	])("is unavailable when the reading holds %s, so HTML would reach the page", async (_label, readBack) => {
+		api.answerWith(() => readableValidationReply(readBack));
+
+		await expect(previewOf("2xy")).rejects.toBeInstanceOf(CheckerUnavailableError);
+	});
+
+	it("answers a reading of exactly PREVIEW_LATEX_MAX_LENGTH characters", async () => {
+		const readBack = "x".repeat(PREVIEW_LATEX_MAX_LENGTH);
+		api.answerWith(() => readableValidationReply(readBack));
+
+		await expect(previewOf("2xy")).resolves.toEqual({ latex: readBack });
+	});
+
+	it("is unavailable when the reading is longer than PREVIEW_LATEX_MAX_LENGTH", async () => {
+		api.answerWith(() => readableValidationReply("x".repeat(PREVIEW_LATEX_MAX_LENGTH + 1)));
+
+		await expect(previewOf("2xy")).rejects.toBeInstanceOf(CheckerUnavailableError);
+	});
+
+	it.each([
+		["a server error (500)", 500],
+		["a service error (503)", 503],
+		["a missing page (404)", 404],
+	])("is unavailable when STACK answers %s", async (_label, status) => {
+		api.answerWith(() => stackError(status, "An Error occured while processing the question"));
+
+		await expect(previewOf("2xy")).rejects.toBeInstanceOf(CheckerUnavailableError);
+	});
+
+	it("is unavailable when a 200 comes with a body that is not JSON", async () => {
+		api.answerWith(() => ({ rawBody: "<html>oops</html>" }));
+
+		await expect(previewOf("2xy")).rejects.toBeInstanceOf(CheckerUnavailableError);
+	});
+
+	it("is unavailable when the connection is refused", async () => {
+		const unreachable = createStackChecker({ url: await refusedUrl() });
+
+		await expect(previewThrough(unreachable, "2xy")).rejects.toBeInstanceOf(CheckerUnavailableError);
+	});
+
+	it("passes the abort signal to its fetch", async () => {
+		const signals: (AbortSignal | null | undefined)[] = [];
+		const recordingFetch: typeof fetch = (input, init) => {
+			signals.push(init?.signal);
+			return fetch(input, init);
+		};
+		const recordingChecker = createStackChecker({ url: api.url, fetch: recordingFetch });
+		const controller = new AbortController();
+
+		await previewThrough(recordingChecker, "2xy", "AlgEquiv", controller.signal);
+
+		expect(signals).toEqual([controller.signal]);
+	});
+
+	it("stops a call STACK has not answered when the signal fires", async () => {
+		api.answerWith(() => "hang");
+		const controller = new AbortController();
+
+		const pending = previewOf("2xy", "AlgEquiv", controller.signal);
+		setTimeout(() => controller.abort(), 20);
+
+		await expect(pending).rejects.toBeDefined();
+	});
+
+	it("rejects at once when the signal has already fired", async () => {
+		await expect(previewOf("2xy", "AlgEquiv", AbortSignal.abort())).rejects.toBeDefined();
+	});
+
+	describe("error messages", () => {
+		// Convertible LaTeX, so it reaches STACK; distinctive in LaTeX and in Maxima.
+		const SECRET = "\\frac{qqq}{www}";
+		const SECRET_FRAGMENTS = ["qqq", "www", "q*q*q", "w*w*w"];
+
+		function expectNothingSecretIn(error: unknown): void {
+			expect(error).toBeInstanceOf(Error);
+			const message = (error as Error).message;
+			for (const fragment of SECRET_FRAGMENTS) {
+				expect(message).not.toContain(fragment);
+			}
+			expect(message).not.toContain("stackinputerror");
+			expect(message).not.toContain("invalid final character");
+			expect(message).not.toContain("interpreted as follows");
+		}
+
+		it("never contain the answer or STACK's text when STACK echoes them in a rejection", async () => {
+			api.answerWith((request) =>
+				validationReply(
+					`<p>Your last answer was interpreted as follows: <span class="stacksyntaxexample">${request.body?.answers?.ans1 ?? ""}</span></p><div class="alert alert-danger stackinputerror">This answer is invalid. ${
+						request.body?.answers?.ans1 ?? ""
+					} is an invalid final character</div>`,
+				),
+			);
+
+			const error = await rejectionOf(previewOf(SECRET));
+
+			expect(error).toBeInstanceOf(CheckerRejectedError);
+			expectNothingSecretIn(error);
+		});
+
+		it("never contain the answer or STACK's text when STACK echoes them in an error", async () => {
+			api.answerWith((request) =>
+				stackError(500, `Error: ${request.body?.answers?.ans1 ?? ""} interpreted as follows`),
+			);
+
+			const error = await rejectionOf(previewOf(SECRET));
+
+			expect(error).toBeInstanceOf(CheckerUnavailableError);
+			expectNothingSecretIn(error);
+		});
+
+		it("never contain the reading when it is refused for its markup", async () => {
+			api.answerWith(() => readableValidationReply("qqq<script>www</script>"));
+
+			const error = await rejectionOf(previewOf(SECRET));
+
+			expect(error).toBeInstanceOf(CheckerUnavailableError);
+			expectNothingSecretIn(error);
+			expect((error as Error).message).not.toContain("script");
+		});
+
+		it("never contain LaTeX the converter could not read", async () => {
+			const error = await rejectionOf(previewOf("\\text{qqq}"));
+
+			expect(error).toBeInstanceOf(CheckerRejectedError);
+			expectNothingSecretIn(error);
+		});
 	});
 });
