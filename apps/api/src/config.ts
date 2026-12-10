@@ -62,6 +62,11 @@ const envSchema = z.object({
 	// mind a few times is well inside it; a script resending is not.
 	RESPONSE_MAX_PER_PARTICIPANT: positiveInt.default(30),
 	RESPONSE_WINDOW_SECONDS: positiveInt.default(60),
+	// Previews allowed per participant in each window (ADR-014): one for each
+	// pause in a student's typing, so well above the answers' limit and well
+	// below a script.
+	PREVIEW_MAX_PER_PARTICIPANT: positiveInt.default(120),
+	PREVIEW_WINDOW_SECONDS: positiveInt.default(60),
 	// How long a results job waits before the worker tallies (ADR-009), so a
 	// burst of answers costs a few tallies rather than one each.
 	RESULTS_BATCH_MS: z.coerce.number().int().min(0).default(DEFAULT_RESULTS_BATCH_MS),
@@ -77,6 +82,11 @@ const envSchema = z.object({
 	// the bundled container runs, or "http" for µEd posted straight to
 	// <url>/evaluate (ADR-012).
 	CHECKER_MATHS_EXPRESSION_TRANSPORT: z.enum(MATHS_EXPRESSION_TRANSPORTS).default("lambda-emulator"),
+	// The pool of the maths expression checker that previews a student's answer
+	// while they type (ADR-014), apart from the evaluation pool so previews never
+	// queue ahead of the worker's checks, with its own transport.
+	CHECKER_MATHS_EXPRESSION_PREVIEW_URL: z.url().default("http://localhost:8092"),
+	CHECKER_MATHS_EXPRESSION_PREVIEW_TRANSPORT: z.enum(MATHS_EXPRESSION_TRANSPORTS).default("lambda-emulator"),
 	// The STACK API's container (ADR-012). The default is the opt-in test
 	// publish on the host, as the worker's; compose sets the service name.
 	CHECKER_STACK_URL: z.url().default("http://localhost:8091"),
@@ -109,6 +119,9 @@ export type RateLimitConfig = {
 	/** Answers (`PUT /api/participants/me/response`) allowed per participant in one window. */
 	responseMaxPerParticipant: number;
 	responseWindowSeconds: number;
+	/** Previews (`POST /api/participants/me/preview`) allowed per participant in one window. */
+	previewMaxPerParticipant: number;
+	previewWindowSeconds: number;
 };
 
 export type OidcConfig = {
@@ -183,6 +196,9 @@ export type Config = {
 	/** The base URL of the maths expression checker. */
 	checkerMathsExpressionUrl: string;
 	checkerMathsExpressionTransport: MathsExpressionTransport;
+	/** The base URL of the maths expression pool that serves previews (ADR-014), and how to reach it. */
+	checkerMathsExpressionPreviewUrl: string;
+	checkerMathsExpressionPreviewTransport: MathsExpressionTransport;
 	/** The base URL of the STACK API, the STACK checker's backend. */
 	checkerStackUrl: string;
 	oidc: OidcConfig;
@@ -243,6 +259,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV
 			joinWindowSeconds: data.JOIN_WINDOW_SECONDS,
 			responseMaxPerParticipant: data.RESPONSE_MAX_PER_PARTICIPANT,
 			responseWindowSeconds: data.RESPONSE_WINDOW_SECONDS,
+			previewMaxPerParticipant: data.PREVIEW_MAX_PER_PARTICIPANT,
+			previewWindowSeconds: data.PREVIEW_WINDOW_SECONDS,
 		},
 		participantToken: {
 			secret: data.PARTICIPANT_TOKEN_SECRET,
@@ -252,6 +270,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV
 		checkerTimeoutMs: data.CHECKER_TIMEOUT_MS,
 		checkerMathsExpressionUrl: data.CHECKER_MATHS_EXPRESSION_URL,
 		checkerMathsExpressionTransport: data.CHECKER_MATHS_EXPRESSION_TRANSPORT,
+		checkerMathsExpressionPreviewUrl: data.CHECKER_MATHS_EXPRESSION_PREVIEW_URL,
+		checkerMathsExpressionPreviewTransport: data.CHECKER_MATHS_EXPRESSION_PREVIEW_TRANSPORT,
 		checkerStackUrl: data.CHECKER_STACK_URL,
 		oidc: {
 			issuer: data.OIDC_ISSUER,

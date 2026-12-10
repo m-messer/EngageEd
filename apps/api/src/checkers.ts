@@ -20,3 +20,23 @@ export function createApiCheckerFacade(config: Config, log?: (message: string) =
 		log,
 	});
 }
+
+/**
+ * The facade of the preview route (ADR-014): the maths expression adapter
+ * reaches the pool kept for previews, at its own URL and transport, and the
+ * STACK adapter the same STACK API as the authoring facade. Only the preview
+ * route uses it.
+ */
+export function createApiPreviewCheckerFacade(config: Config, log?: (message: string) => void): CheckerFacade {
+	return createCheckerFacade({
+		checkers: {
+			mathsExpression: createMathsExpressionChecker({
+				url: config.checkerMathsExpressionPreviewUrl,
+				transport: config.checkerMathsExpressionPreviewTransport,
+			}),
+			stack: createStackChecker({ url: config.checkerStackUrl }),
+		},
+		timeoutMs: config.checkerTimeoutMs,
+		log,
+	});
+}
