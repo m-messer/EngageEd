@@ -511,6 +511,25 @@ describe("createCheckerFacade", () => {
 			expect(calls[0]!.signal.aborted).toBe(false);
 		});
 
+		it("keeps a rejection's mark that the answer is written in a form the checker cannot check", async () => {
+			const checker: Checker<StackCheckSettings> = {
+				...recordingChecker<StackCheckSettings>({ correct: false }, false),
+				async preview() {
+					throw new CheckerRejectedError("outside the supported set", { unsupportedForm: true });
+				},
+			};
+			const facade = createCheckerFacade({ checkers: { stack: checker }, timeoutMs: 1000 });
+
+			const error = await facade.preview("stack", "\\int x", stackSettings).catch((caught: unknown) => caught);
+
+			expect(error).toBeInstanceOf(CheckerRejectedError);
+			expect((error as CheckerRejectedError).unsupportedForm).toBe(true);
+		});
+
+		it("leaves a plain rejection unmarked", () => {
+			expect(new CheckerRejectedError().unsupportedForm).toBe(false);
+		});
+
 		it("rejects with CheckerUnavailableError when the type's checker has no preview", async () => {
 			const facade = createCheckerFacade({
 				checkers: { mathsExpression: recordingChecker({ correct: true }, true) },

@@ -14,6 +14,7 @@ import {
 	TOO_MANY_PREVIEWS,
 	TOO_MANY_RESPONSES,
 	UNREADABLE_ANSWER,
+	UNSUPPORTED_ANSWER,
 } from "../../src/participants.js";
 
 const SESSION_ID = "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
@@ -159,6 +160,14 @@ describe("previewAnswerResponseSchema", () => {
 		});
 	});
 
+	it("says when the answer is written in a form the checker cannot check, in a sentence of its own", () => {
+		expect(UNSUPPORTED_ANSWER).not.toBe(UNREADABLE_ANSWER);
+		expect(previewAnswerResponseSchema.parse({ status: "unreadable", reason: UNSUPPORTED_ANSWER })).toEqual({
+			status: "unreadable",
+			reason: UNSUPPORTED_ANSWER,
+		});
+	});
+
 	it("says when the answer could not be checked, with nothing else", () => {
 		expect(previewAnswerResponseSchema.parse({ status: "unchecked" })).toEqual({ status: "unchecked" });
 	});
@@ -172,7 +181,7 @@ describe("previewAnswerResponseSchema", () => {
 
 describe("preview sentences", () => {
 	it("are plain sentences that name no checker", () => {
-		for (const sentence of [UNREADABLE_ANSWER, TOO_MANY_PREVIEWS, PREVIEW_NOT_MATHS]) {
+		for (const sentence of [UNREADABLE_ANSWER, UNSUPPORTED_ANSWER, TOO_MANY_PREVIEWS, PREVIEW_NOT_MATHS]) {
 			expect(sentence).toMatch(/^[A-Z].*\.$/);
 			expect(sentence).not.toMatch(/STACK|SymPy|Maxima|compareExpressions/);
 		}

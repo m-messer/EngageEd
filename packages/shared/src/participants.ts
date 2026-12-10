@@ -181,6 +181,13 @@ export type PreviewAnswerResponse = z.infer<typeof previewAnswerResponseSchema>;
 /** The `reason` of an `unreadable` preview. */
 export const UNREADABLE_ANSWER = "We can't read this as maths yet. Check for a missing number, bracket or symbol.";
 
+/**
+ * The `reason` of an `unreadable` preview of maths that may be right but is
+ * written in a form the question's checker cannot check, such as a construct
+ * outside STACK's converter.
+ */
+export const UNSUPPORTED_ANSWER = "We can't check maths written this way. Try writing it another way.";
+
 /** The 400 sentence of previewing an answer to a question whose type has no checker. */
 export const PREVIEW_NOT_MATHS = "This question does not take a maths answer.";
 
