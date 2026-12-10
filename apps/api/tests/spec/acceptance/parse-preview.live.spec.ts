@@ -657,7 +657,23 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			expect(previewer.maths().calls.preview).toHaveLength(1);
 		});
 
-		it("shares the outcome with another participant of another session, whitespace around the LaTeX aside", async () => {
+		it("shares the outcome with another participant of the same session, whitespace around the LaTeX aside", async () => {
+			const ada = await instructor("Ada");
+			const { maths, session } = await started(ada);
+			const sam = await joined(session);
+			const kim = await joined(session, "Kim");
+			const latex = fresh();
+			previewer.use({ mathsExpression: { mode: "answer", previews: { [latex]: "x\\cdot 3" } } });
+
+			const first = await previewed(sam.cookie, maths.id, latex);
+			const second = await previewed(kim.cookie, maths.id, `  ${latex} \n`);
+
+			expect(second).toEqual(first);
+			expect(second).toEqual({ status: "read", latex: "x\\cdot 3" });
+			expect(previewer.maths().calls.preview).toHaveLength(1);
+		});
+
+		it("does not share the outcome with another session: its identical preview asks the checker", async () => {
 			const ada = await instructor("Ada");
 			const bob = await instructor("Bob");
 			const mine = await started(ada);
@@ -667,12 +683,11 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			const latex = fresh();
 			previewer.use({ mathsExpression: { mode: "answer", previews: { [latex]: "x\\cdot 3" } } });
 
-			const first = await previewed(sam.cookie, mine.maths.id, latex);
-			const second = await previewed(kim.cookie, theirs.maths.id, `  ${latex} \n`);
+			await previewed(sam.cookie, mine.maths.id, latex);
+			const second = await previewed(kim.cookie, theirs.maths.id, latex);
 
-			expect(second).toEqual(first);
 			expect(second).toEqual({ status: "read", latex: "x\\cdot 3" });
-			expect(previewer.maths().calls.preview).toHaveLength(1);
+			expect(previewer.maths().calls.preview).toHaveLength(2);
 		});
 
 		it("does not share an outcome between types or between a type's settings", async () => {
