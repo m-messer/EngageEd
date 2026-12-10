@@ -124,6 +124,8 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 	let redis: Redis;
 	let api: Replica;
 	let limited: Replica;
+	/** A second replica with the same limit, sharing Valkey with `limited`. */
+	let limitedTwin: Replica;
 	let uncached: Replica;
 
 	/** A replica whose participants router previews through `previewer`, caching in `cache`. */
@@ -182,6 +184,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 		}
 		api = await startPreviewReplica({ previewMaxPerParticipant: 1000 });
 		limited = await startPreviewReplica({ previewMaxPerParticipant: LIMIT });
+		limitedTwin = await startPreviewReplica({ previewMaxPerParticipant: LIMIT });
 		uncached = await startPreviewReplica({ previewMaxPerParticipant: 1000, cache: brokenRedis() });
 	});
 
@@ -819,7 +822,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 
 			const kimsFirst = await preview(kim.cookie, maths.id, fresh(), limited);
 			// The same Valkey counts it, on whichever replica asks.
-			const onTheOther = await preview(sam.cookie, maths.id, fresh(), api);
+			const onTheOther = await preview(sam.cookie, maths.id, fresh(), limitedTwin);
 
 			expect(kimsFirst.status).toBe(200);
 			expect(onTheOther.status).toBe(429);
