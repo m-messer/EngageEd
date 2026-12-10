@@ -24,7 +24,7 @@
 		"build": "tsc -p tsconfig.build.json",
 		"type-check": "tsc --noEmit",
 		"test": "vitest run",
-		"test:integration": "REQUIRE_TEST_SERVICES=1 vitest run tests/spec/maths-expression.live.spec.ts tests/spec/maths-expression.overlap.live.spec.ts tests/spec/maths-expression.preview.live.spec.ts tests/spec/maths-expression.abandoned.live.spec.ts tests/spec/stack.live.spec.ts tests/spec/stack.overlap.live.spec.ts"
+		"test:integration": "REQUIRE_TEST_SERVICES=1 vitest run tests/spec/maths-expression.live.spec.ts tests/spec/maths-expression.overlap.live.spec.ts tests/spec/maths-expression.preview.live.spec.ts tests/spec/maths-expression.preview.overload.live.spec.ts tests/spec/maths-expression.abandoned.live.spec.ts tests/spec/stack.live.spec.ts tests/spec/stack.overlap.live.spec.ts"
 	},
 	"dependencies": {
 		"@engageed/shared": "*"

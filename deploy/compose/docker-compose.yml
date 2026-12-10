@@ -279,6 +279,8 @@ services:
     image: haproxy:3.2.26-alpine@sha256:1c3568e520453cc8ba98c39501febcf450429c80e6cc27ecad779961d76e597c
     environment:
       CHECKER_BACKEND: checker-maths-expression
+      # A little above CHECKER_TIMEOUT_MS: the caller has given up by then.
+      CHECKER_QUEUE_TIMEOUT: 6s
     volumes:
       - ./haproxy/checker-maths-expression.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     read_only: true
@@ -308,6 +310,8 @@ services:
     # Built by checker-maths-expression.
     build: !reset null
     pull_policy: never
+    deploy:
+      replicas: ${CHECKER_PREVIEW_REPLICAS:-2}
 
   # The one way to the preview pool: the same HAProxy configuration as
   # checker-maths-expression-proxy, finding the preview replicas instead. No
@@ -318,6 +322,10 @@ services:
       service: checker-maths-expression-proxy
     environment:
       CHECKER_BACKEND: checker-maths-expression-preview
+      # Short, so a preview handed to a replica has stopped before its caller
+      # gives up (ADR-014): this plus CHECKER_FUNCTION_TIMEOUT_SECONDS stays
+      # below CHECKER_TIMEOUT_MS.
+      CHECKER_QUEUE_TIMEOUT: ${CHECKER_PREVIEW_QUEUE_TIMEOUT:-1500ms}
 
   # The STACK checker (ADR-012): the STACK API (GPL-3.0), STACK's question
   # engine as a stateless PHP service on port 80, which grades each answer by

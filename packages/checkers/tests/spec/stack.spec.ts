@@ -588,6 +588,22 @@ describe("preview", () => {
 		await expect(previewOf("x+1")).rejects.toBeInstanceOf(CheckerRejectedError);
 	});
 
+	it("leaves a stackinputerror rejection unmarked as an unsupported form", async () => {
+		api.answerWith(() => unreadableValidationReply());
+
+		const error = await previewOf("x+1").catch((caught: unknown) => caught);
+
+		expect(error).toBeInstanceOf(CheckerRejectedError);
+		expect((error as CheckerRejectedError).unsupportedForm).toBe(false);
+	});
+
+	it("marks the converter's refusal as an unsupported form", async () => {
+		const error = await previewOf("\\int x\\,\\mathrm{d}x").catch((caught: unknown) => caught);
+
+		expect(error).toBeInstanceOf(CheckerRejectedError);
+		expect((error as CheckerRejectedError).unsupportedForm).toBe(true);
+	});
+
 	it("is rejected when STACK read the answer but found it invalid, though the reading is there too", async () => {
 		api.answerWith(() => invalidButReadValidationReply());
 
