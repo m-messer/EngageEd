@@ -26,6 +26,8 @@ describe("loadConfig", () => {
 				joinWindowSeconds: 300,
 				responseMaxPerParticipant: 30,
 				responseWindowSeconds: 60,
+				previewMaxPerParticipant: 120,
+				previewWindowSeconds: 60,
 			},
 			participantToken: {
 				secret: DEV_PARTICIPANT_TOKEN_SECRET,
@@ -35,6 +37,8 @@ describe("loadConfig", () => {
 			checkerTimeoutMs: 5000,
 			checkerMathsExpressionUrl: "http://localhost:8090",
 			checkerMathsExpressionTransport: "lambda-emulator",
+			checkerMathsExpressionPreviewUrl: "http://localhost:8092",
+			checkerMathsExpressionPreviewTransport: "lambda-emulator",
 			checkerStackUrl: "http://localhost:8091",
 			oidc: {
 				issuer: "http://localhost:8180/realms/engageed",
@@ -330,6 +334,42 @@ describe("loadConfig", () => {
 			});
 		});
 
+		// F13 "parse preview" (ADR-014): the preview route's maths expression
+		// checker is a pool of its own, reached with its own URL and transport.
+		it("defaults the maths expression preview checker to its test publish on the host, through the Lambda emulator", () => {
+			expect(loadConfig({})).toMatchObject({
+				checkerMathsExpressionPreviewUrl: "http://localhost:8092",
+				checkerMathsExpressionPreviewTransport: "lambda-emulator",
+			});
+		});
+
+		it("reads CHECKER_MATHS_EXPRESSION_PREVIEW_URL and CHECKER_MATHS_EXPRESSION_PREVIEW_TRANSPORT, apart from the evaluation pool's", () => {
+			const config = loadConfig({
+				CHECKER_MATHS_EXPRESSION_URL: "http://checker-maths-expression-proxy:8080",
+				CHECKER_MATHS_EXPRESSION_PREVIEW_URL: "http://checker-maths-expression-preview-proxy:8080",
+				CHECKER_MATHS_EXPRESSION_PREVIEW_TRANSPORT: "http",
+			});
+
+			expect(config).toMatchObject({
+				checkerMathsExpressionUrl: "http://checker-maths-expression-proxy:8080",
+				checkerMathsExpressionTransport: "lambda-emulator",
+				checkerMathsExpressionPreviewUrl: "http://checker-maths-expression-preview-proxy:8080",
+				checkerMathsExpressionPreviewTransport: "http",
+			});
+		});
+
+		it("refuses a CHECKER_MATHS_EXPRESSION_PREVIEW_URL that is not a URL", () => {
+			expect(() => loadConfig({ CHECKER_MATHS_EXPRESSION_PREVIEW_URL: "preview" })).toThrow(
+				"Invalid environment variables: CHECKER_MATHS_EXPRESSION_PREVIEW_URL",
+			);
+		});
+
+		it.each(["lambda", "HTTP", "https"])("refuses CHECKER_MATHS_EXPRESSION_PREVIEW_TRANSPORT=%j", (value) => {
+			expect(() => loadConfig({ CHECKER_MATHS_EXPRESSION_PREVIEW_TRANSPORT: value })).toThrow(
+				"Invalid environment variables: CHECKER_MATHS_EXPRESSION_PREVIEW_TRANSPORT",
+			);
+		});
+
 		it("refuses a CHECKER_STACK_URL that is not a URL", () => {
 			expect(() => loadConfig({ CHECKER_STACK_URL: "checker-stack" })).toThrow("Invalid environment variables: CHECKER_STACK_URL");
 		});
@@ -357,6 +397,25 @@ describe("loadConfig", () => {
 				"Invalid environment variables: RESPONSE_WINDOW_SECONDS",
 			);
 			expect(() => loadConfig({ RESULTS_BATCH_MS: "soon" })).toThrow("Invalid environment variables: RESULTS_BATCH_MS");
+		});
+	});
+	describe("answer previews (F13)", () => {
+		// ADR-014: each participant may ask for 120 previews in 60 seconds, a
+		// ceiling well above a student typing and well below a script.
+		it("defaults to 120 previews per participant per 60 seconds", () => {
+			expect(loadConfig({}).rateLimits).toMatchObject({ previewMaxPerParticipant: 120, previewWindowSeconds: 60 });
+		});
+
+		it("reads PREVIEW_MAX_PER_PARTICIPANT and PREVIEW_WINDOW_SECONDS from the environment", () => {
+			const config = loadConfig({ PREVIEW_MAX_PER_PARTICIPANT: "5", PREVIEW_WINDOW_SECONDS: "10" });
+
+			expect(config.rateLimits).toMatchObject({ previewMaxPerParticipant: 5, previewWindowSeconds: 10 });
+		});
+
+		it.each(["PREVIEW_MAX_PER_PARTICIPANT", "PREVIEW_WINDOW_SECONDS"])("refuses %s of zero, a fraction or text", (name) => {
+			for (const value of ["0", "-1", "1.5", "many"]) {
+				expect(() => loadConfig({ [name]: value }), `${name}=${value}`).toThrow(`Invalid environment variables: ${name}`);
+			}
 		});
 	});
 });

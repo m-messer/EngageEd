@@ -26,6 +26,8 @@ const ALLOWED_PUBLIC = [
 	// F8: students read the open question and answer it with the same participant token.
 	"GET /api/participants/me/question",
 	"PUT /api/participants/me/response",
+	// F13: ... and ask how the open question's checker reads the maths they are typing (ADR-014).
+	"POST /api/participants/me/preview",
 ];
 
 type Layer = {
@@ -74,6 +76,8 @@ const app = createApp({
 				cookie: TEST_COOKIE,
 				responses: {},
 				resultsQueue: unusedResultsQueue,
+				// F13: never reached, as nobody has a participant token here.
+				answerPreviews: {},
 			}),
 		},
 		{
@@ -170,6 +174,7 @@ describe("the /api route audit", () => {
 				"GET /api/participants/me",
 				"GET /api/participants/me/question",
 				"PUT /api/participants/me/response",
+				"POST /api/participants/me/preview",
 				"GET /api/sessions/:sessionId",
 				"GET /api/sessions/:sessionId/questions/:questionId/results",
 			]),
@@ -224,6 +229,13 @@ describe("the /api route audit", () => {
 		await request(app).put("/api/participants/me/question").send({}).expect(401);
 		await request(app).post("/api/participants/me/response").send({}).expect(401);
 		await request(app).get("/api/participants/me/response").expect(401);
+		// F13: the same for previewing an answer.
+		for (const path of ["/api/participants/me/preview/", "/API/PARTICIPANTS/ME/PREVIEW", "/api/participants/me/Preview"]) {
+			await request(app).post(path).send({}).expect(401);
+		}
+		await request(app).get("/api/participants/me/preview").expect(401);
+		await request(app).put("/api/participants/me/preview").send({}).expect(401);
+		await request(app).post("/api/participants/preview").send({}).expect(401);
 	});
 
 	it("lets the participant routes through the guard without a session", async () => {
@@ -247,6 +259,14 @@ describe("the /api route audit", () => {
 		expect(answer.status).toBe(401);
 		expect(answer.body.error).not.toBe("Not signed in.");
 		expect(String(answer.headers["set-cookie"] ?? "")).toMatch(/engageed_participant=;/);
+		// F13: and for previewing an answer.
+		const preview = await request(app)
+			.post("/api/participants/me/preview")
+			.set("Cookie", "engageed_participant=garbage")
+			.send({ questionId: "00000000-0000-4000-8000-000000000000", latex: "x" });
+		expect(preview.status).toBe(401);
+		expect(preview.body.error).not.toBe("Not signed in.");
+		expect(String(preview.headers["set-cookie"] ?? "")).toMatch(/engageed_participant=;/);
 	});
 
 	it("refuses to mount a router outside /api", () => {
