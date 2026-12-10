@@ -14,6 +14,9 @@ import {
 	type JoinSessionRequest,
 	type ParticipantSessionResponse,
 	participantSessionResponseSchema,
+	type PreviewAnswerRequest,
+	type PreviewAnswerResponse,
+	previewAnswerResponseSchema,
 	type SubmitResponseRequest,
 	type SubmitResponseResponse,
 	submitResponseResponseSchema,
@@ -25,6 +28,7 @@ export const PARTICIPANTS_URL = "/api/participants";
 export const PARTICIPANT_ME_URL = `${PARTICIPANTS_URL}/me`;
 export const PARTICIPANT_QUESTION_URL = `${PARTICIPANT_ME_URL}/question`;
 export const PARTICIPANT_RESPONSE_URL = `${PARTICIPANT_ME_URL}/response`;
+export const PARTICIPANT_PREVIEW_URL = `${PARTICIPANT_ME_URL}/preview`;
 
 /**
  * `POST /api/participants`: joins the live session with that code (201), or
@@ -70,4 +74,32 @@ export async function currentQuestion(): Promise<CurrentQuestionResponse> {
 export async function submitResponse(request: SubmitResponseRequest): Promise<SubmitResponseResponse> {
 	const response = await axios.put(PARTICIPANT_RESPONSE_URL, request, JSON_REQUEST);
 	return submitResponseResponseSchema.parse(response.data);
+}
+
+/** Whether a failed request was cancelled through its abort signal. */
+function isAbort(error: unknown): boolean {
+	const failure = error as { code?: unknown, name?: unknown } | null | undefined;
+	return failure?.code === "ERR_CANCELED" || failure?.name === "CanceledError";
+}
+
+/**
+ * `POST /api/participants/me/preview` (ADR-014): how the checker reads the
+ * LaTeX typed for the open question. Everything that only means "could not
+ * check" (429, 5xx, no response, a body that is not a reading) resolves to
+ * `unchecked`, so the student can still send. An abort, and 400, 401 and 409,
+ * which the caller must not mistake for an outage, reject unchanged.
+ */
+export async function previewAnswer(questionId: string, latex: string, signal: AbortSignal): Promise<PreviewAnswerResponse> {
+	const request: PreviewAnswerRequest = { questionId, latex };
+	try {
+		const response = await axios.post(PARTICIPANT_PREVIEW_URL, request, { ...JSON_REQUEST, signal });
+		const parsed = previewAnswerResponseSchema.safeParse(response.data);
+		return parsed.success ? parsed.data : { status: "unchecked" };
+	} catch (error) {
+		const status = errorStatus(error);
+		if (isAbort(error) || status === 400 || status === 401 || status === 409) {
+			throw error;
+		}
+		return { status: "unchecked" };
+	}
 }

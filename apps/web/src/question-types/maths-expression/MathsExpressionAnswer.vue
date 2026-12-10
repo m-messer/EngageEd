@@ -12,9 +12,18 @@ defineProps<{
   disabled?: boolean
 }>();
 
+defineEmits<{ "update:blocked": [blocked: boolean] }>();
+
 const answer = defineModel<MathsExpressionAnswer>({ required: true });
 </script>
 
 <template>
-  <MathsAnswer v-model="answer" answer-type="mathsExpression" :id-prefix="idPrefix" :disabled="disabled"></MathsAnswer>
+  <MathsAnswer
+    v-model="answer"
+    answer-type="mathsExpression"
+    :question-id="question.id"
+    :id-prefix="idPrefix"
+    :disabled="disabled"
+    @update:blocked="$emit('update:blocked', $event)"
+  ></MathsAnswer>
 </template>

@@ -82,6 +82,9 @@ export interface QuestionTypeDefinition<StoredQuestion extends StoredQuestionLik
 	 * the element with id `${idPrefix}-prompt`: name the group of controls by
 	 * it. Import it eagerly, not lazily: it must show the moment a question
 	 * opens, without fetching more code over a busy lecture hall's wifi.
+	 * A type whose answer is checked before it is sent (ADR-014) may emit
+	 * `update:blocked` (boolean): true while Send answer must wait. The shell
+	 * ties the status element with id `${idPrefix}-preview` to the button.
 	 */
 	answer: Component
 	/** The answer a student starts from, with nothing chosen or entered. */
