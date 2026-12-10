@@ -72,8 +72,11 @@ a:focus-visible,
 }
 
 // A display equation or code block scrolls sideways inside its own box
-// rather than widening the page on a 360px phone.
+// rather than widening the page on a 360px phone. It is positioned so that
+// KaTeX's absolutely placed, visually hidden MathML counts as inside the box:
+// otherwise it escapes the overflow and a long formula still widens the page.
 .rich-text-scroll {
+  position: relative;
   display: block;
   max-width: 100%;
   overflow-x: auto;

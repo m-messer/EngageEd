@@ -41,3 +41,14 @@ describe("invalid maths in question text", () => {
 		}
 	});
 });
+
+// KaTeX places its visually hidden MathML absolutely. A scroll box that is not
+// positioned does not contain it, so a long formula still widened the page.
+describe("the scroll box for display maths and read-backs", () => {
+	it("is positioned, so absolutely placed KaTeX output stays inside its scrolling", () => {
+		const box = rule(".rich-text-scroll");
+
+		expect(box?.style.getPropertyValue("position")).toBe("relative");
+		expect(box?.style.getPropertyValue("overflow-x")).toBe("auto");
+	});
+});
