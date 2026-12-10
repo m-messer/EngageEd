@@ -128,5 +128,10 @@ export const unusedResultsQueue: ResultsQueue = {
 	version: () => Promise.reject(new Error("unused")),
 };
 
-/** The answers limits the tests run with unless they say otherwise. */
-export const TEST_RESPONSE_LIMITS = { responseMaxPerParticipant: 1000, responseWindowSeconds: 60 };
+/** The answers and previews limits the tests run with unless they say otherwise. */
+export const TEST_RESPONSE_LIMITS = {
+	responseMaxPerParticipant: 1000,
+	responseWindowSeconds: 60,
+	previewMaxPerParticipant: 1000,
+	previewWindowSeconds: 60,
+};

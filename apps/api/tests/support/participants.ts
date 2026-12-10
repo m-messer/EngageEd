@@ -23,6 +23,8 @@ export type ParticipantsRouterOptions = {
 	responses?: ResponseStore;
 	/** F8: createResultsQueue(...), told about every stored answer. */
 	resultsQueue?: ResultsQueue;
+	/** F13: createAnswerPreviewService(...), for POST /me/preview. */
+	answerPreviews?: object;
 };
 
 export type ParticipantSeams = {

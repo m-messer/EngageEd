@@ -61,7 +61,7 @@ function setUp({ evaluateFailing = false, withoutEvaluateQueue = false } = {}) {
 	const router = createParticipantsRouter({
 		participants,
 		limiter: createMemoryRateLimiter(),
-		limits: { joinMaxPerIp: 100, joinWindowSeconds: 60, responseMaxPerParticipant: 100, responseWindowSeconds: 60 },
+		limits: { joinMaxPerIp: 100, joinWindowSeconds: 60, responseMaxPerParticipant: 100, responseWindowSeconds: 60, previewMaxPerParticipant: 100, previewWindowSeconds: 60 },
 		participantToken: TOKEN,
 		cookie: { secure: false },
 		responses: fakeResponses(),

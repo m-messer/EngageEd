@@ -127,6 +127,8 @@ function app(
 			joinWindowSeconds: 60,
 			responseMaxPerParticipant: options.responseMaxPerParticipant ?? 100,
 			responseWindowSeconds: 60,
+			previewMaxPerParticipant: 100,
+			previewWindowSeconds: 60,
 		},
 		participantToken: TOKEN,
 		cookie: { secure: false },
