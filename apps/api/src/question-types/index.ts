@@ -75,3 +75,21 @@ export function referencesToCheck(input: QuestionInput): ReferencesToCheck | und
 	const { references, settings } = module.referencesToCheck(input.content as never);
 	return { type: input.type, references, settings } as ReferencesToCheck;
 }
+
+/**
+ * What a student's answer is previewed with (ADR-014): the type, and the
+ * settings its module reads from the stored content of the version on
+ * screen. Undefined for a type without a checker.
+ */
+export type PreviewTarget = {
+	[Type in CheckedQuestionType]: { type: Type; settings: CheckerSettingsByType[Type] };
+}[CheckedQuestionType];
+
+export function previewTarget(question: Pick<Question, "type" | "content">): PreviewTarget | undefined {
+	const module = questionTypes[question.type];
+	if (!("previewSettings" in module)) {
+		return undefined;
+	}
+	// The module was looked up by the question's own type, so its content is the one the module takes.
+	return { type: question.type, settings: module.previewSettings(question.content as never) } as PreviewTarget;
+}

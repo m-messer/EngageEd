@@ -30,4 +30,8 @@ export const mathsExpressionQuestionType: QuestionTypeModule<"mathsExpression"> 
 			settings: {},
 		};
 	},
+
+	previewSettings() {
+		return {};
+	},
 };

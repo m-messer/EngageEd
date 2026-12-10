@@ -1,0 +1,152 @@
+import { createHash } from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { Redis } from "ioredis";
+import { type CheckerFacade, CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError } from "@engageed/checkers";
+import { participants, questionVersions, schema, sessionQuestions, sessions } from "@engageed/db";
+import { type PreviewAnswerResponse, previewAnswerResponseSchema, UNREADABLE_ANSWER } from "@engageed/shared";
+import { previewTarget } from "../question-types";
+import type { ParticipantClaims } from "./participant-tokens";
+import { queryFailure } from "./pg-errors";
+import { ParticipantNotFoundError, QuestionClosedError } from "./responses";
+
+/** The question on screen is of a type with no checker, so there is nothing to read an answer with. */
+export class PreviewNotMathsError extends Error {
+	constructor() {
+		super("question has no checker");
+		this.name = "PreviewNotMathsError";
+	}
+}
+
+/**
+ * How a question's checker reads the maths a student is typing (ADR-014). It
+ * trusts the claims it is given: the route verifies the participant token
+ * first. It stores nothing in Postgres, queues nothing and emits nothing.
+ */
+export type AnswerPreviewService = {
+	/**
+	 * Throws `ParticipantNotFoundError`, `QuestionClosedError` (the question is
+	 * not the open question of the participant's live session) or
+	 * `PreviewNotMathsError`. Otherwise `read`, `unreadable` or, when the
+	 * checker timed out or is unavailable, `unchecked`.
+	 */
+	preview(claims: ParticipantClaims, questionId: string, latex: string): Promise<PreviewAnswerResponse>;
+};
+
+export type AnswerPreviewOptions = {
+	db: NodePgDatabase<typeof schema>;
+	/** The preview facade: the only caller of a checker's `preview`. */
+	checkers: CheckerFacade;
+	/** A request connection, for the cache of outcomes. */
+	redis: Redis;
+	log?: (message: string) => void;
+};
+
+const SERVICE = "answer-preview";
+const CACHE_KEY_PREFIX = "engageed:preview:";
+const CACHE_SECONDS = 10 * 60;
+
+/** A stored outcome that still fits the contract, and is one worth keeping; anything else is a miss. */
+function parseCached(value: string | null): PreviewAnswerResponse | undefined {
+	if (value === null) {
+		return undefined;
+	}
+	let json: unknown;
+	try {
+		json = JSON.parse(value);
+	} catch {
+		return undefined;
+	}
+	const parsed = previewAnswerResponseSchema.safeParse(json);
+	return parsed.success && parsed.data.status !== "unchecked" ? parsed.data : undefined;
+}
+
+export function createAnswerPreviewService({ db, checkers, redis, log = () => undefined }: AnswerPreviewOptions): AnswerPreviewService {
+	/** The type and the stored content of the version on screen, or what to refuse with. */
+	async function onScreen({ participantId, sessionId }: ParticipantClaims, questionId: string) {
+		let row;
+		try {
+			[row] = await db
+				.select({
+					status: sessions.status,
+					currentQuestionId: sessions.currentQuestionId,
+					questionClosed: sessions.questionClosed,
+					type: questionVersions.type,
+					content: questionVersions.content,
+				})
+				.from(participants)
+				.innerJoin(sessions, eq(sessions.id, participants.sessionId))
+				.leftJoin(
+					sessionQuestions,
+					and(eq(sessionQuestions.sessionId, sessions.id), eq(sessionQuestions.questionId, questionId)),
+				)
+				.leftJoin(questionVersions, eq(questionVersions.id, sessionQuestions.questionVersionId))
+				.where(and(eq(participants.id, participantId), eq(participants.sessionId, sessionId)));
+		} catch (error) {
+			throw queryFailure(SERVICE, "lookup", error);
+		}
+		if (row === undefined) {
+			throw new ParticipantNotFoundError();
+		}
+		const open = row.status === "live" && row.currentQuestionId === questionId && !row.questionClosed;
+		if (!open || row.type === null) {
+			throw new QuestionClosedError();
+		}
+		const target = previewTarget({ type: row.type, content: row.content } as Parameters<typeof previewTarget>[0]);
+		if (target === undefined) {
+			throw new PreviewNotMathsError();
+		}
+		return target;
+	}
+
+	/** The cached outcome, or undefined on a miss or any failure of the cache; the key is never logged. */
+	async function cachedOutcome(key: string): Promise<PreviewAnswerResponse | undefined> {
+		try {
+			return parseCached(await redis.get(key));
+		} catch {
+			log(`${SERVICE}: the cache could not be read; treated as a miss`);
+			return undefined;
+		}
+	}
+
+	async function remember(key: string, outcome: PreviewAnswerResponse): Promise<void> {
+		try {
+			await redis.set(key, JSON.stringify(outcome), "EX", CACHE_SECONDS);
+		} catch {
+			log(`${SERVICE}: the cache could not be written`);
+		}
+	}
+
+	return {
+		async preview(claims, questionId, latex) {
+			const target = await onScreen(claims, questionId);
+			const trimmed = latex.trim();
+			const digest = createHash("sha256").update(JSON.stringify([target.type, target.settings, trimmed])).digest("hex");
+			const key = `${CACHE_KEY_PREFIX}${digest}`;
+			const cached = await cachedOutcome(key);
+			if (cached !== undefined) {
+				return cached;
+			}
+			let outcome: PreviewAnswerResponse;
+			try {
+				const read = await checkers.preview(target.type, trimmed, target.settings as never);
+				const parsed = previewAnswerResponseSchema.safeParse({ status: "read", latex: read.latex });
+				// A read-back the contract refuses is one the checker could not give us.
+				outcome = parsed.success ? parsed.data : { status: "unchecked" };
+			} catch (error) {
+				if (error instanceof CheckerRejectedError) {
+					outcome = { status: "unreadable", reason: UNREADABLE_ANSWER };
+				} else if (error instanceof CheckerTimeoutError || error instanceof CheckerUnavailableError) {
+					// The facade has logged which; the student may still send the answer.
+					return { status: "unchecked" };
+				} else {
+					throw error;
+				}
+			}
+			if (outcome.status !== "unchecked") {
+				await remember(key, outcome);
+			}
+			return outcome;
+		},
+	};
+}

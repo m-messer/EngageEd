@@ -30,8 +30,9 @@ export type ReferenceToCheck = {
 /**
  * A type with a checker (ADR-012) has the checker read the instructor's
  * accepted or teacher answers on create and replace, before anything is
- * written (ADR-013, "Authoring"), so it must say which they are. A type
- * without a checker has nothing to add.
+ * written (ADR-013, "Authoring"), so it must say which they are, and has it
+ * read a student's answer as they type, so it must say with which settings. A
+ * type without a checker has nothing to add.
  */
 type CheckedOnSave<T extends QuestionType> = T extends CheckedQuestionType
 	? {
@@ -40,6 +41,11 @@ type CheckedOnSave<T extends QuestionType> = T extends CheckedQuestionType
 			 * against itself, and the settings to check them with.
 			 */
 			referencesToCheck(input: InputContent<T>): { references: ReferenceToCheck[]; settings: CheckerSettingsByType[T] };
+			/**
+			 * The settings the checker reads a student's answer with while it is
+			 * previewed (ADR-014), from the stored content of the version on screen.
+			 */
+			previewSettings(content: StoredContent<T>): CheckerSettingsByType[T];
 		}
 	: unknown;
 
