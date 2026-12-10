@@ -101,6 +101,8 @@ All work is test-first.
 4. Fixes, each starting from a failing test, on the slice that introduced the problem (not on the top slice unless it introduced it), then merged up the stack.
 5. One pull request per slice.
 
+Every agent runs on Opus, as its frontmatter says. A feature's plan may move `test-writer`, `api-implementer` and `web-implementer` to Sonnet by passing the model on each agent call, leaving the frontmatter alone, when the contract is settled and the feature neither changes how sign-in, participant tokens or ownership checks work (a new route may reuse them) nor changes code where concurrent writes race. The contract and the plan of slices (step 1) and the `reviewer` pass (step 3) stay on Opus. A slice whose Sonnet implementer stalls, or whose tests it cannot get green, is redone on Opus.
+
 ## Stacked pull requests
 
 Review goes in small pieces, so a feature is split into stacked slices rather than one large pull request.
