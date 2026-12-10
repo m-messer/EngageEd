@@ -109,12 +109,12 @@ describe.runIf(servicesRequired && !reachable)("the compareExpressions preview p
 
 describe.skipIf(!reachable)("a burst of previews against the live compareExpressions preview pool", () => {
 	const facade = createCheckerFacade({
-		checkers: { "maths-expression": createMathsExpressionChecker({ url: baseUrl }) },
+		checkers: { mathsExpression: createMathsExpressionChecker({ url: baseUrl }) },
 		timeoutMs: CALLER_TIMEOUT_MS,
 	});
 
 	function previewBatch(latexAnswers: string[]) {
-		return Promise.allSettled(latexAnswers.map((latex) => facade.preview("maths-expression", latex, settings)));
+		return Promise.allSettled(latexAnswers.map((latex) => facade.preview("mathsExpression", latex, settings)));
 	}
 
 	it(
@@ -128,6 +128,9 @@ describe.skipIf(!reachable)("a burst of previews against the live compareExpress
 			expect(burstOutcomes.filter((name) => name !== "read")).toSatisfy((names: string[]) =>
 				names.every((name) => name === "CheckerUnavailableError" || name === "CheckerTimeoutError" || name === "CheckerRejectedError"),
 			);
+
+			// The pool serves some of the burst, so the burst reached it rather than failing at once.
+			expect(burstOutcomes).toContain("read");
 
 			await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
 
