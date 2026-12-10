@@ -115,6 +115,7 @@ const app = createApp({
 					db: postgres.db,
 					checkers: createApiPreviewCheckerFacade(config, console.log),
 					redis: resultsRedis,
+					log: console.log,
 				}),
 			}),
 		},
