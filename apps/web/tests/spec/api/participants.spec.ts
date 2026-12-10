@@ -1,6 +1,6 @@
 import axios from "axios";
-import { describe, expect, test } from "vitest";
-import { currentQuestion, fetchParticipant, joinSession, submitResponse } from "../../../src/api/participants";
+import { beforeEach, describe, expect, test } from "vitest";
+import { currentQuestion, fetchParticipant, joinSession, previewAnswer, submitResponse } from "../../../src/api/participants";
 import type { MockedAxios } from "../../questionFixtures";
 import { httpError, networkError } from "../../utils";
 
@@ -92,5 +92,83 @@ describe("participants API client", () => {
 			request,
 			expect.objectContaining({ headers: expect.objectContaining({ "Content-Type": "application/json" }) }),
 		);
+	});
+
+	describe("previewAnswer", () => {
+		const PREVIEW_URL = "/api/participants/me/preview";
+		const questionId = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d";
+		const UNREADABLE = "We can't read this as maths yet. Check for a missing number, bracket or symbol.";
+
+		beforeEach(() => {
+			mockedAxios.post.mockReset();
+		});
+
+		/** What axios rejects with when a request is aborted through its signal. */
+		function canceledError() {
+			return Object.assign(new Error("canceled"), { name: "CanceledError", code: "ERR_CANCELED", isAxiosError: true, config: { url: PREVIEW_URL } });
+		}
+
+		test("posts the question and the LaTeX as JSON, with the caller's abort signal, and returns a reading", async () => {
+			const controller = new AbortController();
+			mockedAxios.post.mockResolvedValueOnce({ status: 200, data: { status: "read", latex: "2\\cdot x\\cdot y" } });
+
+			await expect(previewAnswer(questionId, "2xy", controller.signal)).resolves.toEqual({ status: "read", latex: "2\\cdot x\\cdot y" });
+			expect(mockedAxios.post).toHaveBeenCalledWith(
+				PREVIEW_URL,
+				{ questionId, latex: "2xy" },
+				expect.objectContaining({
+					headers: expect.objectContaining({ "Content-Type": "application/json" }),
+					signal: controller.signal,
+				}),
+			);
+		});
+
+		test("returns an unreadable answer with its reason", async () => {
+			mockedAxios.post.mockResolvedValueOnce({ status: 200, data: { status: "unreadable", reason: UNREADABLE } });
+
+			await expect(previewAnswer(questionId, "x^", new AbortController().signal)).resolves.toEqual({ status: "unreadable", reason: UNREADABLE });
+		});
+
+		test("returns unchecked when the checker could not answer", async () => {
+			mockedAxios.post.mockResolvedValueOnce({ status: 200, data: { status: "unchecked" } });
+
+			await expect(previewAnswer(questionId, "x", new AbortController().signal)).resolves.toEqual({ status: "unchecked" });
+		});
+
+		test.each([
+			[429, { error: "You are checking answers too quickly. Wait a moment and try again." }],
+			[503, { error: "The service is unavailable." }],
+			[500, { error: "Something went wrong." }],
+			[502, undefined],
+			[504, undefined],
+		])("a %i resolves to unchecked, so the student can still send", async (status, body) => {
+			mockedAxios.post.mockRejectedValueOnce(httpError(status, body, PREVIEW_URL));
+
+			await expect(previewAnswer(questionId, "x", new AbortController().signal)).resolves.toEqual({ status: "unchecked" });
+		});
+
+		test("a network failure resolves to unchecked", async () => {
+			mockedAxios.post.mockRejectedValueOnce(networkError(PREVIEW_URL));
+
+			await expect(previewAnswer(questionId, "x", new AbortController().signal)).resolves.toEqual({ status: "unchecked" });
+		});
+
+		test("an abort rejects as the abort, so the caller can ignore it", async () => {
+			const aborted = canceledError();
+			mockedAxios.post.mockRejectedValueOnce(aborted);
+
+			await expect(previewAnswer(questionId, "x", new AbortController().signal)).rejects.toBe(aborted);
+		});
+
+		test.each([
+			[409, { error: "This question is closed." }],
+			[401, { error: "You have not joined a session." }],
+			[400, { error: "This question does not take a maths answer." }],
+		])("a %i rejects with the client's error", async (status, body) => {
+			const error = httpError(status, body, PREVIEW_URL);
+			mockedAxios.post.mockRejectedValueOnce(error);
+
+			await expect(previewAnswer(questionId, "x", new AbortController().signal)).rejects.toBe(error);
+		});
 	});
 });
