@@ -1,60 +1,45 @@
-import type { CheckRequest, MathsExpressionCheckSettings, StackCheckSettings } from "@engageed/checkers";
-import { mathsExpressionAnswerSchema, mathsExpressionContentSchema, stackAnswerSchema, stackContentSchema } from "@engageed/shared";
+import type { CheckRequest } from "@engageed/checkers";
+import { PLUGINS } from "@engageed/plugins";
 
 /*
  * What the worker's evaluate job needs from each question type with a
  * checker (ADR-012, ADR-013): the check request for an answer, from the
- * version's stored content and the stored answer, each parsed with the
- * type's own schema. The mapped type makes a checked type without an entry
- * a compile error.
+ * version's stored content and the stored answer. Each plugin's checker part
+ * builds it (ADR-015); this reads the stored values with the plugin's own
+ * schemas first, since the database holds whatever was once written.
  */
-
-/**
- * The settings each checked type's checker takes, by type. The checker
- * contract no longer lists the checked types (ADR-015), so the worker does
- * here until its checked types come from the plugins.
- */
-type CheckerSettingsByType = {
-	mathsExpression: MathsExpressionCheckSettings;
-	stack: StackCheckSettings;
-};
-
-/** The question types whose answers a checker judges (ADR-012). */
-type CheckedQuestionType = keyof CheckerSettingsByType;
 
 /** The check of a stored answer to a question of the type, or undefined when the content or the answer does not parse. */
-type ToCheckRequest<Type extends CheckedQuestionType> = (
-	content: unknown,
-	answer: unknown,
-) => CheckRequest<CheckerSettingsByType[Type]> | undefined;
+type ToCheckRequest = (content: unknown, answer: unknown) => CheckRequest<never> | undefined;
 
-export const checkedTypes: { readonly [Type in CheckedQuestionType]: ToCheckRequest<Type> } = {
-	mathsExpression(content, answer) {
-		const parsedContent = mathsExpressionContentSchema.safeParse(content);
-		const parsedAnswer = mathsExpressionAnswerSchema.safeParse(answer);
+function toCheckRequestOf(plugin: (typeof PLUGINS)[number]): ToCheckRequest | undefined {
+	const { checked } = plugin;
+	if (checked === undefined) {
+		return undefined;
+	}
+	return (content, answer) => {
+		const parsedContent = plugin.shared.schemas.content.safeParse(content);
+		// A stored answer holds its type beside the type's own fields; the plugin's schema takes the fields alone.
+		const { type, ...fields } = (answer ?? {}) as Record<string, unknown>;
+		if (type !== plugin.type) {
+			return undefined;
+		}
+		const parsedAnswer = plugin.shared.schemas.answer.safeParse(fields);
 		if (!parsedContent.success || !parsedAnswer.success) {
 			return undefined;
 		}
-		// Correct when equivalent to any accepted answer, so all of them, in order.
-		return { references: parsedContent.data.acceptedAnswers, response: parsedAnswer.data.latex, settings: {} };
-	},
+		return checked.toCheckRequest(parsedContent.data, parsedAnswer.data) as CheckRequest<never>;
+	};
+}
 
-	stack(content, answer) {
-		const parsedContent = stackContentSchema.safeParse(content);
-		const parsedAnswer = stackAnswerSchema.safeParse(answer);
-		if (!parsedContent.success || !parsedAnswer.success) {
-			return undefined;
-		}
-		// The teacher answer alone, under the answer test the instructor chose.
-		return {
-			references: [parsedContent.data.teacherAnswer],
-			response: parsedAnswer.data.latex,
-			settings: { answerTest: parsedContent.data.answerTest },
-		};
-	},
-};
+export const checkedTypes: Readonly<Record<string, ToCheckRequest>> = Object.fromEntries(
+	PLUGINS.flatMap((plugin) => {
+		const toCheckRequest = toCheckRequestOf(plugin);
+		return toCheckRequest === undefined ? [] : [[plugin.type, toCheckRequest]];
+	}),
+);
 
 /** Whether a stored question type has a checker. */
-export function isCheckedType(type: string): type is CheckedQuestionType {
+export function isCheckedType(type: string): boolean {
 	return Object.prototype.hasOwnProperty.call(checkedTypes, type);
 }

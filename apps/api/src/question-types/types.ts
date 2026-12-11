@@ -87,27 +87,8 @@ type QuestionTypeBasics<T extends QuestionType> = {
 	validateAnswer(content: StoredContent<T>, answer: AnswerOf<T>): void;
 };
 
-/**
- * The instructor's content cannot be stored, for a reason only the question
- * type can see. The message is shown to the instructor as a 400.
- */
-export class QuestionContentError extends Error {
-	constructor(message: string) {
-		super(message);
-		this.name = "QuestionContentError";
-	}
-}
+// The SDK's classes, so that what a plugin throws is what the routes catch (ADR-015).
+export { AnswerError, QuestionContentError } from "@engageed/plugin-sdk";
 
 /** The 400 sentence of an answer whose type is not its question's. */
 export const ANSWER_WRONG_TYPE = "That answer does not fit this question.";
-
-/**
- * A student's answer does not fit the question, for a reason only the
- * question type can see. The message is shown to the student as a 400.
- */
-export class AnswerError extends Error {
-	constructor(message: string) {
-		super(message);
-		this.name = "AnswerError";
-	}
-}
