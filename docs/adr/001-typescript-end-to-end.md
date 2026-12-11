@@ -1,6 +1,6 @@
 # ADR-001: TypeScript end to end
 
-Status: Accepted (2026-11-16), amended 2026-11-27 (ADR-012)
+Status: Accepted (2026-11-16), amended 2026-11-27 (ADR-012), 2026-12-11 (ADR-015)
 
 ## Decision
 
