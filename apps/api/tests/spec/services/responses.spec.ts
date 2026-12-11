@@ -366,6 +366,22 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			expect(await store.answers(other.ownerId, sessionId, questionIds[0])).toEqual({ entries: [], groups: [] });
 		});
 
+		it("give a check stored before the rename, under the old latex key, with canonical (ADR-015, K5)", async () => {
+			const store = createResponseStore(postgres.db);
+			const { ownerId, claims, questionIds, optionIds, sessionId } = await live();
+			await store.submit(claims, questionIds[0], mcq(optionIds[1]));
+			await postgres.db
+				.update(responses)
+				.set({ evaluation: { status: "evaluated", correct: true, groupId: null, latex: "x+1" } })
+				.where(eq(responses.sessionId, sessionId));
+
+			const { entries } = await store.answers(ownerId, sessionId, questionIds[0]);
+
+			expect(entries).toEqual([
+				{ answer: mcq(optionIds[1]), evaluation: { status: "evaluated", correct: true, groupId: null, canonical: "x+1" } },
+			]);
+		});
+
 		it("count a stored check that no longer parses as a check that failed", async () => {
 			const store = createResponseStore(postgres.db);
 			const { ownerId, claims, questionIds, optionIds, sessionId } = await live();

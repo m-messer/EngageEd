@@ -647,6 +647,19 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 			expect(await evaluationOf(responseIds[1])).toEqual(copied);
 		});
 
+		it("copies a check stored before the rename, under the old latex key, as canonical only (ADR-015, K5)", async () => {
+			const { room, responseIds } = await seedMaths(["2(x+1)"], "2x+2", "2x + 2");
+			const groupId = await insertGroup(room, 0, "2(x+1)", true);
+			const storedBeforeTheRename = { status: "evaluated", correct: true, groupId, latex: "2x+2" };
+			await db.update(responses).set({ evaluation: storedBeforeTheRename }).where(eq(responses.id, responseIds[0]));
+			const checker = fake<"mathsExpression">();
+
+			await processorWith({ mathsExpression: checker })(jobFor(room, responseIds[1]), firstAttempt);
+
+			expect(checker.calls).toEqual({ check: [], equivalent: [], preview: [] });
+			expect(await evaluationOf(responseIds[1])).toEqual({ status: "evaluated", correct: true, groupId, canonical: "2x+2" });
+		});
+
 		it.each(["timeout", "rejected"] as const)(
 			"copies an identical answer whose check failed with %s, which the same LaTeX would do again, without calling the checker",
 			async (reason) => {

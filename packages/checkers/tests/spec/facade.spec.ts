@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError } from "../../src/errors.js";
 import { createCheckerFacade } from "../../src/facade.js";
 import { createFakeChecker } from "../../src/testing.js";
@@ -7,6 +7,7 @@ import type {
 	CheckRequest,
 	CheckResult,
 	MathsExpressionCheckSettings,
+	PreviewResult,
 	StackCheckSettings,
 } from "../../src/types.js";
 
@@ -614,4 +615,121 @@ describe("createCheckerFacade", () => {
 			);
 		});
 	});
+});
+
+/*
+ * F14, slice checker-contract (ADR-015, "The checker contract, opened"):
+ * contract version 1 carries the type's own payload and names the
+ * read-backs for what they are, and the facade is built from an open
+ * record of adapters keyed by any installed plugin's type, so it no longer
+ * lists the types itself.
+ */
+describe("checker contract version 1 (K1, K2)", () => {
+	const OPEN_TYPE = "org.example.short-checked";
+
+	/** A checker of the open type that reads every answer back in its own notation. */
+	function readingBackChecker(): Checker<Record<never, never>> & { requests: unknown[] } {
+		const requests: unknown[] = [];
+		return {
+			requests,
+			async check(request) {
+				requests.push(request);
+				return { correct: true, canonical: "forty two" };
+			},
+			async equivalent(first, second) {
+				return first.trim().toLowerCase() === second.trim().toLowerCase();
+			},
+			async preview(answer) {
+				return { reading: answer.trim().toLowerCase() };
+			},
+		};
+	}
+
+	/** The facade over adapters keyed by a type no closed list names; cast, as the closed list still types it until K2 lands. */
+	function openFacade(checkers: Record<string, Checker<unknown>>) {
+		return createCheckerFacade({ checkers, timeoutMs: 1000 } as unknown as Parameters<typeof createCheckerFacade>[0]);
+	}
+
+	/** The facade's calls by a type of any name, as the open contract types them. */
+	type OpenFacade = {
+		check(type: string, request: CheckRequest<unknown>): Promise<CheckResult>;
+		equivalent(type: string, first: string, second: string, settings: unknown): Promise<boolean>;
+		preview(type: string, answer: string, settings: unknown): Promise<PreviewResult>;
+		has(type: string): boolean;
+	};
+
+	function asOpen(facade: ReturnType<typeof createCheckerFacade>): OpenFacade {
+		return facade as unknown as OpenFacade;
+	}
+
+	it("types a check's result as the canonical read-back and a preview's as the reading", () => {
+		expectTypeOf<CheckResult>().toEqualTypeOf<{ correct: boolean; canonical?: string }>();
+		expectTypeOf<PreviewResult>().toEqualTypeOf<{ reading: string }>();
+	});
+
+	it("types a request's references and response as the type's payload, a string unless the type says otherwise", () => {
+		type StructuredPayload = { text: string };
+		expectTypeOf<CheckRequest<MathsExpressionCheckSettings>["references"]>().toEqualTypeOf<string[]>();
+		expectTypeOf<CheckRequest<MathsExpressionCheckSettings>["response"]>().toEqualTypeOf<string>();
+		expectTypeOf<CheckRequest<StackCheckSettings, StructuredPayload>["references"]>().toEqualTypeOf<StructuredPayload[]>();
+		expectTypeOf<CheckRequest<StackCheckSettings, StructuredPayload>["response"]>().toEqualTypeOf<StructuredPayload>();
+		expectTypeOf<CheckRequest<StackCheckSettings, StructuredPayload>["settings"]>().toEqualTypeOf<StackCheckSettings>();
+	});
+
+	it("checks with an adapter keyed by any plugin type, passing its canonical read-back through", async () => {
+		const checker = readingBackChecker();
+		const facade = asOpen(openFacade({ [OPEN_TYPE]: checker }));
+		const request: CheckRequest<unknown> = { references: ["42"], response: " Forty Two ", settings: {} };
+
+		await expect(facade.check(OPEN_TYPE, request)).resolves.toEqual({ correct: true, canonical: "forty two" });
+		expect(checker.requests).toEqual([request]);
+	});
+
+	it("previews with an adapter keyed by any plugin type, passing its reading through", async () => {
+		const facade = asOpen(openFacade({ [OPEN_TYPE]: readingBackChecker() }));
+
+		await expect(facade.preview(OPEN_TYPE, " Forty Two ", {})).resolves.toEqual({ reading: "forty two" });
+	});
+
+	it("compares answers with an adapter keyed by any plugin type, and says it has one", async () => {
+		const facade = asOpen(openFacade({ [OPEN_TYPE]: readingBackChecker() }));
+
+		await expect(facade.equivalent(OPEN_TYPE, "Yes", " yes", {})).resolves.toBe(true);
+		expect(facade.has(OPEN_TYPE)).toBe(true);
+	});
+
+	it("passes a structured payload to the adapter unchanged", async () => {
+		const checker = readingBackChecker();
+		const facade = asOpen(openFacade({ [OPEN_TYPE]: checker }));
+		const request = { references: [{ text: "42" }], response: { text: "forty two" }, settings: {} };
+
+		await facade.check(OPEN_TYPE, request as unknown as CheckRequest<unknown>);
+
+		expect(checker.requests).toEqual([request]);
+	});
+
+	it("fails every call for a type without an adapter as CheckerUnavailableError, and says it has none", async () => {
+		const facade = asOpen(openFacade({ [OPEN_TYPE]: readingBackChecker() }));
+		const missing = "org.example.not-installed";
+
+		expect(facade.has(missing)).toBe(false);
+		await expect(facade.check(missing, { references: ["a"], response: "a", settings: {} })).rejects.toBeInstanceOf(
+			CheckerUnavailableError,
+		);
+		await expect(facade.equivalent(missing, "a", "a", {})).rejects.toBeInstanceOf(CheckerUnavailableError);
+		await expect(facade.preview(missing, "a", {})).rejects.toBeInstanceOf(CheckerUnavailableError);
+	});
+
+	it.each(["constructor", "toString", "hasOwnProperty", "__proto__", "valueOf"])(
+		"never takes the object prototype's %s for an adapter",
+		async (prototypeKey) => {
+			const facade = asOpen(openFacade({ [OPEN_TYPE]: readingBackChecker() }));
+
+			expect(facade.has(prototypeKey)).toBe(false);
+			await expect(facade.check(prototypeKey, { references: ["a"], response: "a", settings: {} })).rejects.toBeInstanceOf(
+				CheckerUnavailableError,
+			);
+			await expect(facade.preview(prototypeKey, "a", {})).rejects.toBeInstanceOf(CheckerUnavailableError);
+		},
+	);
 });

@@ -256,6 +256,17 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 			expect(revision).toBe(1);
 		});
 
+		it("writes the read-back as canonical only, never under the old latex key (ADR-015, K5)", async () => {
+			const seeded = await seedMaths("2x+2");
+			const checker = fake<"mathsExpression">({ mode: "answer", results: { "2x+2": { correct: true, canonical: "2x+2" } } });
+
+			await processorWith({ mathsExpression: checker })(jobFor(seeded), { finalAttempt: false });
+
+			const { evaluation } = await stored(seeded.responseIds[0]);
+			expect(evaluation).toMatchObject({ status: "evaluated", correct: true, canonical: "2x+2" });
+			expect(Object.keys(evaluation as object).sort()).toEqual(["canonical", "correct", "groupId", "status"]);
+		});
+
 		it("stores an incorrect answer as evaluated and not correct, with canonical null when the checker reads none back", async () => {
 			const seeded = await seedMaths("2x+1");
 			const checker = fake<"mathsExpression">({ mode: "answer", results: { "2x+1": { correct: false } } });
