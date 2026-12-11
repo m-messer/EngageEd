@@ -1,17 +1,16 @@
-import type { StackAnswerTest } from "@engageed/shared";
-
 /**
- * The checker contract (ADR-012), version 1, which F14 freezes as part of
- * plugin contract v1. A checker decides whether pieces of maths are the same
- * answer. Every input is LaTeX, as the maths input sends it.
+ * The checker contract (ADR-012), version 1, frozen as part of plugin
+ * contract v1 (ADR-015). A checker decides whether answers to a question
+ * type are the same answer. Each answer is the type's own payload: a string
+ * unless the type says otherwise, LaTeX for the maths types.
  */
 
 /** One call to `check`: is the response the same answer as one of the references? */
-export interface CheckRequest<Settings> {
-	/** The type's accepted or teacher answers, as LaTeX. */
-	references: string[];
-	/** The student's answer, as LaTeX. */
-	response: string;
+export interface CheckRequest<Settings, Payload = string> {
+	/** The type's accepted or teacher answers. */
+	references: Payload[];
+	/** The student's answer. */
+	response: Payload;
 	/** The question type's own settings, such as STACK's answer test. */
 	settings: Settings;
 }
@@ -19,16 +18,17 @@ export interface CheckRequest<Settings> {
 /** What `check` answers. It carries no feedback text: that is the question type's business. */
 export interface CheckResult {
 	correct: boolean;
-	/** The response as the backend read it back, as LaTeX, when the backend gives one. */
-	responseLatex?: string;
+	/** The response as the backend read it back, in the type's own notation, when the backend gives one. */
+	canonical?: string;
 }
 
 /**
  * What `preview` answers for an answer the backend can read: the answer as
- * the backend read it back, as LaTeX (ADR-014). It is never a verdict.
+ * the backend read it back, in the type's own notation (ADR-014). It is
+ * never a verdict.
  */
 export interface PreviewResult {
-	latex: string;
+	reading: string;
 }
 
 /**
@@ -45,31 +45,22 @@ export interface Checker<Settings> {
 	 * rejecting with `CheckerRejectedError` when it cannot read it. Optional:
 	 * the facade reports a checker without it as unavailable.
 	 */
-	preview?(latex: string, settings: Settings, signal: AbortSignal): Promise<PreviewResult>;
+	preview?(response: string, settings: Settings, signal: AbortSignal): Promise<PreviewResult>;
 }
 
 /**
- * The question types that have a checker, both of which the question-type
- * unions in `@engageed/shared` include. F14 replaces this list with the types
- * the plugin registry declares as checked.
+ * A question type that has a checker: the type of an installed plugin with
+ * a checker part (ADR-015). The contract does not list them.
  */
-export type CheckedQuestionType = "mathsExpression" | "stack";
+export type CheckedQuestionType = string;
 
 /** The settings the maths expression checker takes: none beyond the references. */
 export type MathsExpressionCheckSettings = Record<never, never>;
 
-/** The settings the STACK checker takes: the answer test the instructor chose. */
+/**
+ * The settings the STACK checker takes: the answer test the instructor
+ * chose, by its STACK name. The STACK adapter refuses one it does not know.
+ */
 export interface StackCheckSettings {
-	answerTest: StackAnswerTest;
+	answerTest: string;
 }
-
-/** The settings each checked question type's checker takes. */
-export interface CheckerSettingsByType {
-	mathsExpression: MathsExpressionCheckSettings;
-	stack: StackCheckSettings;
-}
-
-/** The adapter registry: for each checked type, a checker taking that type's settings. */
-export type CheckerRegistry = {
-	[Type in CheckedQuestionType]: Checker<CheckerSettingsByType[Type]>;
-};

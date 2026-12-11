@@ -47,7 +47,8 @@ export interface MathsExpressionCheckerOptions {
 /** One evaluation's verdict, as compareExpressions gives it. */
 interface Evaluation {
 	correct: boolean;
-	responseLatex?: string;
+	/** The response as compareExpressions read it back, as LaTeX. */
+	canonical?: string;
 }
 
 /** The plain-text answer the Lambda runtime interface emulator gives when a call runs past its function timeout. */
@@ -169,7 +170,7 @@ export function createMathsExpressionChecker(options: MathsExpressionCheckerOpti
 		}
 		const evaluation: Evaluation = { correct: first.awardedPoints > 0 };
 		if (typeof first.responseLatex === "string" && first.responseLatex !== "") {
-			evaluation.responseLatex = first.responseLatex;
+			evaluation.canonical = first.responseLatex;
 		}
 		return evaluation;
 	}
@@ -185,9 +186,9 @@ export function createMathsExpressionChecker(options: MathsExpressionCheckerOpti
 			// One at a time: the first match settles it, and each container serves one call at once.
 			for (const reference of request.references) {
 				const evaluation = await compare(request.response, reference, signal);
-				readBack ??= evaluation.responseLatex;
+				readBack ??= evaluation.canonical;
 				if (evaluation.correct) {
-					return withReadBack({ correct: true }, evaluation.responseLatex ?? readBack);
+					return withReadBack({ correct: true }, evaluation.canonical ?? readBack);
 				}
 			}
 			return withReadBack({ correct: false }, readBack);
@@ -201,14 +202,14 @@ export function createMathsExpressionChecker(options: MathsExpressionCheckerOpti
 				throw new CheckerUnavailableError("compareExpressions answered a preview without its LaTeX reading.");
 			}
 			// Only the LaTeX is answered: the SymPy reading is not LaTeX and is not for students.
-			return { latex: preview.latex };
+			return { reading: preview.latex };
 		},
 	};
 }
 
-function withReadBack(result: CheckResult, responseLatex: string | undefined): CheckResult {
-	if (responseLatex !== undefined) {
-		result.responseLatex = responseLatex;
+function withReadBack(result: CheckResult, canonical: string | undefined): CheckResult {
+	if (canonical !== undefined) {
+		result.canonical = canonical;
 	}
 	return result;
 }

@@ -1,4 +1,4 @@
-import { PREVIEW_LATEX_MAX_LENGTH, type StackAnswerTest } from "@engageed/shared";
+import { PREVIEW_LATEX_MAX_LENGTH, type StackAnswerTest, stackAnswerTestSchema } from "@engageed/shared";
 import { CheckerRejectedError, CheckerUnavailableError } from "./errors.js";
 import { latexToMaxima } from "./stack-latex.js";
 import type { Checker, PreviewResult, StackCheckSettings } from "./types.js";
@@ -186,11 +186,12 @@ export function createStackChecker(options: StackCheckerOptions): Checker<StackC
 
 	return {
 		async check(request, signal) {
+			const answerTest = knownAnswerTest(request.settings.answerTest);
 			const answerMaxima = latexToMaxima(request.response);
 			const teacherMaxima = request.references.map((reference) => latexToMaxima(reference));
 			// One at a time: the first pass settles it.
 			for (const reference of teacherMaxima) {
-				if (await grade(answerMaxima, reference, request.settings.answerTest, signal)) {
+				if (await grade(answerMaxima, reference, answerTest, signal)) {
 					return { correct: true };
 				}
 			}
@@ -200,8 +201,8 @@ export function createStackChecker(options: StackCheckerOptions): Checker<StackC
 			// Grouping compares values whatever form the question judges.
 			return grade(latexToMaxima(first), latexToMaxima(second), "AlgEquiv", signal);
 		},
-		async preview(latex, _settings, signal) {
-			const answerMaxima = latexToMaxima(latex);
+		async preview(answer, _settings, signal) {
+			const answerMaxima = latexToMaxima(answer);
 			const { response, body } = await post(
 				validateUrl,
 				{
@@ -225,6 +226,19 @@ export function createStackChecker(options: StackCheckerOptions): Checker<StackC
 	};
 }
 
+/**
+ * The settings' answer test, when it is one of STACK's that the adapter
+ * runs. Any other is refused before STACK is called, since the name goes
+ * into the question definition's XML.
+ */
+function knownAnswerTest(answerTest: string): StackAnswerTest {
+	const parsed = stackAnswerTestSchema.safeParse(answerTest);
+	if (!parsed.success) {
+		throw new CheckerRejectedError("The settings name an answer test the STACK adapter does not run.");
+	}
+	return parsed.data;
+}
+
 /** STACK's reading of an answer, from its validation HTML, as a preview answers it. */
 function readingOf(validation: string): PreviewResult {
 	if (validation.includes(INPUT_ERROR_CLASS)) {
@@ -235,11 +249,11 @@ function readingOf(validation: string): PreviewResult {
 	if (end === -1) {
 		throw new CheckerUnavailableError("The STACK API answered a validation without its reading.");
 	}
-	const latex = validation.slice(start + READING_START.length, end);
-	if (latex === "" || latex.length > PREVIEW_LATEX_MAX_LENGTH || /[<&]/.test(latex)) {
+	const reading = validation.slice(start + READING_START.length, end);
+	if (reading === "" || reading.length > PREVIEW_LATEX_MAX_LENGTH || /[<&]/.test(reading)) {
 		throw new CheckerUnavailableError("The STACK API answered a reading that cannot be shown.");
 	}
-	return { latex };
+	return { reading };
 }
 
 function parseJson(text: string): unknown {

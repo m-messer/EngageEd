@@ -357,6 +357,15 @@ describe("failures", () => {
 		expect(api.requests).toHaveLength(0);
 	});
 
+	it("is rejected, without calling STACK, when the settings name an answer test it does not know", async () => {
+		const unknown: StackCheckSettings = { answerTest: "NotATest</answertest><answertest>AlgEquiv" };
+
+		await expect(
+			checker.check({ references: ["2x"], response: "x+x", settings: unknown }, freshSignal()),
+		).rejects.toBeInstanceOf(CheckerRejectedError);
+		expect(api.requests).toHaveLength(0);
+	});
+
 	it("is unavailable when STACK cannot reach Maxima (500)", async () => {
 		api.answerWith(() => processingErrorReply());
 
