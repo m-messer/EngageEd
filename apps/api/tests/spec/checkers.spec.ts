@@ -216,7 +216,7 @@ describe("createApiPreviewCheckerFacade", () => {
 
 		const result = await facade.preview("mathsExpression", "2x", {});
 
-		expect(result).toEqual({ latex: "2x" });
+		expect(result).toEqual({ reading: "2x" });
 		expect(preview.paths.length).toBeGreaterThan(0);
 		expect(preview.paths.every((path) => path === "/2015-03-31/functions/function/invocations")).toBe(true);
 	});
@@ -233,7 +233,7 @@ describe("createApiPreviewCheckerFacade", () => {
 
 		const result = await facade.preview("mathsExpression", "2x", {});
 
-		expect(result).toEqual({ latex: "2x" });
+		expect(result).toEqual({ reading: "2x" });
 		expect(backend.paths.length).toBeGreaterThan(0);
 		expect(backend.paths.every((path) => path === "/evaluate")).toBe(true);
 	});
@@ -244,7 +244,7 @@ describe("createApiPreviewCheckerFacade", () => {
 
 		const result = await facade.preview("stack", "x", { answerTest: "AlgEquiv" });
 
-		expect(result).toEqual({ latex: "x" });
+		expect(result).toEqual({ reading: "x" });
 		expect(backend.paths).toEqual(["/validate"]);
 	});
 
