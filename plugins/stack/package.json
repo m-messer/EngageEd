@@ -1,0 +1,38 @@
+{
+	"name": "@engageed/plugin-stack",
+	"version": "1.0.0",
+	"private": true,
+	"license": "AGPL-3.0-or-later",
+	"description": "The STACK question type as a plugin, checked by the STACK API (ADR-015).",
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./server": {
+			"types": "./dist/server.d.ts",
+			"default": "./dist/server.js"
+		}
+	},
+	"files": [
+		"dist"
+	],
+	"scripts": {
+		"build": "tsc -p tsconfig.build.json",
+		"type-check": "tsc --noEmit",
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"@engageed/checkers": "*",
+		"@engageed/plugin-sdk": "*",
+		"@engageed/shared": "*",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"typescript": "^5.9.3",
+		"vitest": "^5.1.0"
+	}
+}
