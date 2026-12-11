@@ -1,0 +1,50 @@
+{
+	"name": "@engageed/plugin-sdk",
+	"version": "1.0.0",
+	"private": true,
+	"license": "AGPL-3.0-or-later",
+	"description": "The question-type plugin contract (ADR-015): the manifest, the shared, server, checker and web parts of a plugin, and the registry core builds from the installed plugins. The only package a plugin imports.",
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./server": {
+			"types": "./dist/server.d.ts",
+			"default": "./dist/server.js"
+		},
+		"./web": {
+			"types": "./dist/web.d.ts",
+			"default": "./dist/web.js"
+		}
+	},
+	"files": [
+		"dist"
+	],
+	"scripts": {
+		"build": "tsc -p tsconfig.build.json",
+		"type-check": "tsc --noEmit",
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"@engageed/checkers": "*",
+		"@engageed/shared": "*",
+		"zod": "^4.6.7"
+	},
+	"peerDependencies": {
+		"vue": "^3.5.13"
+	},
+	"peerDependenciesMeta": {
+		"vue": {
+			"optional": true
+		}
+	},
+	"devDependencies": {
+		"typescript": "^5.9.3",
+		"vitest": "^5.1.0",
+		"vue": "^3.5.13"
+	}
+}

@@ -4,6 +4,7 @@ WORKDIR /app
 COPY package.json package-lock.json /app/
 COPY packages/shared/package.json /app/packages/shared/
 COPY packages/checkers/package.json /app/packages/checkers/
+COPY packages/plugin-sdk/package.json /app/packages/plugin-sdk/
 COPY packages/db/package.json /app/packages/db/
 COPY apps/api/package.json /app/apps/api/
 COPY apps/web/package.json /app/apps/web/
@@ -22,6 +23,7 @@ WORKDIR /app
 COPY package.json package-lock.json /app/
 COPY packages/shared/package.json /app/packages/shared/
 COPY packages/checkers/package.json /app/packages/checkers/
+COPY packages/plugin-sdk/package.json /app/packages/plugin-sdk/
 COPY packages/db/package.json /app/packages/db/
 COPY apps/api/package.json /app/apps/api/
 COPY apps/web/package.json /app/apps/web/

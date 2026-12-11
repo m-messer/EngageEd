@@ -23,6 +23,7 @@ apps/api/          Express + Socket.IO; the migration runner (src/db/migrate.ts)
 apps/worker/       BullMQ consumers (@engageed/worker)
 packages/shared/   zod schemas, types, question-type registry (@engageed/shared)
 packages/checkers/ checker contract, facade, adapters (src/<type>.ts) and test fakes (./testing) (@engageed/checkers)
+packages/plugin-sdk/ the plugin contract (ADR-015): manifest, plugin parts, registry, host kit (@engageed/plugin-sdk)
 packages/db/       Drizzle schema and updated_at helpers, src/schema.ts, and its generated migrations in drizzle/ (@engageed/db)
 deploy/compose/    docker-compose.yml: dev stack and single-box install; keycloak/realm.json: the dev identity provider's realm
 docs/adr/          decision records
@@ -34,7 +35,7 @@ e2e/               Playwright end-to-end suite against the running stack (@engag
 Run from the repo root.
 
 - `npm ci` — install every workspace
-- `npm test` — build the packages (`@engageed/shared`, `@engageed/checkers`, `@engageed/db`), then run Vitest in every workspace
+- `npm test` — build the packages (`@engageed/shared`, `@engageed/checkers`, `@engageed/plugin-sdk`, `@engageed/db`), then run Vitest in every workspace
 - `npm run type-check` — build the packages, then type-check every workspace
 - `npm run build` — build every workspace
 - `npm run <script> -w @engageed/api` (or `@engageed/web`, `@engageed/shared`) — one workspace
@@ -49,7 +50,7 @@ Host ports, database credentials and the identity provider are overridable (`WEB
 
 `npm test` needs no services. The migration test in `apps/api/tests/spec/db/` creates and drops throwaway databases, so it only uses `TEST_DATABASE_URL` when that is set, or else `DATABASE_URL` (then the compose default) when that points at localhost, 127.0.0.1 or ::1; with no such server answering it is skipped. The live probe tests in `apps/api/tests/spec/services/` use the same Postgres and `TEST_REDIS_URL` (default `REDIS_URL`, then the compose default). `npm run test:integration` sets `REQUIRE_TEST_SERVICES=1`, which turns every skip into a failure.
 
-The apps import `@engageed/shared`, `@engageed/checkers` and `@engageed/db` from their `dist/`, so rebuild them (`npm run build:packages`, which builds shared, then checkers, then db) after changing a schema or the checker contract. `npm run lint -w @engageed/web` runs `eslint --fix` and the existing code is not lint-clean, so it rewrites most files. Do not run it as part of a feature.
+The apps import `@engageed/shared`, `@engageed/checkers`, `@engageed/plugin-sdk` and `@engageed/db` from their `dist/`, so rebuild them (`npm run build:packages`, which builds shared, then checkers, then plugin-sdk, then db) after changing a schema or the checker contract. `npm run lint -w @engageed/web` runs `eslint --fix` and the existing code is not lint-clean, so it rewrites most files. Do not run it as part of a feature.
 
 ## Conventions
 

@@ -33,6 +33,7 @@ import {
 } from "./stack.js";
 
 export * from "./base.js";
+export * from "./envelope.js";
 export * from "./evaluation.js";
 export * from "./grouped.js";
 export * from "./maths-expression.js";
