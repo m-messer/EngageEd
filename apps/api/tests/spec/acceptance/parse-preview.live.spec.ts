@@ -8,7 +8,6 @@ import {
 	errorResponseSchema,
 	type EvaluateJob,
 	participantSessionResponseSchema,
-	PREVIEW_NOT_MATHS,
 	previewAnswerResponseSchema,
 	QUESTION_CLOSED,
 	type Session,
@@ -78,6 +77,11 @@ describe.runIf(servicesRequired && !reachable)("parse preview API acceptance (Po
 	});
 });
 
+// F14 (ADR-015, criterion A6): the 400 of previewing a type with no checker
+// says only that the answer can't be previewed, replacing PREVIEW_NOT_MATHS.
+// The sentence is written out, as @engageed/shared exports it as
+// PREVIEW_NOT_SUPPORTED.
+const PREVIEW_NOT_SUPPORTED = "Answers to this question can't be previewed.";
 const BATCH_MS = 150;
 const LIMIT = 3;
 const CACHE_TTL_SECONDS = 600;
@@ -485,7 +489,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 	});
 
 	describe("A3: only a type with a checker can be previewed", () => {
-		it("answers 400 PREVIEW_NOT_MATHS for the open multiple-choice question, calling no checker", async () => {
+		it("answers 400 PREVIEW_NOT_SUPPORTED for the open multiple-choice question, calling no checker", async () => {
 			const ada = await instructor("Ada");
 			const { mcq, session } = await started(ada);
 			const sam = await joined(session);
@@ -493,7 +497,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 
 			const res = await preview(sam.cookie, mcq.id, fresh());
 
-			expectJsonError(res, 400, PREVIEW_NOT_MATHS);
+			expectJsonError(res, 400, PREVIEW_NOT_SUPPORTED);
 			expect(previewer.previewCount()).toBe(0);
 		});
 
@@ -545,7 +549,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			expect(previewer.maths().calls.preview).toEqual([{ latex, settings: {} }]);
 		});
 
-		it("refuses a multiple-choice question as not maths after the head becomes a maths question", async () => {
+		it("refuses a multiple-choice question as not previewable after the head becomes a maths question", async () => {
 			const ada = await instructor("Ada");
 			const { mcq, session } = await started(ada);
 			const sam = await joined(session);
@@ -557,7 +561,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 
 			const res = await preview(sam.cookie, mcq.id, fresh());
 
-			expectJsonError(res, 400, PREVIEW_NOT_MATHS);
+			expectJsonError(res, 400, PREVIEW_NOT_SUPPORTED);
 			expect(previewer.previewCount()).toBe(0);
 		});
 	});

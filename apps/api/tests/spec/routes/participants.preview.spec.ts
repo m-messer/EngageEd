@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import {
-	PREVIEW_NOT_MATHS,
 	type PreviewAnswerResponse,
 	previewAnswerResponseSchema,
 	QUESTION_CLOSED,
@@ -25,6 +24,10 @@ import { type AnswerPreviewService, loadPreviewSeams } from "../../support/previ
 // tests/spec/acceptance/parse-preview.live.spec.ts.
 
 const seams = await loadPreviewSeams();
+
+// F14 (ADR-015, criterion A6): the sentence @engageed/shared exports as
+// PREVIEW_NOT_SUPPORTED, replacing PREVIEW_NOT_MATHS, written out here.
+const PREVIEW_NOT_SUPPORTED = "Answers to this question can't be previewed.";
 
 const TOKEN = { secret: "route-unit-test-participant-secret-0123456789", ttlSeconds: 600 };
 const sessionId = randomUUID();
@@ -244,11 +247,11 @@ describe("POST /api/participants/me/preview", () => {
 			expect(res.body).toEqual({ error: QUESTION_CLOSED });
 		});
 
-		it("answers 400 PREVIEW_NOT_MATHS when the open question's type has no checker", async () => {
-			const res = await setUp({ service: fakeService(new seams.PreviewNotMathsError()).service }).post();
+		it("answers 400 PREVIEW_NOT_SUPPORTED when the open question's type has no checker", async () => {
+			const res = await setUp({ service: fakeService(new seams.PreviewNotSupportedError()).service }).post();
 
 			expect(res.status).toBe(400);
-			expect(res.body).toEqual({ error: PREVIEW_NOT_MATHS });
+			expect(res.body).toEqual({ error: PREVIEW_NOT_SUPPORTED });
 		});
 
 		it("answers 503 when the service finds Valkey or Postgres unavailable", async () => {

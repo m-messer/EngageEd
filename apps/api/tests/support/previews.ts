@@ -26,10 +26,10 @@ import { TEST_CHECKER_TIMEOUT_MS } from "./checkers";
  *   }): AnswerPreviewService;
  *   export type AnswerPreviewService = {
  *     // Throws ParticipantNotFoundError, QuestionClosedError (services/responses.ts)
- *     // or PreviewNotMathsError; answers `read`, `unreadable` or `unchecked`.
+ *     // or PreviewNotSupportedError; answers `read`, `unreadable` or `unchecked`.
  *     preview(claims: ParticipantClaims, questionId: string, latex: string): Promise<PreviewAnswerResponse>;
  *   };
- *   export class PreviewNotMathsError extends Error {}
+ *   export class PreviewNotSupportedError extends Error {}   // F14: was PreviewNotMathsError (ADR-014, amended by ADR-015)
  *
  *   // apps/api/src/checkers.ts
  *   export function createApiPreviewCheckerFacade(config: Config, log?: (message: string) => void): CheckerFacade;
@@ -58,7 +58,7 @@ export type AnswerPreviewServiceOptions = {
 export type PreviewSeams = {
 	createAnswerPreviewService(options: AnswerPreviewServiceOptions): AnswerPreviewService;
 	createApiPreviewCheckerFacade(config: Config, log?: (message: string) => void): CheckerFacade;
-	PreviewNotMathsError: new (...args: never[]) => Error;
+	PreviewNotSupportedError: new (...args: never[]) => Error;
 };
 
 const loadErrors: Record<string, string> = {};
@@ -84,7 +84,7 @@ const SERVICE_PATH = "../../src/services/answer-preview";
 const CHECKERS_PATH = "../../src/checkers";
 
 /** A class no error is an instance of, until the real one exists. */
-class MissingPreviewNotMathsError extends Error {}
+class MissingPreviewNotSupportedError extends Error {}
 
 /** The F13 seams, or stand-ins that fail when used for any that do not exist yet. */
 export async function loadPreviewSeams(): Promise<PreviewSeams> {
@@ -97,7 +97,7 @@ export async function loadPreviewSeams(): Promise<PreviewSeams> {
 			preview: () => Promise.reject(new Error("createAnswerPreviewService is not implemented yet")),
 		})),
 		createApiPreviewCheckerFacade: pick(checkers, "createApiPreviewCheckerFacade", CHECKERS_PATH, missing("createApiPreviewCheckerFacade")),
-		PreviewNotMathsError: pick(service, "PreviewNotMathsError", SERVICE_PATH, MissingPreviewNotMathsError),
+		PreviewNotSupportedError: pick(service, "PreviewNotSupportedError", SERVICE_PATH, MissingPreviewNotSupportedError),
 	};
 }
 
