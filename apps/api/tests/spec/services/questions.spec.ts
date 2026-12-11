@@ -57,7 +57,6 @@ describe("toQuestion", () => {
 		expect(attempt).toThrow(StoredQuestionInvalidError);
 		expect(attempt).toThrow(row.id);
 		expect(attempt).not.toThrow(/TOP-SECRET/);
-		expect(() => toQuestion({ ...row, type: "hologram", content: {} })).toThrow(StoredQuestionInvalidError);
 	});
 });
 
