@@ -2,8 +2,9 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { PLUGINS } from "@engageed/plugins";
-import type { CheckerConfigByType } from "@engageed/plugin-sdk/server";
+import { mcqServerPlugin, PLUGINS } from "@engageed/plugins";
+import type { CheckerConfigByType, ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
+import { SHORT_CHECKED_TYPE, shortCheckedPlugin } from "@engageed/plugin-sdk/testing";
 import { type Config, ENV_FILE, loadConfig, withEnvFile } from "../../src/config";
 
 /** PARTICIPANT_TOKEN_SECRET's default: fine for the compose stack and tests, refused with COOKIE_SECURE. */
@@ -406,6 +407,51 @@ describe("loadConfig", () => {
 
 		it("refuses a CHECKER_STACK_URL that is not a URL", () => {
 			expect(() => loadConfig({ CHECKER_STACK_URL: "checker-stack" })).toThrow("Invalid environment variables: CHECKER_STACK_URL");
+		});
+	});
+
+	// F14 (ADR-015, criterion A1): the variables come from the installed
+	// plugins, so a plugin core has never heard of is configured the same way.
+	// loadConfig takes the plugin list as its second argument, PLUGINS when
+	// left out.
+	describe("checked plugins' variables (F14)", () => {
+		const loadWith = loadConfig as (env: NodeJS.ProcessEnv, plugins: readonly ServerQuestionPlugin[]) => Config;
+
+		it("gives every installed checked plugin of PLUGINS a slice, and a plugin without a checker none", () => {
+			expect(Object.keys(checkerConfigOf(loadConfig({}))).sort()).toEqual(["mathsExpression", "stack"]);
+		});
+
+		it("hands a plugin core has never heard of its own CHECKER_<envName>_* variables, keyed by what follows the prefix", () => {
+			const config = loadWith(
+				{ CHECKER_SHORT_URL: "http://checker-short:9000", CHECKER_SHORT_POOL: "big", CHECKER_STACK_URL: "http://checker-stack:80" },
+				[mcqServerPlugin, shortCheckedPlugin],
+			);
+
+			expect(checkerConfigOf(config)).toEqual({
+				[SHORT_CHECKED_TYPE]: { URL: "http://checker-short:9000", POOL: "big" },
+			});
+		});
+
+		it("refuses a variable the plugin's options refuse, naming only the variable", () => {
+			expect(() => loadWith({ CHECKER_SHORT_URL: "short-checker" }, [mcqServerPlugin, shortCheckedPlugin])).toThrow(
+				"Invalid environment variables: CHECKER_SHORT_URL",
+			);
+			expect(() => loadWith({ CHECKER_SHORT_URL: "short-checker" }, [mcqServerPlugin, shortCheckedPlugin])).not.toThrow(
+				/short-checker/,
+			);
+		});
+
+		it("does not read the variables of a plugin that is not installed", () => {
+			const config = loadWith({ CHECKER_MATHS_EXPRESSION_URL: "checker" }, [mcqServerPlugin, shortCheckedPlugin]);
+
+			expect(checkerConfigOf(config)).toEqual({ [SHORT_CHECKED_TYPE]: {} });
+		});
+
+		it("leaves CHECKER_TIMEOUT_MS to core: it is no plugin's", () => {
+			const config = loadWith({ CHECKER_TIMEOUT_MS: "2500" }, [mcqServerPlugin, shortCheckedPlugin]);
+
+			expect(config.checkerTimeoutMs).toBe(2500);
+			expect(checkerConfigOf(config)).toEqual({ [SHORT_CHECKED_TYPE]: {} });
 		});
 	});
 

@@ -66,3 +66,29 @@ describe("answerGroups", () => {
 		expect(Object.values(columns).map((column) => column.name)).not.toContain("latex");
 	});
 });
+
+// ADR-015 versions a type's content (F14, slice api, A4): each question and
+// each of its versions records which of its plugin's content versions its
+// content was stored at, so a read can upgrade it without rewriting the row.
+describe("content_version", () => {
+	for (const [name, table] of [
+		["questions", db.questions],
+		["questionVersions", db.questionVersions],
+	] as const) {
+		it(`is on ${name} as an integer that is never null and defaults to 1`, () => {
+			const columns = getTableColumns(table) as Record<
+				string,
+				{ name: string; columnType: string; notNull: boolean; hasDefault: boolean; default: unknown }
+			>;
+
+			expect(columns.contentVersion, `${name}.contentVersion`).toBeDefined();
+			expect(columns.contentVersion).toMatchObject({
+				name: "content_version",
+				columnType: "PgInteger",
+				notNull: true,
+				hasDefault: true,
+				default: 1,
+			});
+		});
+	}
+});
