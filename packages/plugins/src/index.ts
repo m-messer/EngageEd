@@ -1,2 +1,18 @@
-// PLUGINS is not built yet (F14, slice first-party).
-export {};
+import { mathsExpressionServerPlugin } from "@engageed/plugin-maths-expression/server";
+import { mcqServerPlugin } from "@engageed/plugin-mcq/server";
+import type { ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
+import { stackServerPlugin } from "@engageed/plugin-stack/server";
+
+export { mathsExpressionServerPlugin, mcqServerPlugin, stackServerPlugin };
+
+/**
+ * The one configured list of installed question types (ADR-015), in the
+ * order instructors are offered them in. The API and the worker build their
+ * registry from it. Adding a bundled type is one workspace under `plugins/`
+ * and one line here.
+ */
+export const PLUGINS: readonly ServerQuestionPlugin[] = Object.freeze([
+	mcqServerPlugin,
+	mathsExpressionServerPlugin,
+	stackServerPlugin,
+] as ServerQuestionPlugin[]);
