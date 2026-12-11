@@ -155,9 +155,14 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 				createParticipantsRouter({
 					...options,
 					participants: options.participants as ReturnType<typeof createParticipantStore>,
-					limits: { ...options.limits, ...TEST_RESPONSE_LIMITS },
+					limits: { ...options.limits, ...TEST_RESPONSE_LIMITS, previewMaxPerParticipant: 1000, previewWindowSeconds: 60 },
 					responses,
 					resultsQueue,
+					answerPreviews: {
+						preview: async () => {
+							throw new Error("this spec never previews an answer");
+						},
+					},
 				}),
 		};
 		const started = await startReplica({

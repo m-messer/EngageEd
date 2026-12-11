@@ -84,6 +84,8 @@ const loadFailed = ref(false);
 /** The answer being chosen, in the question type's own shape; the type's component edits it. */
 const draft = ref<unknown>(null);
 const sending = ref(false);
+/** The answer component says Send answer must wait: a preview of the answer is pending or says it is unreadable (ADR-014). */
+const blocked = ref(false);
 const sent = ref(false);
 /** A question has just loaded and the student has not acted on it yet. */
 const fresh = ref(false);
@@ -227,6 +229,11 @@ async function load() {
   }
 }
 
+// A new question's answer component starts afresh and says so itself if it is blocked.
+watch(() => question.value?.id, () => {
+  blocked.value = false;
+});
+
 watch(() => [props.openQuestionId, props.phase, props.answerRevealed], () => {
   if (props.openQuestionId === null) {
     stopPolling();
@@ -298,6 +305,7 @@ async function send() {
         :id-prefix="idPrefix"
         :disabled="closed"
         @update:model-value="choose"
+        @update:blocked="blocked = $event"
       ></component>
       <v-btn
         v-if="!closedOnScreen"
@@ -306,7 +314,8 @@ async function send() {
         size="large"
         block
         class="mt-6"
-        :disabled="closed"
+        :disabled="closed || blocked"
+        :aria-describedby="blocked ? `${idPrefix}-preview` : undefined"
         :loading="sending"
       >Send answer</v-btn>
     </form>

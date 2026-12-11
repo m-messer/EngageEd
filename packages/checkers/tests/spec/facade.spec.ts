@@ -491,6 +491,108 @@ describe("createCheckerFacade", () => {
 		});
 	});
 
+	describe("preview", () => {
+		it("passes the LaTeX and the settings unchanged to the type's checker, with a signal, and returns its read-back", async () => {
+			const calls: { latex: string; settings: StackCheckSettings; signal: AbortSignal }[] = [];
+			const checker: Checker<StackCheckSettings> = {
+				...recordingChecker<StackCheckSettings>({ correct: false }, false),
+				async preview(latex, settings, signal) {
+					calls.push({ latex, settings, signal });
+					return { latex: "2\\cdot x" };
+				},
+			};
+			const facade = createCheckerFacade({ checkers: { stack: checker }, timeoutMs: 1000 });
+
+			await expect(facade.preview("stack", "2x", stackSettings)).resolves.toEqual({ latex: "2\\cdot x" });
+
+			expect(calls).toHaveLength(1);
+			expect(calls[0]).toMatchObject({ latex: "2x", settings: stackSettings });
+			expect(calls[0]!.signal).toBeInstanceOf(AbortSignal);
+			expect(calls[0]!.signal.aborted).toBe(false);
+		});
+
+		it("keeps a rejection's mark that the answer is written in a form the checker cannot check", async () => {
+			const checker: Checker<StackCheckSettings> = {
+				...recordingChecker<StackCheckSettings>({ correct: false }, false),
+				async preview() {
+					throw new CheckerRejectedError("outside the supported set", { unsupportedForm: true });
+				},
+			};
+			const facade = createCheckerFacade({ checkers: { stack: checker }, timeoutMs: 1000 });
+
+			const error = await facade.preview("stack", "\\int x", stackSettings).catch((caught: unknown) => caught);
+
+			expect(error).toBeInstanceOf(CheckerRejectedError);
+			expect((error as CheckerRejectedError).unsupportedForm).toBe(true);
+		});
+
+		it("leaves a plain rejection unmarked", () => {
+			expect(new CheckerRejectedError().unsupportedForm).toBe(false);
+		});
+
+		it("rejects with CheckerUnavailableError when the type's checker has no preview", async () => {
+			const facade = createCheckerFacade({
+				checkers: { mathsExpression: recordingChecker({ correct: true }, true) },
+				timeoutMs: 1000,
+			});
+
+			await expect(facade.preview("mathsExpression", RESPONSE, {})).rejects.toBeInstanceOf(CheckerUnavailableError);
+		});
+
+		it("rejects with CheckerUnavailableError for a type without a checker", async () => {
+			const facade = createCheckerFacade({ checkers: {}, timeoutMs: 1000 });
+
+			await expect(facade.preview("stack", RESPONSE, stackSettings)).rejects.toBeInstanceOf(CheckerUnavailableError);
+		});
+
+		it("keeps CheckerRejectedError, so an unreadable answer is told apart from an outage", async () => {
+			const checker: Checker<MathsExpressionCheckSettings> = {
+				...throwingChecker<MathsExpressionCheckSettings>(new CheckerRejectedError()),
+				async preview() {
+					throw new CheckerRejectedError();
+				},
+			};
+			const facade = createCheckerFacade({ checkers: { mathsExpression: checker }, timeoutMs: 1000 });
+
+			await expect(facade.preview("mathsExpression", "x^", {})).rejects.toBeInstanceOf(CheckerRejectedError);
+		});
+
+		it("aborts the signal of a preview that hangs and rejects with CheckerTimeoutError", async () => {
+			const signals: AbortSignal[] = [];
+			const checker: Checker<MathsExpressionCheckSettings> = {
+				...deafChecker<MathsExpressionCheckSettings>(),
+				preview(_latex, _settings, signal) {
+					signals.push(signal);
+					return new Promise(() => {});
+				},
+			};
+			const facade = createCheckerFacade({ checkers: { mathsExpression: checker }, timeoutMs: TIMEOUT_MS });
+
+			await expect(facade.preview("mathsExpression", RESPONSE, {})).rejects.toBeInstanceOf(CheckerTimeoutError);
+			expect(signals[0]!.aborted).toBe(true);
+		});
+
+		it("turns any other error into CheckerUnavailableError and logs neither the LaTeX nor the read-back", async () => {
+			const log = vi.fn();
+			const checker: Checker<MathsExpressionCheckSettings> = {
+				...recordingChecker<MathsExpressionCheckSettings>({ correct: true }, true),
+				async preview() {
+					throw new Error(`could not read ${SECRET_RESPONSE}`);
+				},
+			};
+			const facade = createCheckerFacade({ checkers: { mathsExpression: checker }, timeoutMs: 1000, log });
+
+			const error = await facade.preview("mathsExpression", SECRET_RESPONSE, {}).catch((caught: unknown) => caught);
+
+			expect(error).toBeInstanceOf(CheckerUnavailableError);
+			expect((error as Error).message).not.toContain("secretresponse");
+			const text = log.mock.calls.map((call) => String(call[0])).join("\n");
+			expect(text).toContain("mathsExpression");
+			expect(text).toContain("preview");
+			expect(text).not.toContain("secretresponse");
+		});
+	});
+
 	describe("with the fake checker", () => {
 		it("reports a fake that fails as CheckerUnavailableError", async () => {
 			const facade = createCheckerFacade({

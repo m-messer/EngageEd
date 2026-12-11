@@ -258,6 +258,20 @@ describe("latexToMaxima, unsupported input", () => {
 	);
 });
 
+describe("latexToMaxima, refusals", () => {
+	it.each(UNSUPPORTED)("marks the refusal of %s as an unsupported form", (_label, latex) => {
+		let thrown: unknown;
+		try {
+			latexToMaxima(latex);
+		} catch (error) {
+			thrown = error;
+		}
+
+		expect(thrown).toBeInstanceOf(CheckerRejectedError);
+		expect((thrown as CheckerRejectedError).unsupportedForm).toBe(true);
+	});
+});
+
 describe("latexToMaxima, round trips", () => {
 	const allCases = SUPPORTED.flatMap(({ cases }) => cases);
 

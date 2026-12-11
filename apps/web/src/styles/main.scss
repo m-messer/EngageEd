@@ -72,8 +72,11 @@ a:focus-visible,
 }
 
 // A display equation or code block scrolls sideways inside its own box
-// rather than widening the page on a 360px phone.
+// rather than widening the page on a 360px phone. It is positioned so that
+// KaTeX's absolutely placed, visually hidden MathML counts as inside the box:
+// otherwise it escapes the overflow and a long formula still widens the page.
 .rich-text-scroll {
+  position: relative;
   display: block;
   max-width: 100%;
   overflow-x: auto;
@@ -102,4 +105,11 @@ a:focus-visible,
 .v-theme--dark .shiki span {
   color: var(--shiki-dark) !important;
   background-color: var(--shiki-dark-bg) !important;
+}
+
+// MathLive lays a long answer out wider than its box. Scrolling inside the
+// field keeps it from widening a 360px page (WCAG 1.4.10).
+math-field.maths-input {
+  max-width: 100%;
+  overflow-x: auto;
 }

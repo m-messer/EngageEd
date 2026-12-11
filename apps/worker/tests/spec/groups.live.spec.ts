@@ -640,7 +640,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 			await processorWith({ mathsExpression: checker })(jobFor(room, responseIds[1]), firstAttempt);
 
-			expect(checker.calls).toEqual({ check: [], equivalent: [] });
+			expect(checker.calls).toEqual({ check: [], equivalent: [], preview: [] });
 			expect(await evaluationOf(responseIds[1])).toEqual(copied);
 		});
 
@@ -656,7 +656,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 				await processorWith({ mathsExpression: checker })(jobFor(room, responseIds[1]), firstAttempt);
 
-				expect(checker.calls).toEqual({ check: [], equivalent: [] });
+				expect(checker.calls).toEqual({ check: [], equivalent: [], preview: [] });
 				expect(await evaluationOf(responseIds[1])).toEqual({ status: "failed", reason });
 			},
 		);

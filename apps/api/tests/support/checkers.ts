@@ -147,6 +147,7 @@ export function switchableFacade(initial: RecordedFacade): { facade: CheckerFaca
 		facade: {
 			check: (type, checkRequest) => current.facade.check(type, checkRequest),
 			equivalent: (type, first, second, settings) => current.facade.equivalent(type, first, second, settings),
+			preview: (type, latex, settings) => current.facade.preview(type, latex, settings),
 			has: (type) => current.facade.has(type),
 		},
 		use(next) {

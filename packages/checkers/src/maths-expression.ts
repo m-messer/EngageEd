@@ -16,6 +16,9 @@ import type { Checker, CheckResult, MathsExpressionCheckSettings } from "./types
  * SymPy. So each LaTeX reference is first read back as SymPy with a preview
  * call, and the LaTeX response is then evaluated against that SymPy.
  *
+ * A preview (ADR-014) is the same call for the student's LaTeX alone, and the
+ * adapter answers only the LaTeX that comes back.
+ *
  * Only a 422 means the input could not be read. Every message here is the
  * adapter's own: compareExpressions echoes answers into its errors.
  */
@@ -123,8 +126,8 @@ export function createMathsExpressionChecker(options: MathsExpressionCheckerOpti
 
 	const invoke = options.transport === "http" ? invokeOverHttp : invokeThroughEmulator;
 
-	/** Reads a LaTeX answer back as the SymPy compareExpressions takes as a reference. */
-	async function toSympy(latex: string, signal: AbortSignal): Promise<string> {
+	/** Sends the µEd preview of a LaTeX answer and gives back its `preSubmissionFeedback`. */
+	async function readBack(latex: string, signal: AbortSignal): Promise<Record<string, unknown>> {
 		const answer = await invoke(
 			{
 				submission: { type: "MATH", content: { expression: latex } },
@@ -135,7 +138,16 @@ export function createMathsExpressionChecker(options: MathsExpressionCheckerOpti
 		);
 		const first = Array.isArray(answer) ? answer[0] : undefined;
 		const preview = isRecord(first) ? first.preSubmissionFeedback : undefined;
-		if (!isRecord(preview) || typeof preview.sympy !== "string") {
+		if (!isRecord(preview)) {
+			throw new CheckerUnavailableError("compareExpressions answered a preview without its feedback.");
+		}
+		return preview;
+	}
+
+	/** Reads a LaTeX answer back as the SymPy compareExpressions takes as a reference. */
+	async function toSympy(latex: string, signal: AbortSignal): Promise<string> {
+		const preview = await readBack(latex, signal);
+		if (typeof preview.sympy !== "string") {
 			throw new CheckerUnavailableError("compareExpressions answered a preview without its SymPy reading.");
 		}
 		return preview.sympy;
@@ -182,6 +194,14 @@ export function createMathsExpressionChecker(options: MathsExpressionCheckerOpti
 		},
 		async equivalent(first, second, _settings, signal) {
 			return (await compare(first, second, signal)).correct;
+		},
+		async preview(latex, _settings, signal) {
+			const preview = await readBack(latex, signal);
+			if (typeof preview.latex !== "string") {
+				throw new CheckerUnavailableError("compareExpressions answered a preview without its LaTeX reading.");
+			}
+			// Only the LaTeX is answered: the SymPy reading is not LaTeX and is not for students.
+			return { latex: preview.latex };
 		},
 	};
 }

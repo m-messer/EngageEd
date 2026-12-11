@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { displayNameSchema } from "./auth.js";
-import { answerSchema, idInputSchema, questionFeedbackSchema, studentQuestionSchema } from "./questions/index.js";
+import {
+	answerSchema,
+	idInputSchema,
+	MATHS_LATEX_MAX_LENGTH,
+	mathsLatexSchema,
+	questionFeedbackSchema,
+	studentQuestionSchema,
+} from "./questions/index.js";
 import { joinCodeSchema, questionPhaseSchema, sessionSchema, sessionStateSchema, watchSessionAckSchema } from "./sessions.js";
 
 /**
@@ -9,8 +16,8 @@ import { joinCodeSchema, questionPhaseSchema, sessionSchema, sessionStateSchema,
  * participant token in an httpOnly cookie (see ADR-008). The token keeps their
  * identity when the page reloads; it signs nobody in to an instructor route.
  * Besides joining, it reaches `GET /api/participants/me`,
- * `GET /api/participants/me/question`, `PUT /api/participants/me/response`
- * and the socket's `student:watch`. Without a valid token each answers 401
+ * `GET /api/participants/me/question`, `PUT /api/participants/me/response`,
+ * `POST /api/participants/me/preview` and the socket's `student:watch`. Without a valid token each answers 401
  * and clears the cookie.
  */
 
@@ -129,6 +136,63 @@ export const QUESTION_CLOSED = "This question is closed.";
 
 /** The 429 sentence of sending answers faster than the per-participant limit. */
 export const TOO_MANY_RESPONSES = "You are sending answers too quickly. Wait a moment and try again.";
+
+/**
+ * `POST /api/participants/me/preview` request body (ADR-014): how the open
+ * question's checker reads the maths a student has typed, before they send
+ * it. It stores nothing and never says whether the answer is right. A
+ * question that is not the session's open question, or an ended session's,
+ * answers 409 `QUESTION_CLOSED`; an open question whose type has no checker
+ * answers 400 `PREVIEW_NOT_MATHS`. Too many previews from one participant
+ * answer 429 `TOO_MANY_PREVIEWS` with Retry-After, and a Valkey outage 503;
+ * the student's page treats both as `unchecked`.
+ */
+export const previewAnswerRequestSchema = z
+	.object({
+		questionId: idInputSchema,
+		latex: mathsLatexSchema,
+	})
+	.strict();
+
+export type PreviewAnswerRequest = z.infer<typeof previewAnswerRequestSchema>;
+
+/**
+ * The longest read-back a preview carries. A checker may write the answer
+ * back at greater length than it was typed (STACK adds `\cdot` and
+ * `\left(`), so it is more than an answer may be.
+ */
+export const PREVIEW_LATEX_MAX_LENGTH = 4 * MATHS_LATEX_MAX_LENGTH;
+
+/**
+ * The 200 body of `POST /api/participants/me/preview`: `read` with the answer
+ * as the checker read it back, as LaTeX for `MathsLatex`; `unreadable` with
+ * a sentence of our own saying why, never the checker's text, which echoes
+ * the answer; or `unchecked` when the checker did not answer in time or is
+ * unavailable. Only `unreadable` stops the student's page sending.
+ */
+export const previewAnswerResponseSchema = z.discriminatedUnion("status", [
+	z.object({ status: z.literal("read"), latex: z.string().min(1).max(PREVIEW_LATEX_MAX_LENGTH) }).strict(),
+	z.object({ status: z.literal("unreadable"), reason: z.string().min(1) }).strict(),
+	z.object({ status: z.literal("unchecked") }).strict(),
+]);
+
+export type PreviewAnswerResponse = z.infer<typeof previewAnswerResponseSchema>;
+
+/** The `reason` of an `unreadable` preview. */
+export const UNREADABLE_ANSWER = "We can't read this as maths yet. Check for a missing number, bracket or symbol.";
+
+/**
+ * The `reason` of an `unreadable` preview of maths that may be right but is
+ * written in a form the question's checker cannot check, such as a construct
+ * outside STACK's converter.
+ */
+export const UNSUPPORTED_ANSWER = "We can't check maths written this way. Try writing it another way.";
+
+/** The 400 sentence of previewing an answer to a question whose type has no checker. */
+export const PREVIEW_NOT_MATHS = "This question does not take a maths answer.";
+
+/** The 429 sentence of asking for previews faster than the per-participant limit. */
+export const TOO_MANY_PREVIEWS = "You are checking answers too quickly. Wait a moment and try again.";
 
 /** The web page a join link or QR code opens, for a code as stored (upper case). */
 export function joinPath(joinCode: string): string {

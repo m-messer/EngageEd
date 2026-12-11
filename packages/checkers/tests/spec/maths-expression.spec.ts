@@ -411,3 +411,183 @@ describe("error messages", () => {
 		expect(message).not.toContain("secretreference");
 	});
 });
+
+/**
+ * A preview (ADR-014) is the same µEd preview the adapter already sends for a
+ * reference: the student's LaTeX is read with `is_latex` on and
+ * `preSubmissionFeedback` enabled, and compareExpressions answers
+ * `{ latex, sympy }`. The adapter gives back only the LaTeX, since SymPy is
+ * not LaTeX. Recorded: `\frac{x^2}{2}+\sin(x)` is answered
+ * `[{"preSubmissionFeedback": {"latex": "\\frac{x^2}{2}+\\sin(x)", "sympy": "x**2/2 + sin(x)"}}]`,
+ * and `x^` is a 422 "Failed to parse LaTeX expression: x^".
+ */
+describe("preview", () => {
+	const READABLE = "\\frac{x^2}{2}+\\sin(x)";
+
+	/** Reads any LaTeX back unchanged, except `x^`, which does not parse and is echoed in the error as the real image does. */
+	function readingBackend(invocation: RecordedInvocation) {
+		const expression = invocation.muEd.submission?.content?.expression ?? "";
+		if (expression.endsWith("^")) {
+			return muEdError(422, "Unprocessable submission", `Failed to parse LaTeX expression: ${expression}`, "VALIDATION_ERROR");
+		}
+		return previewFeedback(expression, "x**2/2 + sin(x)");
+	}
+
+	/** Settles a promise into its rejection, or undefined when it resolves. */
+	function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
+		return promise.then(
+			() => undefined,
+			(rejection: unknown) => rejection,
+		);
+	}
+
+	function previewThrough(adapter: Checker<MathsExpressionCheckSettings>, latex: string, signal: AbortSignal) {
+		if (adapter.preview === undefined) {
+			throw new Error("the maths expression adapter has no preview");
+		}
+		return adapter.preview(latex, settings, signal);
+	}
+
+	function previewOf(latex: string) {
+		return previewThrough(checker, latex, freshSignal());
+	}
+
+	beforeEach(() => {
+		emulator.answerWith(readingBackend);
+	});
+
+	it("sends one µEd preview of the student's LaTeX, with LaTeX parsing on, and no reference", async () => {
+		await previewOf(READABLE);
+
+		expect(emulator.invocations).toHaveLength(1);
+		const [invocation] = emulator.invocations;
+		expect(invocation?.method).toBe("POST");
+		expect(invocation?.path).toBe(INVOCATIONS_PATH);
+		expect(invocation?.event.rawPath).toBe("/evaluate");
+		expect(invocation?.event.headers?.["X-Api-Version"]).toBe(MUED_VERSION);
+		expect(invocation?.muEd.submission).toEqual({ type: "MATH", content: { expression: READABLE } });
+		expect(invocation?.muEd.configuration?.params?.is_latex).toBe(true);
+		expect(invocation?.muEd.preSubmissionFeedback?.enabled).toBe(true);
+		expect(invocation?.muEd.task).toBeUndefined();
+	});
+
+	it("answers the LaTeX compareExpressions read back, and nothing else", async () => {
+		const result = await previewOf(READABLE);
+
+		expect(result).toEqual({ latex: READABLE });
+	});
+
+	it("answers the LaTeX it is given back, not the SymPy reading", async () => {
+		emulator.answerWith(() => previewFeedback("2xy", "2*x*y"));
+
+		const result = await previewOf("2xy");
+
+		expect(result).toEqual({ latex: "2xy" });
+	});
+
+	it("answers from the first element of the µEd answer", async () => {
+		emulator.answerWith(() =>
+			proxyResult(200, [
+				{ preSubmissionFeedback: { latex: "first", sympy: "first" } },
+				{ preSubmissionFeedback: { latex: "second", sympy: "second" } },
+			]),
+		);
+
+		await expect(previewOf("x")).resolves.toEqual({ latex: "first" });
+	});
+
+	it("is rejected when the LaTeX does not parse (422)", async () => {
+		await expect(previewOf("x^")).rejects.toBeInstanceOf(CheckerRejectedError);
+	});
+
+	it.each([
+		["a malformed request (400)", 400, "Bad request", "Failed to validate body against the evaluation schema.", "VALIDATION_ERROR"],
+		["an unsupported µEd version (406)", 406, "API version not supported", "The requested API version is not supported.", "VERSION_NOT_SUPPORTED"],
+		["an internal error (500)", 500, "Internal server error", "Evaluation failed.", "INTERNAL_ERROR"],
+	])("is unavailable when compareExpressions answers %s", async (_label, statusCode, title, message, code) => {
+		emulator.answerWith(() => muEdError(statusCode, title, message, code));
+
+		await expect(previewOf("x")).rejects.toBeInstanceOf(CheckerUnavailableError);
+	});
+
+	it.each([
+		["without a preSubmissionFeedback", [{ message: "" }]],
+		["with a preSubmissionFeedback that has no LaTeX", [{ preSubmissionFeedback: { sympy: "x" } }]],
+		["with a LaTeX that is not a string", [{ preSubmissionFeedback: { latex: 2, sympy: "x" } }]],
+		["with an empty list", []],
+	])("is unavailable when a 200 answers %s", async (_label, answer) => {
+		emulator.answerWith(() => proxyResult(200, answer));
+
+		await expect(previewOf("x")).rejects.toBeInstanceOf(CheckerUnavailableError);
+	});
+
+	it("is unavailable when the proxy result's body is not JSON", async () => {
+		emulator.answerWith(() => ({
+			rawBody: JSON.stringify({ statusCode: 200, headers: {}, body: "not json", isBase64Encoded: false }),
+		}));
+
+		await expect(previewOf("x")).rejects.toBeInstanceOf(CheckerUnavailableError);
+	});
+
+	it("is unavailable when the emulator itself answers with an error status", async () => {
+		emulator.answerWith(() => ({ httpStatus: 502, rawBody: "Bad Gateway" }));
+
+		await expect(previewOf("x")).rejects.toBeInstanceOf(CheckerUnavailableError);
+	});
+
+	it("times out when the emulator's function timed out (HTTP 200, plain-text body)", async () => {
+		emulator.answerWith(() => ({ rawBody: "Task timed out after 3.00 seconds" }));
+
+		await expect(previewOf("x")).rejects.toBeInstanceOf(CheckerTimeoutError);
+	});
+
+	it("is unavailable when the connection is refused", async () => {
+		const unreachable = createMathsExpressionChecker({ url: await refusedUrl() });
+
+		await expect(previewThrough(unreachable, "x", freshSignal())).rejects.toBeInstanceOf(CheckerUnavailableError);
+	});
+
+	it("passes the abort signal to its fetch", async () => {
+		const signals: (AbortSignal | null | undefined)[] = [];
+		const recordingFetch: typeof fetch = (input, init) => {
+			signals.push(init?.signal);
+			return fetch(input, init);
+		};
+		const recordingChecker = createMathsExpressionChecker({ url: emulator.url, fetch: recordingFetch });
+		const controller = new AbortController();
+
+		await previewThrough(recordingChecker, "x", controller.signal);
+
+		expect(signals).toEqual([controller.signal]);
+	});
+
+	it("stops a call the backend has not answered when the signal fires", async () => {
+		emulator.answerWith(() => "hang");
+		const controller = new AbortController();
+
+		const pending = previewThrough(checker, "x", controller.signal);
+		setTimeout(() => controller.abort(), 20);
+
+		await expect(pending).rejects.toBeDefined();
+	});
+
+	it("rejects at once when the signal has already fired", async () => {
+		await expect(previewThrough(checker, "x", AbortSignal.abort())).rejects.toBeDefined();
+	});
+
+	it.each([422, 500])("never puts the answer in an error when compareExpressions echoes it (%i)", async (statusCode) => {
+		emulator.answerWith((invocation) =>
+			muEdError(
+				statusCode,
+				"Failed",
+				`Failed to parse LaTeX expression: ${invocation.muEd.submission?.content?.expression ?? ""}`,
+				"VALIDATION_ERROR",
+			),
+		);
+
+		const error = await rejectionOf(previewOf("\\sqrt{secretresponse"));
+
+		expect(error).toBeInstanceOf(Error);
+		expect((error as Error).message).not.toContain("secretresponse");
+	});
+});

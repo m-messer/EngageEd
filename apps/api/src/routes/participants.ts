@@ -4,15 +4,20 @@ import {
 	joinSessionRequestSchema,
 	PARTICIPANT_SOCKET_ERRORS,
 	type ParticipantSessionResponse,
+	PREVIEW_NOT_MATHS,
+	previewAnswerRequestSchema,
+	type PreviewAnswerResponse,
 	QUESTION_CLOSED,
 	submitResponseRequestSchema,
 	type SubmitResponseResponse,
+	TOO_MANY_PREVIEWS,
 	TOO_MANY_RESPONSES,
 } from "@engageed/shared";
 import { baseCookieOptions, readCookie } from "../middleware/auth";
 import { ApiError } from "../middleware/errors";
 import { parseBody } from "../middleware/validation";
 import { AnswerError, questionTypes } from "../question-types";
+import { type AnswerPreviewService, PreviewNotMathsError } from "../services/answer-preview";
 import { rateLimitAddress, retryAfterSeconds } from "../services/auth";
 import {
 	signParticipantToken,
@@ -45,13 +50,16 @@ export type ParticipantsRouterOptions = {
 	limiter: RateLimiter;
 	/**
 	 * JOIN_MAX_PER_IP joins per JOIN_WINDOW_SECONDS, and
-	 * RESPONSE_MAX_PER_PARTICIPANT answers per RESPONSE_WINDOW_SECONDS.
+	 * RESPONSE_MAX_PER_PARTICIPANT answers per RESPONSE_WINDOW_SECONDS, and
+	 * PREVIEW_MAX_PER_PARTICIPANT previews per PREVIEW_WINDOW_SECONDS.
 	 */
 	limits: {
 		joinMaxPerIp: number;
 		joinWindowSeconds: number;
 		responseMaxPerParticipant: number;
 		responseWindowSeconds: number;
+		previewMaxPerParticipant: number;
+		previewWindowSeconds: number;
 	};
 	participantToken: ParticipantTokenOptions;
 	cookie: ParticipantCookieOptions;
@@ -67,6 +75,12 @@ export type ParticipantsRouterOptions = {
 	 * answers leave it out, and a checked answer without it is a 500.
 	 */
 	evaluateQueue?: EvaluateQueue;
+	/**
+	 * How the question's checker reads the maths a student is typing
+	 * (ADR-014). The app always passes it; only tests of the other routes
+	 * leave it out, and a preview without it is a 500.
+	 */
+	answerPreviews?: AnswerPreviewService;
 };
 
 /** Answers name one participant; no shared cache may keep them. */
@@ -78,7 +92,8 @@ const noStore: RequestHandler = (_req, res, next) => {
 /**
  * `/api/participants`: students join a live session by its code (`POST /`),
  * read who they are (`GET /me`), read the open question (`GET /me/question`)
- * and answer it (`PUT /me/response`) with the participant token in their
+ * answer it (`PUT /me/response`) and preview a maths answer
+ * (`POST /me/preview`, ADR-014) with the participant token in their
  * cookie (ADR-008, ADR-009). All are in `PUBLIC_API_ROUTES`: nobody signs in.
  */
 export function createParticipantsRouter({
@@ -91,6 +106,7 @@ export function createParticipantsRouter({
 	responses,
 	resultsQueue,
 	evaluateQueue,
+	answerPreviews,
 }: ParticipantsRouterOptions): Router {
 	const router = Router();
 	router.use(noStore);
@@ -208,6 +224,37 @@ export function createParticipantsRouter({
 		}
 		const body: SubmitResponseResponse = { answer: stored.answer, updatedAt: stored.updatedAt };
 		res.status(200).json(body);
+	});
+
+	router.post("/me/preview", async (req, res) => {
+		const claims = requireClaims(req, res);
+		const { questionId, latex } = parseBody(previewAnswerRequestSchema, req);
+		const decision = await limiter.attempt(
+			[{ key: `${keyPrefix}preview:participant:${claims.participantId}`, limit: limits.previewMaxPerParticipant }],
+			limits.previewWindowSeconds * 1000,
+		);
+		if (!decision.allowed) {
+			throw new ApiError(429, TOO_MANY_PREVIEWS, { "Retry-After": String(retryAfterSeconds(decision.retryAfterMs)) });
+		}
+		if (answerPreviews === undefined) {
+			throw new Error("participants: a preview was asked for with no preview service to answer it");
+		}
+		let outcome: PreviewAnswerResponse;
+		try {
+			outcome = await answerPreviews.preview(claims, questionId, latex);
+		} catch (error) {
+			if (error instanceof ParticipantNotFoundError) {
+				throw notJoined(res);
+			}
+			if (error instanceof QuestionClosedError) {
+				throw new ApiError(409, QUESTION_CLOSED);
+			}
+			if (error instanceof PreviewNotMathsError) {
+				throw new ApiError(400, PREVIEW_NOT_MATHS);
+			}
+			throw error;
+		}
+		res.status(200).json(outcome);
 	});
 
 	return router;

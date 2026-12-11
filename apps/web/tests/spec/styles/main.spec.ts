@@ -41,3 +41,26 @@ describe("invalid maths in question text", () => {
 		}
 	});
 });
+
+// KaTeX places its visually hidden MathML absolutely. A scroll box that is not
+// positioned does not contain it, so a long formula still widened the page.
+describe("the scroll box for display maths and read-backs", () => {
+	it("is positioned, so absolutely placed KaTeX output stays inside its scrolling", () => {
+		const box = rule(".rich-text-scroll");
+
+		expect(box?.style.getPropertyValue("position")).toBe("relative");
+		expect(box?.style.getPropertyValue("overflow-x")).toBe("auto");
+	});
+});
+
+// MathLive lays a long answer out wider than its box, and with overflow left
+// visible that widened a 360px page (WCAG 1.4.10), as the parse preview e2e
+// showed with a long nested fraction.
+describe("the maths input", () => {
+	it("scrolls sideways in its own box rather than widening the page", () => {
+		const field = rule("math-field.maths-input");
+
+		expect(field?.style.getPropertyValue("overflow-x")).toBe("auto");
+		expect(field?.style.getPropertyValue("max-width")).toBe("100%");
+	});
+});

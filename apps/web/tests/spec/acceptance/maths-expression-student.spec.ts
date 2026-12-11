@@ -92,9 +92,20 @@ async function answerField(): Promise<FakeMathfieldElement> {
 	return mathFields()[0];
 }
 
+/**
+ * Send answer waits for the preview of what was typed (ADR-014), so the click
+ * waits until the button is enabled, as a student would.
+ */
+async function clickSend() {
+	await vi.waitFor(() => expect((sendButton() as HTMLButtonElement).disabled).toBe(false), { timeout: 5000, interval: 20 });
+	sendButton()!.click();
+}
+
 beforeEach(() => {
 	document.body.innerHTML = "";
 	mockedAxios.get.mockReset();
+	mockedAxios.post.mockReset();
+	mockedAxios.post.mockResolvedValue({ status: 200, data: { status: "read", latex: "x" } });
 	mockedAxios.put.mockReset();
 	mockedAxios.get.mockResolvedValue(open());
 	mockedAxios.put.mockImplementation(async (_url: string, body: { answer: unknown }) => ({
@@ -124,7 +135,7 @@ describe("criterion 3: a student answers a maths expression question", () => {
 
 		typeMaths(await answerField(), "x+x");
 		await settle();
-		sendButton()!.click();
+		await clickSend();
 		await settle();
 
 		expect(mockedAxios.put).toHaveBeenCalledTimes(1);
@@ -138,7 +149,7 @@ describe("criterion 3: a student answers a maths expression question", () => {
 		await mountQuestion();
 		await answerField();
 
-		sendButton()!.click();
+		await clickSend();
 		await settle();
 
 		expect(mockedAxios.put).not.toHaveBeenCalled();

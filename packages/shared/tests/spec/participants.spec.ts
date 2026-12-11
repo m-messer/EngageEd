@@ -4,11 +4,17 @@ import {
 	joinPath,
 	joinSessionRequestSchema,
 	participantSessionResponseSchema,
+	PREVIEW_NOT_MATHS,
+	previewAnswerRequestSchema,
+	previewAnswerResponseSchema,
 	QUESTION_CLOSED,
 	studentWatchAckSchema,
 	submitResponseRequestSchema,
 	submitResponseResponseSchema,
+	TOO_MANY_PREVIEWS,
 	TOO_MANY_RESPONSES,
+	UNREADABLE_ANSWER,
+	UNSUPPORTED_ANSWER,
 } from "../../src/participants.js";
 
 const SESSION_ID = "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
@@ -116,5 +122,68 @@ describe("submitResponseRequestSchema", () => {
 	it("has the sentences of a closed question and of too many answers", () => {
 		expect(QUESTION_CLOSED).toBe("This question is closed.");
 		expect(TOO_MANY_RESPONSES).toMatch(/\S/);
+	});
+});
+
+describe("previewAnswerRequestSchema", () => {
+	const QUESTION_ID = "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e";
+
+	it("takes the question and the LaTeX, trimmed", () => {
+		expect(previewAnswerRequestSchema.parse({ questionId: QUESTION_ID, latex: "  \\frac{1}{2} " })).toEqual({
+			questionId: QUESTION_ID,
+			latex: "\\frac{1}{2}",
+		});
+	});
+
+	it("refuses blank or overlong LaTeX, a malformed id and extra keys", () => {
+		expect(previewAnswerRequestSchema.safeParse({ questionId: QUESTION_ID, latex: " " }).success).toBe(false);
+		expect(previewAnswerRequestSchema.safeParse({ questionId: QUESTION_ID, latex: "x".repeat(501) }).success).toBe(false);
+		expect(previewAnswerRequestSchema.safeParse({ questionId: "nope", latex: "x" }).success).toBe(false);
+		expect(
+			previewAnswerRequestSchema.safeParse({ questionId: QUESTION_ID, latex: "x", sessionId: SESSION_ID }).success,
+		).toBe(false);
+	});
+});
+
+describe("previewAnswerResponseSchema", () => {
+	it("reads back the answer as LaTeX", () => {
+		expect(previewAnswerResponseSchema.parse({ status: "read", latex: "2\\cdot x" })).toEqual({
+			status: "read",
+			latex: "2\\cdot x",
+		});
+	});
+
+	it("says why an answer cannot be read, in a sentence of our own", () => {
+		expect(previewAnswerResponseSchema.parse({ status: "unreadable", reason: UNREADABLE_ANSWER })).toEqual({
+			status: "unreadable",
+			reason: UNREADABLE_ANSWER,
+		});
+	});
+
+	it("says when the answer is written in a form the checker cannot check, in a sentence of its own", () => {
+		expect(UNSUPPORTED_ANSWER).not.toBe(UNREADABLE_ANSWER);
+		expect(previewAnswerResponseSchema.parse({ status: "unreadable", reason: UNSUPPORTED_ANSWER })).toEqual({
+			status: "unreadable",
+			reason: UNSUPPORTED_ANSWER,
+		});
+	});
+
+	it("says when the answer could not be checked, with nothing else", () => {
+		expect(previewAnswerResponseSchema.parse({ status: "unchecked" })).toEqual({ status: "unchecked" });
+	});
+
+	it("refuses a verdict on correctness and an unknown status", () => {
+		expect(previewAnswerResponseSchema.safeParse({ status: "read", latex: "x", correct: true }).success).toBe(false);
+		expect(previewAnswerResponseSchema.safeParse({ status: "correct" }).success).toBe(false);
+		expect(previewAnswerResponseSchema.safeParse({ status: "read" }).success).toBe(false);
+	});
+});
+
+describe("preview sentences", () => {
+	it("are plain sentences that name no checker", () => {
+		for (const sentence of [UNREADABLE_ANSWER, UNSUPPORTED_ANSWER, TOO_MANY_PREVIEWS, PREVIEW_NOT_MATHS]) {
+			expect(sentence).toMatch(/^[A-Z].*\.$/);
+			expect(sentence).not.toMatch(/STACK|SymPy|Maxima|compareExpressions/);
+		}
 	});
 });

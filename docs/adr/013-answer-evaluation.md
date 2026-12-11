@@ -1,6 +1,6 @@
 # ADR-013: Answers are checked by the worker and grouped by equivalence
 
-Status: Accepted (2026-11-27)
+Status: Accepted (2026-11-27), amended 2026-12-10 (F13)
 
 ## Decision
 
@@ -37,7 +37,7 @@ This extends ADR-009 and ADR-011 for question types with a checker (ADR-012). St
 
 **Feedback (ADR-011 amended).** The pure feedbacker takes the student's answer, its evaluation and the groups. The verdict gains `checking`, for an answer whose check is not stored yet. A stored failure gives `ungraded` with `checkFailed: true`, shown as "could not check". Otherwise the verdict is `correct` or `incorrect` from the stored check, and feedback carries the accepted answers, or the teacher answer alone, as LaTeX. While the verdict is `checking`, the student's page polls `GET /api/participants/me/question` every 2 seconds, for up to about 30 seconds. Correctness still never goes on a socket.
 
-**Authoring.** On create and replace, the API checks each accepted or teacher answer through the facade, with a time limit, against itself, so an answer the checker cannot read is refused with 400 and nothing is saved, rather than marking every student wrong. A checker that is unavailable or times out there answers 503. The checker is called only after an owned read finds the collection (with room) or the question (of the same type, not open in a session), so another instructor's save is a 404 and a save the store would refuse gets its 400 or 409, with no checker call; the write is still authorised in its own statement. This is an instructor's route and the only request path that calls a checker.
+**Authoring.** On create and replace, the API checks each accepted or teacher answer through the facade, with a time limit, against itself, so an answer the checker cannot read is refused with 400 and nothing is saved, rather than marking every student wrong. A checker that is unavailable or times out there answers 503. The checker is called only after an owned read finds the collection (with room) or the question (of the same type, not open in a session), so another instructor's save is a 404 and a save the store would refuse gets its 400 or 409, with no checker call; the write is still authorised in its own statement. Besides the student's preview (ADR-014), which never stores or judges an answer, this is the only request path that calls a checker.
 
 **Data.** The columns and the table come from generated migrations; the new columns have defaults, so existing stacks need no reset.
 

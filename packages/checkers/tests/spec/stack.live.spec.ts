@@ -274,4 +274,53 @@ describe.skipIf(!reachable)("against the live STACK API", () => {
 			LIVE_TIMEOUT_MS,
 		);
 	});
+
+	describe("previews (ADR-014)", () => {
+		const checker = createStackChecker({ url: baseUrl });
+
+		function previewOf(latex: string) {
+			if (checker.preview === undefined) {
+				throw new Error("the STACK adapter has no preview");
+			}
+			return checker.preview(latex, settingsFor("AlgEquiv"), freshSignal());
+		}
+
+		it(
+			"reads 2xy back as STACK reads it, with the product written out",
+			async () => {
+				const result = await previewOf("2xy");
+
+				expect(result.latex).toContain("\\cdot");
+				expect(result.latex).not.toMatch(/[<&]/);
+			},
+			LIVE_TIMEOUT_MS,
+		);
+
+		it(
+			"reads a fraction back as LaTeX without HTML",
+			async () => {
+				const result = await previewOf("\\frac{x^{2}}{2}+\\sin(x)");
+
+				expect(result.latex).toContain("\\frac");
+				expect(result.latex).not.toMatch(/[<&]/);
+			},
+			LIVE_TIMEOUT_MS,
+		);
+
+		it(
+			"rejects an answer the converter reads but STACK finds invalid, such as a division by zero",
+			async () => {
+				await expect(previewOf("\\frac{1}{0}")).rejects.toBeInstanceOf(CheckerRejectedError);
+			},
+			LIVE_TIMEOUT_MS,
+		);
+
+		it(
+			"rejects, without calling STACK, an answer the converter does not read",
+			async () => {
+				await expect(previewOf("x^")).rejects.toBeInstanceOf(CheckerRejectedError);
+			},
+			LIVE_TIMEOUT_MS,
+		);
+	});
 });

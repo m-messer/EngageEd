@@ -2,13 +2,14 @@ import { createServer } from "node:http";
 import { Queue } from "bullmq";
 import { EVALUATE_QUEUE_NAME, type EvaluateJob, RESULTS_QUEUE_NAME, type ResultsJob } from "@engageed/shared";
 import { createApp } from "./app";
-import { createApiCheckerFacade } from "./checkers";
+import { createApiCheckerFacade, createApiPreviewCheckerFacade } from "./checkers";
 import { loadConfig } from "./config";
 import { createRealtime } from "./realtime";
 import { createCollectionsRouter } from "./routes/collections";
 import { createParticipantsRouter } from "./routes/participants";
 import { createQuestionsRouter } from "./routes/questions";
 import { createCollectionSessionsRouter, createSessionsRouter } from "./routes/sessions";
+import { createAnswerPreviewService } from "./services/answer-preview";
 import { createAuthService } from "./services/auth";
 import { createCollectionStore } from "./services/collections";
 import { createEvaluateQueue } from "./services/evaluate-queue";
@@ -108,6 +109,14 @@ const app = createApp({
 				responses,
 				resultsQueue,
 				evaluateQueue,
+				// Previews and their cache use the results' request connection, and
+				// their own facade, which reaches the preview pool (ADR-014).
+				answerPreviews: createAnswerPreviewService({
+					db: postgres.db,
+					checkers: createApiPreviewCheckerFacade(config, console.log),
+					redis: resultsRedis,
+					log: console.log,
+				}),
 			}),
 		},
 	],

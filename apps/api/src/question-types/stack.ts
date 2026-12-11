@@ -38,4 +38,9 @@ export const stackQuestionType: QuestionTypeModule<"stack"> = {
 			settings: { answerTest: "AlgEquiv" },
 		};
 	},
+
+	previewSettings(content) {
+		// The answer test the instructor chose, which the worker reads the answer with as well.
+		return { answerTest: content.answerTest };
+	},
 };

@@ -6,6 +6,7 @@ import type {
 	CheckerSettingsByType,
 	CheckRequest,
 	CheckResult,
+	PreviewResult,
 } from "./types.js";
 
 /** How to build a checker facade. */
@@ -39,6 +40,12 @@ export interface CheckerFacade {
 		second: string,
 		settings: CheckerSettingsByType[Type],
 	): Promise<boolean>;
+	/** Asks the type's adapter how it reads an answer before it is sent (ADR-014). */
+	preview<Type extends CheckedQuestionType>(
+		type: Type,
+		latex: string,
+		settings: CheckerSettingsByType[Type],
+	): Promise<PreviewResult>;
 	/** Whether the facade has an adapter for the type. */
 	has(type: CheckedQuestionType): boolean;
 }
@@ -51,7 +58,7 @@ export function createCheckerFacade(options: CheckerFacadeOptions): CheckerFacad
 
 	async function run<Answer, Type extends CheckedQuestionType>(
 		type: Type,
-		operation: "check" | "equivalent",
+		operation: "check" | "equivalent" | "preview",
 		call: (checker: Checker<CheckerSettingsByType[Type]>, signal: AbortSignal) => Promise<Answer>,
 	): Promise<Answer> {
 		const started = performance.now();
@@ -78,6 +85,14 @@ export function createCheckerFacade(options: CheckerFacadeOptions): CheckerFacad
 		},
 		equivalent(type, first, second, settings) {
 			return run(type, "equivalent", (checker, signal) => checker.equivalent(first, second, settings, signal));
+		},
+		preview(type, latex, settings) {
+			return run(type, "preview", (checker, signal) => {
+				if (checker.preview === undefined) {
+					throw new CheckerUnavailableError(`The checker for ${type} has no preview.`);
+				}
+				return checker.preview(latex, settings, signal);
+			});
 		},
 		has(type) {
 			return checkerFor(type) !== undefined;

@@ -21,12 +21,14 @@ export interface RecordedStackRequest {
 	body: GradeRequest | undefined;
 }
 
-/** The `/grade` request, as far as the tests look into it. */
+/** The `/grade` and `/validate` requests, as far as the tests look into it. */
 export interface GradeRequest {
 	questionDefinition?: string;
 	seed?: unknown;
 	lang?: string;
 	answers?: Record<string, string>;
+	/** Which input `/validate` validates. */
+	inputName?: string;
 	[key: string]: unknown;
 }
 
@@ -105,6 +107,43 @@ export function ungradableReply(): StackReply {
 			iframes: null,
 		}),
 	};
+}
+
+/**
+ * What `/validate` answers for an answer STACK can read: HTML whose first
+ * paragraph gives STACK's reading as display LaTeX, then a hidden field with
+ * the Maxima and a list of the variables found. Recorded for `2*x*y`.
+ */
+export function readableValidationReply(readBack = "2\\cdot x\\cdot y"): StackReply {
+	return validationReply(
+		`<p>Your last answer was interpreted as follows: \\[ ${readBack} \\]</p><input type="hidden" name="ans1_val" value="2*x*y" />The variables found in your answer were: \\( \\left[ x , y \\right]\\) `,
+	);
+}
+
+/**
+ * What `/validate` answers for an answer STACK cannot read, as recorded for
+ * `x^`: the answer is echoed as a syntax example and an element with the
+ * class `stackinputerror` says why.
+ */
+export function unreadableValidationReply(): StackReply {
+	return validationReply(
+		'<p>Your last answer was interpreted as follows: <span class="stacksyntaxexample">x^</span></p><input type="hidden" name="ans1_val" value="x^" /><div class="alert alert-danger stackinputerror">This answer is invalid. \'^\' is an invalid final character in <span class="stacksyntaxexample">x^</span></div>',
+	);
+}
+
+/**
+ * What `/validate` answers for an answer STACK reads but finds invalid, as
+ * recorded for `1/0`: the reading is there, and so is the error element.
+ */
+export function invalidButReadValidationReply(): StackReply {
+	return validationReply(
+		'<p>Your last answer was interpreted as follows: \\[ \\frac{1}{0} \\]</p><input type="hidden" name="ans1_val" value="((1)/(0))" /><div class="alert alert-danger stackinputerror">This answer is invalid. Division by zero.</div>',
+	);
+}
+
+/** A `/validate` answer with the given HTML, in the JSON the API wraps it in. */
+export function validationReply(validation: string): StackReply {
+	return { rawBody: JSON.stringify({ validation, iframes: [] }) };
 }
 
 /** A STACK error: JSON `{ message }` with an error status. */

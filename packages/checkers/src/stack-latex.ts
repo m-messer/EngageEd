@@ -3,8 +3,10 @@ import { CheckerRejectedError } from "./errors.js";
 /**
  * Converts LaTeX, as MathLive writes it, into the Maxima the STACK API reads
  * (ADR-012). It reads a closed set of constructs and rejects everything
- * else with `CheckerRejectedError`, so an answer it cannot translate is
- * "could not check", never incorrect. Where LaTeX could be read in more than
+ * else with `CheckerRejectedError`, marked as an unsupported form so a
+ * preview can say the maths may be good but is written in a way the checker
+ * cannot check (ADR-014). An answer it cannot translate is "could not
+ * check", never incorrect. Where LaTeX could be read in more than
  * one way it rejects rather than guesses.
  *
  * The Maxima keeps the form that was written, because STACK's form-judging
@@ -87,7 +89,7 @@ function letterToMaxima(letter: string): string {
 }
 
 function reject(reason: string): never {
-	throw new CheckerRejectedError(`The STACK checker cannot read this maths: ${reason}.`);
+	throw new CheckerRejectedError(`The STACK checker cannot read this maths: ${reason}.`, { unsupportedForm: true });
 }
 
 function tokenize(latex: string): Token[] {

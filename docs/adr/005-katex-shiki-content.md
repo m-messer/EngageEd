@@ -1,6 +1,6 @@
 # ADR-005: KaTeX + Shiki for content
 
-Status: Accepted (2026-11-16), amended 2026-11-22 (F9) and 2026-11-27 (F12)
+Status: Accepted (2026-11-16), amended 2026-11-22 (F9), 2026-11-27 (F12) and 2026-12-10 (F13)
 
 ## Decision
 
@@ -24,7 +24,7 @@ Question text is Markdown. Inline `$…$` and display maths render with KaTeX, a
 
 **Students' own text.** Students type their display name, which is never Markdown and never goes through `RichText`: it is shown as plain text everywhere. Text students type in later features stays plain unless a decision record says otherwise.
 
-**Maths answers (F12).** Students answer maths questions with MathLive's `<math-field>` (MIT, version 0.111.1 or later, which fixes its known cross-site scripting issues), which renders the maths as they type, so there is no server preview. It loads lazily, only on a page with a maths question, uses its self-hosted fonts and has its sounds off, so it needs no change to the Content-Security-Policy. It sends LaTeX.
+**Maths answers (F12).** Students answer maths questions with MathLive's `<math-field>` (MIT, version 0.111.1 or later, which fixes its known cross-site scripting issues), which renders the maths as they type. Beneath it, the question's checker reads the answer back before it is sent (ADR-014), shown through `MathsLatex` like any other maths. It loads lazily, only on a page with a maths question, uses its self-hosted fonts and has its sounds off, so it needs no change to the Content-Security-Policy. It sends LaTeX.
 
 That LaTeX, and the accepted and teacher answers instructors enter with the same input, is maths, not Markdown: it never goes through `RichText` or markdown-it. It renders only through `MathsLatex` (`apps/web/src/components/MathsLatex.vue`), which hands the whole string to KaTeX as one expression with the options above (`throwOnError: false`, `trust: false`, the same limits), passes the HTML through DOMPurify, and labels the `<math>` with its spoken English from Speech Rule Engine. It is the second component allowed `v-html`. The results view on the projector and the student's feedback show maths through it.
 

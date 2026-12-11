@@ -164,3 +164,93 @@ describe("failures over the http transport", () => {
 		await expect(outcome).rejects.toThrow("time limit");
 	});
 });
+
+/**
+ * The preview (ADR-014) over the http transport is the same µEd preview
+ * posted straight to `/evaluate`, answered with the real HTTP status.
+ */
+describe("preview over the http transport", () => {
+	const READABLE = "\\frac{x^2}{2}+\\sin(x)";
+
+	function previewOf(latex: string, signal: AbortSignal = freshSignal()) {
+		if (checker.preview === undefined) {
+			throw new Error("the maths expression adapter has no preview");
+		}
+		return checker.preview(latex, settings, signal);
+	}
+
+	/** Reads any LaTeX back unchanged, except `x^`, which does not parse. */
+	function readingBackend(request: RecordedRequest): MuEdReply {
+		const expression = request.muEd.submission?.content?.expression ?? "";
+		if (expression.endsWith("^")) {
+			return muEdReply(422, {
+				title: "Unprocessable submission",
+				message: `Failed to parse LaTeX expression: ${expression}`,
+				code: "VALIDATION_ERROR",
+			});
+		}
+		return muEdReply(200, [{ preSubmissionFeedback: { latex: expression, sympy: "x**2/2 + sin(x)" } }]);
+	}
+
+	beforeEach(async () => {
+		await server.close();
+		await serve(readingBackend);
+	});
+
+	it("posts one µEd preview as JSON straight to /evaluate with the µEd version header", async () => {
+		await previewOf(READABLE);
+
+		expect(server.requests).toHaveLength(1);
+		const [request] = server.requests;
+		expect(request?.method).toBe("POST");
+		expect(request?.path).toBe("/evaluate");
+		expect(request?.headers["x-api-version"]).toBe(MUED_VERSION);
+		expect(request?.muEd.submission).toEqual({ type: "MATH", content: { expression: READABLE } });
+		expect(request?.muEd.configuration?.params?.is_latex).toBe(true);
+		expect(request?.muEd.preSubmissionFeedback?.enabled).toBe(true);
+		expect(request?.muEd.task).toBeUndefined();
+	});
+
+	it("answers the LaTeX compareExpressions read back, and nothing else", async () => {
+		await expect(previewOf(READABLE)).resolves.toEqual({ latex: READABLE });
+	});
+
+	it("is rejected when the LaTeX does not parse (422)", async () => {
+		await expect(previewOf("x^")).rejects.toBeInstanceOf(CheckerRejectedError);
+	});
+
+	it("is unavailable when compareExpressions answers another error status", async () => {
+		await server.close();
+		await serve(() => muEdReply(500, { title: "Internal error", message: "x+x", code: "INTERNAL" }));
+
+		const outcome = previewOf("x+x");
+
+		await expect(outcome).rejects.toBeInstanceOf(CheckerUnavailableError);
+		await expect(outcome).rejects.not.toThrow(/x\+x/);
+	});
+
+	it("is unavailable when a 200 answers without a string LaTeX", async () => {
+		await server.close();
+		await serve(() => muEdReply(200, [{ preSubmissionFeedback: { sympy: "x" } }]));
+
+		await expect(previewOf("x")).rejects.toBeInstanceOf(CheckerUnavailableError);
+	});
+
+	it("is unavailable when the body does not parse", async () => {
+		await server.close();
+		await serve(() => ({ status: 200, rawBody: "not json" }));
+
+		await expect(previewOf("x")).rejects.toBeInstanceOf(CheckerUnavailableError);
+	});
+
+	it("stops a call the backend has not answered when the signal fires", async () => {
+		await server.close();
+		await serve(() => "hang");
+		const controller = new AbortController();
+
+		const outcome = previewOf("x", controller.signal);
+		setTimeout(() => controller.abort(new Error("time limit")), 50);
+
+		await expect(outcome).rejects.toThrow("time limit");
+	});
+});

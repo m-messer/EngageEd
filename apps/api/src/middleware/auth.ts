@@ -170,6 +170,8 @@ export const PUBLIC_API_ROUTES: readonly string[] = [
 	// ... and read the open question and answer it with the same token (ADR-009).
 	"GET /api/participants/me/question",
 	"PUT /api/participants/me/response",
+	// ... and ask how the open question's checker reads the maths they are typing (ADR-014).
+	"POST /api/participants/me/preview",
 ];
 
 /**
