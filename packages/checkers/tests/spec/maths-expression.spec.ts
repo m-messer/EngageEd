@@ -152,7 +152,7 @@ describe("check", () => {
 
 		const result = await checker.check({ references: ["2x"], response: "x+x", settings }, freshSignal());
 
-		expect(result).toEqual({ correct: true, responseLatex: "x + x" });
+		expect(result).toEqual({ correct: true, canonical: "x + x" });
 	});
 
 	it("leaves the read-back LaTeX out when compareExpressions gives none", async () => {
@@ -163,7 +163,7 @@ describe("check", () => {
 		const result = await checker.check({ references: ["2x"], response: "3x", settings }, freshSignal());
 
 		expect(result).toEqual({ correct: false });
-		expect("responseLatex" in result).toBe(false);
+		expect("canonical" in result).toBe(false);
 	});
 
 	it("is correct when the response matches any one of several references", async () => {
@@ -474,7 +474,7 @@ describe("preview", () => {
 	it("answers the LaTeX compareExpressions read back, and nothing else", async () => {
 		const result = await previewOf(READABLE);
 
-		expect(result).toEqual({ latex: READABLE });
+		expect(result).toEqual({ reading: READABLE });
 	});
 
 	it("answers the LaTeX it is given back, not the SymPy reading", async () => {
@@ -482,7 +482,7 @@ describe("preview", () => {
 
 		const result = await previewOf("2xy");
 
-		expect(result).toEqual({ latex: "2xy" });
+		expect(result).toEqual({ reading: "2xy" });
 	});
 
 	it("answers from the first element of the µEd answer", async () => {
@@ -493,7 +493,7 @@ describe("preview", () => {
 			]),
 		);
 
-		await expect(previewOf("x")).resolves.toEqual({ latex: "first" });
+		await expect(previewOf("x")).resolves.toEqual({ reading: "first" });
 	});
 
 	it("is rejected when the LaTeX does not parse (422)", async () => {

@@ -6,12 +6,11 @@ import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
-	type CheckedQuestionType,
 	type Checker,
 	createCheckerFacade,
-	type CheckerRegistry,
-	type CheckerSettingsByType,
 	type CheckResult,
+	type MathsExpressionCheckSettings,
+	type StackCheckSettings,
 } from "@engageed/checkers";
 import { createFakeChecker, type FakeChecker, type FakeCheckerBehaviour } from "@engageed/checkers/testing";
 import {
@@ -131,16 +130,21 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 		notified.push({ sessionId, questionId, evaluations: await evaluationsOf(sessionId) });
 	};
 
+	/** The settings of each checked type these tests use; the checker contract itself no longer lists the types (ADR-015). */
+	type SettingsByType = { mathsExpression: MathsExpressionCheckSettings; stack: StackCheckSettings };
+	/** The adapters a test builds the facade from, by type. */
+	type CheckersByType = { [Type in keyof SettingsByType]?: Checker<SettingsByType[Type]> };
+
 	/** A real facade over the given adapters, with a short time limit. */
-	function facadeOver(checkers: Partial<CheckerRegistry>) {
+	function facadeOver(checkers: CheckersByType) {
 		return createCheckerFacade({ checkers, timeoutMs: TIMEOUT_MS, log: () => undefined });
 	}
 
-	function fake<Type extends CheckedQuestionType>(behaviour: FakeCheckerBehaviour): FakeChecker<CheckerSettingsByType[Type]> {
-		return createFakeChecker<CheckerSettingsByType[Type]>(behaviour);
+	function fake<Type extends keyof SettingsByType>(behaviour: FakeCheckerBehaviour): FakeChecker<SettingsByType[Type]> {
+		return createFakeChecker<SettingsByType[Type]>(behaviour);
 	}
 
-	function processorWith(checkers: Partial<CheckerRegistry>) {
+	function processorWith(checkers: CheckersByType) {
 		return seams.createEvaluateProcessor({ database: db, facade: facadeOver(checkers), notifyResults: recordingNotify, log: () => undefined });
 	}
 
@@ -241,18 +245,18 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 	describe("a check that gives a verdict", () => {
 		it("checks the answer against the pinned accepted answers with no settings, and stores it as evaluated with the LaTeX read back", async () => {
 			const seeded = await seedMaths("2x+2");
-			const checker = fake<"mathsExpression">({ mode: "answer", results: { "2x+2": { correct: true, responseLatex: "2x+2" } } });
+			const checker = fake<"mathsExpression">({ mode: "answer", results: { "2x+2": { correct: true, canonical: "2x+2" } } });
 
 			await processorWith({ mathsExpression: checker })(jobFor(seeded), { finalAttempt: false });
 
 			expect(checker.calls.check).toEqual([{ references: ["2(x+1)"], response: "2x+2", settings: {} }]);
 			const { evaluation, revision } = await stored(seeded.responseIds[0]);
 			expect(answerEvaluationSchema.safeParse(evaluation).success, JSON.stringify(evaluation)).toBe(true);
-			expect(evaluation).toMatchObject({ status: "evaluated", correct: true, latex: "2x+2" });
+			expect(evaluation).toMatchObject({ status: "evaluated", correct: true, canonical: "2x+2" });
 			expect(revision).toBe(1);
 		});
 
-		it("stores an incorrect answer as evaluated and not correct, with latex null when the checker reads none back", async () => {
+		it("stores an incorrect answer as evaluated and not correct, with canonical null when the checker reads none back", async () => {
 			const seeded = await seedMaths("2x+1");
 			const checker = fake<"mathsExpression">({ mode: "answer", results: { "2x+1": { correct: false } } });
 
@@ -260,7 +264,7 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 
 			const { evaluation } = await stored(seeded.responseIds[0]);
 			expect(answerEvaluationSchema.safeParse(evaluation).success, JSON.stringify(evaluation)).toBe(true);
-			expect(evaluation).toMatchObject({ status: "evaluated", correct: false, latex: null });
+			expect(evaluation).toMatchObject({ status: "evaluated", correct: false, canonical: null });
 		});
 
 		it("writes only the job's response, leaving another student's answer unchecked", async () => {
@@ -316,7 +320,7 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 			expect(stack.calls.check).toEqual([
 				{ references: ["(x-1)(x+1)"], response: "(x+1)(x-1)", settings: { answerTest: "FacForm" } },
 			]);
-			expect((await stored(seeded.responseIds[0])).evaluation).toMatchObject({ status: "evaluated", correct: true, latex: null });
+			expect((await stored(seeded.responseIds[0])).evaluation).toMatchObject({ status: "evaluated", correct: true, canonical: null });
 			expect(notified).toHaveLength(1);
 		});
 	});

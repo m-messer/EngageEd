@@ -329,7 +329,7 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 	}
 
 	/** Inserts the worker's answer groups for the question in the session, at positions 0, 1, ...; their ids. */
-	async function seedGroups(sessionId: string, questionId: string, groups: { latex: string; correct: boolean }[]) {
+	async function seedGroups(sessionId: string, questionId: string, groups: { canonical: string; correct: boolean }[]) {
 		const [pin] = await postgres.db
 			.select({ collectionId: sessionQuestions.collectionId, versionId: sessionQuestions.questionVersionId })
 			.from(sessionQuestions)
@@ -338,13 +338,13 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 		const rows = await postgres.db
 			.insert(answerGroups)
 			.values(
-				groups.map(({ latex, correct }, position) => ({
+				groups.map(({ canonical, correct }, position) => ({
 					sessionId,
 					collectionId: pin.collectionId,
 					questionId,
 					questionVersionId: pin.versionId,
 					position,
-					latex,
+					canonical,
 					correct,
 				})),
 			)
@@ -568,7 +568,7 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 			const { question, session } = await started(ada);
 			const sam = await joined(session);
 			await answered(sam.cookie, question.id, "(x+1)(x-1)");
-			await storeCheck(sam.participantId, { status: "evaluated", correct: true, groupId: null, latex: TEACHER_ANSWER });
+			await storeCheck(sam.participantId, { status: "evaluated", correct: true, groupId: null, canonical: TEACHER_ANSWER });
 
 			await answered(sam.cookie, question.id, "x^2-1");
 
@@ -636,15 +636,15 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 				await answered(student.cookie, question.id, answers[index]);
 			}
 			const [correctId, wrongId, unusedId] = await seedGroups(session.id, question.id, [
-				{ latex: TEACHER_ANSWER, correct: true },
-				{ latex: "x^2-1", correct: false },
-				{ latex: "(1-x)(-1-x)", correct: true },
+				{ canonical: TEACHER_ANSWER, correct: true },
+				{ canonical: "x^2-1", correct: false },
+				{ canonical: "(1-x)(-1-x)", correct: true },
 			]);
 			const evaluated = (groupId: string | null, correct: boolean): AnswerEvaluation => ({
 				status: "evaluated",
 				correct,
 				groupId,
-				latex: null,
+				canonical: null,
 			});
 			await storeCheck(students[0].participantId, evaluated(correctId, true));
 			await storeCheck(students[1].participantId, evaluated(correctId, true));
@@ -721,8 +721,8 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 			const { question, session } = await started(ada);
 			const sam = await joined(session);
 			await answered(sam.cookie, question.id, "(x+1)(x-1)");
-			const [groupId] = await seedGroups(session.id, question.id, [{ latex: TEACHER_ANSWER, correct: true }]);
-			await storeCheck(sam.participantId, { status: "evaluated", correct: true, groupId, latex: TEACHER_ANSWER });
+			const [groupId] = await seedGroups(session.id, question.id, [{ canonical: TEACHER_ANSWER, correct: true }]);
+			await storeCheck(sam.participantId, { status: "evaluated", correct: true, groupId, canonical: TEACHER_ANSWER });
 			const down = recordedFacade({ behaviour: { mode: "fail" } });
 			checker.use(down);
 			const callsBefore = working.callCount();
@@ -766,12 +766,12 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 			await answered(right.cookie, question.id, "(x+1)(x-1)");
 			await answered(wrong.cookie, question.id, "x^2-1");
 			const [rightGroup, wrongGroup] = await seedGroups(session.id, question.id, [
-				{ latex: TEACHER_ANSWER, correct: true },
-				{ latex: "x^2-1", correct: false },
+				{ canonical: TEACHER_ANSWER, correct: true },
+				{ canonical: "x^2-1", correct: false },
 			]);
 			await storeCheck(failed.participantId, { status: "failed", reason: "timeout" });
-			await storeCheck(right.participantId, { status: "evaluated", correct: true, groupId: rightGroup, latex: TEACHER_ANSWER });
-			await storeCheck(wrong.participantId, { status: "evaluated", correct: false, groupId: wrongGroup, latex: "x^2-1" });
+			await storeCheck(right.participantId, { status: "evaluated", correct: true, groupId: rightGroup, canonical: TEACHER_ANSWER });
+			await storeCheck(wrong.participantId, { status: "evaluated", correct: false, groupId: wrongGroup, canonical: "x^2-1" });
 			// The head changes after the pin: feedback must come from the version the session showed.
 			await changeHead(question.id, "changed-head-answer", "changed-head-explanation");
 			parsedSession(await closeQuestion(ada, session.id, question.id));
@@ -802,7 +802,7 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 			parsedSession(await setRevealed(ada, session.id, question.id));
 			const before = (await shown(sam.cookie)).body.feedback;
 
-			await storeCheck(sam.participantId, { status: "evaluated", correct: true, groupId: null, latex: TEACHER_ANSWER });
+			await storeCheck(sam.participantId, { status: "evaluated", correct: true, groupId: null, canonical: TEACHER_ANSWER });
 
 			expect(before).toMatchObject({ type: "stack", verdict: "checking" });
 			expect((await shown(sam.cookie)).body.feedback).toMatchObject({ type: "stack", verdict: "correct", checkFailed: false });
@@ -828,7 +828,7 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 			const { question, session } = await started(ada);
 			const sam = await joined(session);
 			await answered(sam.cookie, question.id, "x^2-1");
-			await storeCheck(sam.participantId, { status: "evaluated", correct: false, groupId: null, latex: "x^2-1" });
+			await storeCheck(sam.participantId, { status: "evaluated", correct: false, groupId: null, canonical: "x^2-1" });
 			parsedSession(await closeQuestion(ada, session.id, question.id));
 
 			const closed = await shown(sam.cookie);
@@ -849,7 +849,7 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 			const { question, session } = await started(ada);
 			const sam = await joined(session);
 			await answered(sam.cookie, question.id, "x^2-1");
-			await storeCheck(sam.participantId, { status: "evaluated", correct: false, groupId: null, latex: "x^2-1" });
+			await storeCheck(sam.participantId, { status: "evaluated", correct: false, groupId: null, canonical: "x^2-1" });
 			const socket = await watcher(sockets.url, { cookie: sam.cookie });
 			watchers.push(socket);
 			expect(await socket.studentWatch()).toMatchObject({ ok: true });

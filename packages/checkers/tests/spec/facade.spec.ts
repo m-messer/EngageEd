@@ -103,7 +103,7 @@ function networkError(): TypeError {
 describe("createCheckerFacade", () => {
 	describe("delegation", () => {
 		it("passes a check request unchanged to the type's checker, with a signal, and returns its result", async () => {
-			const result: CheckResult = { correct: true, responseLatex: "2\\left(x+1\\right)" };
+			const result: CheckResult = { correct: true, canonical: "2\\left(x+1\\right)" };
 			const checker = recordingChecker<MathsExpressionCheckSettings>(result, false);
 			const facade = createCheckerFacade({ checkers: { mathsExpression: checker }, timeoutMs: 1000 });
 
@@ -466,7 +466,7 @@ describe("createCheckerFacade", () => {
 		it("logs a successful check with its type but not its answers or the read-back LaTeX", async () => {
 			const log = vi.fn();
 			const checker = recordingChecker<MathsExpressionCheckSettings>(
-				{ correct: true, responseLatex: "\\frac{secretreadback}{7}" },
+				{ correct: true, canonical: "\\frac{secretreadback}{7}" },
 				true,
 			);
 			const facade = createCheckerFacade({ checkers: { mathsExpression: checker }, timeoutMs: 1000, log });
@@ -498,12 +498,12 @@ describe("createCheckerFacade", () => {
 				...recordingChecker<StackCheckSettings>({ correct: false }, false),
 				async preview(latex, settings, signal) {
 					calls.push({ latex, settings, signal });
-					return { latex: "2\\cdot x" };
+					return { reading: "2\\cdot x" };
 				},
 			};
 			const facade = createCheckerFacade({ checkers: { stack: checker }, timeoutMs: 1000 });
 
-			await expect(facade.preview("stack", "2x", stackSettings)).resolves.toEqual({ latex: "2\\cdot x" });
+			await expect(facade.preview("stack", "2x", stackSettings)).resolves.toEqual({ reading: "2\\cdot x" });
 
 			expect(calls).toHaveLength(1);
 			expect(calls[0]).toMatchObject({ latex: "2x", settings: stackSettings });

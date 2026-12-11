@@ -77,7 +77,7 @@ describe("summariseResponses", () => {
 		// The maths types are not in the answer union yet, so the stray entry is cast past it.
 		const stray = {
 			answer: { type: "mathsExpression", latex: "x" },
-			evaluation: { status: "evaluated", correct: true, groupId: null, latex: null },
+			evaluation: { status: "evaluated", correct: true, groupId: null, canonical: null },
 		} as unknown as Parameters<typeof summariseResponses>[1][number];
 		const summary = summariseResponses(question, [stray, { answer: { type: "mcq", optionIds: [A] }, evaluation: null }], []);
 		expect(summary).toEqual({

@@ -25,17 +25,17 @@ describe("createFakeChecker", () => {
 			const checker = createFakeChecker<StackCheckSettings>({
 				mode: "answer",
 				results: {
-					"2(x+1)": { correct: true, responseLatex: "2\\left(x+1\\right)" },
-					"2x+1": { correct: false, responseLatex: "2x+1" },
+					"2(x+1)": { correct: true, canonical: "2\\left(x+1\\right)" },
+					"2x+1": { correct: false, canonical: "2x+1" },
 				},
 			});
 
 			await expect(
 				checker.check({ references: ["2x+2"], response: "2(x+1)", settings }, freshSignal()),
-			).resolves.toEqual({ correct: true, responseLatex: "2\\left(x+1\\right)" });
+			).resolves.toEqual({ correct: true, canonical: "2\\left(x+1\\right)" });
 			await expect(
 				checker.check({ references: ["2x+2"], response: "2x+1", settings }, freshSignal()),
-			).resolves.toEqual({ correct: false, responseLatex: "2x+1" });
+			).resolves.toEqual({ correct: false, canonical: "2x+1" });
 		});
 
 		it("answers an unknown response as incorrect with no LaTeX read back", async () => {
@@ -47,7 +47,7 @@ describe("createFakeChecker", () => {
 			const result = await checker.check({ references: ["2x+2"], response: "x^2", settings }, freshSignal());
 
 			expect(result).toEqual({ correct: false });
-			expect(result).not.toHaveProperty("responseLatex");
+			expect(result).not.toHaveProperty("canonical");
 		});
 
 		it("answers every response as incorrect when it has no results table", async () => {
@@ -119,20 +119,20 @@ describe("createFakeChecker", () => {
 				previews: { "2xy": "2\\cdot x\\cdot y", "x/2": "\\frac{x}{2}" },
 			});
 
-			await expect(checker.preview("2xy", settings, freshSignal())).resolves.toEqual({ latex: "2\\cdot x\\cdot y" });
-			await expect(checker.preview("x/2", settings, freshSignal())).resolves.toEqual({ latex: "\\frac{x}{2}" });
+			await expect(checker.preview("2xy", settings, freshSignal())).resolves.toEqual({ reading: "2\\cdot x\\cdot y" });
+			await expect(checker.preview("x/2", settings, freshSignal())).resolves.toEqual({ reading: "\\frac{x}{2}" });
 		});
 
 		it("reads a LaTeX that is not in the table back unchanged", async () => {
 			const checker = createFakeChecker<StackCheckSettings>({ mode: "answer", previews: { "2xy": "2\\cdot x\\cdot y" } });
 
-			await expect(checker.preview("x+1", settings, freshSignal())).resolves.toEqual({ latex: "x+1" });
+			await expect(checker.preview("x+1", settings, freshSignal())).resolves.toEqual({ reading: "x+1" });
 		});
 
 		it("reads every LaTeX back unchanged when it has no previews table", async () => {
 			const checker = createFakeChecker<StackCheckSettings>({ mode: "answer" });
 
-			await expect(checker.preview("\\frac{1}{2}", settings, freshSignal())).resolves.toEqual({ latex: "\\frac{1}{2}" });
+			await expect(checker.preview("\\frac{1}{2}", settings, freshSignal())).resolves.toEqual({ reading: "\\frac{1}{2}" });
 		});
 
 		it("answers only the read-back, never a verdict", async () => {
@@ -144,7 +144,7 @@ describe("createFakeChecker", () => {
 
 			const result = await checker.preview("2xy", settings, freshSignal());
 
-			expect(Object.keys(result)).toEqual(["latex"]);
+			expect(Object.keys(result)).toEqual(["reading"]);
 		});
 
 		it("records every preview in order with its LaTeX and settings, apart from the other calls", async () => {

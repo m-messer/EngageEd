@@ -96,7 +96,7 @@ describe("check and equivalent over the http transport", () => {
 	it("is correct, with the read-back LaTeX, when compareExpressions awards the point", async () => {
 		const result = await checker.check({ references: ["2x"], response: "x+x", settings }, freshSignal());
 
-		expect(result).toEqual({ correct: true, responseLatex: "x+x" });
+		expect(result).toEqual({ correct: true, canonical: "x+x" });
 	});
 
 	it("is incorrect when compareExpressions awards no point", async () => {
@@ -212,7 +212,7 @@ describe("preview over the http transport", () => {
 	});
 
 	it("answers the LaTeX compareExpressions read back, and nothing else", async () => {
-		await expect(previewOf(READABLE)).resolves.toEqual({ latex: READABLE });
+		await expect(previewOf(READABLE)).resolves.toEqual({ reading: READABLE });
 	});
 
 	it("is rejected when the LaTeX does not parse (422)", async () => {

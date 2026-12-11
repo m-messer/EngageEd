@@ -198,7 +198,7 @@ describe.skipIf(!reachable)("answer evaluation on submit, against a live Postgre
 	it("clears a stored check when the answer is replaced, in the same write that bumps the revision", async () => {
 		const { questionId, cookies, participantIds, answer } = await liveSession(1);
 		await put(cookies[0], questionId, answer(0)).expect(200);
-		await storeCheck(participantIds[0], { status: "evaluated", correct: true, groupId: null, latex: "x" });
+		await storeCheck(participantIds[0], { status: "evaluated", correct: true, groupId: null, canonical: "x" });
 
 		const res = await put(cookies[0], questionId, answer(2));
 
@@ -230,7 +230,7 @@ describe.skipIf(!reachable)("answer evaluation on submit, against a live Postgre
 	it("leaves the revision and the stored check alone when an answer is refused: one that does not fit, or one to a closed question", async () => {
 		const { sessionId, questionId, cookies, participantIds, answer } = await liveSession(1);
 		await put(cookies[0], questionId, answer(0)).expect(200);
-		const check: AnswerEvaluation = { status: "evaluated", correct: true, groupId: null, latex: null };
+		const check: AnswerEvaluation = { status: "evaluated", correct: true, groupId: null, canonical: null };
 		await storeCheck(participantIds[0], check);
 
 		const unfit = await put(cookies[0], questionId, { type: "mcq", optionIds: [randomUUID()] });

@@ -2,8 +2,9 @@ import {
 	type Checker,
 	type CheckerFacade,
 	CheckerRejectedError,
-	type CheckerSettingsByType,
 	createCheckerFacade,
+	type MathsExpressionCheckSettings,
+	type StackCheckSettings,
 } from "@engageed/checkers";
 import { createFakeChecker, type FakeCheckerBehaviour, type FakeCheckerCalls } from "@engageed/checkers/testing";
 
@@ -16,8 +17,8 @@ import { createFakeChecker, type FakeCheckerBehaviour, type FakeCheckerCalls } f
  * (stack-api) adds a fake STACK checker beside the maths expression one.
  */
 
-type MathsSettings = CheckerSettingsByType["mathsExpression"];
-type StackSettings = CheckerSettingsByType["stack"];
+type MathsSettings = MathsExpressionCheckSettings;
+type StackSettings = StackCheckSettings;
 
 /**
  * The STACK answer tests that judge the form an answer is written in as
