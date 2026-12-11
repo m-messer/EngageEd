@@ -5,7 +5,6 @@ import {
 	type CheckedQuestionType,
 	type CheckerFacade,
 	CheckerRejectedError,
-	type CheckerSettingsByType,
 	CheckerTimeoutError,
 	CheckerUnavailableError,
 	type CheckRequest,
@@ -142,9 +141,9 @@ export function createEvaluateProcessor({
 	};
 
 	/** Checks the answer through the facade, then groups it; a failed check is stored without a group. */
-	async function checkAndGroup<Type extends CheckedQuestionType>(
-		type: Type,
-		request: CheckRequest<CheckerSettingsByType[Type]>,
+	async function checkAndGroup(
+		type: CheckedQuestionType,
+		request: CheckRequest<unknown>,
 		scope: GroupScope,
 		{ finalAttempt, budgetSpent }: EvaluateAttempt & { budgetSpent: () => boolean },
 	): Promise<AnswerEvaluation> {
@@ -165,8 +164,8 @@ export function createEvaluateProcessor({
 }
 
 /** A check that gave a verdict, in the group it joined, or null for "Other". */
-function evaluated({ correct, responseLatex }: CheckResult, groupId: string | null): AnswerEvaluation {
-	return { status: "evaluated", correct, groupId, latex: responseLatex ?? null };
+function evaluated({ correct, canonical }: CheckResult, groupId: string | null): AnswerEvaluation {
+	return { status: "evaluated", correct, groupId, canonical: canonical ?? null };
 }
 
 /**

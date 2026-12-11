@@ -107,7 +107,8 @@ export function createPreviewCache({
 			let outcome: PreviewAnswerResponse;
 			try {
 				const read = await checkers.preview(target.type, trimmed, target.settings);
-				const parsed = previewAnswerResponseSchema.safeParse({ status: "read", latex: read.latex });
+				// The checker's reading goes to the student as the preview's latex, the wire's name for it.
+				const parsed = previewAnswerResponseSchema.safeParse({ status: "read", latex: read.reading });
 				// A read-back the contract refuses is one the checker could not give us.
 				outcome = parsed.success ? parsed.data : { status: "unchecked" };
 			} catch (error) {

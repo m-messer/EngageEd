@@ -1,4 +1,4 @@
-import type { CheckedQuestionType, CheckerSettingsByType } from "@engageed/checkers";
+import type { MathsExpressionCheckSettings, StackCheckSettings } from "@engageed/checkers";
 import type { Answer, Question, QuestionInput, QuestionType, StudentQuestion } from "@engageed/shared";
 
 /** The stored `content` of a question of type `T`, as @engageed/shared's stored schema gives it. */
@@ -19,6 +19,19 @@ export type AnswerOf<T extends QuestionType> = Extract<Answer, { type: T }>;
  * the routes and the store never look inside `content`.
  */
 export type QuestionTypeModule<T extends QuestionType> = QuestionTypeBasics<T> & CheckedOnSave<T>;
+
+/**
+ * The settings each checked type's checker takes, by type. The checker
+ * contract no longer lists the checked types (ADR-015), so the API's
+ * hand-wired modules do here until it builds them from the plugins.
+ */
+export type CheckerSettingsByType = {
+	mathsExpression: MathsExpressionCheckSettings;
+	stack: StackCheckSettings;
+};
+
+/** The question types whose answers a checker judges (ADR-012). */
+export type CheckedQuestionType = keyof CheckerSettingsByType;
 
 /** One answer of the instructor's that the checker must be able to read, and how to name it in a 400. */
 export type ReferenceToCheck = {

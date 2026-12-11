@@ -165,7 +165,7 @@ function toEvaluation(value: unknown): AnswerEvaluation | null {
 const groupColumns = {
 	id: answerGroups.id,
 	position: answerGroups.position,
-	latex: answerGroups.latex,
+	canonical: answerGroups.canonical,
 	correct: answerGroups.correct,
 };
 

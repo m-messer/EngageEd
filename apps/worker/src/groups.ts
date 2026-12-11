@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, isNotNull, ne } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import type { CheckedQuestionType, CheckerFacade, CheckerSettingsByType, CheckRequest } from "@engageed/checkers";
+import type { CheckedQuestionType, CheckerFacade, CheckRequest } from "@engageed/checkers";
 import { answerGroups, responses, type schema } from "@engageed/db";
 import { type AnswerEvaluation, answerEvaluationSchema } from "@engageed/shared";
 
@@ -104,15 +104,15 @@ export type GroupingDeps = {
  * groups, when it has none in the session. Then compares the answer with
  * each group whose `correct` is its own, in position order, through the
  * facade and joins the first it is equivalent to; failing that, starts a group at the next position with the
- * answer's LaTeX and `correct`, unless the groups are at the cap. Null, too,
+ * answer as its canonical answer and `correct`, unless the groups are at the cap. Null, too,
  * when the budget is spent before a comparison, starting no group. Rejects
  * with the facade's error when a comparison fails, and with Postgres's.
  */
-export async function groupAnswer<Type extends CheckedQuestionType>(
+export async function groupAnswer(
 	{ database, facade, maxAnswerGroups, budgetSpent }: GroupingDeps,
 	scope: GroupScope,
-	type: Type,
-	request: CheckRequest<CheckerSettingsByType[Type]>,
+	type: CheckedQuestionType,
+	request: CheckRequest<unknown>,
 	correct: boolean,
 ): Promise<string | null> {
 	const ofQuestion = and(eq(answerGroups.sessionId, scope.sessionId), eq(answerGroups.questionId, scope.questionId));
@@ -121,7 +121,7 @@ export async function groupAnswer<Type extends CheckedQuestionType>(
 			.select({
 				id: answerGroups.id,
 				position: answerGroups.position,
-				latex: answerGroups.latex,
+				canonical: answerGroups.canonical,
 				correct: answerGroups.correct,
 			})
 			.from(answerGroups)
@@ -134,7 +134,7 @@ export async function groupAnswer<Type extends CheckedQuestionType>(
 		// A job seeding at the same time inserts the same rows, so only one set is kept.
 		await database
 			.insert(answerGroups)
-			.values(seeds.map((latex, position) => ({ ...scope, position, latex, correct: true })))
+			.values(seeds.map((canonical, position) => ({ ...scope, position, canonical, correct: true })))
 			.onConflictDoNothing();
 		groups = await groupsFrom(0);
 	}
@@ -152,7 +152,7 @@ export async function groupAnswer<Type extends CheckedQuestionType>(
 			if (budgetSpent()) {
 				return null;
 			}
-			if (await facade.equivalent(type, request.response, group.latex, request.settings)) {
+			if (await facade.equivalent(type, request.response, group.canonical, request.settings)) {
 				return group.id;
 			}
 		}
@@ -162,7 +162,7 @@ export async function groupAnswer<Type extends CheckedQuestionType>(
 		}
 		const [started] = await database
 			.insert(answerGroups)
-			.values({ ...scope, position: nextPosition, latex: request.response, correct })
+			.values({ ...scope, position: nextPosition, canonical: request.response, correct })
 			.onConflictDoNothing()
 			.returning({ id: answerGroups.id });
 		if (started !== undefined) {

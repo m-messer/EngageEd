@@ -198,7 +198,12 @@ export function createResultsDatabase(pool: Pool): ResultsDatabase {
 		groups(sessionId, questionId) {
 			// The pin ties the groups to the version the session shows.
 			return db
-				.select({ id: answerGroups.id, position: answerGroups.position, latex: answerGroups.latex, correct: answerGroups.correct })
+				.select({
+					id: answerGroups.id,
+					position: answerGroups.position,
+					canonical: answerGroups.canonical,
+					correct: answerGroups.correct,
+				})
 				.from(answerGroups)
 				.innerJoin(
 					sessionQuestions,
