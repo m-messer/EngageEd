@@ -25,16 +25,34 @@ export const evaluationFailureReasonSchema = z.enum([
 
 export type EvaluationFailureReason = z.infer<typeof evaluationFailureReasonSchema>;
 
-/** A check that gave a verdict, and the group the answer joined. */
-export const evaluatedAnswerSchema = z.object({
-	status: z.literal("evaluated"),
-	/** Whether the answer matches one of the references (the accepted or teacher answers). */
-	correct: z.boolean(),
-	/** The answer group it joined, or null when it counts as "Other" (the cap was reached). */
-	groupId: z.uuid().nullable(),
-	/** The answer as the checker read it back, as LaTeX, or null when the checker gives none. */
-	latex: z.string().nullable(),
-});
+/**
+ * A check that gave a verdict, and the group the answer joined.
+ *
+ * ADR-015 renamed the checker's read-back from `latex` to `canonical`. A
+ * check stored before the rename holds `latex`, which is read as
+ * `canonical`; a check with both keeps `canonical`. The old key is never
+ * given back, and a stored check is never rewritten for the rename.
+ */
+export const evaluatedAnswerSchema = z
+	.object({
+		status: z.literal("evaluated"),
+		/** Whether the answer matches one of the references (the accepted or teacher answers). */
+		correct: z.boolean(),
+		/** The answer group it joined, or null when it counts as "Other" (the cap was reached). */
+		groupId: z.uuid().nullable(),
+		/** The answer as the checker read it back, in the type's own notation, or null when the checker gives none. */
+		canonical: z.string().nullable().optional(),
+		/** The read-back of a check stored before the rename. */
+		latex: z.string().nullable().optional(),
+	})
+	.transform(({ canonical, latex, ...verdict }, context) => {
+		const readBack = canonical !== undefined ? canonical : latex;
+		if (readBack === undefined) {
+			context.addIssue({ code: "custom", message: "A check that gave a verdict must hold its read-back.", path: ["canonical"] });
+			return z.NEVER;
+		}
+		return { ...verdict, canonical: readBack };
+	});
 
 export type EvaluatedAnswer = z.infer<typeof evaluatedAnswerSchema>;
 
@@ -67,8 +85,8 @@ export const answerGroupSchema = z.object({
 		.int()
 		.min(0)
 		.max(MAX_ANSWER_GROUPS - 1),
-	/** The LaTeX of the answer that started the group, shown for the whole group. */
-	latex: z.string(),
+	/** The answer that started the group, in the type's own notation, shown for the whole group. */
+	canonical: z.string(),
 	/** Whether the answers in the group are correct. */
 	correct: z.boolean(),
 });

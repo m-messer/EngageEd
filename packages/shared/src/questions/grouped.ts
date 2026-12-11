@@ -122,7 +122,8 @@ export function summariseGrouped(entries: readonly ResponseEntry<unknown>[], gro
 	const listed = groups
 		.map((group) => ({ group, count: counts.get(group.id) ?? 0 }))
 		.sort((left, right) => right.count - left.count || left.group.position - right.group.position)
-		.map(({ group, count }) => ({ id: group.id, latex: group.latex, count, correct: group.correct }));
+		// The maths results keep latex per group on the wire.
+		.map(({ group, count }) => ({ id: group.id, latex: group.canonical, count, correct: group.correct }));
 	return { groups: listed, otherCount, checkingCount, uncheckedCount };
 }
 
