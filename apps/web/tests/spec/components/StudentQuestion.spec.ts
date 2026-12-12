@@ -1,4 +1,4 @@
-import { QUESTION_CLOSED, type QuestionPhase, type StudentQuestion as Question } from "@engageed/shared";
+import { QUESTION_CLOSED, QUESTION_TYPE_UNAVAILABLE, type QuestionPhase, type StudentQuestion as Question } from "@engageed/shared";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -431,5 +431,45 @@ describe("StudentQuestion, a closed question that stays on screen (ADR-011)", ()
 		expect(radio(1).checked).toBe(true);
 		expect(radio(0).disabled).toBe(false);
 		expect(sendButton().disabled).toBe(false);
+	});
+});
+
+describe("StudentQuestion, a question of a type this app does not have (B4, ADR-015)", () => {
+	const CANNOT_SHOW = /This question can[’']t be shown here\./;
+	const hologram = { id: uuid(9), type: "org.example.hologram", prompt: "Look at the hologram.", content: { beams: 3 } };
+
+	const text = () => document.body.textContent?.replace(/\s+/g, " ") ?? "";
+
+	/** The polite live regions holding the sentence that the question cannot be shown. */
+	const cannotShowRegions = () => [...document.querySelectorAll("[aria-live=polite]")].filter((region) => CANNOT_SHOW.test(region.textContent ?? ""));
+
+	test("says it can't be shown here, as text in a polite live region, with nothing to send and no error", async () => {
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: hologram, phase: "open", answer: null, feedback: null } });
+
+		await mountQuestion(hologram.id);
+
+		expect(cannotShowRegions()).toHaveLength(1);
+		expect(sendButton()).toBeUndefined();
+		expect(alert()).toBe("");
+	});
+
+	test("says the same once it is closed and its answer revealed", async () => {
+		const feedback = { type: "org.example.hologram", verdict: "correct", explanation: "", beams: 3 };
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: hologram, phase: "closed", answer: { type: "org.example.hologram", beams: 2 }, feedback } });
+
+		await mountQuestion(hologram.id, false, "closed", true);
+
+		expect(cannotShowRegions()).toHaveLength(1);
+		expect(text()).not.toMatch(/\bCorrect\b/);
+		expect(alert()).toBe("");
+	});
+
+	test("a 409 from the API, whose plugin is not installed either, shows the API's sentence", async () => {
+		mockedAxios.get.mockRejectedValue(httpError(409, { error: QUESTION_TYPE_UNAVAILABLE }, QUESTION_URL));
+
+		await mountQuestion(hologram.id);
+
+		expect(alert()).toContain(QUESTION_TYPE_UNAVAILABLE);
+		expect(sendButton()).toBeUndefined();
 	});
 });

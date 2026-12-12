@@ -246,6 +246,20 @@ describe("watchSession", () => {
 		expect(onResults).toHaveBeenCalledWith(results);
 	});
 
+	test("passes on a session:results push of a type this app does not have, parsed as an envelope (B7, ADR-015)", () => {
+		const onResults = vi.fn();
+		watchSession(SESSION_ID, { ...handlers(), onResults });
+		const [socket] = fake.sockets;
+		socket.accept();
+		const results = { sessionId: SESSION_ID, questionId: QUESTION_ID, version: 2, responseCount: 1, type: "org.example.hologram", beams: [1] };
+
+		socket.fire("session:results", { ...results, responseCount: -1 });
+		expect(onResults).not.toHaveBeenCalled();
+
+		socket.fire("session:results", results);
+		expect(onResults).toHaveBeenCalledWith(results);
+	});
+
 	test("says each time a watch succeeds, so the caller can fetch what it may have missed before joining", () => {
 		const onWatched = vi.fn();
 		watchSession(SESSION_ID, { ...handlers(), onWatched });

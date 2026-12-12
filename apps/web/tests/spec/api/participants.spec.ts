@@ -74,6 +74,21 @@ describe("participants API client", () => {
 		expect(mockedAxios.get).toHaveBeenCalledWith("/api/participants/me/question", expect.anything());
 	});
 
+	test("currentQuestion parses the envelope, so a question of a type this app does not have comes back as it is (B7, ADR-015)", async () => {
+		const hologram = { id: question.id, type: "org.example.hologram", prompt: "Look at the hologram.", content: { beams: 3 } };
+		const ownAnswer = { type: "org.example.hologram", beams: 2 };
+		const feedback = { type: "org.example.hologram", verdict: "correct", explanation: "", beams: 3 };
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question: hologram, phase: "closed", answer: ownAnswer, feedback } });
+
+		await expect(currentQuestion()).resolves.toEqual({ question: hologram, phase: "closed", answer: ownAnswer, feedback });
+
+		// The fields every question and feedback have are still checked.
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question: { ...hologram, id: "not-a-uuid" }, phase: "open", answer: null, feedback: null } });
+		await expect(currentQuestion()).rejects.toBeTruthy();
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question: hologram, phase: "closed", answer: ownAnswer, feedback: { ...feedback, verdict: "brilliant" } } });
+		await expect(currentQuestion()).rejects.toBeTruthy();
+	});
+
 	test("currentQuestion rejects on failure", async () => {
 		const error = networkError("/api/participants/me/question");
 		mockedAxios.get.mockRejectedValueOnce(error);
@@ -92,6 +107,13 @@ describe("participants API client", () => {
 			request,
 			expect.objectContaining({ headers: expect.objectContaining({ "Content-Type": "application/json" }) }),
 		);
+	});
+
+	test("submitResponse parses the stored answer as an envelope, whatever its type (B7, ADR-015)", async () => {
+		const stored = { answer: { type: "org.example.hologram", beams: 2 }, updatedAt: "2026-11-19T10:00:01.000Z" };
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: stored });
+
+		await expect(submitResponse({ questionId: question.id, answer: stored.answer } as never)).resolves.toEqual(stored);
 	});
 
 	describe("previewAnswer", () => {

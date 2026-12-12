@@ -601,3 +601,24 @@ describe("question list: stale responses", () => {
 		expect(byId("questions-empty")).toBeTruthy();
 	});
 });
+
+describe("question list: a question of a type that isn't installed (B5, ADR-015)", () => {
+	const hologram = { ...mcqQuestion(2), type: "org.example.hologram", prompt: "Look at the hologram.", content: { beams: 3 } };
+
+	test("shows it under \"Unknown question type\", says the type isn't installed, and disables its edit link", async () => {
+		lists[week3.id] = [mcqQuestion(1), hologram];
+		await openPage();
+
+		expect(headings()).toEqual(["Question 1", "Question 2"]);
+		const item = items()[1];
+		expect(item.textContent).toContain("Unknown question type");
+		expect(item.textContent).toMatch(/This question type isn[’']t installed\./);
+		expect(prompts()[1]).toBe("Look at the hologram.");
+		const edit = button(`edit-question-${hologram.id}`);
+		expect(edit.hasAttribute("href")).toBe(false);
+		expect(edit.disabled || edit.getAttribute("aria-disabled") === "true").toBe(true);
+		// The installed type's question beside it is untouched.
+		expect(items()[0].textContent).not.toMatch(/isn[’']t installed/);
+		expect(button(`edit-question-${mcqQuestion(1).id}`).getAttribute("href")).toBe(`/collections/${week3.id}/questions/${mcqQuestion(1).id}`);
+	});
+});

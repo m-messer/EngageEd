@@ -343,6 +343,20 @@ describe("a second question type, registered only in this test", () => {
 		expect(document.getElementById("question-editor-form")).toBeNull();
 	});
 
+	test("a question of a type nobody registered is listed as one that isn't installed, and cannot be edited (B5)", async () => {
+		const essay = { ...shortQuestion, id: uuid(5002), type: "org.example.essay", position: 2, prompt: "Discuss." };
+		api.listQuestions.mockResolvedValue([mcqQuestion(1), shortQuestion, essay] as never);
+
+		wrapper = await mountRoute(`/collections/${week3.id}`);
+
+		const items = [...document.querySelectorAll("#questions-list > li")];
+		expect(items).toHaveLength(3);
+		expect(items[2].textContent).toContain("Unknown question type");
+		expect(items[2].textContent).toMatch(/This question type isn[’']t installed\./);
+		expect(items[1].textContent).not.toMatch(/isn[’']t installed/);
+		expect(byId(`edit-question-${essay.id}`).hasAttribute("href")).toBe(false);
+	});
+
 	test("its components are loaded once for the page, however many views show them", async () => {
 		wrapper = await mountRoute(`/collections/${week3.id}`);
 		wrapper.unmount();
