@@ -1,7 +1,7 @@
-import { PREVIEW_LATEX_MAX_LENGTH, type StackAnswerTest, stackAnswerTestSchema } from "@engageed/shared";
-import { CheckerRejectedError, CheckerUnavailableError } from "./errors.js";
+import { type Checker, CheckerRejectedError, CheckerUnavailableError, type PreviewResult } from "@engageed/checkers";
+import { PREVIEW_LATEX_MAX_LENGTH } from "@engageed/shared";
+import { type StackAnswerTest, stackAnswerTestSchema } from "./schemas.js";
 import { latexToMaxima } from "./stack-latex.js";
-import type { Checker, PreviewResult, StackCheckSettings } from "./types.js";
 
 /**
  * The STACK adapter (ADR-012). It speaks to the STACK API, which runs STACK's
@@ -53,6 +53,14 @@ const READING_END = " \\]";
 
 /** The class of the element STACK's validation holds for an answer it cannot accept. */
 const INPUT_ERROR_CLASS = "stackinputerror";
+
+/**
+ * The settings the STACK checker takes: the answer test the instructor
+ * chose, by its STACK name. The adapter refuses one it does not know.
+ */
+export interface StackCheckSettings {
+	answerTest: string;
+}
 
 /** How to build the STACK adapter. */
 export interface StackCheckerOptions {

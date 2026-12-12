@@ -4,8 +4,8 @@
  * rendered as maths by MathsLatex (never as Markdown), and how many answer
  * groups its results show at first.
  */
-import type {MathsExpressionQuestion} from "@engageed/shared";
-import {useHostKit} from "./hostKit";
+import type {MathsExpressionQuestion} from "../schemas.js";
+import {useHostKit} from "../hostKit.js";
 
 defineProps<{
   question: MathsExpressionQuestion

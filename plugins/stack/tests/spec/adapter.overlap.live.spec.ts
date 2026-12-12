@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { StackAnswerTest } from "@engageed/shared";
-import { createStackChecker } from "../../src/stack.js";
+import type { StackAnswerTest } from "../../src/schemas.js";
+import { createStackChecker } from "../../src/checker.js";
 
 /**
  * Overlapping checks against the live STACK API. goemaxima keeps a pool of

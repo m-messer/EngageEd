@@ -1,9 +1,9 @@
+import { type Checker, CheckerRejectedError, CheckerUnavailableError } from "@engageed/checkers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { PREVIEW_LATEX_MAX_LENGTH, STACK_ANSWER_TESTS, type StackAnswerTest } from "@engageed/shared";
-import { CheckerRejectedError, CheckerUnavailableError } from "../../src/errors.js";
-import { createStackChecker } from "../../src/stack.js";
-import type { Checker, StackCheckSettings } from "../../src/types.js";
-import { refusedUrl } from "../support/lambda-emulator.js";
+import { PREVIEW_LATEX_MAX_LENGTH } from "@engageed/shared";
+import { STACK_ANSWER_TESTS, type StackAnswerTest } from "../../src/schemas.js";
+import { createStackChecker, type StackCheckSettings } from "../../src/checker.js";
+import { refusedUrl } from "../support/refused-url.js";
 import {
 	type FakeStackApi,
 	gradedReply,

@@ -1,5 +1,4 @@
-import { CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError } from "./errors.js";
-import type { Checker, CheckResult, MathsExpressionCheckSettings } from "./types.js";
+import { type Checker, CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError, type CheckResult } from "@engageed/checkers";
 
 /**
  * The maths expression adapter (ADR-012). It speaks µEd to Lambda Feedback's
@@ -28,6 +27,9 @@ const INVOCATIONS_PATH = "/2015-03-31/functions/function/invocations";
 
 /** The µEd version compareExpressions serves. */
 const MUED_VERSION = "0.1.0";
+
+/** The settings the maths expression checker takes: none beyond the references. */
+export type MathsExpressionCheckSettings = Record<never, never>;
 
 /** How the adapter reaches compareExpressions: through the bundled container's Lambda emulator, or µEd over plain HTTP. */
 export const MATHS_EXPRESSION_TRANSPORTS = ["lambda-emulator", "http"] as const;

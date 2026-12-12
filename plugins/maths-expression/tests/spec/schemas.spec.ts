@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AnswerEvaluation, AnswerGroup } from "../../../src/questions/evaluation.js";
+import type { AnswerEvaluation, AnswerGroup } from "@engageed/shared";
 import {
 	feedbackForMathsExpression,
 	mathsExpressionAnswerSchema,
@@ -14,7 +14,7 @@ import {
 	type MathsExpressionAnswer,
 	type MathsExpressionContent,
 	type MathsExpressionEntry,
-} from "../../../src/questions/maths-expression.js";
+} from "../../src/schemas.js";
 
 const GROUP_ID = "6f1c8d3a-1b2c-4d5e-8f90-1234567890ab";
 const QUESTION_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";

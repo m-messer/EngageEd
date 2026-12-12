@@ -1,7 +1,6 @@
+import { type Checker, CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError } from "@engageed/checkers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError } from "../../src/errors.js";
-import { createMathsExpressionChecker } from "../../src/maths-expression.js";
-import type { Checker, MathsExpressionCheckSettings } from "../../src/types.js";
+import { createMathsExpressionChecker, type MathsExpressionCheckSettings } from "../../src/checker.js";
 import {
 	evaluationFeedback,
 	type FakeLambdaEmulator,

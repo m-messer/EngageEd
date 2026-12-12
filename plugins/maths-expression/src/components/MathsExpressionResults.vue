@@ -3,8 +3,8 @@
  * The results of a maths expression question, for its instructor: the core
  * grouped results panel, showing the question's own number of groups at first.
  */
-import type {MathsExpressionQuestion, MathsExpressionResults} from "@engageed/shared";
-import {useHostKit} from "./hostKit";
+import type {MathsExpressionQuestion, MathsExpressionResults} from "../schemas.js";
+import {useHostKit} from "../hostKit.js";
 
 defineProps<{
   question: MathsExpressionQuestion

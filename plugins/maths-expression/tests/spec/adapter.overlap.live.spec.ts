@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createMathsExpressionChecker } from "../../src/maths-expression.js";
-import type { MathsExpressionCheckSettings } from "../../src/types.js";
+import { createMathsExpressionChecker, type MathsExpressionCheckSettings } from "../../src/checker.js";
 import { INVOCATIONS_PATH, MUED_VERSION } from "../support/lambda-emulator.js";
 
 /**

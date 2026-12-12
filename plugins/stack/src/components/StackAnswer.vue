@@ -3,8 +3,8 @@
  * A student's answer to a STACK question: the core maths answer,
  * sending LaTeX under this type.
  */
-import type {StackAnswer, StackStudentQuestion} from "@engageed/shared";
-import {useHostKit} from "./hostKit";
+import type {StackAnswer, StackStudentQuestion} from "../schemas.js";
+import {useHostKit} from "../hostKit.js";
 
 defineProps<{
   question: StackStudentQuestion

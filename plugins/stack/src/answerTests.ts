@@ -3,7 +3,7 @@
  * instructor sees these words, never STACK's own names for the tests.
  */
 
-import { STACK_ANSWER_TESTS, type StackAnswerTest } from "@engageed/shared";
+import { STACK_ANSWER_TESTS, type StackAnswerTest } from "./schemas.js";
 
 interface AnswerTestText {
 	label: string

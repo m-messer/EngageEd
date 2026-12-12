@@ -1,12 +1,13 @@
-import { z } from "zod";
 import {
+	type AnswerEvaluation,
+	type AnswerGroup,
 	feedbackBaseShape,
 	questionBaseShape,
 	questionInputBaseShape,
+	type ResponseEntry,
 	resultsBaseShape,
 	studentQuestionBaseShape,
-} from "./base.js";
-import type { AnswerEvaluation, AnswerGroup, ResponseEntry } from "./evaluation.js";
+} from "@engageed/shared";
 import {
 	DEFAULT_MAX_GROUPS,
 	groupedFeedbackShape,
@@ -17,7 +18,8 @@ import {
 	mathsLatexSchema,
 	maxGroupsSchema,
 	summariseGrouped,
-} from "./grouped.js";
+} from "@engageed/plugin-sdk/maths";
+import { z } from "zod";
 
 /**
  * A STACK question (ADR-013): the student types maths, and the worker checks

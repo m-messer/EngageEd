@@ -4,9 +4,9 @@
  * by MathsLatex (never as Markdown), the answer test by its label, and how
  * many answer groups its results show at first.
  */
-import type {StackQuestion} from "@engageed/shared";
-import {useHostKit} from "./hostKit";
-import {answerTestLabel} from "./answerTests";
+import type {StackQuestion} from "../schemas.js";
+import {useHostKit} from "../hostKit.js";
+import {answerTestLabel} from "../answerTests.js";
 
 defineProps<{
   question: StackQuestion

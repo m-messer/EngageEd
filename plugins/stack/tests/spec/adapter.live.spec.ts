@@ -1,9 +1,8 @@
+import { CheckerRejectedError } from "@engageed/checkers";
 import { describe, expect, it } from "vitest";
-import type { StackAnswerTest } from "@engageed/shared";
-import { CheckerRejectedError } from "../../src/errors.js";
-import { createStackChecker } from "../../src/stack.js";
+import type { StackAnswerTest } from "../../src/schemas.js";
+import { createStackChecker, type StackCheckSettings } from "../../src/checker.js";
 import { latexToMaxima } from "../../src/stack-latex.js";
-import type { StackCheckSettings } from "../../src/types.js";
 
 /**
  * The live contract test for the STACK adapter, against the real STACK API

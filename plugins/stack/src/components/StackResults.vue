@@ -3,8 +3,8 @@
  * The results of a STACK question, for its instructor: the core
  * grouped results panel, showing the question's own number of groups at first.
  */
-import type {StackQuestion, StackResults} from "@engageed/shared";
-import {useHostKit} from "./hostKit";
+import type {StackQuestion, StackResults} from "../schemas.js";
+import {useHostKit} from "../hostKit.js";
 
 defineProps<{
   question: StackQuestion

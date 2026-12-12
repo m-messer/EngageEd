@@ -1,4 +1,4 @@
-import { CheckerRejectedError } from "./errors.js";
+import { CheckerRejectedError } from "@engageed/checkers";
 
 /**
  * Converts LaTeX, as MathLive writes it, into the Maxima the STACK API reads

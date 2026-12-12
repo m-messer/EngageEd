@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError } from "../../src/errors.js";
 import { createFakeChecker } from "../../src/testing.js";
-import type { StackCheckSettings } from "../../src/types.js";
 
-const settings: StackCheckSettings = { answerTest: "AlgEquiv" };
+
+/** A checker's own settings, as a type with settings has them. */
+interface TestCheckSettings {
+	answerTest: string;
+}
+
+const settings: TestCheckSettings = { answerTest: "AlgEquiv" };
 
 function freshSignal(): AbortSignal {
 	return new AbortController().signal;
@@ -22,7 +27,7 @@ async function stateAfterAWhile(promise: Promise<unknown>): Promise<string> {
 describe("createFakeChecker", () => {
 	describe("answer mode", () => {
 		it("answers check with the result configured for the response", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({
+			const checker = createFakeChecker<TestCheckSettings>({
 				mode: "answer",
 				results: {
 					"2(x+1)": { correct: true, canonical: "2\\left(x+1\\right)" },
@@ -39,7 +44,7 @@ describe("createFakeChecker", () => {
 		});
 
 		it("answers an unknown response as incorrect with no LaTeX read back", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({
+			const checker = createFakeChecker<TestCheckSettings>({
 				mode: "answer",
 				results: { "2(x+1)": { correct: true } },
 			});
@@ -51,7 +56,7 @@ describe("createFakeChecker", () => {
 		});
 
 		it("answers every response as incorrect when it has no results table", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({ mode: "answer" });
+			const checker = createFakeChecker<TestCheckSettings>({ mode: "answer" });
 
 			await expect(
 				checker.check({ references: ["2x+2"], response: "2x+2", settings }, freshSignal()),
@@ -59,13 +64,13 @@ describe("createFakeChecker", () => {
 		});
 
 		it("says two identical answers are equivalent", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({ mode: "answer" });
+			const checker = createFakeChecker<TestCheckSettings>({ mode: "answer" });
 
 			await expect(checker.equivalent("x+1", "x+1", settings, freshSignal())).resolves.toBe(true);
 		});
 
 		it("says two answers in the same class are equivalent, in either order", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({
+			const checker = createFakeChecker<TestCheckSettings>({
 				mode: "answer",
 				equivalentClasses: [
 					["2(x+1)", "2x+2", "2+2x"],
@@ -79,7 +84,7 @@ describe("createFakeChecker", () => {
 		});
 
 		it("says answers in different classes, or in none, are not equivalent", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({
+			const checker = createFakeChecker<TestCheckSettings>({
 				mode: "answer",
 				equivalentClasses: [
 					["2(x+1)", "2x+2"],
@@ -93,8 +98,8 @@ describe("createFakeChecker", () => {
 		});
 
 		it("records every call in order with its arguments", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({ mode: "answer" });
-			const otherSettings: StackCheckSettings = { answerTest: "FacForm" };
+			const checker = createFakeChecker<TestCheckSettings>({ mode: "answer" });
+			const otherSettings: TestCheckSettings = { answerTest: "FacForm" };
 
 			await checker.check({ references: ["2x+2", "2(x+1)"], response: "x", settings }, freshSignal());
 			await checker.equivalent("a", "b", settings, freshSignal());
@@ -114,7 +119,7 @@ describe("createFakeChecker", () => {
 
 	describe("preview in answer mode", () => {
 		it("reads a LaTeX back as the previews table says", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({
+			const checker = createFakeChecker<TestCheckSettings>({
 				mode: "answer",
 				previews: { "2xy": "2\\cdot x\\cdot y", "x/2": "\\frac{x}{2}" },
 			});
@@ -124,19 +129,19 @@ describe("createFakeChecker", () => {
 		});
 
 		it("reads a LaTeX that is not in the table back unchanged", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({ mode: "answer", previews: { "2xy": "2\\cdot x\\cdot y" } });
+			const checker = createFakeChecker<TestCheckSettings>({ mode: "answer", previews: { "2xy": "2\\cdot x\\cdot y" } });
 
 			await expect(checker.preview("x+1", settings, freshSignal())).resolves.toEqual({ reading: "x+1" });
 		});
 
 		it("reads every LaTeX back unchanged when it has no previews table", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({ mode: "answer" });
+			const checker = createFakeChecker<TestCheckSettings>({ mode: "answer" });
 
 			await expect(checker.preview("\\frac{1}{2}", settings, freshSignal())).resolves.toEqual({ reading: "\\frac{1}{2}" });
 		});
 
 		it("answers only the read-back, never a verdict", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({
+			const checker = createFakeChecker<TestCheckSettings>({
 				mode: "answer",
 				results: { "2xy": { correct: true } },
 				previews: { "2xy": "2\\cdot x\\cdot y" },
@@ -148,8 +153,8 @@ describe("createFakeChecker", () => {
 		});
 
 		it("records every preview in order with its LaTeX and settings, apart from the other calls", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({ mode: "answer" });
-			const otherSettings: StackCheckSettings = { answerTest: "FacForm" };
+			const checker = createFakeChecker<TestCheckSettings>({ mode: "answer" });
+			const otherSettings: TestCheckSettings = { answerTest: "FacForm" };
 
 			await checker.preview("a", settings, freshSignal());
 			await checker.check({ references: ["x"], response: "y", settings }, freshSignal());
@@ -164,7 +169,7 @@ describe("createFakeChecker", () => {
 		});
 
 		it("starts with no recorded previews", () => {
-			const checker = createFakeChecker<StackCheckSettings>({ mode: "answer" });
+			const checker = createFakeChecker<TestCheckSettings>({ mode: "answer" });
 
 			expect(checker.calls.preview).toEqual([]);
 		});
@@ -172,7 +177,7 @@ describe("createFakeChecker", () => {
 
 	describe("hang mode", () => {
 		it("does not settle a check until the signal fires, then rejects with the signal's reason", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({ mode: "hang" });
+			const checker = createFakeChecker<TestCheckSettings>({ mode: "hang" });
 			const controller = new AbortController();
 			const reason = new Error("stop now");
 
@@ -185,7 +190,7 @@ describe("createFakeChecker", () => {
 		});
 
 		it("does not settle an equivalent until the signal fires, then rejects with the signal's reason", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({ mode: "hang" });
+			const checker = createFakeChecker<TestCheckSettings>({ mode: "hang" });
 			const controller = new AbortController();
 			const reason = new Error("stop now");
 
@@ -198,7 +203,7 @@ describe("createFakeChecker", () => {
 		});
 
 		it("rejects with the timeout reason of a timeout signal", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({ mode: "hang" });
+			const checker = createFakeChecker<TestCheckSettings>({ mode: "hang" });
 			const signal = AbortSignal.timeout(10);
 
 			const error = await checker
@@ -210,14 +215,14 @@ describe("createFakeChecker", () => {
 		});
 
 		it("rejects at once when the signal has already fired", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({ mode: "hang" });
+			const checker = createFakeChecker<TestCheckSettings>({ mode: "hang" });
 			const reason = new Error("already stopped");
 
 			await expect(checker.equivalent("x", "y", settings, AbortSignal.abort(reason))).rejects.toBe(reason);
 		});
 
 		it("does not settle a preview until the signal fires, then rejects with the signal's reason, and records it", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({ mode: "hang" });
+			const checker = createFakeChecker<TestCheckSettings>({ mode: "hang" });
 			const controller = new AbortController();
 			const reason = new Error("stop now");
 
@@ -233,7 +238,7 @@ describe("createFakeChecker", () => {
 
 	describe("fail mode", () => {
 		it("rejects check, equivalent and preview as fetch does for an unreachable host, not with one of the facade's errors", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({ mode: "fail" });
+			const checker = createFakeChecker<TestCheckSettings>({ mode: "fail" });
 
 			const checkError = await checker
 				.check({ references: ["x"], response: "x", settings }, freshSignal())
@@ -256,14 +261,14 @@ describe("createFakeChecker", () => {
 
 	describe("reject mode", () => {
 		it("rejects preview with CheckerRejectedError, and records it", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({ mode: "reject" });
+			const checker = createFakeChecker<TestCheckSettings>({ mode: "reject" });
 
 			await expect(checker.preview("x^", settings, freshSignal())).rejects.toBeInstanceOf(CheckerRejectedError);
 			expect(checker.calls.preview).toEqual([{ latex: "x^", settings }]);
 		});
 
 		it("rejects check and equivalent with CheckerRejectedError", async () => {
-			const checker = createFakeChecker<StackCheckSettings>({ mode: "reject" });
+			const checker = createFakeChecker<TestCheckSettings>({ mode: "reject" });
 
 			await expect(
 				checker.check({ references: ["x"], response: "\\frac{", settings }, freshSignal()),

@@ -9,10 +9,11 @@
  * the shell parses the whole question with the shared input schema, and one
  * STACK cannot read by the API when it saves.
  */
-import {MAX_ANSWER_GROUPS, maxGroupsSchema} from "@engageed/shared";
-import {ANSWER_TEST_OPTIONS} from "./answerTests";
-import type {StackDraft} from "./draft";
-import {useHostKit} from "./hostKit";
+import {maxGroupsSchema} from "@engageed/plugin-sdk/maths";
+import {MAX_ANSWER_GROUPS} from "@engageed/shared";
+import {ANSWER_TEST_OPTIONS} from "../answerTests.js";
+import type {StackDraft} from "../draft.js";
+import {useHostKit} from "../hostKit.js";
 
 defineProps<{
   idPrefix: string

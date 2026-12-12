@@ -14,7 +14,9 @@ import {
 	stackResultsSchema,
 	stackStudentContentSchema,
 	summariseStack,
-} from "@engageed/shared";
+} from "./schemas.js";
+
+export * from "./schemas.js";
 
 /** The STACK plugin's types, each without the `type` and the fields core adds beside it. */
 export interface StackTypes {
@@ -39,7 +41,7 @@ export const stackManifest: PluginManifest = {
 
 /**
  * The STACK type (ADR-013, ADR-015): the shared part wraps the schemas, the
- * summariser and the feedbacker that live in `@engageed/shared`, leaving out
+ * summariser and the feedbacker that live in `schemas.ts`, leaving out
  * the `type` and the fields core adds beside each.
  */
 export const stackPlugin = defineQuestionPlugin<StackTypes>({

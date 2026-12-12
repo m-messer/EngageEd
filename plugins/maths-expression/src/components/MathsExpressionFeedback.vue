@@ -4,8 +4,8 @@
  * revealed: its accepted answers as maths, and a note when their answer could
  * not be checked.
  */
-import type {MathsExpressionAnswer, MathsExpressionFeedback, MathsExpressionStudentQuestion} from "@engageed/shared";
-import {useHostKit} from "./hostKit";
+import type {MathsExpressionAnswer, MathsExpressionFeedback, MathsExpressionStudentQuestion} from "../schemas.js";
+import {useHostKit} from "../hostKit.js";
 
 defineProps<{
   question: MathsExpressionStudentQuestion

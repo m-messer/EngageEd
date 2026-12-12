@@ -3,7 +3,8 @@
  * contract. Kept apart from the components so tests can call them.
  */
 
-import { DEFAULT_MAX_GROUPS, type StackAnswerTest, type StackContent, type StackContentInput } from "@engageed/shared";
+import { DEFAULT_MAX_GROUPS } from "@engageed/plugin-sdk/maths";
+import { type StackAnswerTest, type StackContent, type StackContentInput } from "./schemas.js";
 
 export interface StackDraft {
 	/** LaTeX from the maths input. */

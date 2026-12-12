@@ -3,7 +3,8 @@
  * shared contract. Kept apart from the components so tests can call them.
  */
 
-import { DEFAULT_MAX_GROUPS, type MathsExpressionContent, type MathsExpressionContentInput } from "@engageed/shared";
+import { DEFAULT_MAX_GROUPS } from "@engageed/plugin-sdk/maths";
+import { type MathsExpressionContent, type MathsExpressionContentInput } from "./schemas.js";
 
 export interface MathsExpressionDraftAnswer {
 	/** Stable for the life of the draft: the `v-for` key and the base of the row's element ids. */

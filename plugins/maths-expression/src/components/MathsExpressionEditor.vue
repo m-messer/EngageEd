@@ -13,10 +13,12 @@
  * answer that took its place, or the new last one, and says which answer was
  * removed in a status region.
  */
-import {MATHS_EXPRESSION_MAX_ACCEPTED_ANSWERS, MATHS_EXPRESSION_MIN_ACCEPTED_ANSWERS, MAX_ANSWER_GROUPS, maxGroupsSchema} from "@engageed/shared";
+import {maxGroupsSchema} from "@engageed/plugin-sdk/maths";
+import {MAX_ANSWER_GROUPS} from "@engageed/shared";
+import {MATHS_EXPRESSION_MAX_ACCEPTED_ANSWERS, MATHS_EXPRESSION_MIN_ACCEPTED_ANSWERS} from "../schemas.js";
 import {computed, nextTick, ref} from "vue";
-import {type MathsExpressionDraft, type MathsExpressionDraftAnswer, newAcceptedAnswer} from "./draft";
-import {useHostKit} from "./hostKit";
+import {type MathsExpressionDraft, type MathsExpressionDraftAnswer, newAcceptedAnswer} from "../draft.js";
+import {useHostKit} from "../hostKit.js";
 
 const props = defineProps<{
   idPrefix: string

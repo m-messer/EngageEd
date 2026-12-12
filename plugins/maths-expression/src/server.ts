@@ -1,8 +1,10 @@
-import { createMathsExpressionChecker, MATHS_EXPRESSION_TRANSPORTS, type MathsExpressionCheckSettings } from "@engageed/checkers";
+import { DEFAULT_MAX_GROUPS } from "@engageed/plugin-sdk/maths";
 import { defineServerPlugin } from "@engageed/plugin-sdk/server";
-import { DEFAULT_MAX_GROUPS } from "@engageed/shared";
 import { z } from "zod";
+import { createMathsExpressionChecker, MATHS_EXPRESSION_TRANSPORTS, type MathsExpressionCheckSettings } from "./checker.js";
 import { mathsExpressionPlugin, type MathsExpressionTypes } from "./index.js";
+
+export type { MathsExpressionCheckSettings };
 
 /**
  * The maths expression checker's configuration, from its

@@ -1,8 +1,10 @@
-import { createStackChecker, type StackCheckSettings } from "@engageed/checkers";
+import { DEFAULT_MAX_GROUPS } from "@engageed/plugin-sdk/maths";
 import { defineServerPlugin } from "@engageed/plugin-sdk/server";
-import { DEFAULT_MAX_GROUPS } from "@engageed/shared";
 import { z } from "zod";
+import { createStackChecker, type StackCheckSettings } from "./checker.js";
 import { stackPlugin, type StackTypes } from "./index.js";
+
+export type { StackCheckSettings };
 
 /**
  * The STACK checker's configuration, from its `CHECKER_STACK_*` variables:

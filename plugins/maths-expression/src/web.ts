@@ -1,14 +1,14 @@
-import { mathsExpressionPlugin, type MathsExpressionTypes } from "@engageed/plugin-maths-expression";
 import { defineWebPlugin } from "@engageed/plugin-sdk/web";
+import { mathsExpressionPlugin, type MathsExpressionTypes } from "./index.js";
 import {
 	emptyMathsExpressionDraft,
 	mathsExpressionContentFromDraft,
 	type MathsExpressionDraft,
 	mathsExpressionDraftFromContent,
-} from "./draft";
+} from "./draft.js";
 
 /** Maths expression (ADR-013): the student types maths, which the checker compares with 1–5 accepted answers. */
-export const mathsExpression = defineWebPlugin<MathsExpressionTypes, MathsExpressionDraft>({
+export const mathsExpressionWebPlugin = defineWebPlugin<MathsExpressionTypes, MathsExpressionDraft>({
 	...mathsExpressionPlugin,
 	web: {
 		label: "Maths expression",
@@ -20,11 +20,11 @@ export const mathsExpression = defineWebPlugin<MathsExpressionTypes, MathsExpres
 		emptyAnswer: () => ({ latex: "" }),
 		async load() {
 			const [summary, editor, answer, feedback, results] = await Promise.all([
-				import("./MathsExpressionSummary.vue"),
-				import("./MathsExpressionEditor.vue"),
-				import("./MathsExpressionAnswer.vue"),
-				import("./MathsExpressionFeedback.vue"),
-				import("./MathsExpressionResults.vue"),
+				import("./components/MathsExpressionSummary.vue"),
+				import("./components/MathsExpressionEditor.vue"),
+				import("./components/MathsExpressionAnswer.vue"),
+				import("./components/MathsExpressionFeedback.vue"),
+				import("./components/MathsExpressionResults.vue"),
 			]);
 			return { summary: summary.default, editor: editor.default, answer: answer.default, feedback: feedback.default, results: results.default };
 		},

@@ -14,7 +14,9 @@ import {
 	mathsExpressionResultsSchema,
 	mathsExpressionStudentContentSchema,
 	summariseMathsExpression,
-} from "@engageed/shared";
+} from "./schemas.js";
+
+export * from "./schemas.js";
 
 /** The maths expression plugin's types, each without the `type` and the fields core adds beside it. */
 export interface MathsExpressionTypes {
@@ -39,9 +41,8 @@ export const mathsExpressionManifest: PluginManifest = {
 
 /**
  * The maths expression type (ADR-013, ADR-015): the shared part wraps the
- * schemas, the summariser and the feedbacker that live in
- * `@engageed/shared`, leaving out the `type` and the fields core adds beside
- * each.
+ * schemas, the summariser and the feedbacker that live in `schemas.ts`,
+ * leaving out the `type` and the fields core adds beside each.
  */
 export const mathsExpressionPlugin = defineQuestionPlugin<MathsExpressionTypes>({
 	manifest: mathsExpressionManifest,

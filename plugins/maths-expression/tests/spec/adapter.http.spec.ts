@@ -1,7 +1,6 @@
+import { type Checker, CheckerRejectedError, CheckerUnavailableError } from "@engageed/checkers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CheckerRejectedError, CheckerUnavailableError } from "../../src/errors.js";
-import { createMathsExpressionChecker } from "../../src/maths-expression.js";
-import type { Checker, MathsExpressionCheckSettings } from "../../src/types.js";
+import { createMathsExpressionChecker, type MathsExpressionCheckSettings } from "../../src/checker.js";
 import { MUED_VERSION, refusedUrl } from "../support/lambda-emulator.js";
 import { type FakeMuEdServer, type MuEdReply, muEdReply, type RecordedRequest, startFakeMuEdServer } from "../support/mued-server.js";
 

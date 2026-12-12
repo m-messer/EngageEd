@@ -2,14 +2,15 @@ import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError } from "../../src/errors.js";
 import { createCheckerFacade } from "../../src/facade.js";
 import { createFakeChecker } from "../../src/testing.js";
-import type {
-	Checker,
-	CheckRequest,
-	CheckResult,
-	MathsExpressionCheckSettings,
-	PreviewResult,
-	StackCheckSettings,
-} from "../../src/types.js";
+import type { Checker, CheckRequest, CheckResult, PreviewResult } from "../../src/types.js";
+
+/** The settings of a checker that takes none beyond the references. */
+type MathsExpressionCheckSettings = Record<never, never>;
+
+/** The settings of a checker that takes an answer test. */
+interface StackCheckSettings {
+	answerTest: string;
+}
 
 const RESPONSE = "2(x+1)";
 const REFERENCE = "2x+2";

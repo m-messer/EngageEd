@@ -3,8 +3,8 @@
  * A student's answer to a maths expression question: the core maths answer,
  * sending LaTeX under this type.
  */
-import type {MathsExpressionAnswer, MathsExpressionStudentQuestion} from "@engageed/shared";
-import {useHostKit} from "./hostKit";
+import type {MathsExpressionAnswer, MathsExpressionStudentQuestion} from "../schemas.js";
+import {useHostKit} from "../hostKit.js";
 
 defineProps<{
   question: MathsExpressionStudentQuestion

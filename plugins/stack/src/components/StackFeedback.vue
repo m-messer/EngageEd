@@ -4,8 +4,8 @@
  * revealed: its accepted answers as maths, and a note when their answer could
  * not be checked.
  */
-import type {StackAnswer, StackFeedback, StackStudentQuestion} from "@engageed/shared";
-import {useHostKit} from "./hostKit";
+import type {StackAnswer, StackFeedback, StackStudentQuestion} from "../schemas.js";
+import {useHostKit} from "../hostKit.js";
 
 defineProps<{
   question: StackStudentQuestion
