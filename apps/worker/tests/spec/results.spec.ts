@@ -27,6 +27,7 @@ const questionId = randomUUID();
 const options = [0, 1, 2].map((i) => ({ id: randomUUID(), text: `Option ${i + 1}`, correct: i === 0 }));
 const stored = (allowMultiple: boolean | undefined = false): StoredQuestion => ({
 	type: "mcq",
+	contentVersion: 1,
 	content: allowMultiple === undefined ? { options } : { allowMultiple, options },
 });
 const choose = (...indexes: number[]): Answer => ({ type: "mcq", optionIds: indexes.map((i) => options[i].id) });
