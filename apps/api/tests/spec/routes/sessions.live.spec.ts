@@ -3,12 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
 import { eq } from "drizzle-orm";
-import {
-	collectionResponseSchema,
-	type McqQuestion,
-	questionResultsResponseSchema,
-	sessionResponseSchema,
-} from "@engageed/shared";
+import { collectionResponseSchema, questionResultsResponseSchema, sessionResponseSchema } from "@engageed/shared";
+import { type McqQuestion } from "@engageed/plugin-mcq";
 import { participants, questions, touchUpdatedAt } from "@engageed/db";
 import { createCollectionsRouter } from "../../../src/routes/collections";
 import { createQuestionsRouter } from "../../../src/routes/questions";

@@ -1,4 +1,5 @@
-import { MCQ_MAX_OPTIONS, MCQ_MIN_OPTIONS, type McqQuestion, questionListResponseSchema } from "@engageed/shared";
+import { questionListResponseSchema } from "@engageed/shared";
+import { MCQ_MAX_OPTIONS, MCQ_MIN_OPTIONS, type McqQuestion } from "@engageed/plugin-mcq";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, expectAccessible, test, uniqueTitle } from "../fixtures.js";
 

@@ -1,12 +1,5 @@
-import {
-	joinPath,
-	type McqQuestion,
-	questionListResponseSchema,
-	questionResultsResponseSchema,
-	type QuestionResults,
-	type Session,
-	sessionResponseSchema,
-} from "@engageed/shared";
+import { joinPath, questionListResponseSchema, questionResultsResponseSchema, type QuestionResults, type Session, sessionResponseSchema } from "@engageed/shared";
+import { type McqQuestion } from "@engageed/plugin-mcq";
 import type { APIRequestContext, Browser, BrowserContext, Page } from "@playwright/test";
 import { expect, expectAccessible, mcq, test, uniqueTitle } from "../fixtures.js";
 

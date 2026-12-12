@@ -3,19 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { Redis } from "ioredis";
 import { Queue } from "bullmq";
-import {
-	collectionResponseSchema,
-	type McqQuestion,
-	type Question,
-	type QuestionResults,
-	RESULTS_KEY_TTL_SECONDS,
-	RESULTS_QUEUE_NAME,
-	type ResultsJob,
-	resultsDoneKey,
-	resultsSeqKey,
-	sessionSchema,
-	type Session,
-} from "@engageed/shared";
+import { collectionResponseSchema, type Question, type QuestionResults, RESULTS_KEY_TTL_SECONDS, RESULTS_QUEUE_NAME, type ResultsJob, resultsDoneKey, resultsSeqKey, sessionSchema, type Session } from "@engageed/shared";
+import { type McqQuestion } from "@engageed/plugin-mcq";
 import { createRealtime } from "../../../api/src/realtime";
 import { createParticipantsRouter } from "../../../api/src/routes/participants";
 import { createCollectionSessionsRouter, createSessionsRouter } from "../../../api/src/routes/sessions";

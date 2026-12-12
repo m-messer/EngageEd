@@ -1,16 +1,17 @@
-import type { McqResults as Results, McqStudentQuestion, StudentQuestion as Question } from "@engageed/shared";
+import type { StudentQuestion as Question } from "@engageed/shared";
+import type { McqResults as Results, McqStudentQuestion } from "@engageed/plugin-mcq";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import QuestionResults from "../../../src/components/QuestionResults.vue";
 import StudentQuestion from "../../../src/components/StudentQuestion.vue";
 import StudentWaiting from "../../../src/components/StudentWaiting.vue";
-import McqAnswer from "../../../src/question-types/mcq/McqAnswer.vue";
-import McqResults from "../../../src/question-types/mcq/McqResults.vue";
-import McqSummary from "../../../src/question-types/mcq/McqSummary.vue";
+import { mcqWebPlugin } from "@engageed/plugin-mcq/web";
 import { resetAuth, setUser } from "../../../src/stores/auth";
 import { mcqQuestion, type MockedAxios, mountRoute, settle, stubVisualViewport, uuid, vuetify, week3 } from "../../questions";
 import { httpError, instructor } from "../../utils";
+
+const { answer: McqAnswer, results: McqResults, summary: McqSummary } = await mcqWebPlugin.web.load();
 
 // F9 views slice: question text renders through RichText in every place it is
 // shown, so maths and code look the same in the question list, on the session

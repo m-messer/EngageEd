@@ -1,8 +1,9 @@
-import { answerSchema, mathsExpressionQuestionInputSchema, mcqQuestionInputSchema, stackQuestionInputSchema } from "@engageed/shared";
+import { mcqQuestionInputSchema } from "@engageed/plugin-mcq";
+import { emptyMcqDraft, mcqContentFromDraft, mcqDraftFromQuestion, newMcqOption } from "@engageed/plugin-mcq/web";
+import { answerSchema, mathsExpressionQuestionInputSchema, stackQuestionInputSchema } from "@engageed/shared";
 import { pluginManifestSchema } from "@engageed/plugin-sdk";
 import { describe, expect, test } from "vitest";
 import { questionType, questionTypes, registerQuestionType } from "../../../src/question-types";
-import { emptyMcqDraft, mcqContentFromDraft, mcqDraftFromQuestion, newMcqOption } from "../../../src/question-types/mcq/draft";
 import { mathsExpressionQuestion, mcqQuestion, stackQuestion } from "../../questionFixtures";
 
 // The web registry is built from the installed plugins' web entries
