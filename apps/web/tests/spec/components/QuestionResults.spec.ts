@@ -6,14 +6,19 @@ import * as directives from "vuetify/directives";
 import { defineComponent, h, type PropType } from "vue";
 import QuestionResults from "../../../src/components/QuestionResults.vue";
 import { registerQuestionType } from "../../../src/question-types";
+import { fakeWebPlugin, pluginComponents } from "../../fakePlugins";
+import { settle } from "../../questions";
 import { mcqQuestion, uuid } from "../../questionFixtures";
 
 // The shell shows any type's results through the registry: a type it has
-// never seen, registered here and nowhere else, renders with its own component.
+// never seen, registered here and nowhere else, renders with its own
+// component, which the shell gets from the type's `load()` (ADR-015).
 
 const vuetify = createVuetify({ components, directives });
 
-interface ScaleResults { sessionId: string, questionId: string, version: number, responseCount: number, type: "scale", mean: number }
+const SCALE_TYPE = "org.example.scale";
+
+interface ScaleResults { sessionId: string, questionId: string, version: number, responseCount: number, type: typeof SCALE_TYPE, mean: number }
 
 const ScaleResultsView = defineComponent({
 	props: {
@@ -27,46 +32,32 @@ const ScaleResultsView = defineComponent({
 let unregister: () => void;
 
 beforeAll(() => {
-	unregister = registerQuestionType({ ...mcqQuestionTypeStub(), type: "scale", results: ScaleResultsView });
+	// Only `results` matters here.
+	unregister = registerQuestionType(fakeWebPlugin(SCALE_TYPE, async () => pluginComponents({ results: ScaleResultsView }), "Scale"));
 });
 
 afterAll(() => unregister());
 
-/** Every member a definition needs; only `results` matters here. */
-function mcqQuestionTypeStub() {
-	const none = defineComponent({ setup: () => () => null });
-	return {
-		label: "Scale",
-		noun: "scale question",
-		summary: none,
-		editor: none,
-		emptyDraft: () => ({}),
-		toDraft: () => ({}),
-		toContent: () => ({}),
-		inputSchema: { safeParse: (value: unknown) => ({ success: true as const, data: value }) },
-		answer: none,
-		emptyAnswer: () => ({}),
-		feedback: none,
-	};
-}
+const scaleQuestion = { ...mcqQuestion(2), type: SCALE_TYPE, prompt: "How hard was it?", content: {} };
+const scaleResults = (responseCount: number): ScaleResults => ({ sessionId: uuid(900), questionId: scaleQuestion.id, version: 1, responseCount, type: SCALE_TYPE, mean: 3.5 });
 
-const scaleQuestion = { ...mcqQuestion(2), type: "scale", prompt: "How hard was it?", content: {} };
-const scaleResults = (responseCount: number): ScaleResults => ({ sessionId: uuid(900), questionId: scaleQuestion.id, version: 1, responseCount, type: "scale", mean: 3.5 });
-
-function mountShell(props: Record<string, unknown>) {
-	return mount(QuestionResults, {
+/** Mounts the shell and lets the type's components load. */
+async function mountShell(props: Record<string, unknown>) {
+	const wrapper = mount(QuestionResults, {
 		props: { question: scaleQuestion, number: 2, open: true, results: null, loading: false, error: "", ...props },
 		global: { plugins: [vuetify] },
 		attachTo: document.body,
 	});
+	await settle();
+	return wrapper;
 }
 
-const region = (wrapper: ReturnType<typeof mountShell>) => wrapper.get("section");
+const region = (wrapper: Awaited<ReturnType<typeof mountShell>>) => wrapper.get("section");
 const nameOf = (el: Element) => document.getElementById(el.getAttribute("aria-labelledby") ?? "")?.textContent?.trim();
 
 describe("QuestionResults", () => {
-	test("a section named Results, saying which question and whether it is open, with the type's own results component", () => {
-		const wrapper = mountShell({ results: scaleResults(4) });
+	test("a section named Results, saying which question and whether it is open, with the type's own results component", async () => {
+		const wrapper = await mountShell({ results: scaleResults(4) });
 
 		expect(nameOf(region(wrapper).element)).toMatch(/^Results\b/);
 		expect(region(wrapper).text()).toContain("Question 2");
@@ -76,24 +67,24 @@ describe("QuestionResults", () => {
 		wrapper.unmount();
 	});
 
-	test("a closed question says so", () => {
-		const wrapper = mountShell({ results: scaleResults(4), open: false });
+	test("a closed question says so", async () => {
+		const wrapper = await mountShell({ results: scaleResults(4), open: false });
 
 		expect(region(wrapper).text()).toMatch(/\bClosed\b/);
 		expect(region(wrapper).text()).not.toMatch(/Open now/);
 		wrapper.unmount();
 	});
 
-	test("counts the responses in words: 0 responses, 1 response, 2 responses", () => {
+	test("counts the responses in words: 0 responses, 1 response, 2 responses", async () => {
 		for (const [count, phrase] of [[0, "0 responses"], [1, "1 response"], [2, "2 responses"]] as const) {
-			const wrapper = mountShell({ results: scaleResults(count) });
+			const wrapper = await mountShell({ results: scaleResults(count) });
 			expect(wrapper.get("#question-results-count").text()).toBe(phrase);
 			wrapper.unmount();
 		}
 	});
 
-	test("while the first results load it says so, and shows no count", () => {
-		const wrapper = mountShell({ loading: true });
+	test("while the first results load it says so, and shows no count", async () => {
+		const wrapper = await mountShell({ loading: true });
 
 		expect(wrapper.get("[role=status]").text()).toMatch(/Loading the results/);
 		expect(wrapper.find("#question-results-count").exists()).toBe(false);
@@ -101,7 +92,7 @@ describe("QuestionResults", () => {
 	});
 
 	test("a failed fetch shows its message with Try again, which asks to retry; results held still show", async () => {
-		const wrapper = mountShell({ results: scaleResults(1), error: "The service is unavailable." });
+		const wrapper = await mountShell({ results: scaleResults(1), error: "The service is unavailable." });
 
 		expect(wrapper.get(".v-alert").text()).toContain("The service is unavailable.");
 		expect(wrapper.find("#question-results-mean").exists()).toBe(true);
@@ -110,8 +101,8 @@ describe("QuestionResults", () => {
 		wrapper.unmount();
 	});
 
-	test("a type this app cannot show results for says so", () => {
-		const wrapper = mountShell({ question: { ...scaleQuestion, type: "essay" }, results: { ...scaleResults(1), type: "essay" } });
+	test("a type this app cannot show results for says so", async () => {
+		const wrapper = await mountShell({ question: { ...scaleQuestion, type: "org.example.essay" }, results: { ...scaleResults(1), type: "org.example.essay" } });
 
 		expect(region(wrapper).text()).toMatch(/cannot be shown/);
 		wrapper.unmount();

@@ -1,13 +1,15 @@
+import { type HostKit, HOST_KIT, defineWebPlugin, type QuestionPluginComponents } from "@engageed/plugin-sdk/web";
+import { SHORT_TYPE, shortPlugin, type ShortTypes } from "@engageed/plugin-sdk/testing";
 import type { VueWrapper } from "@vue/test-utils";
 import axios from "axios";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { defineComponent, h, type PropType } from "vue";
+import { defineComponent, h, inject, type PropType } from "vue";
 import { VTextField } from "vuetify/components";
+import { z } from "zod";
 import * as participantsApi from "../../../src/api/participants";
 import * as questionsApi from "../../../src/api/questions";
 import { questionTypes, registerQuestionType } from "../../../src/question-types";
 import type { StudentWatchHandlers } from "../../../src/realtime/studentSocket";
-import { defineQuestionType, type InputParser } from "../../../src/question-types/types";
 import { resetAuth, setUser } from "../../../src/stores/auth";
 import {
 	accessibleName,
@@ -24,13 +26,17 @@ import {
 } from "../../questions";
 import { httpError, instructor } from "../../utils";
 
-// Proves the question-type seam: a type the app has never seen, registered
-// here and nowhere else, works in the question list and the editor shell
-// without any change to their code, and on a student's phone: the student's
-// shell shows its closed question read-only and, once the answer is revealed,
-// the shared verdict, its own feedback component and the explanation
-// (ADR-011). The shared contract does not know the type, so the API modules
-// are mocked instead of parsing real responses.
+// Proves the question-type seam on the plugin contract (ADR-015): a type the
+// app has never seen, the SDK's third-party short answer plugin with a web
+// part built here with `defineWebPlugin` and registered nowhere else, works
+// in the question list and the editor shell without any change to their
+// code, and on a student's phone: the student's shell shows its closed
+// question read-only and, once the answer is revealed, the shared verdict,
+// its own feedback component and the explanation (ADR-011). Its components
+// come from its `load()` and reach the app only through the host kit they
+// inject: Markdown through the kit's RichText and field rules through the
+// kit's zodRule. The shared contract does not know the type, so the API
+// modules are mocked instead of parsing real responses.
 
 vi.mock("../../../src/api/questions", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("../../../src/api/questions")>();
@@ -60,32 +66,53 @@ const mockedAxios = axios as unknown as MockedAxios;
 const api = vi.mocked(questionsApi);
 const participants = vi.mocked(participantsApi);
 
+type ShortContent = ShortTypes["Content"];
+
 interface ShortQuestion {
 	id: string
 	collectionId: string
-	type: "short"
+	type: typeof SHORT_TYPE
 	position: number
 	prompt: string
+	explanation: string
+	revealOnClose: boolean
 	hasResponses: boolean
 	inUse: boolean
 	createdAt: string
 	updatedAt: string
-	content: { answer: string }
+	content: ShortContent
 }
 
 interface ShortDraft { answer: string }
 
-interface ShortStudentQuestion { id: string, type: "short", prompt: string, content: Record<string, never> }
+interface ShortStudentQuestion { id: string, type: typeof SHORT_TYPE, prompt: string, content: Record<string, never> }
 
-interface ShortAnswerValue { type: "short", text: string }
+interface ShortAnswerValue { type: typeof SHORT_TYPE, text: string }
 
-/** The short-answer type's feedback: the shared verdict and explanation, and its own model answer. */
-interface ShortFeedbackValue { type: "short", verdict: string, explanation: string, modelAnswer: string }
+/** The short-answer type's feedback: the shared verdict and explanation, and its own accepted answers. */
+interface ShortFeedbackValue { type: typeof SHORT_TYPE, verdict: string, explanation: string, acceptedAnswers: string[] }
+
+/** The host kit, as every plugin component reaches it: injected, never imported. */
+function useHostKit(): HostKit {
+	const kit = inject(HOST_KIT);
+	if (!kit) {
+		throw new Error("The app did not provide the host kit.");
+	}
+	return kit;
+}
 
 const ShortSummary = defineComponent({
 	props: { question: { type: Object as PropType<ShortQuestion>, required: true }, idPrefix: { type: String, required: true } },
-	setup: (props) => () => h("p", { class: "short-summary" }, `Model answer: ${props.question.content.answer}`),
+	setup: (props) => {
+		const kit = useHostKit();
+		return () => h("div", { class: "short-summary" }, [
+			h(kit.components.RichText, { source: `Model answer: **${props.question.content.answers.join(", ")}**` }),
+		]);
+	},
 });
+
+/** The rule of the model answer field, which the editor turns into a field rule through the kit. */
+const modelAnswerSchema = z.string().trim().min(1, "You must enter the model answer.");
 
 const ShortEditor = defineComponent({
 	props: {
@@ -93,28 +120,20 @@ const ShortEditor = defineComponent({
 		idPrefix: { type: String, required: true },
 		readonly: Boolean,
 	},
-	setup: (props) => () => h(VTextField, {
-		"id": `${props.idPrefix}-answer`,
-		"label": "Model answer",
-		"modelValue": props.modelValue.answer,
-		"onUpdate:modelValue": (value: string) => {
-			// eslint-disable-next-line vue/no-mutating-props
-			props.modelValue.answer = value;
-		},
-		"rules": [(value: unknown) => (String(value ?? "").trim() ? true : "You must enter the model answer.")],
-	}),
-});
-
-/** Stands in for the type's shared zod schema: trims, and refuses the answer "contradiction" as a whole-question issue. */
-const shortInputSchema: InputParser = {
-	safeParse(value: unknown) {
-		const input = value as { type: string, prompt: string, content: { answer: string } };
-		if (input.content.answer.trim() === "contradiction") {
-			return { success: false, error: { issues: [{ message: "The answer contradicts the question.", path: ["content"] }] } };
-		}
-		return { success: true, data: { type: input.type, prompt: input.prompt.trim(), content: { answer: input.content.answer.trim() } } };
+	setup: (props) => {
+		const kit = useHostKit();
+		return () => h(VTextField, {
+			"id": `${props.idPrefix}-answer`,
+			"label": "Model answer",
+			"modelValue": props.modelValue.answer,
+			"onUpdate:modelValue": (value: string) => {
+				// eslint-disable-next-line vue/no-mutating-props
+				props.modelValue.answer = value;
+			},
+			"rules": [kit.zodRule(modelAnswerSchema)],
+		});
 	},
-};
+});
 
 const ShortAnswer = defineComponent({
 	props: {
@@ -129,7 +148,7 @@ const ShortAnswer = defineComponent({
 		"aria-label": "Your short answer",
 		"value": props.modelValue.text,
 		"disabled": props.disabled,
-		"onInput": (event: Event) => emit("update:modelValue", { type: "short", text: (event.target as HTMLInputElement).value }),
+		"onInput": (event: Event) => emit("update:modelValue", { type: SHORT_TYPE, text: (event.target as HTMLInputElement).value }),
 	}),
 });
 
@@ -141,37 +160,67 @@ const ShortFeedback = defineComponent({
 		feedback: { type: Object as PropType<ShortFeedbackValue>, required: true },
 		idPrefix: { type: String, required: true },
 	},
-	setup: (props) => () => h("p", { class: "short-feedback" }, `Model answer: ${props.feedback.modelAnswer}. You wrote: ${props.answer?.text ?? "nothing"}.`),
+	setup: (props) => () => h("p", { class: "short-feedback" }, `Model answer: ${props.feedback.acceptedAnswers.join(", ")}. You wrote: ${props.answer?.text ?? "nothing"}.`),
 });
 
-const short = defineQuestionType<ShortQuestion, ShortDraft>({
-	type: "short",
-	label: "Short answer",
-	noun: "short-answer question",
-	summary: ShortSummary,
-	editor: ShortEditor,
-	emptyDraft: () => ({ answer: "" }),
-	toDraft: (question) => ({ answer: question.content.answer }),
-	toContent: (draft) => ({ answer: draft.answer }),
-	inputSchema: shortInputSchema,
-	answer: ShortAnswer,
-	emptyAnswer: () => ({ type: "short", text: "" }),
-	feedback: ShortFeedback,
-	// Nor are its results: the session page's results shell has its own seam test.
-	results: defineComponent({ setup: () => () => h("p", "Short answer results") }),
+/** How many times the app has called the type's `load()` in this file; a plain count, which mockReset leaves alone. */
+let shortLoads = 0;
+
+/** The type's components, which the app gets only by calling `load()`. */
+async function loadShort(): Promise<QuestionPluginComponents> {
+	shortLoads += 1;
+	return {
+		summary: ShortSummary,
+		editor: ShortEditor,
+		answer: ShortAnswer,
+		feedback: ShortFeedback,
+		// Nor are its results: the session page's results shell has its own seam test.
+		results: defineComponent({ setup: () => () => h("p", "Short answer results") }),
+	};
+}
+
+/**
+ * The SDK's short answer plugin with a web part. Its input schema also
+ * refuses the answer "contradiction" as an issue with the question as a
+ * whole, which no field rule catches.
+ */
+const short = defineWebPlugin<ShortTypes, ShortDraft>({
+	manifest: shortPlugin.manifest,
+	type: SHORT_TYPE,
+	shared: {
+		...shortPlugin.shared,
+		schemas: {
+			...shortPlugin.shared.schemas,
+			contentInput: shortPlugin.shared.schemas.contentInput.refine(
+				(content) => !content.answers.includes("contradiction"),
+				{ message: "The answer contradicts the question." },
+			),
+		},
+	},
+	web: {
+		label: "Short answer",
+		noun: "short-answer question",
+		emptyDraft: () => ({ answer: "" }),
+		toDraft: (content) => ({ answer: content.answers[0] ?? "" }),
+		toContent: (draft) => ({ answers: [draft.answer] }),
+		emptyAnswer: () => ({ text: "" }),
+		load: loadShort,
+	},
 });
 
 const shortQuestion: ShortQuestion = {
 	id: uuid(5001),
 	collectionId: week3.id,
-	type: "short",
+	type: SHORT_TYPE,
 	position: 1,
 	prompt: "What is six times seven?",
+	explanation: "",
+	revealOnClose: false,
 	hasResponses: false,
 	inUse: false,
 	createdAt: "2026-11-12T09:00:00.000Z",
 	updatedAt: "2026-11-12T09:00:00.000Z",
-	content: { answer: "42" },
+	content: { answers: ["42"] },
 };
 
 let unregister: () => void;
@@ -206,15 +255,18 @@ afterEach(() => {
 	wrapper = undefined;
 });
 
+const NEW_SHORT = `/collections/${week3.id}/questions/new?type=${SHORT_TYPE}`;
+
 describe("a second question type, registered only in this test", () => {
-	test("the list shows it with its own label and summary, beside a multiple-choice question", async () => {
+	test("the list shows it with its own label and summary, which renders Markdown through the kit's RichText", async () => {
 		wrapper = await mountRoute(`/collections/${week3.id}`);
 
 		const items = [...document.querySelectorAll("#questions-list > li")];
 		expect(items).toHaveLength(2);
 		expect(items[0].textContent).toContain("Multiple choice");
 		expect(items[1].textContent).toContain("Short answer");
-		expect(items[1].querySelector(".short-summary")?.textContent).toBe("Model answer: 42");
+		await vi.waitFor(() => expect(items[1].querySelector(".short-summary strong")?.textContent).toBe("42"), { timeout: 5000 });
+		expect(items[1].querySelector(".short-summary")?.textContent?.trim()).toBe("Model answer: 42");
 		expect(byId(`edit-question-${shortQuestion.id}`).getAttribute("href")).toBe(`/collections/${week3.id}/questions/${shortQuestion.id}`);
 	});
 
@@ -225,14 +277,14 @@ describe("a second question type, registered only in this test", () => {
 		const links = [...document.querySelectorAll<HTMLAnchorElement>("#add-question-menu a")];
 		// The built-in types come first, in the registry's order, then the one registered here.
 		expect(links.map((a) => [a.textContent?.trim(), a.getAttribute("href")])).toEqual(
-			questionTypes().map((definition) => [definition.label, `/collections/${week3.id}/questions/new?type=${definition.type}`]),
+			questionTypes().map((plugin) => [plugin.web.label, `/collections/${week3.id}/questions/new?type=${plugin.type}`]),
 		);
 		expect(links[0]?.textContent?.trim()).toBe("Multiple choice");
 		expect(links.at(-1)?.textContent?.trim()).toBe("Short answer");
 	});
 
-	test("the editor shell renders its editor, validates its field and sends its input", async () => {
-		wrapper = await mountRoute(`/collections/${week3.id}/questions/new?type=short`);
+	test("the editor shell renders its editor, validates its field with the kit's zodRule and sends its input", async () => {
+		wrapper = await mountRoute(NEW_SHORT);
 
 		expect(byId("question-editor-title").textContent).toContain("New short-answer question");
 		expect(document.querySelector(".mcq-options")).toBeNull();
@@ -241,18 +293,22 @@ describe("a second question type, registered only in this test", () => {
 		await click("question-save");
 		expect(api.createQuestion).not.toHaveBeenCalled();
 		expect(document.activeElement?.id).toBe("question-answer");
+		expect(document.body.textContent).toContain("You must enter the model answer.");
 
 		await type("question-answer", " 42 ");
 		await click("question-save");
+		// The shell owns the explanation and the reveal-on-close setting, and sends the content its type's input schema gave back.
 		expect(api.createQuestion).toHaveBeenCalledWith(week3.id, {
-			type: "short",
+			type: SHORT_TYPE,
 			prompt: "What is six times seven?",
-			content: { answer: "42" },
+			explanation: "",
+			revealOnClose: false,
+			content: { answers: ["42"] },
 		});
 	});
 
 	test("the shell gives it the explanation field and the reveal-on-close checkbox too, as it owns them (ADR-011)", async () => {
-		wrapper = await mountRoute(`/collections/${week3.id}/questions/new?type=short`);
+		wrapper = await mountRoute(NEW_SHORT);
 
 		const fields = [...document.querySelectorAll<HTMLTextAreaElement>("textarea:not(.v-textarea__sizer)")];
 		expect(fields.map(accessibleName)).toContain("Explanation (optional)");
@@ -261,7 +317,7 @@ describe("a second question type, registered only in this test", () => {
 	});
 
 	test("an issue with the question as a whole, from the type's schema, is shown and nothing is sent", async () => {
-		wrapper = await mountRoute(`/collections/${week3.id}/questions/new?type=short`);
+		wrapper = await mountRoute(NEW_SHORT);
 
 		await type("question-prompt", "Q");
 		await type("question-answer", "contradiction");
@@ -281,19 +337,30 @@ describe("a second question type, registered only in this test", () => {
 	});
 
 	test("a type nobody registered is refused by the editor", async () => {
-		wrapper = await mountRoute(`/collections/${week3.id}/questions/new?type=essay`);
+		wrapper = await mountRoute(`/collections/${week3.id}/questions/new?type=org.example.essay`);
 
 		expect(byId("question-editor-title").textContent).toContain("Unknown question type");
 		expect(document.getElementById("question-editor-form")).toBeNull();
+	});
+
+	test("its components are loaded once for the page, however many views show them", async () => {
+		wrapper = await mountRoute(`/collections/${week3.id}`);
+		wrapper.unmount();
+		wrapper = await mountRoute(NEW_SHORT);
+		wrapper.unmount();
+		wrapper = await mountRoute(`/collections/${week3.id}/questions/${shortQuestion.id}`);
+
+		expect(byId<HTMLInputElement>("question-answer").value).toBe("42");
+		expect(shortLoads).toBe(1);
 	});
 });
 
 describe("a second question type on a student's phone, registered only in this test", () => {
 	const CODE = "K7PX3M";
 	const SESSION_ID = "5d9c1b2e-7a3f-4e61-9b0c-2f4a6d8e1c35";
-	const studentQuestion: ShortStudentQuestion = { id: shortQuestion.id, type: "short", prompt: "What is six times seven?", content: {} };
-	const ownAnswer: ShortAnswerValue = { type: "short", text: "41" };
-	const feedback: ShortFeedbackValue = { type: "short", verdict: "partlyCorrect", explanation: "Six sevens make **forty-two**.", modelAnswer: "42" };
+	const studentQuestion: ShortStudentQuestion = { id: shortQuestion.id, type: SHORT_TYPE, prompt: "What is six times seven?", content: {} };
+	const ownAnswer: ShortAnswerValue = { type: SHORT_TYPE, text: "41" };
+	const feedback: ShortFeedbackValue = { type: SHORT_TYPE, verdict: "partlyCorrect", explanation: "Six sevens make **forty-two**.", acceptedAnswers: ["42"] };
 
 	/** The join page of a browser that joined, with the short question on screen closed, revealed or not. */
 	async function mountClosed(revealed: boolean) {

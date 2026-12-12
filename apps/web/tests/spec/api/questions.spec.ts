@@ -42,10 +42,23 @@ describe("questions API client", () => {
 		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: "<!doctype html>" });
 		await expect(listQuestions(week3.id)).rejects.toBeTruthy();
 
-		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { questions: [{ ...q1, type: "essay" }] } });
-		await expect(listQuestions(week3.id)).rejects.toBeTruthy();
-
+		// An installed type's content is still its plugin's to check.
 		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { questions: [{ ...q1, content: { options: [q1.content.options[0]] } }] } });
+		await expect(listQuestions(week3.id)).rejects.toBeTruthy();
+	});
+
+	test("listQuestions and getQuestion parse the envelope, so a question of a type this app does not have comes back as it is (ADR-015)", async () => {
+		const hologram = { ...q2, type: "org.example.hologram", content: { beams: 3 } };
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { questions: [q1, hologram] } });
+		await expect(listQuestions(week3.id)).resolves.toEqual([q1, hologram]);
+
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question: hologram } });
+		await expect(getQuestion(week3.id, hologram.id)).resolves.toEqual(hologram);
+
+		// The fields every question has are still checked.
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { questions: [{ ...hologram, type: "" }] } });
+		await expect(listQuestions(week3.id)).rejects.toBeTruthy();
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { questions: [{ ...hologram, position: -1 }] } });
 		await expect(listQuestions(week3.id)).rejects.toBeTruthy();
 	});
 
