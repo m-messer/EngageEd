@@ -48,7 +48,7 @@ const only = computed(() => (types.value.length === 1 ? types.value[0] : undefin
         :key="type.type"
         :id="`add-question-${type.type}`"
         :to="newQuestionPath(props.collectionId, type.type)"
-        :title="type.label"
+        :title="type.web.label"
       ></v-list-item>
     </v-list>
   </v-menu>

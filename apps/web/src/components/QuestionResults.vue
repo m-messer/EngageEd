@@ -2,28 +2,31 @@
 /**
  * One question's results on the instructor's session page: which question,
  * whether it is open, how many responded, and the type's own results
- * component, looked up in the registry (this shell never names a type).
+ * component, looked up in the registry once the type's components have
+ * loaded (ADR-015; this shell never names a type).
  * While the first results load it says so; a failed fetch shows the
  * server's message with Try again, beside any results already held.
  */
 import RichText from "@/components/RichText.vue";
-import {questionType, type StoredQuestionLike} from "@/question-types";
-import type {QuestionResults} from "@engageed/shared";
+import {questionType, useQuestionTypeComponents} from "@/question-types";
+import type {QuestionEnvelope, QuestionResultsEnvelope} from "@engageed/shared";
 import {computed} from "vue";
 
 const props = defineProps<{
-  question: StoredQuestionLike
+  question: QuestionEnvelope
   /** Its number in the collection, from 1. */
   number: number
   open: boolean
-  results: QuestionResults | null
+  results: QuestionResultsEnvelope | null
   loading: boolean
   error: string
 }>();
 
 defineEmits<{ retry: [] }>();
 
-const definition = computed(() => questionType(props.question.type));
+const installed = computed(() => questionType(props.question.type) !== undefined);
+const {componentsOf, failedToLoad} = useQuestionTypeComponents(() => [props.question.type]);
+const components = computed(() => componentsOf(props.question.type));
 
 const responses = computed(() => {
   const count = props.results?.responseCount ?? 0;
@@ -56,13 +59,14 @@ const responses = computed(() => {
     <template v-else-if="results">
       <p id="question-results-count" class="text-h6 mb-3">{{ responses }}</p><span class="d-sr-only">.</span>
       <component
-        :is="definition.results"
-        v-if="definition"
+        :is="components.results"
+        v-if="components"
         :question="question"
         :results="results"
         id-prefix="question-results"
       ></component>
-      <p v-else class="text-body-1">Results for this question type cannot be shown.</p>
+      <p v-else-if="!installed" class="text-body-1">Results for this question type cannot be shown.</p>
+      <p v-else-if="failedToLoad(question.type)" class="text-body-1">The results could not be shown. Reload the page to try again.</p>
     </template>
   </section>
 </template>

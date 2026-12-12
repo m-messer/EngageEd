@@ -5,7 +5,9 @@
  * with Move up / Move down buttons.
  *
  * It knows nothing about any question type. Each question's content is shown
- * by its type's summary component from the registry.
+ * by its type's summary component from the registry, once the type's
+ * components have loaded (ADR-015). A question of a type this app does not
+ * have is listed as one that isn't installed, and cannot be edited.
  *
  * Stale responses: every load bumps `latestLoad` (as does unmounting), and a
  * response is applied only if no newer load has started, so one collection's
@@ -22,10 +24,10 @@ import {deleteQuestion, listQuestions, reorderQuestions} from "@/api/questions";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import AddQuestionButton from "@/components/questions/AddQuestionButton.vue";
 import RichText from "@/components/RichText.vue";
-import {questionType} from "@/question-types";
+import {questionType, useQuestionTypeComponents} from "@/question-types";
 import {editQuestionPath} from "@/router/questionPaths";
 import {type QuestionFocusTarget, takeQuestionFlash} from "@/stores/questionFlash";
-import {MAX_QUESTIONS_PER_COLLECTION, type Question} from "@engageed/shared";
+import {MAX_QUESTIONS_PER_COLLECTION, type QuestionEnvelope as Question} from "@engageed/shared";
 import {computed, nextTick, onBeforeUnmount, reactive, ref, watch} from "vue";
 
 const props = defineProps<{
@@ -38,6 +40,8 @@ const emit = defineEmits<{
 }>();
 
 const questions = ref<Question[]>([]);
+
+const {componentsOf, failedToLoad} = useQuestionTypeComponents(() => questions.value.map((question) => question.type));
 const loading = ref(true);
 const loadError = ref("");
 /** Announced politely: what just happened (moved, deleted, saved). */
@@ -418,16 +422,17 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
           <h3 :id="headingId(question)" tabindex="-1" class="text-subtitle-1 font-weight-bold">
             Question {{ index + 1 }}
           </h3>
-          <p class="text-body-2 text-medium-emphasis mb-2">{{ questionType(question.type)?.label ?? "Unknown question type" }}</p>
+          <p class="text-body-2 text-medium-emphasis mb-2">{{ questionType(question.type)?.web.label ?? "Unknown question type" }}</p>
           <RichText :source="question.prompt" class="question-prompt text-break text-body-1 mb-3"></RichText>
 
+          <p v-if="!questionType(question.type)" class="text-body-2">This question type isn’t installed.</p>
           <component
-            :is="questionType(question.type)?.summary"
-            v-if="questionType(question.type)"
+            :is="componentsOf(question.type)?.summary"
+            v-else-if="componentsOf(question.type)"
             :question="question"
             :id-prefix="`question-${question.id}`"
           ></component>
-          <p v-else class="text-body-2">This app cannot show this type of question.</p>
+          <p v-else-if="failedToLoad(question.type)" class="text-body-2">This question’s details could not be loaded. Reload the page to try again.</p>
 
           <p v-if="question.inUse" :id="lockedNoteId(question)" class="text-body-2 text-break mt-3">
             <v-icon icon="mdi-lock" size="small" class="me-1" aria-hidden="true"></v-icon>
