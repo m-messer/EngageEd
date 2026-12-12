@@ -1,6 +1,8 @@
 import { mcqQuestionInputSchema } from "@engageed/plugin-mcq";
 import { emptyMcqDraft, mcqContentFromDraft, mcqDraftFromQuestion, newMcqOption } from "@engageed/plugin-mcq/web";
-import { answerSchema, mathsExpressionQuestionInputSchema, stackQuestionInputSchema } from "@engageed/shared";
+import { answerSchema } from "@engageed/shared";
+import { mathsExpressionQuestionInputSchema } from "@engageed/plugin-maths-expression";
+import { stackQuestionInputSchema } from "@engageed/plugin-stack";
 import { pluginManifestSchema } from "@engageed/plugin-sdk";
 import { describe, expect, test } from "vitest";
 import { questionType, questionTypes, registerQuestionType } from "../../../src/question-types";

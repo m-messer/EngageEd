@@ -1,4 +1,3 @@
-import type { MathsExpressionStudentQuestion, StackStudentQuestion } from "@engageed/shared";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -6,13 +5,17 @@ import { createVuetify } from "vuetify";
 import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
 import MathInput from "../../../src/components/MathInput.vue";
+import { mathsExpressionWebPlugin } from "@engageed/plugin-maths-expression/web";
 import { mcqWebPlugin } from "@engageed/plugin-mcq/web";
-import MathsExpressionAnswer from "../../../src/question-types/maths-expression/MathsExpressionAnswer.vue";
-import StackAnswer from "../../../src/question-types/stack/StackAnswer.vue";
+import { stackWebPlugin } from "@engageed/plugin-stack/web";
 import type { MockedAxios } from "../../questionFixtures";
 import { uuid } from "../../questionFixtures";
+import type { MathsExpressionStudentQuestion } from "@engageed/plugin-maths-expression";
+import type { StackStudentQuestion } from "@engageed/plugin-stack";
 
 const { answer: McqAnswer } = await mcqWebPlugin.web.load();
+const { answer: MathsExpressionAnswer } = await mathsExpressionWebPlugin.web.load();
+const { answer: StackAnswer } = await stackWebPlugin.web.load();
 
 // ADR-014: both maths types' answer components pass the preview's `blocked`
 // state up to the shell as `update:blocked`, and ask about their own

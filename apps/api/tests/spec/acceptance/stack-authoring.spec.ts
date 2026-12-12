@@ -7,10 +7,8 @@ import {
 	collectionSchema,
 	errorResponseSchema,
 	questionResponseSchema,
-	stackContentSchema,
-	stackQuestionInputSchema,
-	stackQuestionSchema,
 } from "@engageed/shared";
+import { stackContentSchema, stackQuestionInputSchema, stackQuestionSchema } from "@engageed/plugin-stack";
 import { QUESTION_NOT_FOUND, QUESTION_TYPE_CHANGED } from "../../../src/routes/questions";
 import { recordedFacade, type RecordedFacade, switchableFacade } from "../../support/checkers";
 import { signIn, type SignedInInstructor } from "../../support/collections";

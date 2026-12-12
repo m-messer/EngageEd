@@ -1,4 +1,3 @@
-import type { StackFeedback as Feedback, StackStudentQuestion } from "@engageed/shared";
 import { mount } from "@vue/test-utils";
 import type { Component } from "vue";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -8,6 +7,7 @@ import * as directives from "vuetify/directives";
 import { questionType } from "../../../../src/question-types";
 import { stackQuestion, type StackFixture, uuid } from "../../../questionFixtures";
 import { mathsOf, renderedMaths } from "../../../renderedMaths";
+import { type StackFeedback as Feedback, type StackStudentQuestion } from "@engageed/plugin-stack";
 
 // The STACK type's summary and feedback components, taken from the web
 // registry's plugin through its `load()` (ADR-015) so these tests leave the type's file layout to the implementation

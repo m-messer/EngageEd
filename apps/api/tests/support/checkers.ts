@@ -3,9 +3,9 @@ import {
 	type CheckerFacade,
 	CheckerRejectedError,
 	createCheckerFacade,
-	type MathsExpressionCheckSettings,
-	type StackCheckSettings,
 } from "@engageed/checkers";
+import type { MathsExpressionCheckSettings } from "@engageed/plugin-maths-expression/server";
+import type { StackCheckSettings } from "@engageed/plugin-stack/server";
 import { createFakeChecker, type FakeCheckerBehaviour, type FakeCheckerCalls } from "@engageed/checkers/testing";
 
 /*

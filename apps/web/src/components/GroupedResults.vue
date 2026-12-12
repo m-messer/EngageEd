@@ -11,7 +11,8 @@
  * stored and makes no request.
  */
 import { LazyMathsLatex } from "@/components/LazyMathsLatex";
-import { type GroupedSummary, MAX_ANSWER_GROUPS } from "@engageed/shared";
+import { MAX_ANSWER_GROUPS } from "@engageed/shared";
+import type { GroupedSummary } from "@engageed/plugin-sdk/maths";
 import { computed, ref, watch } from "vue";
 
 const props = defineProps<{

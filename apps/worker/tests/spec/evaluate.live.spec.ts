@@ -9,8 +9,6 @@ import {
 	type Checker,
 	createCheckerFacade,
 	type CheckResult,
-	type MathsExpressionCheckSettings,
-	type StackCheckSettings,
 } from "@engageed/checkers";
 import { createFakeChecker, type FakeChecker, type FakeCheckerBehaviour } from "@engageed/checkers/testing";
 import {
@@ -30,6 +28,8 @@ import {
 	type ResultsJob,
 	resultsSeqKey,
 } from "@engageed/shared";
+import type { MathsExpressionCheckSettings } from "@engageed/plugin-maths-expression/server";
+import type { StackCheckSettings } from "@engageed/plugin-stack/server";
 import {
 	createMigratedTestDatabase,
 	postgresAnswers,

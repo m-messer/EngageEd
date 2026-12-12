@@ -7,8 +7,7 @@
  * type's components come only from its web part's `load()`, which runs at
  * most once per page: when a question of the type first shows, or ahead of
  * time when a student joins (`preloadQuestionTypes`). The list is
- * `WEB_PLUGINS` from `@engageed/plugins/web`, followed by the maths types,
- * whose web parts are still in this app until they move into their plugins.
+ * `WEB_PLUGINS` from `@engageed/plugins/web`, and nothing else.
  */
 
 import type { PluginTypes } from "@engageed/plugin-sdk";
@@ -16,8 +15,6 @@ import type { QuestionPluginComponents, WebQuestionPlugin } from "@engageed/plug
 import { preloadHostKit } from "@/content/preload";
 import { WEB_PLUGINS } from "@engageed/plugins/web";
 import { reactive, shallowReactive, watch } from "vue";
-import { mathsExpression } from "./maths-expression";
-import { stack } from "./stack";
 
 /**
  * A plugin's types as the registry sees them: unknown, except that an answer
@@ -31,7 +28,7 @@ export interface RegisteredTypes extends PluginTypes {
 export type RegisteredQuestionType = WebQuestionPlugin<RegisteredTypes>;
 
 /** The installed types, in the order instructors are offered them. */
-const INSTALLED: readonly RegisteredQuestionType[] = [...WEB_PLUGINS, mathsExpression, stack].map(
+const INSTALLED: readonly RegisteredQuestionType[] = WEB_PLUGINS.map(
 	// Each plugin is typed by its own types; the registry only hands a plugin's own values back to it.
 	(plugin) => plugin as unknown as RegisteredQuestionType,
 );

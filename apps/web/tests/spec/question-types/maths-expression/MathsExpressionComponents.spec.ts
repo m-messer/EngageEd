@@ -1,15 +1,16 @@
-import type { MathsExpressionFeedback as Feedback, MathsExpressionStudentQuestion } from "@engageed/shared";
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createVuetify } from "vuetify";
 import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
-import MathsExpressionFeedback from "../../../../src/question-types/maths-expression/MathsExpressionFeedback.vue";
-import MathsExpressionSummary from "../../../../src/question-types/maths-expression/MathsExpressionSummary.vue";
+import { mathsExpressionWebPlugin } from "@engageed/plugin-maths-expression/web";
 import { mathsExpressionQuestion, uuid } from "../../../questionFixtures";
 import { mathsOf, renderedMaths } from "../../../renderedMaths";
+import { type MathsExpressionFeedback as Feedback, type MathsExpressionStudentQuestion } from "@engageed/plugin-maths-expression";
 
 vi.mock("@/content/speech", () => ({ speakMathml: vi.fn(async () => null) }));
+
+const { feedback: MathsExpressionFeedback, summary: MathsExpressionSummary } = await mathsExpressionWebPlugin.web.load();
 
 const vuetify = createVuetify({ components, directives });
 

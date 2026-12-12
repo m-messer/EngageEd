@@ -1,4 +1,3 @@
-import { maxGroupsSchema, type StackAnswerTest, stackContentInputSchema } from "@engageed/shared";
 import type { VueWrapper } from "@vue/test-utils";
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -18,6 +17,8 @@ import {
 	week3,
 } from "../../questions";
 import { httpError, instructor } from "../../utils";
+import { maxGroupsSchema } from "@engageed/plugin-sdk/maths";
+import { type StackAnswerTest, stackContentInputSchema } from "@engageed/plugin-stack";
 
 // F12, the web side of authoring a "STACK question" in the editor. Written
 // from the acceptance criteria and the shared contract

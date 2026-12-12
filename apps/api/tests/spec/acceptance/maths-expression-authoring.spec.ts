@@ -6,11 +6,9 @@ import { z } from "zod";
 import {
 	collectionSchema,
 	errorResponseSchema,
-	mathsExpressionContentSchema,
-	mathsExpressionQuestionInputSchema,
-	mathsExpressionQuestionSchema,
 	questionResponseSchema,
 } from "@engageed/shared";
+import { mathsExpressionContentSchema, mathsExpressionQuestionInputSchema, mathsExpressionQuestionSchema } from "@engageed/plugin-maths-expression";
 import { QUESTION_NOT_FOUND, QUESTION_TYPE_CHANGED } from "../../../src/routes/questions";
 import { recordedFacade, type RecordedFacade, switchableFacade } from "../../support/checkers";
 import { signIn, type SignedInInstructor } from "../../support/collections";

@@ -10,8 +10,6 @@ import {
 	currentQuestionResponseSchema,
 	errorResponseSchema,
 	type EvaluateJob,
-	mathsExpressionContentSchema,
-	mathsExpressionQuestionSchema,
 	participantSessionResponseSchema,
 	QUESTION_CLOSED,
 	type Session,
@@ -24,6 +22,7 @@ import {
 	responses as responsesTable,
 	sessionQuestions,
 } from "@engageed/db";
+import { mathsExpressionContentSchema, mathsExpressionQuestionSchema } from "@engageed/plugin-maths-expression";
 import { ANSWER_WRONG_TYPE } from "../../../src/services/responses";
 import { SESSION_NOT_FOUND } from "../../../src/routes/sessions";
 import { createParticipantsRouter } from "../../../src/routes/participants";
