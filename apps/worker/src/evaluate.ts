@@ -23,8 +23,8 @@ import {
 	type ResultsJobOptions,
 	resultsSeqKey,
 } from "@engageed/shared";
-import { checkedTypes, isCheckedType } from "./checked-types";
 import { groupAnswer, type GroupScope, identicalEvaluation } from "./groups";
+import { installedRegistry, type ServerRegistry } from "./registry";
 
 /*
  * Answer checks (ADR-013): checks one stored answer through the checker
@@ -46,6 +46,8 @@ export type EvaluateProcessorDeps = {
 	maxAnswerGroups?: number;
 	/** The time one job may spend on its checker calls, in milliseconds; DEFAULT_EVALUATE_JOB_BUDGET_MS when not given. */
 	jobBudgetMs?: number;
+	/** The installed plugins every type-dependent step goes through; the registry of the bundled `PLUGINS` when left out. */
+	registry?: ServerRegistry;
 };
 
 /** The time one evaluate job may spend on its checker calls unless configured otherwise (ADR-013, "Bounds"). */
@@ -80,6 +82,7 @@ export function createEvaluateProcessor({
 	log = console.log,
 	maxAnswerGroups = MAX_ANSWER_GROUPS,
 	jobBudgetMs = DEFAULT_EVALUATE_JOB_BUDGET_MS,
+	registry = installedRegistry(),
 }: EvaluateProcessorDeps) {
 	return async (data: unknown, { finalAttempt }: EvaluateAttempt): Promise<void> => {
 		const budgetEnds = performance.now() + jobBudgetMs;
@@ -94,6 +97,7 @@ export function createEvaluateProcessor({
 				questionVersionId: responses.questionVersionId,
 				evaluation: responses.evaluation,
 				type: questionVersions.type,
+				contentVersion: questionVersions.contentVersion,
 				content: questionVersions.content,
 			})
 			.from(responses)
@@ -109,19 +113,30 @@ export function createEvaluateProcessor({
 			await notifyResults(sessionId, questionId);
 			return;
 		}
-		if (!isCheckedType(stored.type)) {
-			log(`evaluate: a ${stored.type} answer has no checker; job skipped`);
+		const plugin = registry.plugin(stored.type);
+		if (plugin?.checked === undefined) {
+			log(`evaluate: a ${stored.type} answer has no installed checker; job skipped`);
 			return;
 		}
-		const toRequest = checkedTypes[stored.type];
-		const request = toRequest(stored.content, stored.answer);
+		const { checked } = plugin;
+		const content = registry.readContent(stored.type, stored.contentVersion, stored.content);
+		const toRequest = (answer: unknown): CheckRequest<unknown> | undefined => {
+			const parsedAnswer = registry.parseAnswer(answer);
+			if (content.status !== "ok" || parsedAnswer.status !== "ok" || parsedAnswer.value.type !== stored.type) {
+				return undefined;
+			}
+			// The plugin's schemas take an answer's own fields, without its type.
+			const { type: _type, ...fields } = parsedAnswer.value;
+			return checked.toCheckRequest(content.value, fields);
+		};
+		const request = toRequest(stored.answer);
 		let evaluation: AnswerEvaluation;
 		if (request === undefined) {
 			// Stored as could not check, never left checking; its value is never logged.
 			log(`evaluate: a stored ${stored.type} question or answer does not parse; stored as rejected`);
 			evaluation = { status: "failed", reason: "rejected" };
 		} else {
-			const latexOf = (answer: unknown) => toRequest(stored.content, answer)?.response;
+			const latexOf = (answer: unknown) => toRequest(answer)?.response;
 			const scope = { sessionId, collectionId: stored.collectionId, questionId, questionVersionId: stored.questionVersionId };
 			evaluation =
 				(await identicalEvaluation(database, { responseId, sessionId, questionId }, request.response, latexOf)) ??

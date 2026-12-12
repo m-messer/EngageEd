@@ -7,6 +7,7 @@ import type { CheckerFacade } from "@engageed/checkers";
 import { schema } from "@engageed/db";
 import { EVALUATE_QUEUE_NAME, RESULTS_QUEUE_NAME } from "@engageed/shared";
 import { createEvaluateProcessor, createResultsNotifier, type EvaluateAttempt, type ResultsJobQueue } from "./evaluate";
+import type { ServerRegistry } from "./registry";
 import { createResultsCounters, createResultsDatabase, createResultsProcessor } from "./results";
 
 /** The part of an ioredis client the worker uses, so tests can pass a fake. */
@@ -130,6 +131,8 @@ export type WorkerDependencies = {
 	createEvaluateConsumer?: EvaluateConsumerFactory;
 	/** How the queue of tallies after a check is created; tests replace it. */
 	createTallyQueue?: TallyQueueFactory;
+	/** The installed plugins the processors dispatch through; the registry of the bundled `PLUGINS` when left out. */
+	registry?: ServerRegistry;
 };
 
 export type Worker = {
@@ -158,6 +161,7 @@ export function startWorker({
 	evaluate,
 	createEvaluateConsumer = createBullEvaluateConsumer,
 	createTallyQueue = createBullTallyQueue,
+	registry,
 }: WorkerDependencies): Worker {
 	let stopping: Promise<void> | undefined;
 	let isReady = false;
@@ -174,6 +178,7 @@ export function startWorker({
 				counters: createResultsCounters(results.redis),
 				emit: (room, event, payload) => emitter.to(room).emit(event, payload),
 				log,
+				registry,
 			}),
 			log,
 		});
@@ -193,6 +198,7 @@ export function startWorker({
 				notifyResults: createResultsNotifier(results.redis, tallyQueue),
 				log,
 				jobBudgetMs: evaluate.jobBudgetMs,
+				registry,
 			}),
 			log,
 		});

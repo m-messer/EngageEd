@@ -3,22 +3,20 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import type { Redis } from "ioredis";
 import { answerGroups, questionVersions, responses, schema, sessionQuestions } from "@engageed/db";
+import type { Typed } from "@engageed/plugin-sdk";
 import {
-	type Answer,
 	type AnswerEvaluation,
 	answerEvaluationSchema,
 	type AnswerGroup,
-	answerSchema,
 	type QuestionResults,
-	questionSchema,
 	RESULTS_KEY_TTL_SECONDS,
 	resultsDoneKey,
 	resultsJobSchema,
 	resultsSeqKey,
 	sessionInstructorRoom,
 	type ResponseEntry,
-	summariseResponses,
 } from "@engageed/shared";
+import { installedRegistry, type ServerRegistry } from "./registry";
 
 /*
  * Live results (ADR-009): tallies a question's answers in a session and
@@ -27,8 +25,8 @@ import {
  * arguments so tests can call it directly.
  */
 
-/** A question as stored: its `type` and its raw `content` column. */
-export type StoredQuestion = { type: string; content: unknown };
+/** A question as stored: its `type`, the `contentVersion` its pinned version was stored at, and its raw `content` column. */
+export type StoredQuestion = { type: string; contentVersion: number; content: unknown };
 
 export type ResultsDatabase = {
 	/** The version of the question the session pins (ADR-010); null when it pins none. */
@@ -66,16 +64,9 @@ export type ResultsProcessorDeps = {
 	counters: ResultsCounters;
 	emit: ResultsEmit;
 	log?: (message: string) => void;
+	/** The installed plugins every type-dependent step goes through; the registry of the bundled `PLUGINS` when left out. */
+	registry?: ServerRegistry;
 };
-
-type ParsedQuestion = Parameters<typeof summariseResponses>[0];
-
-/** The stored question checked with its type's stored content schema, or undefined. */
-function parseQuestion({ type, content }: StoredQuestion): ParsedQuestion | undefined {
-	const schema = questionSchema.options.find((option) => option.shape.type.value === type);
-	const parsed = schema?.shape.content.safeParse(content);
-	return parsed?.success ? ({ type, content: parsed.data } as ParsedQuestion) : undefined;
-}
 
 /** What a stored check that no longer parses counts as: one that could not give a verdict (ADR-013). */
 const UNREADABLE_EVALUATION: AnswerEvaluation = { status: "failed", reason: "rejected" };
@@ -86,24 +77,28 @@ const UNREADABLE_EVALUATION: AnswerEvaluation = { status: "failed", reason: "rej
  * shows as "could not check" and never stays checking. Logs how many of
  * each were left out or could not be read, never a value.
  */
-function parseEntries(stored: readonly StoredEntry[], log: (message: string) => void): ResponseEntry<Answer>[] {
-	const entries: ResponseEntry<Answer>[] = [];
+function parseEntries(
+	registry: ServerRegistry,
+	stored: readonly StoredEntry[],
+	log: (message: string) => void,
+): ResponseEntry<Typed>[] {
+	const entries: ResponseEntry<Typed>[] = [];
 	let unreadableChecks = 0;
 	for (const { answer, evaluation } of stored) {
-		const parsedAnswer = answerSchema.safeParse(answer);
-		if (!parsedAnswer.success) {
+		const parsedAnswer = registry.parseAnswer(answer);
+		if (parsedAnswer.status !== "ok") {
 			continue;
 		}
 		if (evaluation === null) {
-			entries.push({ answer: parsedAnswer.data, evaluation: null });
+			entries.push({ answer: parsedAnswer.value, evaluation: null });
 			continue;
 		}
 		const parsedEvaluation = answerEvaluationSchema.safeParse(evaluation);
 		if (parsedEvaluation.success) {
-			entries.push({ answer: parsedAnswer.data, evaluation: parsedEvaluation.data });
+			entries.push({ answer: parsedAnswer.value, evaluation: parsedEvaluation.data });
 		} else {
 			unreadableChecks++;
-			entries.push({ answer: parsedAnswer.data, evaluation: UNREADABLE_EVALUATION });
+			entries.push({ answer: parsedAnswer.value, evaluation: UNREADABLE_EVALUATION });
 		}
 	}
 	if (entries.length < stored.length) {
@@ -133,7 +128,13 @@ function parseEntries(stored: readonly StoredEntry[], log: (message: string) => 
  * the reset lower `done`; once one has, the rest take max, as markDone.
  * Normal operation never takes this path, so it keeps its guarantees.
  */
-export function createResultsProcessor({ db, counters, emit, log = console.log }: ResultsProcessorDeps) {
+export function createResultsProcessor({
+	db,
+	counters,
+	emit,
+	log = console.log,
+	registry = installedRegistry(),
+}: ResultsProcessorDeps) {
 	return async (data: unknown): Promise<void> => {
 		const { sessionId, questionId, seq } = resultsJobSchema.parse(data);
 		const done = await counters.done(sessionId, questionId);
@@ -144,22 +145,36 @@ export function createResultsProcessor({ db, counters, emit, log = console.log }
 			return;
 		}
 		const [stored, storedEntries] = await Promise.all([db.question(sessionId, questionId), db.entries(sessionId, questionId)]);
-		const question = stored === null ? undefined : parseQuestion(stored);
-		if (question === undefined) {
-			// Not marked done: no push covers this answer, and no later job's would either.
+		// Not marked done when skipped: no push covers this answer, and no later job's would either.
+		if (stored === null) {
+			log("results: no such question in the session; job skipped");
+			return;
+		}
+		// The content at the version it was stored, upgraded by the plugin (ADR-015).
+		const content = registry.readContent(stored.type, stored.contentVersion, stored.content);
+		if (content.status === "unavailable") {
+			log(`results: a ${stored.type} question is not installed; job skipped`);
+			return;
+		}
+		if (content.status === "invalid") {
 			log("results: no such question in the session; job skipped");
 			return;
 		}
 		// After the entries: a check is written after the group it names, so
 		// every group a check read here names is found.
 		const groups = await db.groups(sessionId, questionId);
-		const entries = parseEntries(storedEntries, log);
+		const entries = parseEntries(registry, storedEntries, log);
+		const summary = registry.summarise({ type: stored.type, content: content.value }, entries, groups);
+		if (summary.status !== "ok") {
+			log("results: no such question in the session; job skipped");
+			return;
+		}
 		emit(sessionInstructorRoom(sessionId), "session:results", {
 			sessionId,
 			questionId,
 			version,
 			// The stored checks and groups, never a checker (ADR-013).
-			...summariseResponses(question, entries, groups),
+			...summary.value,
 		} as QuestionResults);
 		if (countersReset) {
 			await counters.resetDone(sessionId, questionId, version);
@@ -176,7 +191,11 @@ export function createResultsDatabase(pool: Pool): ResultsDatabase {
 		async question(sessionId, questionId) {
 			// The pin ties the version to a question of the session's own collection.
 			const rows = await db
-				.select({ type: questionVersions.type, content: questionVersions.content })
+				.select({
+					type: questionVersions.type,
+					contentVersion: questionVersions.contentVersion,
+					content: questionVersions.content,
+				})
 				.from(sessionQuestions)
 				.innerJoin(questionVersions, eq(questionVersions.id, sessionQuestions.questionVersionId))
 				.where(and(eq(sessionQuestions.sessionId, sessionId), eq(sessionQuestions.questionId, questionId)));
@@ -190,10 +209,12 @@ export function createResultsDatabase(pool: Pool): ResultsDatabase {
 			return rows.map((row) => row.answer);
 		},
 		entries(sessionId, questionId) {
+			// Oldest first, so a summariser that keeps the first spelling of equal answers gives the same tally on every read.
 			return db
 				.select({ answer: responses.answer, evaluation: responses.evaluation })
 				.from(responses)
-				.where(and(eq(responses.sessionId, sessionId), eq(responses.questionId, questionId)));
+				.where(and(eq(responses.sessionId, sessionId), eq(responses.questionId, questionId)))
+				.orderBy(asc(responses.createdAt));
 		},
 		groups(sessionId, questionId) {
 			// The pin ties the groups to the version the session shows.
