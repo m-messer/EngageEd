@@ -9,12 +9,18 @@
  * after the question is cleared until the next one, and the waiting view
  * says when the session ends. A participant of an earlier, ended
  * session with the same code gets the form, with a note that it has ended.
+ *
+ * Once a participant of a live session shows, it loads every installed
+ * question type's code ahead of time (ADR-015), so nothing is fetched while
+ * a question opens over a busy lecture hall's wifi. A preload that fails is
+ * no reason to stop: the question loads its type's code again when it opens.
  */
 import {fetchParticipant} from "@/api/participants";
 import JoinForm from "@/components/JoinForm.vue";
 import StudentLayout from "@/components/StudentLayout.vue";
 import StudentQuestion from "@/components/StudentQuestion.vue";
 import StudentWaiting from "@/components/StudentWaiting.vue";
+import {preloadQuestionTypes} from "@/question-types";
 import {LIVE_UPDATES_UNAVAILABLE_MESSAGE} from "@/realtime/sessionSocket";
 import {watchAsStudent} from "@/realtime/studentSocket";
 import {focusPageHeading} from "@/router/navigation";
@@ -74,6 +80,9 @@ function show(participant: ParticipantSessionResponse) {
   if (participant.session.status !== "live") {
     return;
   }
+  preloadQuestionTypes().catch(() => {
+    // The question loads its type's code itself when it opens.
+  });
   stopWatching = watchAsStudent(participant.session.sessionId, {
     onState: applyState,
     onStopped: (stop) => {
