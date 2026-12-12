@@ -4,17 +4,15 @@ import {
 	type AnswerEvaluation,
 	type AnswerGroup,
 	feedbackFor,
-	feedbackForStack,
 	QUESTION_TYPES,
 	questionFeedbackSchema,
 	questionInputSchema,
 	questionResultsSchema,
 	questionSchema,
-	type StackContent,
 	studentQuestionSchema,
 	summariseResponses,
-	summariseStack,
 } from "../../../src/questions/index.js";
+import { feedbackForStack, summariseStack, type StackContent } from "../../../src/questions/legacy-stack-members.js";
 
 // Acceptance tests for F12 "maths input", slice 10 (stack-api): the STACK
 // type joins the question-type registry. Each union knows `stack`, and

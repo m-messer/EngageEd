@@ -3,11 +3,10 @@ import { displayNameSchema } from "./auth.js";
 import {
 	answerSchema,
 	idInputSchema,
-	MATHS_LATEX_MAX_LENGTH,
-	mathsLatexSchema,
 	questionFeedbackSchema,
 	studentQuestionSchema,
 } from "./questions/index.js";
+import { MATHS_LATEX_MAX_LENGTH, mathsLatexSchema } from "./questions/legacy-grouped.js";
 import { joinCodeSchema, questionPhaseSchema, sessionSchema, sessionStateSchema, watchSessionAckSchema } from "./sessions.js";
 
 /**

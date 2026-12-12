@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { type AnswerGroup, MAX_ANSWER_GROUPS } from "../../../src/questions/evaluation.js";
+import { type AnswerGroup, MAX_ANSWER_GROUPS } from "@engageed/shared";
 import {
 	DEFAULT_MAX_GROUPS,
 	MATHS_LATEX_MAX_LENGTH,
 	mathsLatexSchema,
 	maxGroupsSchema,
 	summariseGrouped,
-} from "../../../src/questions/grouped.js";
+} from "../../src/maths.js";
 
 describe("mathsLatexSchema", () => {
 	it("keeps LaTeX trimmed", () => {

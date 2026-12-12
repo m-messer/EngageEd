@@ -1,3 +1,11 @@
+/*
+ * A private copy of the maths kit, kept only so that the unions in index.ts,
+ * which retire in the next slice, and the participant schemas still parse the
+ * maths types. The package does not export any of it: the kit is
+ * `@engageed/plugin-sdk/maths`, which depends on this package, so this
+ * package cannot import it. Delete this file with the unions.
+ */
+
 import { z } from "zod";
 import { hasBidiControls, hasControlCharacters, hasVisibleCharacter } from "../text.js";
 import { MAX_ANSWER_GROUPS, type AnswerEvaluation, type AnswerGroup, type ResponseEntry } from "./evaluation.js";

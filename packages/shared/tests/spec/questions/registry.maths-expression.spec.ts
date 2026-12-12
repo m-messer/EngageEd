@@ -2,19 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
 	answerSchema,
 	feedbackFor,
-	feedbackForMathsExpression,
 	type AnswerEvaluation,
 	type AnswerGroup,
-	type MathsExpressionContent,
 	QUESTION_TYPES,
 	questionFeedbackSchema,
 	questionInputSchema,
 	questionResultsSchema,
 	questionSchema,
 	studentQuestionSchema,
-	summariseMathsExpression,
 	summariseResponses,
 } from "../../../src/questions/index.js";
+import { feedbackForMathsExpression, summariseMathsExpression, type MathsExpressionContent } from "../../../src/questions/legacy-maths-expression-members.js";
 
 // Acceptance tests for F12 "maths input", slice 6 (maths-expression-api):
 // the maths expression type joins the question-type registry. Each union
