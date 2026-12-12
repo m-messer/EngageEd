@@ -1,6 +1,6 @@
 import { createQuestionRegistry } from "@engageed/plugin-sdk";
-import { feedbackFor, summariseResponses, type Answer, type McqContent } from "@engageed/shared";
 import { describe, expect, it } from "vitest";
+import { feedbackForMcq, type McqContent, summariseMcq } from "../../src/schemas.js";
 import { sharedPlugin } from "../support/plugin.js";
 
 /*
@@ -13,6 +13,19 @@ const FIRST = "6f1c8d3a-1b2c-4d5e-8f90-1234567890ab";
 const SECOND = "0d4f6a2b-3c5d-4e6f-9a0b-1c2d3e4f5a6b";
 const THIRD = "7a2d9e4b-2c3d-4e6f-9a01-234567890abc";
 const UNKNOWN = "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+
+type Entry = { answer: { type: string; optionIds?: string[] }; evaluation: null };
+
+/** The tally the plugin must give: the summariser over the question's own answers, with their count. */
+function summariseResponses(subject: { content: McqContent }, entries: readonly Entry[], _groups: readonly unknown[]) {
+	const own = entries.filter((entry) => entry.answer.type === "mcq") as unknown as Parameters<typeof summariseMcq>[1];
+	return { ...summariseMcq(subject.content, own), responseCount: own.length };
+}
+
+/** The feedback the plugin must give: the feedbacker over the answer when it is the question's own. */
+function feedbackFor(subject: { content: McqContent }, given: Parameters<typeof feedbackForMcq>[1]) {
+	return feedbackForMcq(subject.content, given);
+}
 
 const selectAll: McqContent = {
 	allowMultiple: true,
@@ -142,7 +155,7 @@ describe("the mcq plugin summarises like summariseResponses (F3)", () => {
 
 	it("leaves out an answer of another type, from the tally and the count", () => {
 		const subject = question(selectAll);
-		const mixed = [...entries, { answer: { type: "stack", latex: "x" } as unknown as Answer, evaluation: null }];
+		const mixed = [...entries, { answer: { type: "stack", latex: "x" } as unknown as Entry["answer"], evaluation: null }];
 
 		const lookup = registry().summarise(subject, mixed, []);
 

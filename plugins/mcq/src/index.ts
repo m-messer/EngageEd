@@ -14,7 +14,9 @@ import {
 	type McqFeedback,
 	mcqFeedbackSchema,
 	summariseMcq,
-} from "@engageed/shared";
+} from "./schemas.js";
+
+export * from "./schemas.js";
 
 /** The multiple-choice plugin's types, each without the `type` and the fields core adds beside it. */
 export interface McqTypes {

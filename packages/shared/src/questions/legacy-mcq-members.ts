@@ -1,3 +1,12 @@
+/*
+ * A private copy of the multiple-choice schemas, kept only so that the
+ * unions in index.ts, which retire in the slice that moves the maths types,
+ * still parse multiple choice. The package does not export any of it: the
+ * type's own schemas, summariser and feedbacker are in plugins/mcq, which
+ * depends on this package, so this package cannot import them. Delete this
+ * file with the unions.
+ */
+
 import { z } from "zod";
 import {
 	feedbackBaseShape,

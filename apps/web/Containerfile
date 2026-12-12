@@ -12,15 +12,18 @@ COPY apps/api/package.json /app/apps/api/
 COPY apps/web/package.json /app/apps/web/
 COPY apps/worker/package.json /app/apps/worker/
 COPY e2e/package.json /app/e2e/
-# The question types' plugins (ADR-015) and the SDK they build on; the
+# The question types' plugins (ADR-015), each building its web entry with
+# Vite, the list of them the app imports (packages/plugins) and the SDK they
+# build on; the
 # checkers package only for the SDK's types, as no checker runs in the browser.
-RUN npm ci -w @engageed/shared -w @engageed/checkers -w @engageed/plugin-sdk -w @engageed/plugin-mcq -w @engageed/plugin-maths-expression -w @engageed/plugin-stack -w @engageed/web
+RUN npm ci -w @engageed/shared -w @engageed/checkers -w @engageed/plugin-sdk -w @engageed/plugin-mcq -w @engageed/plugin-maths-expression -w @engageed/plugin-stack -w @engageed/plugins -w @engageed/web
 COPY packages/shared /app/packages/shared
 COPY packages/checkers /app/packages/checkers
 COPY packages/plugin-sdk /app/packages/plugin-sdk
 COPY plugins /app/plugins
+COPY packages/plugins /app/packages/plugins
 COPY apps/web /app/apps/web
-RUN npm run build -w @engageed/shared -w @engageed/checkers -w @engageed/plugin-sdk -w @engageed/plugin-mcq -w @engageed/plugin-maths-expression -w @engageed/plugin-stack -w @engageed/web
+RUN npm run build -w @engageed/shared -w @engageed/checkers -w @engageed/plugin-sdk -w @engageed/plugin-mcq -w @engageed/plugin-maths-expression -w @engageed/plugin-stack -w @engageed/plugins -w @engageed/web
 
 # Static files and the /api reverse proxy. See apps/web/Caddyfile.
 FROM caddy:2.10.2-alpine
