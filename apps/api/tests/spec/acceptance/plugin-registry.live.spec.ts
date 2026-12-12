@@ -451,10 +451,10 @@ describe.skipIf(!reachable)("plugin registry API acceptance against a live Postg
 			const short = await created(ada, collection.id, shortInput());
 			expect((await questionRow(short.id))?.contentVersion).toBe(2);
 
-			// As if it had been stored at version 1 and read back since.
+			// As if it had been stored at version 1, in version 1's shape, and read back since.
 			await postgres.db
 				.update(questions)
-				.set({ contentVersion: 1 } as Partial<typeof questions.$inferInsert>)
+				.set({ content: { answer: "Paris" }, contentVersion: 1 } as Partial<typeof questions.$inferInsert>)
 				.where(eq(questions.id, short.id));
 			const replaced = await request(app)
 				.put(questionsPath(collection.id, short.id))
