@@ -113,7 +113,7 @@ const expectedResults = (question: StoredQuestion, answers: Answer[], version: n
 	questionId,
 	version,
 	...summariseResponses(
-		question as { type: "mcq"; content: never },
+		question as unknown as { type: "mcq"; content: never },
 		answers.map((answer) => ({ answer, evaluation: null })),
 		[],
 	),
