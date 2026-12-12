@@ -9,20 +9,23 @@
  */
 
 import {
-	type CurrentQuestionResponse,
-	currentQuestionResponseSchema,
+	type AnswerEnvelope,
 	type JoinSessionRequest,
 	type ParticipantSessionResponse,
 	participantSessionResponseSchema,
 	type PreviewAnswerRequest,
 	type PreviewAnswerResponse,
 	previewAnswerResponseSchema,
-	type SubmitResponseRequest,
-	type SubmitResponseResponse,
-	submitResponseResponseSchema,
+	type QuestionFeedbackEnvelope,
+	questionPhaseSchema,
+	type QuestionPhase,
+	type StudentQuestionEnvelope,
+	type SubmitResponseEnvelope,
 } from "@engageed/shared";
 import axios from "axios";
+import { z } from "zod";
 import { errorStatus, JSON_READ, JSON_REQUEST } from "./client";
+import { parseAnswer, parseFeedback, parseStudentQuestion } from "./envelopes";
 
 export const PARTICIPANTS_URL = "/api/participants";
 export const PARTICIPANT_ME_URL = `${PARTICIPANTS_URL}/me`;
@@ -56,24 +59,60 @@ export async function fetchParticipant(): Promise<ParticipantSessionResponse | n
 	}
 }
 
+/** `GET /api/participants/me/question`'s body, parsed by envelopes (ADR-015): see `currentQuestionResponseSchema`. */
+export interface CurrentQuestion {
+	question: StudentQuestionEnvelope | null
+	phase: QuestionPhase | null
+	answer: AnswerEnvelope | null
+	feedback: QuestionFeedbackEnvelope | null
+}
+
+const currentQuestionBody = z.object({
+	question: z.unknown(),
+	phase: questionPhaseSchema.nullable(),
+	answer: z.unknown(),
+	feedback: z.unknown(),
+});
+
+/** Parses a value that may be null with `parse`. */
+function nullable<Parsed>(parse: (value: unknown) => Parsed, value: unknown): Parsed | null {
+	return value === null ? null : parse(value);
+}
+
 /**
  * `GET /api/participants/me/question`: the session's open question as a
  * student sees it, and the answer this participant already sent to it. Both
- * are null between questions and once the session has ended.
+ * are null between questions and once the session has ended. A question of
+ * a type this app does not have comes back as its envelope.
  */
-export async function currentQuestion(): Promise<CurrentQuestionResponse> {
+export async function currentQuestion(): Promise<CurrentQuestion> {
 	const response = await axios.get(PARTICIPANT_QUESTION_URL, JSON_READ);
-	return currentQuestionResponseSchema.parse(response.data);
+	const body = currentQuestionBody.parse(response.data);
+	return {
+		question: nullable(parseStudentQuestion, body.question),
+		phase: body.phase,
+		answer: nullable(parseAnswer, body.answer),
+		feedback: nullable(parseFeedback, body.feedback),
+	};
 }
+
+/** `PUT /api/participants/me/response`'s body: the answer as stored, and when. See `submitResponseResponseSchema`. */
+export interface StoredResponse {
+	answer: AnswerEnvelope
+	updatedAt: string
+}
+
+const storedResponseBody = z.object({ answer: z.unknown(), updatedAt: z.iso.datetime() });
 
 /**
  * `PUT /api/participants/me/response`: answers the open question, replacing
  * any earlier answer. 409 `QUESTION_CLOSED` once it is not open, 400 for an
  * answer it cannot take, 429 for answering too quickly.
  */
-export async function submitResponse(request: SubmitResponseRequest): Promise<SubmitResponseResponse> {
+export async function submitResponse(request: SubmitResponseEnvelope): Promise<StoredResponse> {
 	const response = await axios.put(PARTICIPANT_RESPONSE_URL, request, JSON_REQUEST);
-	return submitResponseResponseSchema.parse(response.data);
+	const body = storedResponseBody.parse(response.data);
+	return { answer: parseAnswer(body.answer), updatedAt: body.updatedAt };
 }
 
 /**

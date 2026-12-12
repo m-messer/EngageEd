@@ -8,10 +8,20 @@
  * Live updates come over Socket.IO instead: see `@/realtime/sessionSocket`.
  */
 
-import { type CloseQuestionRequest, type QuestionResultsResponse, questionResultsResponseSchema, type Session, type SessionPin, sessionPinsResponseSchema, sessionResponseSchema, type SetAnswerRevealedRequest, type SetCurrentQuestionRequest } from "@engageed/shared";
+import { type CloseQuestionRequest, type QuestionEnvelope, type QuestionResultsEnvelope, type Session, type SessionPin, sessionPinsResponseSchema, sessionResponseSchema, type SetAnswerRevealedRequest, type SetCurrentQuestionRequest } from "@engageed/shared";
 import axios from "axios";
 import { JSON_READ, JSON_REQUEST } from "./client";
 import { collectionUrl } from "./collections";
+import { parseQuestion, parseResults } from "./envelopes";
+import { z } from "zod";
+
+/** `GET …/results`'s body, parsed by envelopes (ADR-015): see `questionResultsResponseSchema`. */
+export interface QuestionResultsBody {
+	results: QuestionResultsEnvelope
+	question: QuestionEnvelope
+}
+
+const questionResultsBody = z.object({ results: z.unknown(), question: z.unknown() });
 
 /** `/api/sessions/:sessionId`. */
 export function sessionUrl(sessionId: string): string {
@@ -80,9 +90,10 @@ export async function endSession(sessionId: string): Promise<Session> {
  * whichever of these tallies and the `session:results` pushes has the highest
  * `version`; the pushes carry no question.
  */
-export async function getQuestionResults(sessionId: string, questionId: string): Promise<QuestionResultsResponse> {
+export async function getQuestionResults(sessionId: string, questionId: string): Promise<QuestionResultsBody> {
 	const response = await axios.get(`${sessionUrl(sessionId)}/questions/${encodeURIComponent(questionId)}/results`, JSON_READ);
-	return questionResultsResponseSchema.parse(response.data);
+	const body = questionResultsBody.parse(response.data);
+	return { results: parseResults(body.results), question: parseQuestion(body.question) };
 }
 
 /**
