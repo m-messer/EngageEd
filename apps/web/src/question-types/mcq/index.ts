@@ -1,25 +1,26 @@
-import { type McqAnswer as McqAnswerValue, type McqQuestion, mcqQuestionInputSchema, type McqStudentQuestion } from "@engageed/shared";
-import { defineQuestionType, lazyEditor } from "../types";
+import { mcqPlugin, type McqTypes } from "@engageed/plugin-mcq";
+import { defineWebPlugin } from "@engageed/plugin-sdk/web";
 import { emptyMcqDraft, type McqDraft, mcqContentFromDraft, mcqDraftFromQuestion } from "./draft";
-import McqAnswer from "./McqAnswer.vue";
-import McqFeedback from "./McqFeedback.vue";
-import McqResults from "./McqResults.vue";
-import McqSummary from "./McqSummary.vue";
 
 /** Multiple choice: 2–10 options, any number of them correct (none makes it a poll). */
-export const mcq = defineQuestionType<McqQuestion, McqDraft, McqStudentQuestion, McqAnswerValue>({
-	type: "mcq",
-	label: "Multiple choice",
-	noun: "multiple-choice question",
-	summary: McqSummary,
-	// Loaded with the editor route, so the collection page does not carry the editor.
-	editor: lazyEditor(() => import("./McqEditor.vue")),
-	emptyDraft: emptyMcqDraft,
-	toDraft: mcqDraftFromQuestion,
-	toContent: mcqContentFromDraft,
-	inputSchema: mcqQuestionInputSchema,
-	answer: McqAnswer,
-	emptyAnswer: () => ({ type: "mcq", optionIds: [] }),
-	feedback: McqFeedback,
-	results: McqResults,
+export const mcq = defineWebPlugin<McqTypes, McqDraft>({
+	...mcqPlugin,
+	web: {
+		label: "Multiple choice",
+		noun: "multiple-choice question",
+		emptyDraft: emptyMcqDraft,
+		toDraft: (content) => mcqDraftFromQuestion({ content }),
+		toContent: mcqContentFromDraft,
+		emptyAnswer: () => ({ optionIds: [] }),
+		async load() {
+			const [summary, editor, answer, feedback, results] = await Promise.all([
+				import("./McqSummary.vue"),
+				import("./McqEditor.vue"),
+				import("./McqAnswer.vue"),
+				import("./McqFeedback.vue"),
+				import("./McqResults.vue"),
+			]);
+			return { summary: summary.default, editor: editor.default, answer: answer.default, feedback: feedback.default, results: results.default };
+		},
+	},
 });

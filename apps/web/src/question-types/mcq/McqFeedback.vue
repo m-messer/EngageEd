@@ -6,9 +6,9 @@
  * choice" beside the ones they sent, each in words beside an icon, never by
  * colour alone. The shell shows the verdict and the explanation.
  */
-import {LazyRichText} from "@/components/LazyRichText";
 import type {McqAnswer, McqFeedback, McqStudentQuestion} from "@engageed/shared";
 import {computed} from "vue";
+import {useHostKit} from "./hostKit";
 
 const props = defineProps<{
   question: McqStudentQuestion
@@ -16,6 +16,8 @@ const props = defineProps<{
   feedback: McqFeedback
   idPrefix: string
 }>();
+
+const {RichText} = useHostKit().components;
 
 const correct = computed(() => new Set(props.feedback.correctOptionIds));
 const chosen = computed(() => new Set(props.answer?.optionIds ?? []));
@@ -27,7 +29,7 @@ const chosen = computed(() => new Set(props.answer?.optionIds ?? []));
     <!-- role="list": Safari drops list semantics from a list with list-style: none. -->
     <ul class="list-unstyled d-flex flex-column ga-3" role="list" :aria-labelledby="`${idPrefix}-feedback-options`">
       <li v-for="option in question.content.options" :key="option.id" class="d-flex flex-wrap align-center ga-2">
-        <LazyRichText :source="option.text" inline class="text-body-1 text-break"></LazyRichText>
+        <RichText :source="option.text" inline class="text-body-1 text-break"></RichText>
         <span v-if="correct.has(option.id)" class="d-sr-only">,</span>
         <v-chip v-if="correct.has(option.id)" size="small" variant="outlined" label class="font-weight-bold">
           <v-icon icon="mdi-check-circle" start aria-hidden="true"></v-icon>Correct answer

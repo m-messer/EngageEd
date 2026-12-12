@@ -10,12 +10,10 @@
  * to the option that took its place, or the new last one, and says which
  * option was removed in a status region.
  */
-import RichTextPreview from "@/components/RichTextPreview.vue";
-import {zodRule} from "@/validators/zodRule";
-import {normalisedLength} from "@/validators/QuestionValidator";
 import {MCQ_MAX_OPTIONS, MCQ_MIN_OPTIONS, MCQ_OPTION_MAX_LENGTH, mcqOptionTextSchema} from "@engageed/shared";
 import {computed, nextTick, ref} from "vue";
-import {type McqDraft, type McqDraftOption, newMcqOption} from "./draft";
+import {type McqDraft, type McqDraftOption, newMcqOption, normalisedLength} from "./draft";
+import {useHostKit} from "./hostKit";
 
 const props = defineProps<{
   idPrefix: string
@@ -24,7 +22,10 @@ const props = defineProps<{
 
 const draft = defineModel<McqDraft>({ required: true });
 
-const textRules = [zodRule(mcqOptionTextSchema)];
+const kit = useHostKit();
+const {RichTextPreview} = kit.components;
+
+const textRules = [kit.zodRule(mcqOptionTextSchema)];
 
 /** Announced politely after an option is removed. */
 const announcement = ref("");

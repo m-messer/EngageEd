@@ -9,11 +9,10 @@
  * the shell parses the whole question with the shared input schema, and one
  * STACK cannot read by the API when it saves.
  */
-import MathInput from "@/components/MathInput.vue";
-import {zodRule} from "@/validators/zodRule";
 import {MAX_ANSWER_GROUPS, maxGroupsSchema} from "@engageed/shared";
 import {ANSWER_TEST_OPTIONS} from "./answerTests";
 import type {StackDraft} from "./draft";
+import {useHostKit} from "./hostKit";
 
 defineProps<{
   idPrefix: string
@@ -22,7 +21,10 @@ defineProps<{
 
 const draft = defineModel<StackDraft>({ required: true });
 
-const maxGroupsRule = zodRule(maxGroupsSchema);
+const kit = useHostKit();
+const {MathInput} = kit.components;
+
+const maxGroupsRule = kit.zodRule(maxGroupsSchema);
 /** The field holds text; the rule checks the number it stands for, and an empty field as no number at all. */
 const groupsRules = [(value: unknown) => maxGroupsRule(value === "" || value === null || value === undefined ? undefined : Number(value))];
 </script>

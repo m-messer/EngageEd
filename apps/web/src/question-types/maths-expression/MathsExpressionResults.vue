@@ -3,14 +3,16 @@
  * The results of a maths expression question, for its instructor: the core
  * grouped results panel, showing the question's own number of groups at first.
  */
-import GroupedResults from "@/components/GroupedResults.vue";
 import type {MathsExpressionQuestion, MathsExpressionResults} from "@engageed/shared";
+import {useHostKit} from "./hostKit";
 
 defineProps<{
   question: MathsExpressionQuestion
   results: MathsExpressionResults
   idPrefix: string
 }>();
+
+const {GroupedResults} = useHostKit().components;
 </script>
 
 <template>
