@@ -7,8 +7,10 @@ import {
 	questionResponseSchema,
 	type CreateQuestionRequest,
 	type Question,
+	type QuestionEnvelope,
+	type QuestionInputEnvelope,
 } from "@engageed/shared";
-import { toStoredContent } from "../../src/question-types";
+import { installedRegistry } from "../../src/registry";
 import { createCollectionsRouter } from "../../src/routes/collections";
 import { createQuestionsRouter } from "../../src/routes/questions";
 import { CollectionNotFoundError, type CollectionStore } from "../../src/services/collections";
@@ -26,6 +28,15 @@ import { createMemoryCollectionStore, type SignedInInstructor } from "./collecti
 
 type MemoryCollections = ReturnType<typeof createMemoryCollectionStore>;
 
+/** The content to store for `input`, from its type's plugin in the bundled registry, as the Postgres store makes it. */
+function toStoredContent(input: QuestionInputEnvelope, previous: QuestionEnvelope | undefined): unknown {
+	const plugin = installedRegistry().plugin(input.type);
+	if (plugin === undefined) {
+		throw new Error(`no installed plugin has the type ${input.type}`);
+	}
+	return plugin.server.toStoredContent(input.content, previous?.content);
+}
+
 type StoredQuestion = {
 	id: string;
 	collectionId: string;
@@ -42,8 +53,7 @@ type StoredQuestion = {
 /**
  * Questions in a Map with the Postgres store's semantics: a question is found
  * only through its own collection and only for that collection's owner;
- * contiguous positions; the cap; option ids from the real question-type
- * registry; stored content validated on the way out with the real
+ * contiguous positions; the cap; option ids from the real plugins; stored content validated on the way out with the real
  * `toQuestion`; edits and deletes refused while `openInSession` marks the
  * question, and `addResponse` only reported as `hasResponses` (ADR-010); the
  * collection's `updatedAt` bumped on every successful write. A delete always
@@ -64,7 +74,7 @@ export function createMemoryQuestionStore(collections: MemoryCollections, now: (
 		const row = rows.get(questionId.toLowerCase());
 		return row && row.collectionId === collectionId.toLowerCase() && ownsCollection(ownerId, collectionId) ? row : undefined;
 	};
-	const out = (row: StoredQuestion): Question =>
+	const out = (row: StoredQuestion): QuestionEnvelope =>
 		toQuestion({
 			...row,
 			hasResponses: answered.has(row.id),

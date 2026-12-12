@@ -16,7 +16,7 @@ import {
 	QUESTION_TYPE_CHANGED,
 	QUESTIONS_CHANGED,
 } from "../../../src/routes/questions";
-import { MCQ_UNKNOWN_OPTION } from "../../../src/question-types/mcq";
+import { MCQ_UNKNOWN_OPTION } from "@engageed/plugin-mcq/server";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { QuestionTypeChangeError, type QuestionStore } from "../../../src/services/questions";
 import { signIn, type SignedInInstructor } from "../../support/collections";

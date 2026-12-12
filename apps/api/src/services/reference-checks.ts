@@ -1,12 +1,27 @@
 import { type CheckerFacade, CheckerRejectedError } from "@engageed/checkers";
-import { MAX_QUESTIONS_PER_COLLECTION, type QuestionInput } from "@engageed/shared";
-import { QuestionContentError, referencesToCheck } from "../question-types";
+import { QuestionContentError } from "@engageed/plugin-sdk";
+import type { ReferenceToCheck } from "@engageed/plugin-sdk/server";
+import { MAX_QUESTIONS_PER_COLLECTION, type QuestionInputEnvelope } from "@engageed/shared";
+import type { ServerRegistry } from "../registry";
 import { DependencyUnavailableError } from "./errors";
 import { QuestionLimitError, QuestionOpenInSessionError, type QuestionStore, QuestionTypeChangeError } from "./questions";
 
 /** The 400 sentence of an accepted or teacher answer the checker cannot use, named as its type names it. */
 export function referenceUnreadable(name: string): string {
 	return `The checker could not make sense of ${name}. Check the maths and try again.`;
+}
+
+/**
+ * The answers in what the instructor sent that its type's checker must read
+ * before the question is saved, and the settings to read them with, from the
+ * plugin's checker part (ADR-015); undefined for a type without one.
+ * `input`'s content has been parsed by its type's input schema.
+ */
+function referencesToCheck(
+	registry: ServerRegistry,
+	input: QuestionInputEnvelope,
+): { references: ReferenceToCheck[]; settings: unknown } | undefined {
+	return registry.plugin(input.type)?.checked?.referencesToCheck(input.content);
 }
 
 /**
@@ -21,18 +36,22 @@ export function referenceUnreadable(name: string): string {
  * when the checker is unavailable, times out or was not given. Does nothing
  * for a type without a checker.
  */
-export async function checkReferencesOnSave(checkers: CheckerFacade | undefined, input: QuestionInput): Promise<void> {
-	const toCheck = referencesToCheck(input);
+export async function checkReferencesOnSave(
+	registry: ServerRegistry,
+	checkers: CheckerFacade | undefined,
+	input: QuestionInputEnvelope,
+): Promise<void> {
+	const toCheck = referencesToCheck(registry, input);
 	if (toCheck === undefined) {
 		return;
 	}
 	if (checkers === undefined) {
 		throw new DependencyUnavailableError("checker");
 	}
-	for (const { latex, name } of toCheck.references) {
+	for (const { value, name } of toCheck.references) {
 		let correct: boolean;
 		try {
-			({ correct } = await checkers.check(toCheck.type, { references: [latex], response: latex, settings: toCheck.settings }));
+			({ correct } = await checkers.check(input.type, { references: [value], response: value, settings: toCheck.settings }));
 		} catch (error) {
 			if (error instanceof CheckerRejectedError) {
 				throw new QuestionContentError(referenceUnreadable(name));
@@ -54,20 +73,21 @@ export async function checkReferencesOnSave(checkers: CheckerFacade | undefined,
  * authorises its write, so this read only saves the checker's time.
  */
 export async function checkReferencesOnCreate(
+	registry: ServerRegistry,
 	questions: QuestionStore,
 	checkers: CheckerFacade | undefined,
 	ownerId: string,
 	collectionId: string,
-	input: QuestionInput,
+	input: QuestionInputEnvelope,
 ): Promise<void> {
-	if (referencesToCheck(input) === undefined) {
+	if (referencesToCheck(registry, input) === undefined) {
 		return;
 	}
 	const existing = await questions.list(ownerId, collectionId);
 	if (existing.length >= MAX_QUESTIONS_PER_COLLECTION) {
 		throw new QuestionLimitError();
 	}
-	await checkReferencesOnSave(checkers, input);
+	await checkReferencesOnSave(registry, checkers, input);
 }
 
 /**
@@ -79,14 +99,15 @@ export async function checkReferencesOnCreate(
  * itself still authorises its write and checks the lock again.
  */
 export async function checkReferencesOnReplace(
+	registry: ServerRegistry,
 	questions: QuestionStore,
 	checkers: CheckerFacade | undefined,
 	ownerId: string,
 	collectionId: string,
 	questionId: string,
-	input: QuestionInput,
+	input: QuestionInputEnvelope,
 ): Promise<boolean> {
-	if (referencesToCheck(input) === undefined) {
+	if (referencesToCheck(registry, input) === undefined) {
 		return true;
 	}
 	const current = await questions.get(ownerId, collectionId, questionId);
@@ -99,6 +120,6 @@ export async function checkReferencesOnReplace(
 	if (current.inUse) {
 		throw new QuestionOpenInSessionError();
 	}
-	await checkReferencesOnSave(checkers, input);
+	await checkReferencesOnSave(registry, checkers, input);
 	return true;
 }

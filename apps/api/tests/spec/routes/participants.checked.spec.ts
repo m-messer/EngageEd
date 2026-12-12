@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
-import { describe, expect, it, vi } from "vitest";
-import type { Answer } from "@engageed/shared";
+import { describe, expect, it } from "vitest";
+import { createQuestionRegistry } from "@engageed/plugin-sdk";
+import { SHORT_CHECKED_TYPE, shortCheckedPlugin } from "@engageed/plugin-sdk/testing";
+import type { AnswerEnvelope } from "@engageed/shared";
 import { createParticipantsRouter } from "../../../src/routes/participants";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import type { EvaluateQueue } from "../../../src/services/evaluate-queue";
@@ -11,19 +13,17 @@ import type { ResponseStore } from "../../../src/services/responses";
 import { createMemoryRateLimiter, createTestApp } from "../../support/auth";
 
 // How PUT /api/participants/me/response queues the check of an answer to a
-// checked type (ADR-013). No checked type can be answered yet, so multiple
-// choice stands in for one here: its module is marked checked.
-vi.mock("../../../src/question-types", async (importOriginal) => {
-	const original = await importOriginal<typeof import("../../../src/question-types")>();
-	return { ...original, questionTypes: { ...original.questionTypes, mcq: { ...original.questionTypes.mcq, checked: true } } };
-});
+// checked type (ADR-013). Since F14 (ADR-015) a type is checked when its
+// plugin has a checker part, so the router is given a registry with the fake
+// checked short answer plugin.
+const registry = createQuestionRegistry([shortCheckedPlugin]);
 
 const TOKEN = { secret: "route-unit-test-participant-secret-0123456789", ttlSeconds: 600 };
 const sessionId = randomUUID();
 const participantId = randomUUID();
 const questionId = randomUUID();
 const responseId = randomUUID();
-const answer: Answer = { type: "mcq", optionIds: [randomUUID()] };
+const answer: AnswerEnvelope = { type: SHORT_CHECKED_TYPE, text: "Paris" };
 
 const participants: ParticipantStore = {
 	join: async () => undefined,
@@ -72,6 +72,7 @@ function setUp({ evaluateFailing = false, withoutEvaluateQueue = false } = {}) {
 			version: async () => 0,
 		},
 		evaluateQueue: withoutEvaluateQueue ? undefined : evaluateQueue,
+		registry,
 	});
 	const app = createTestApp({ routers: [{ path: "/api/participants", router }] }).app;
 	const cookie = `engageed_participant=${signParticipantToken({ participantId, sessionId }, TOKEN)}`;

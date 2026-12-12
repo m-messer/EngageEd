@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { type Answer, type ParticipantSessionResponse, QUESTION_CLOSED, TOO_MANY_RESPONSES } from "@engageed/shared";
-import { AnswerError } from "../../../src/question-types";
+import { type AnswerEnvelope, type ParticipantSessionResponse, QUESTION_CLOSED, TOO_MANY_RESPONSES } from "@engageed/shared";
+import { AnswerError } from "@engageed/plugin-sdk";
 import { createParticipantsRouter } from "../../../src/routes/participants";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { signParticipantToken, type ParticipantClaims } from "../../../src/services/participant-tokens";
@@ -55,7 +55,7 @@ function fakeStore() {
 
 /** Records each answer; `failWith` makes `submit` throw it instead. */
 function fakeResponses() {
-	const submitted: { claims: ParticipantClaims; questionId: string; answer: Answer }[] = [];
+	const submitted: { claims: ParticipantClaims; questionId: string; answer: AnswerEnvelope }[] = [];
 	const state = { failWith: undefined as Error | undefined };
 	const responses: ResponseStore = {
 		async current() {

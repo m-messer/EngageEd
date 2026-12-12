@@ -5,18 +5,25 @@ import type { Redis } from "ioredis";
 import { type CheckerFacade, CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError } from "@engageed/checkers";
 import { participants, questionVersions, schema, sessionQuestions, sessions } from "@engageed/db";
 import { type PreviewAnswerResponse, previewAnswerResponseSchema, UNREADABLE_ANSWER, UNSUPPORTED_ANSWER } from "@engageed/shared";
-import { type PreviewTarget, previewTarget } from "../question-types";
+import { installedRegistry, type ServerRegistry } from "../registry";
 import type { ParticipantClaims } from "./participant-tokens";
 import { queryFailure } from "./pg-errors";
+import { QuestionTypeUnavailableError, readStoredContent } from "./questions";
 import { ParticipantNotFoundError, QuestionClosedError } from "./responses";
 
-/** The question on screen is of a type with no checker, so there is nothing to read an answer with. */
-export class PreviewNotMathsError extends Error {
+/**
+ * The question on screen is of a type with no checker, so there is nothing
+ * to read an answer with (ADR-014, amended by ADR-015).
+ */
+export class PreviewNotSupportedError extends Error {
 	constructor() {
 		super("question has no checker");
-		this.name = "PreviewNotMathsError";
+		this.name = "PreviewNotSupportedError";
 	}
 }
+
+/** What a student's answer is previewed with: the question's type and the settings its checker part reads from the content on screen. */
+export type PreviewTarget = { type: string; settings: unknown };
 
 /**
  * How a question's checker reads the maths a student is typing (ADR-014). It
@@ -26,8 +33,8 @@ export class PreviewNotMathsError extends Error {
 export type AnswerPreviewService = {
 	/**
 	 * Throws `ParticipantNotFoundError`, `QuestionClosedError` (the question is
-	 * not the open question of the participant's live session) or
-	 * `PreviewNotMathsError`. Otherwise `read`, `unreadable` or, when the
+	 * not the open question of the participant's live session),
+	 * `QuestionTypeUnavailableError` or `PreviewNotSupportedError`. Otherwise `read`, `unreadable` or, when the
 	 * checker timed out or is unavailable, `unchecked`.
 	 */
 	preview(claims: ParticipantClaims, questionId: string, latex: string): Promise<PreviewAnswerResponse>;
@@ -40,6 +47,8 @@ export type AnswerPreviewOptions = {
 	/** A request connection, for the cache of outcomes. */
 	redis: Redis;
 	log?: (message: string) => void;
+	/** The installed plugins; the registry of the bundled `PLUGINS` when left out. */
+	registry?: ServerRegistry;
 };
 
 const SERVICE = "answer-preview";
@@ -129,7 +138,13 @@ export function createPreviewCache({
 	};
 }
 
-export function createAnswerPreviewService({ db, checkers, redis, log = () => undefined }: AnswerPreviewOptions): AnswerPreviewService {
+export function createAnswerPreviewService({
+	db,
+	checkers,
+	redis,
+	log = () => undefined,
+	registry = installedRegistry(),
+}: AnswerPreviewOptions): AnswerPreviewService {
 	/** The type and the stored content of the version on screen, or what to refuse with. */
 	async function onScreen({ participantId, sessionId }: ParticipantClaims, questionId: string) {
 		let row;
@@ -139,8 +154,10 @@ export function createAnswerPreviewService({ db, checkers, redis, log = () => un
 					status: sessions.status,
 					currentQuestionId: sessions.currentQuestionId,
 					questionClosed: sessions.questionClosed,
+					questionVersionId: questionVersions.id,
 					type: questionVersions.type,
 					content: questionVersions.content,
+					contentVersion: questionVersions.contentVersion,
 				})
 				.from(participants)
 				.innerJoin(sessions, eq(sessions.id, participants.sessionId))
@@ -160,11 +177,20 @@ export function createAnswerPreviewService({ db, checkers, redis, log = () => un
 		if (!open || row.type === null) {
 			throw new QuestionClosedError();
 		}
-		const target = previewTarget({ type: row.type, content: row.content } as Parameters<typeof previewTarget>[0]);
-		if (target === undefined) {
-			throw new PreviewNotMathsError();
+		const plugin = registry.plugin(row.type);
+		if (plugin === undefined) {
+			throw new QuestionTypeUnavailableError();
 		}
-		return target;
+		if (plugin.checked === undefined) {
+			throw new PreviewNotSupportedError();
+		}
+		const content = readStoredContent(registry, {
+			id: row.questionVersionId ?? questionId,
+			type: row.type,
+			contentVersion: row.contentVersion ?? undefined,
+			content: row.content,
+		});
+		return { type: row.type, settings: plugin.checked.previewSettings(content) } satisfies PreviewTarget;
 	}
 
 	const cache = createPreviewCache({ checkers, redis, log });

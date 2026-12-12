@@ -432,6 +432,7 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 							position: sql<number>`0`.as("position"),
 							prompt: sql<string>`${prompt}`.as("prompt"),
 							content: sql`'{}'::jsonb`.as("content"),
+							contentVersion: sql<number>`1`.as("content_version"),
 							explanation: sql<string>`''`.as("explanation"),
 							revealOnClose: sql<boolean>`false`.as("reveal_on_close"),
 							deletedAt: sql<Date | null>`null`.as("deleted_at"),

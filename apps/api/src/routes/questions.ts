@@ -1,18 +1,20 @@
 import { Router } from "express";
+import type { Request } from "express";
 import type { CheckerFacade } from "@engageed/checkers";
+import { QuestionContentError } from "@engageed/plugin-sdk";
 import {
-	createQuestionRequestSchema,
 	MAX_QUESTIONS_PER_COLLECTION,
+	type QuestionEnvelope,
+	type QuestionInputEnvelope,
+	questionInputEnvelopeSchema,
 	reorderQuestionsRequestSchema,
-	updateQuestionRequestSchema,
-	type QuestionListResponse,
-	type QuestionResponse,
 } from "@engageed/shared";
 import { instructorHandler } from "../middleware/auth";
 import { ApiError } from "../middleware/errors";
 import { parseBody } from "../middleware/validation";
-import { QuestionContentError } from "../question-types";
+import { installedRegistry, type ServerRegistry } from "../registry";
 import {
+	parseQuestionInput,
 	QuestionLimitError,
 	QuestionOpenInSessionError,
 	QuestionsChangedError,
@@ -69,8 +71,26 @@ function toQuestionApiError(error: unknown, operation: "create" | "update" | "de
 	return toCollectionApiError(error);
 }
 
+/**
+ * A create or replace body: the shared envelope, then the content parsed by
+ * its type's plugin (ADR-015), or the 400 with the first message.
+ */
+function questionInputOf(registry: ServerRegistry, req: Request): QuestionInputEnvelope {
+	const envelope = parseBody(questionInputEnvelopeSchema, req);
+	try {
+		return parseQuestionInput(registry, envelope);
+	} catch (error) {
+		if (error instanceof QuestionContentError) {
+			throw new ApiError(400, error.message);
+		}
+		throw error;
+	}
+}
+
 export type QuestionsRouterOptions = {
 	questions: QuestionStore;
+	/** The installed plugins; the registry of the bundled `PLUGINS` when left out. */
+	registry?: ServerRegistry;
 	/**
 	 * The checker facade a save of a checked type reads its accepted answers
 	 * through (ADR-013, "Authoring"). Without it, such a save answers 503.
@@ -84,13 +104,14 @@ export type QuestionsRouterOptions = {
  * `createApp` puts every route behind the sign-in and the JSON Content-Type
  * check; each passes the instructor's id and both ids from the URL to the
  * store, which matches a question only in that collection of that owner.
- * Nothing here depends on the question type: a create or replace of a
+ * Nothing here names a question type: a body's content is parsed by its
+ * type's plugin from the registry (ADR-015), and a create or replace of a
  * checked type has the checker read its accepted answers before anything is
  * written, but only after an owned read finds nothing the store would
  * refuse, through `checkReferencesOnCreate` and `checkReferencesOnReplace`,
- * which ask the type's module.
+ * which ask the type's plugin.
  */
-export function createQuestionsRouter({ questions, checkers }: QuestionsRouterOptions): Router {
+export function createQuestionsRouter({ questions, registry = installedRegistry(), checkers }: QuestionsRouterOptions): Router {
 	const router = Router({ mergeParams: true });
 
 	router.use((_req, res, next) => {
@@ -108,7 +129,7 @@ export function createQuestionsRouter({ questions, checkers }: QuestionsRouterOp
 			} catch (error) {
 				throw toCollectionApiError(error);
 			}
-			res.status(200).json({ questions: list } satisfies QuestionListResponse);
+			res.status(200).json({ questions: list } satisfies { questions: QuestionEnvelope[] });
 		}),
 	);
 
@@ -116,15 +137,15 @@ export function createQuestionsRouter({ questions, checkers }: QuestionsRouterOp
 		"/",
 		instructorHandler<CollectionParams>(async (req, res) => {
 			const collectionId = collectionIdParam(req.params.collectionId);
-			const input = parseBody(createQuestionRequestSchema, req);
+			const input = questionInputOf(registry, req);
 			let question;
 			try {
-				await checkReferencesOnCreate(questions, checkers, req.instructor.id, collectionId, input);
+				await checkReferencesOnCreate(registry, questions, checkers, req.instructor.id, collectionId, input);
 				question = await questions.create(req.instructor.id, collectionId, input);
 			} catch (error) {
 				throw toQuestionApiError(error, "create");
 			}
-			res.status(201).json({ question } satisfies QuestionResponse);
+			res.status(201).json({ question } satisfies { question: QuestionEnvelope });
 		}),
 	);
 
@@ -141,7 +162,7 @@ export function createQuestionsRouter({ questions, checkers }: QuestionsRouterOp
 			} catch (error) {
 				throw toQuestionApiError(error, "reorder");
 			}
-			res.status(200).json({ questions: list } satisfies QuestionListResponse);
+			res.status(200).json({ questions: list } satisfies { questions: QuestionEnvelope[] });
 		}),
 	);
 
@@ -153,7 +174,7 @@ export function createQuestionsRouter({ questions, checkers }: QuestionsRouterOp
 			if (!question) {
 				throw questionNotFound();
 			}
-			res.status(200).json({ question } satisfies QuestionResponse);
+			res.status(200).json({ question } satisfies { question: QuestionEnvelope });
 		}),
 	);
 
@@ -162,10 +183,10 @@ export function createQuestionsRouter({ questions, checkers }: QuestionsRouterOp
 		instructorHandler<QuestionParams>(async (req, res) => {
 			// The ids first: an unknown question is a 404 whatever the body says.
 			const { collectionId, questionId } = questionParams(req.params);
-			const input = parseBody(updateQuestionRequestSchema, req);
+			const input = questionInputOf(registry, req);
 			let question;
 			try {
-				const found = await checkReferencesOnReplace(questions, checkers, req.instructor.id, collectionId, questionId, input);
+				const found = await checkReferencesOnReplace(registry, questions, checkers, req.instructor.id, collectionId, questionId, input);
 				question = found ? await questions.update(req.instructor.id, collectionId, questionId, input) : undefined;
 			} catch (error) {
 				throw toQuestionApiError(error, "update");
@@ -173,7 +194,7 @@ export function createQuestionsRouter({ questions, checkers }: QuestionsRouterOp
 			if (!question) {
 				throw questionNotFound();
 			}
-			res.status(200).json({ question } satisfies QuestionResponse);
+			res.status(200).json({ question } satisfies { question: QuestionEnvelope });
 		}),
 	);
 
