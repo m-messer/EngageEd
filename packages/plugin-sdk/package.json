@@ -5,6 +5,7 @@
 	"license": "AGPL-3.0-or-later",
 	"description": "The question-type plugin contract (ADR-015): the manifest, the shared, server, checker and web parts of a plugin, and the registry core builds from the installed plugins. The only package a plugin imports.",
 	"type": "module",
+	"sideEffects": false,
 	"main": "./dist/index.js",
 	"types": "./dist/index.d.ts",
 	"typesVersions": {
