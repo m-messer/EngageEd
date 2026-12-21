@@ -9,8 +9,9 @@ import {
 	MAX_QUESTIONS_PER_COLLECTION,
 	questionListResponseSchema,
 	questionResponseSchema,
-	type Question,
+	type QuestionEnvelope as Question,
 } from "@engageed/shared";
+import { mcqContentSchema } from "@engageed/plugin-mcq";
 import { collections, databaseNow, participants, questions, schema, sessions } from "@engageed/db";
 import { COLLECTION_NOT_FOUND } from "../../../src/routes/collections";
 import {
@@ -157,7 +158,7 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			prompt: "Q",
 			content: { options: [{ id: sent, text: "A", correct: true }, { text: "B", correct: false }] },
 		});
-		const ids = question.type === "mcq" ? question.content.options.map(({ id }) => id) : [];
+		const ids = question.type === "mcq" ? mcqContentSchema.parse(question.content).options.map(({ id }) => id) : [];
 		expect(ids).toHaveLength(2);
 		expect(ids).not.toContain(sent);
 		expect(new Set(ids).size).toBe(2);
@@ -169,7 +170,7 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 		if (question.type !== "mcq") {
 			throw new Error("expected mcq");
 		}
-		const [keep, , dropped] = question.content.options;
+		const [keep, , dropped] = mcqContentSchema.parse(question.content).options;
 
 		const res = await request(app)
 			.put(`/api/collections/${collection.id}/questions/${question.id}`)
@@ -190,13 +191,14 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 		if (updated.type !== "mcq") {
 			throw new Error("expected mcq");
 		}
-		const [fresh, kept, alsoFresh] = updated.content.options;
+		const updatedOptions = mcqContentSchema.parse(updated.content).options;
+		const [fresh, kept, alsoFresh] = updatedOptions;
 		expect(updated.prompt).toBe("Edited");
 		expect(updated.position).toBe(question.position);
 		expect(kept).toEqual({ id: keep.id, text: "Kept, edited", correct: false });
 		expect(fresh.id).not.toBe(keep.id);
 		expect([keep.id, dropped.id, fresh.id]).not.toContain(alsoFresh.id);
-		expect(updated.content.options.map(({ id }) => id)).not.toContain(dropped.id);
+		expect(updatedOptions.map(({ id }) => id)).not.toContain(dropped.id);
 		expect(Date.parse(updated.updatedAt)).toBeGreaterThan(Date.parse(question.updatedAt));
 
 		const duplicate = await request(app)

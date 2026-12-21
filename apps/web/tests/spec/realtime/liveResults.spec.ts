@@ -1,4 +1,4 @@
-import type { QuestionResults, QuestionResultsResponse } from "@engageed/shared";
+import type { QuestionResultsEnvelope as QuestionResults, QuestionResultsResponse } from "@engageed/shared";
 import { flushPromises } from "@vue/test-utils";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { ref } from "vue";

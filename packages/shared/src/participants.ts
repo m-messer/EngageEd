@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { displayNameSchema } from "./auth.js";
+import { ANSWER_LATEX_MAX_LENGTH, answerLatexSchema } from "./answer-latex.js";
 import {
-	answerSchema,
+	answerEnvelopeSchema,
 	idInputSchema,
-	questionFeedbackSchema,
-	studentQuestionSchema,
+	questionFeedbackEnvelopeSchema,
+	studentQuestionEnvelopeSchema,
+	submitResponseEnvelopeSchema,
 } from "./questions/index.js";
-import { MATHS_LATEX_MAX_LENGTH, mathsLatexSchema } from "./questions/legacy-grouped.js";
 import { joinCodeSchema, questionPhaseSchema, sessionSchema, sessionStateSchema, watchSessionAckSchema } from "./sessions.js";
 
 /**
@@ -94,10 +95,10 @@ export const PARTICIPANT_SOCKET_ERRORS = {
  * questions and once the session has ended.
  */
 export const currentQuestionResponseSchema = z.object({
-	question: studentQuestionSchema.nullable(),
+	question: studentQuestionEnvelopeSchema.nullable(),
 	phase: questionPhaseSchema.nullable(),
-	answer: answerSchema.nullable(),
-	feedback: questionFeedbackSchema.nullable(),
+	answer: answerEnvelopeSchema.nullable(),
+	feedback: questionFeedbackEnvelopeSchema.nullable(),
 });
 
 export type CurrentQuestionResponse = z.infer<typeof currentQuestionResponseSchema>;
@@ -107,24 +108,18 @@ export type CurrentQuestionResponse = z.infer<typeof currentQuestionResponseSche
  * session's open question, replacing any this participant sent before (one
  * answer per participant per question, last write wins). A question that is
  * not open, or the open question of an ended session, answers 409
- * `QUESTION_CLOSED` and stores nothing. An answer of the wrong type, an option
- * the question does not have, or more than one option when it allows only
- * one answers 400. Too many answers from one participant answer 429
+ * `QUESTION_CLOSED` and stores nothing. An answer of another type than the
+ * question's, or one its type's plugin refuses, answers 400. Too many answers from one participant answer 429
  * `TOO_MANY_RESPONSES` with Retry-After; a Valkey outage answers 503 (the
  * answer may already be stored, and sending it again is safe).
  */
-export const submitResponseRequestSchema = z
-	.object({
-		questionId: idInputSchema,
-		answer: answerSchema,
-	})
-	.strict();
+export const submitResponseRequestSchema = submitResponseEnvelopeSchema;
 
 export type SubmitResponseRequest = z.infer<typeof submitResponseRequestSchema>;
 
 /** The 200 body of `PUT /api/participants/me/response`: the answer as stored, and when. */
 export const submitResponseResponseSchema = z.object({
-	answer: answerSchema,
+	answer: answerEnvelopeSchema,
 	updatedAt: z.iso.datetime(),
 });
 
@@ -156,7 +151,7 @@ export const TOO_MANY_RESPONSES = "You are sending answers too quickly. Wait a m
 export const previewAnswerRequestSchema = z
 	.object({
 		questionId: idInputSchema,
-		latex: mathsLatexSchema,
+		latex: answerLatexSchema,
 	})
 	.strict();
 
@@ -164,10 +159,10 @@ export type PreviewAnswerRequest = z.infer<typeof previewAnswerRequestSchema>;
 
 /**
  * The longest read-back a preview carries. A checker may write the answer
- * back at greater length than it was typed (STACK adds `\cdot` and
- * `\left(`), so it is more than an answer may be.
+ * back at greater length than it was typed (adding `\cdot` and `\left(`,
+ * say), so it is more than an answer may be.
  */
-export const PREVIEW_LATEX_MAX_LENGTH = 4 * MATHS_LATEX_MAX_LENGTH;
+export const PREVIEW_LATEX_MAX_LENGTH = 4 * ANSWER_LATEX_MAX_LENGTH;
 
 /**
  * The 200 body of `POST /api/participants/me/preview`: `read` with the answer
@@ -190,15 +185,12 @@ export const UNREADABLE_ANSWER = "We can't read this as maths yet. Check for a m
 /**
  * The `reason` of an `unreadable` preview of maths that may be right but is
  * written in a form the question's checker cannot check, such as a construct
- * outside STACK's converter.
+ * its converter does not know.
  */
 export const UNSUPPORTED_ANSWER = "We can't check maths written this way. Try writing it another way.";
 
 /** The 400 sentence of previewing an answer to a question whose type has no checker (ADR-015). */
 export const PREVIEW_NOT_SUPPORTED = "Answers to this question can't be previewed.";
-
-/** Before ADR-015, the 400 sentence of previewing an answer to a question whose type has no checker. */
-export const PREVIEW_NOT_MATHS = "This question does not take a maths answer.";
 
 /** The 429 sentence of asking for previews faster than the per-participant limit. */
 export const TOO_MANY_PREVIEWS = "You are checking answers too quickly. Wait a moment and try again.";

@@ -1,4 +1,4 @@
-import { type Question, questionListResponseSchema, type Session, sessionResponseSchema } from "@engageed/shared";
+import { type QuestionEnvelope as Question, questionListResponseSchema, type Session, sessionResponseSchema } from "@engageed/shared";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, expectAccessible, mcq, test, uniqueTitle } from "../fixtures.js";
 

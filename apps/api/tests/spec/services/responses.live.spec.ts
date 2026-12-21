@@ -13,7 +13,7 @@ import {
 	sessions as sessionsTable,
 	users,
 } from "@engageed/db";
-import type { Answer } from "@engageed/shared";
+import type { AnswerEnvelope as Answer } from "@engageed/shared";
 import { createLiveSessionStore, type LiveSessionStore } from "../../../src/services/live-sessions";
 import type { ParticipantClaims } from "../../../src/services/participant-tokens";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";

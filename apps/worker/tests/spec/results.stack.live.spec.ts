@@ -16,7 +16,7 @@ import {
 	users,
 } from "@engageed/db";
 import { stackResultsSchema } from "@engageed/plugin-stack";
-import { type AnswerEvaluation, type QuestionResults, sessionInstructorRoom } from "@engageed/shared";
+import { type AnswerEvaluation, type QuestionResultsEnvelope as QuestionResults, sessionInstructorRoom } from "@engageed/shared";
 import {
 	createMigratedTestDatabase,
 	postgresAnswers,

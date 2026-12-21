@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import request, { type Response } from "supertest";
 import type { Express } from "express";
 import { z } from "zod";
-import { collectionSchema, createQuestionRequestSchema, errorResponseSchema, MAX_QUESTIONS_PER_COLLECTION, questionEnvelopeSchema, reorderQuestionsRequestSchema, type Question } from "@engageed/shared";
+import { collectionSchema, createQuestionRequestSchema, errorResponseSchema, MAX_QUESTIONS_PER_COLLECTION, questionEnvelopeSchema, reorderQuestionsRequestSchema, type QuestionEnvelope as Question } from "@engageed/shared";
 import { mcqContentSchema, mcqOptionSchema, mcqQuestionSchema } from "@engageed/plugin-mcq";
 import { COLLECTION_NOT_FOUND } from "../../../src/routes/collections";
 import {

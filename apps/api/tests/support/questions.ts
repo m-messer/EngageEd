@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 import request from "supertest";
 import type { Express } from "express";
 import type { CheckerFacade } from "@engageed/checkers";
+import type { McqQuestionInput } from "@engageed/plugin-mcq";
 import {
 	MAX_QUESTIONS_PER_COLLECTION,
 	questionResponseSchema,
-	type CreateQuestionRequest,
-	type Question,
+	type QuestionEnvelope as Question,
 	type QuestionEnvelope,
 	type QuestionInputEnvelope,
 } from "@engageed/shared";
@@ -264,7 +264,7 @@ export function createQuestionsTestApp(
 }
 
 /** An MCQ request body with `count` options, the first one correct. */
-export function mcqInput(prompt = "Which is a vector?", count = 2): CreateQuestionRequest {
+export function mcqInput(prompt = "Which is a vector?", count = 2): McqQuestionInput {
 	return {
 		type: "mcq",
 		prompt,

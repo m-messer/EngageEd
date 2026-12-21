@@ -4,8 +4,8 @@ import { Pool } from "pg";
 import { Redis } from "ioredis";
 import { Queue } from "bullmq";
 import { eq } from "drizzle-orm";
-import { collectionResponseSchema, participantSessionResponseSchema, type Question, type QuestionResults, RESULTS_KEY_TTL_SECONDS, RESULTS_QUEUE_NAME, type ResultsJob, resultsDoneKey, resultsSeqKey, sessionSchema, type Session } from "@engageed/shared";
-import { mcqResultsSchema, type McqQuestion } from "@engageed/plugin-mcq";
+import { collectionResponseSchema, participantSessionResponseSchema, type QuestionEnvelope as Question, type QuestionResultsEnvelope as QuestionResults, RESULTS_KEY_TTL_SECONDS, RESULTS_QUEUE_NAME, type ResultsJob, resultsDoneKey, resultsSeqKey, sessionSchema, type Session } from "@engageed/shared";
+import { mcqResultsSchema, type McqQuestion, type McqResults } from "@engageed/plugin-mcq";
 import { collections, databaseNow, participants, questions, sessions, touchUpdatedAt, users } from "@engageed/db";
 // The API as two replicas run it, from the API's own sources and test support,
 // so the push is proven to reach a real instructor socket through the Redis
@@ -305,7 +305,7 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 		}
 	}
 
-	const counts = (results: QuestionResults) => (results as Extract<QuestionResults, { type: "mcq" }>).options.map((option) => option.count);
+	const counts = (results: QuestionResults) => (results as McqResults).options.map((option) => option.count);
 
 	it("starts: src/results.ts and startWorker exist as tests/support/results.ts documents", () => {
 		expect(resultsSeamProblems()).toEqual([]);

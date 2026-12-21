@@ -4,7 +4,7 @@ import type { Response } from "supertest";
 import type { Redis } from "ioredis";
 import { asc, eq } from "drizzle-orm";
 import { participants, responses as responsesTable } from "@engageed/db";
-import { collectionResponseSchema, errorResponseSchema, participantSessionResponseSchema, type Question, QUESTION_CLOSED, questionResultsResponseSchema, RESULTS_KEY_TTL_SECONDS, resultsJobSchema, resultsSeqKey, sessionSchema, type Session, submitResponseResponseSchema, TOO_MANY_RESPONSES } from "@engageed/shared";
+import { collectionResponseSchema, errorResponseSchema, participantSessionResponseSchema, type QuestionEnvelope as Question, QUESTION_CLOSED, questionResultsResponseSchema, RESULTS_KEY_TTL_SECONDS, resultsJobSchema, resultsSeqKey, sessionSchema, type Session, submitResponseResponseSchema, TOO_MANY_RESPONSES } from "@engageed/shared";
 import { type McqQuestion } from "@engageed/plugin-mcq";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
 import { createRedisRateLimiter, type RateLimiter } from "../../../src/services/rate-limit";

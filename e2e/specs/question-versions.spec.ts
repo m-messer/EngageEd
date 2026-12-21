@@ -1,5 +1,5 @@
-import { joinPath, questionListResponseSchema, questionResultsResponseSchema, type QuestionResults, type Session, sessionResponseSchema } from "@engageed/shared";
-import { type McqQuestion } from "@engageed/plugin-mcq";
+import { joinPath, questionListResponseSchema, questionResultsResponseSchema, type Session, sessionResponseSchema } from "@engageed/shared";
+import { type McqQuestion, type McqResults } from "@engageed/plugin-mcq";
 import type { APIRequestContext, Browser, BrowserContext, Page } from "@playwright/test";
 import { expect, expectAccessible, mcq, test, uniqueTitle } from "../fixtures.js";
 
@@ -55,10 +55,10 @@ async function storedSession(request: APIRequestContext, sessionId: string): Pro
 }
 
 /** A multiple-choice question's results. */
-async function results(request: APIRequestContext, sessionId: string, questionId: string): Promise<Extract<QuestionResults, { type: "mcq" }>> {
+async function results(request: APIRequestContext, sessionId: string, questionId: string): Promise<McqResults> {
 	const response = await request.get(`/api/sessions/${sessionId}/questions/${questionId}/results`);
 	expect(response.status(), await response.text()).toBe(200);
-	return questionResultsResponseSchema.parse(await response.json()).results as Extract<QuestionResults, { type: "mcq" }>;
+	return questionResultsResponseSchema.parse(await response.json()).results as McqResults;
 }
 
 /** Each option's id with its count, in display order. */

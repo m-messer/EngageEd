@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import request from "supertest";
-import { MAX_QUESTIONS_PER_COLLECTION, type QuestionInput } from "@engageed/shared";
+import { MAX_QUESTIONS_PER_COLLECTION, type QuestionInputEnvelope as QuestionInput } from "@engageed/shared";
 import {
 	QUESTION_LIMIT_REACHED,
 	QUESTION_NOT_FOUND,

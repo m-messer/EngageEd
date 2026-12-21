@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { mcqResultsSchema, summariseMcq, type McqAnswer as Answer, type McqContent } from "@engageed/plugin-mcq";
-import { sessionInstructorRoom, type QuestionResults } from "@engageed/shared";
+import { sessionInstructorRoom, type QuestionResultsEnvelope as QuestionResults } from "@engageed/shared";
 import {
 	loadResultsSeams,
 	resultsSeamProblems,

@@ -1,4 +1,4 @@
-import { QUESTION_CLOSED, QUESTION_TYPE_UNAVAILABLE, type QuestionPhase, type StudentQuestion as Question } from "@engageed/shared";
+import { QUESTION_CLOSED, QUESTION_TYPE_UNAVAILABLE, type QuestionPhase, type StudentQuestionEnvelope as Question } from "@engageed/shared";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";

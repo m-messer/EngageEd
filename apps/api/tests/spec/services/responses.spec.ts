@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
-import type { Answer } from "@engageed/shared";
+import type { AnswerEnvelope as Answer } from "@engageed/shared";
 import {
 	answerGroups,
 	collections,

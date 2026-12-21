@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { idInputSchema, questionResultsSchema, questionSchema, type QuestionResults } from "./questions/index.js";
+import { idInputSchema, questionEnvelopeSchema, questionResultsEnvelopeSchema, type QuestionResultsEnvelope } from "./questions/index.js";
 
 /**
  * Live sessions: an instructor runs one of their collections, opening one
@@ -169,14 +169,14 @@ export type SessionState = z.infer<typeof sessionStateSchema>;
  * Another instructor's session, or a question not in its collection, answers 404.
  */
 export const questionResultsResponseSchema = z.object({
-	results: questionResultsSchema,
+	results: questionResultsEnvelopeSchema,
 	/**
 	 * The question as this session showed it, so its results are drawn against
 	 * the prompt and options students answered, not the question as it is now
 	 * (ADR-010). `id` is the question's own id, as in `results.questionId`;
 	 * `position`, `hasResponses` and `inUse` describe the question as it is now.
 	 */
-	question: questionSchema,
+	question: questionEnvelopeSchema,
 });
 
 export type QuestionResultsResponse = z.infer<typeof questionResultsResponseSchema>;
@@ -265,7 +265,7 @@ export const SESSION_SOCKET_ERRORS = {
  */
 export interface SessionServerToClientEvents {
 	"session:state": (state: SessionState) => void;
-	"session:results": (results: QuestionResults) => void;
+	"session:results": (results: QuestionResultsEnvelope) => void;
 }
 
 /**

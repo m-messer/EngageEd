@@ -5,7 +5,7 @@ import {
 	MAX_QUESTIONS_PER_COLLECTION,
 	questionListResponseSchema,
 	questionResponseSchema,
-	type Question,
+	type QuestionEnvelope as Question,
 } from "@engageed/shared";
 import { COLLECTION_NOT_FOUND } from "../../../src/routes/collections";
 import {
@@ -16,6 +16,7 @@ import {
 	QUESTION_TYPE_CHANGED,
 	QUESTIONS_CHANGED,
 } from "../../../src/routes/questions";
+import { mcqContentSchema } from "@engageed/plugin-mcq";
 import { MCQ_UNKNOWN_OPTION } from "@engageed/plugin-mcq/server";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { QuestionTypeChangeError, type QuestionStore } from "../../../src/services/questions";
@@ -44,7 +45,7 @@ function options(question: Question) {
 	if (question.type !== "mcq") {
 		throw new Error("expected an mcq");
 	}
-	return question.content.options;
+	return mcqContentSchema.parse(question.content).options;
 }
 
 describe("POST /api/collections/:collectionId/questions", () => {

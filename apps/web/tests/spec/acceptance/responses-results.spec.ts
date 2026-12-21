@@ -1,4 +1,4 @@
-import type { QuestionResults } from "@engageed/shared";
+import type { QuestionResultsEnvelope as QuestionResults } from "@engageed/shared";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { mcqQuestion, type McqFixture, uuid, week3 } from "../../questionFixtures";

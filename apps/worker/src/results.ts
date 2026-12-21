@@ -8,7 +8,7 @@ import {
 	type AnswerEvaluation,
 	answerEvaluationSchema,
 	type AnswerGroup,
-	type QuestionResults,
+	type QuestionResultsEnvelope,
 	RESULTS_KEY_TTL_SECONDS,
 	resultsDoneKey,
 	resultsJobSchema,
@@ -57,7 +57,7 @@ export type ResultsCounters = {
 	resetDone(sessionId: string, questionId: string, version: number): Promise<void>;
 };
 
-export type ResultsEmit = (room: string, event: "session:results", results: QuestionResults) => void;
+export type ResultsEmit = (room: string, event: "session:results", results: QuestionResultsEnvelope) => void;
 
 export type ResultsProcessorDeps = {
 	db: ResultsDatabase;
@@ -175,7 +175,7 @@ export function createResultsProcessor({
 			version,
 			// The stored checks and groups, never a checker (ADR-013).
 			...summary.value,
-		} as QuestionResults);
+		} as QuestionResultsEnvelope);
 		if (countersReset) {
 			await counters.resetDone(sessionId, questionId, version);
 		} else {

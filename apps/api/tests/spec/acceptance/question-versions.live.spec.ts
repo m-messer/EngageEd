@@ -5,7 +5,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Response } from "supertest";
 import type { Redis } from "ioredis";
-import { collectionResponseSchema, errorResponseSchema, participantSessionResponseSchema, type Question, QUESTION_CLOSED, questionResponseSchema, sessionSchema, type Session } from "@engageed/shared";
+import { collectionResponseSchema, errorResponseSchema, participantSessionResponseSchema, type QuestionEnvelope as Question, QUESTION_CLOSED, questionResponseSchema, sessionSchema, type Session } from "@engageed/shared";
 import { type McqQuestion } from "@engageed/plugin-mcq";
 import {
 	type NewResponse,

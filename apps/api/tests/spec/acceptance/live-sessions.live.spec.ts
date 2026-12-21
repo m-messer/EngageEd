@@ -5,7 +5,7 @@ import type { Redis } from "ioredis";
 import { z } from "zod";
 import { and, asc, count, eq, ne, sql } from "drizzle-orm";
 import { collections, databaseNow, participants, questions, responses, sessions } from "@engageed/db";
-import { collectionResponseSchema, errorResponseSchema, JOIN_CODE_LENGTH, type Question, sessionSchema, type Session } from "@engageed/shared";
+import { collectionResponseSchema, errorResponseSchema, JOIN_CODE_LENGTH, type QuestionEnvelope as Question, sessionSchema, type Session } from "@engageed/shared";
 import { type McqQuestion } from "@engageed/plugin-mcq";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
 import { createFakeOidc } from "../../support/auth";

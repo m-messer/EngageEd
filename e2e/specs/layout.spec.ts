@@ -1,4 +1,4 @@
-import { type Question } from "@engageed/shared";
+import { type QuestionEnvelope as Question } from "@engageed/shared";
 import { MCQ_OPTION_MAX_LENGTH } from "@engageed/plugin-mcq";
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import { ALICE } from "../env.js";
