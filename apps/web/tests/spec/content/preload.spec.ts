@@ -1,5 +1,6 @@
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { h } from "vue";
 import { createVuetify } from "vuetify";
 import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
@@ -13,6 +14,7 @@ import * as directives from "vuetify/directives";
 vi.mock("@/content/mathlive", () => ({ loadMathLive: vi.fn(() => new Promise<void>(() => {})) }));
 vi.mock("@/content/highlighter", () => ({ preloadHighlighter: vi.fn(async () => undefined), highlightCode: vi.fn(async () => null) }));
 vi.mock("@/content/speech", () => ({ speakMathml: vi.fn(async () => null) }));
+
 
 const vuetify = createVuetify({ components, directives });
 
@@ -35,6 +37,25 @@ describe("preloading the host kit", () => {
 
 		expect(loadMathLive).toHaveBeenCalledTimes(1);
 		expect(preloadHighlighter).toHaveBeenCalledTimes(1);
+	});
+
+	test("loads none of the kit components only an instructor's views use, so they do not render at once", async () => {
+		vi.resetModules();
+		const { preloadQuestionTypes } = await import("../../../src/question-types");
+		const { LazyGroupedResults, LazyRichTextPreview } = await import("../../../src/components/kitComponents");
+		await preloadQuestionTypes();
+
+		wrapper = mount({ render: () => [
+			h(LazyGroupedResults, {
+				results: { groups: [], otherCount: 0, checkingCount: 0, uncheckedCount: 0, responseCount: 0 },
+				maxGroups: 5,
+				idPrefix: "r",
+			}),
+			h(LazyRichTextPreview, { source: "Preview text", label: "Preview" }),
+		] }, { global: { plugins: [vuetify] }, attachTo: document.body });
+
+		expect(document.body.textContent, "GroupedResults was not preloaded").not.toContain("No answers yet.");
+		expect(document.body.textContent, "RichTextPreview was not preloaded").not.toContain("Preview text");
 	});
 
 	test("a kit component it has loaded renders whole the moment it mounts", async () => {
