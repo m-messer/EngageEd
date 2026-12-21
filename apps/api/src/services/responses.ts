@@ -2,6 +2,7 @@ import { and, asc, eq, getTableColumns, inArray, ne, type SQL, sql } from "drizz
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { AnswerError } from "@engageed/plugin-sdk";
+import type { ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
 import {
 	type AnswerEnvelope,
 	type AnswerEvaluation,
@@ -212,9 +213,44 @@ const isMalformedId = (error: unknown) => driverError(error).code === INVALID_TE
 export type ResponseStoreOptions = {
 	/** The installed plugins; the registry of the bundled `PLUGINS` when left out. */
 	registry?: ServerRegistry;
+	/** Receives a line for the server log when a plugin's student content is refused; standard error when left out. */
+	log?: (message: string) => void;
 };
 
-export function createResponseStore(db: Db, { registry = installedRegistry() }: ResponseStoreOptions = {}): ResponseStore {
+/** Where in a value its schema went wrong, by path only: a message may quote the value. */
+function issuePaths(issues: readonly { path: readonly PropertyKey[] }[]): string {
+	const paths = issues.map((issue) => (issue.path.length === 0 ? "(the content itself)" : issue.path.map(String).join(".")));
+	return [...new Set(paths)].join(", ");
+}
+
+/**
+ * The question on screen as a student sees it: its plugin's student
+ * content, parsed with the plugin's own `studentContent` schema, so what
+ * reaches the student is only what that schema lists (ADR-011, ADR-015).
+ * When the schema refuses it, `log` gets a line naming the plugin and where
+ * the content went wrong, never the content, and the question is treated as
+ * one whose type is not installed: `QuestionTypeUnavailableError`.
+ */
+export function toStudentQuestion(
+	plugin: ServerQuestionPlugin,
+	shown: QuestionEnvelope,
+	log: (message: string) => void,
+): StudentQuestionEnvelope {
+	const parsed = plugin.shared.schemas.studentContent.safeParse(plugin.server.toStudentContent(shown.content));
+	if (!parsed.success) {
+		log(
+			`${STORE}: the question type plugin ${plugin.manifest.id} gave student content its studentContent schema refuses ` +
+				`(at ${issuePaths(parsed.error.issues)}); the question was not sent`,
+		);
+		throw new QuestionTypeUnavailableError();
+	}
+	return { id: shown.id, type: shown.type, prompt: shown.prompt, content: parsed.data };
+}
+
+export function createResponseStore(
+	db: Db,
+	{ registry = installedRegistry(), log = (message) => console.error(message) }: ResponseStoreOptions = {},
+): ResponseStore {
 	/** The plugin of the question's type, or `QuestionTypeUnavailableError` (ADR-015). */
 	function pluginOf(question: QuestionEnvelope) {
 		const plugin = registry.plugin(question.type);
@@ -332,12 +368,7 @@ export function createResponseStore(db: Db, { registry = installedRegistry() }: 
 						feedback = { ...given.value, explanation: shown.explanation };
 					}
 					// Never anything that says which answer is correct.
-					const question: StudentQuestionEnvelope = {
-						id: shown.id,
-						type: shown.type,
-						prompt: shown.prompt,
-						content: plugin.server.toStudentContent(shown.content),
-					};
+					const question = toStudentQuestion(plugin, shown, log);
 					return {
 						question,
 						phase: row.questionClosed ? "closed" : "open",
