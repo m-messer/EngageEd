@@ -10,7 +10,7 @@
  * STACK cannot read by the API when it saves.
  */
 import {maxGroupsSchema} from "@engageed/plugin-sdk/maths";
-import {MAX_ANSWER_GROUPS} from "@engageed/shared";
+import {MAX_ANSWER_GROUPS} from "@engageed/plugin-sdk";
 import {ANSWER_TEST_OPTIONS} from "../answerTests.js";
 import type {StackDraft} from "../draft.js";
 import {useHostKit} from "../hostKit.js";

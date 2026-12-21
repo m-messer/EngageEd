@@ -1,4 +1,4 @@
-import { CheckerRejectedError } from "@engageed/checkers";
+import { CheckerRejectedError } from "@engageed/plugin-sdk/server";
 import { describe, expect, it } from "vitest";
 import { createMathsExpressionChecker, type MathsExpressionCheckSettings } from "../../src/checker.js";
 import { INVOCATIONS_PATH, MUED_VERSION } from "../support/lambda-emulator.js";

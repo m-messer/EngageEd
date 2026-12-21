@@ -1,4 +1,4 @@
-import { CheckerRejectedError } from "@engageed/checkers";
+import { CheckerRejectedError } from "@engageed/plugin-sdk/server";
 import { describe, expect, it } from "vitest";
 import type { StackAnswerTest } from "../../src/schemas.js";
 import { createStackChecker, type StackCheckSettings } from "../../src/checker.js";

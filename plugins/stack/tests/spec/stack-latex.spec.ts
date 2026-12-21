@@ -1,4 +1,4 @@
-import { CheckerRejectedError } from "@engageed/checkers";
+import { CheckerRejectedError } from "@engageed/plugin-sdk/server";
 import { describe, expect, it } from "vitest";
 import { latexToMaxima } from "../../src/stack-latex.js";
 

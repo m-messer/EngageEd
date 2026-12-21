@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AnswerEvaluation, AnswerGroup } from "@engageed/shared";
+import type { AnswerEvaluation, AnswerGroup } from "@engageed/plugin-sdk";
 import {
 	feedbackForMathsExpression,
 	mathsExpressionAnswerSchema,

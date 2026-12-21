@@ -1,4 +1,4 @@
-import { CheckerRejectedError } from "@engageed/checkers";
+import { CheckerRejectedError } from "@engageed/plugin-sdk/server";
 
 /**
  * Converts LaTeX, as MathLive writes it, into the Maxima the STACK API reads
