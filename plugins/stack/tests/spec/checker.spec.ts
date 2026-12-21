@@ -1,6 +1,6 @@
-import { type Checker, createCheckerFacade } from "@engageed/checkers";
+import { createCheckerFacade } from "@engageed/checkers";
 import { createQuestionRegistry } from "@engageed/plugin-sdk";
-import { type CheckedPart, checkersFor } from "@engageed/plugin-sdk/server";
+import { type CheckedPart, type Checker, checkersFor } from "@engageed/plugin-sdk/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { serverPlugin } from "../support/plugin.js";
 
