@@ -1,4 +1,4 @@
-import { type HostKit, HOST_KIT, defineWebPlugin, type QuestionPluginComponents } from "@engageed/plugin-sdk/web";
+import { type HostKit, HOST_KIT, defineWebPlugin, type InstructorComponents, type StudentComponents } from "@engageed/plugin-sdk/web";
 import { SHORT_TYPE, shortPlugin, type ShortTypes } from "@engageed/plugin-sdk/testing";
 import type { VueWrapper } from "@vue/test-utils";
 import axios from "axios";
@@ -33,7 +33,7 @@ import { httpError, instructor } from "../../utils";
 // code, and on a student's phone: the student's shell shows its closed
 // question read-only and, once the answer is revealed, the shared verdict,
 // its own feedback component and the explanation (ADR-011). Its components
-// come from its `load()` and reach the app only through the host kit they
+// come from its two loaders (the student's and the instructor's) and reach the app only through the host kit they
 // inject: Markdown through the kit's RichText and field rules through the
 // kit's zodRule. The shared contract does not know the type, so the API
 // modules are mocked instead of parsing real responses.
@@ -163,17 +163,22 @@ const ShortFeedback = defineComponent({
 	setup: (props) => () => h("p", { class: "short-feedback" }, `Model answer: ${props.feedback.acceptedAnswers.join(", ")}. You wrote: ${props.answer?.text ?? "nothing"}.`),
 });
 
-/** How many times the app has called the type's `load()` in this file; a plain count, which mockReset leaves alone. */
-let shortLoads = 0;
+/** How many times the app has called each of the type's loaders in this file; plain counts, which mockReset leaves alone. */
+let shortStudentLoads = 0;
+let shortInstructorLoads = 0;
 
-/** The type's components, which the app gets only by calling `load()`. */
-async function loadShort(): Promise<QuestionPluginComponents> {
-	shortLoads += 1;
+/** The type's student components, which the app gets only by calling `loadStudentComponents()`. */
+async function loadShortStudent(): Promise<StudentComponents> {
+	shortStudentLoads += 1;
+	return { answer: ShortAnswer, feedback: ShortFeedback };
+}
+
+/** The type's instructor components, which the app gets only by calling `loadInstructorComponents()`. */
+async function loadShortInstructor(): Promise<InstructorComponents> {
+	shortInstructorLoads += 1;
 	return {
 		summary: ShortSummary,
 		editor: ShortEditor,
-		answer: ShortAnswer,
-		feedback: ShortFeedback,
 		// Nor are its results: the session page's results shell has its own seam test.
 		results: defineComponent({ setup: () => () => h("p", "Short answer results") }),
 	};
@@ -204,7 +209,8 @@ const short = defineWebPlugin<ShortTypes, ShortDraft>({
 		toDraft: (content) => ({ answer: content.answers[0] ?? "" }),
 		toContent: (draft) => ({ answers: [draft.answer] }),
 		emptyAnswer: () => ({ text: "" }),
-		load: loadShort,
+		loadStudentComponents: loadShortStudent,
+		loadInstructorComponents: loadShortInstructor,
 	},
 });
 
@@ -365,7 +371,8 @@ describe("a second question type, registered only in this test", () => {
 		wrapper = await mountRoute(`/collections/${week3.id}/questions/${shortQuestion.id}`);
 
 		expect(byId<HTMLInputElement>("question-answer").value).toBe("42");
-		expect(shortLoads).toBe(1);
+		expect(shortInstructorLoads).toBe(1);
+		expect(shortStudentLoads, "an instructor's views never fetch the student's components").toBe(0);
 	});
 });
 
@@ -408,7 +415,9 @@ describe("a second question type on a student's phone, registered only in this t
 	const pageText = () => document.body.textContent?.replace(/\s+/g, " ") ?? "";
 
 	test("closed, the shell shows its answer component read-only with the student's answer, and no feedback yet", async () => {
+		const instructorLoadsBefore = shortInstructorLoads;
 		await mountClosed(false);
+		expect(shortInstructorLoads, "a student's page never fetches the instructor's components").toBe(instructorLoadsBefore);
 
 		const input = [...document.querySelectorAll<HTMLInputElement>("input")].find((el) => accessibleName(el) === "Your short answer");
 		expect(input, "the type's answer component").toBeDefined();

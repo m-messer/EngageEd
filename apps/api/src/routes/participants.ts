@@ -1,6 +1,7 @@
 import { Router, type Request, type RequestHandler, type Response } from "express";
 import { AnswerError } from "@engageed/plugin-sdk";
 import {
+	type CurrentQuestionEnvelopeResponse,
 	joinSessionRequestSchema,
 	PARTICIPANT_SOCKET_ERRORS,
 	type ParticipantSessionResponse,
@@ -9,6 +10,7 @@ import {
 	type PreviewAnswerResponse,
 	QUESTION_CLOSED,
 	QUESTION_TYPE_UNAVAILABLE,
+	type SubmitResponseEnvelopeResponse,
 	submitResponseEnvelopeSchema,
 	TOO_MANY_PREVIEWS,
 	TOO_MANY_RESPONSES,
@@ -30,7 +32,7 @@ import type { EvaluateQueue } from "../services/evaluate-queue";
 import type { ParticipantStore } from "../services/participants";
 import type { RateLimiter } from "../services/rate-limit";
 import { QuestionTypeUnavailableError } from "../services/questions";
-import { type CurrentQuestion, ParticipantNotFoundError, QuestionClosedError, type ResponseStore, type StoredAnswer } from "../services/responses";
+import { ParticipantNotFoundError, QuestionClosedError, type ResponseStore, type StoredAnswer } from "../services/responses";
 import type { ResultsQueue } from "../services/results-queue";
 
 export const PARTICIPANT_COOKIE_NAME = "engageed_participant";
@@ -193,7 +195,7 @@ export function createParticipantsRouter({
 		if (!current) {
 			throw notJoined(res);
 		}
-		res.status(200).json(current satisfies CurrentQuestion);
+		res.status(200).json(current satisfies CurrentQuestionEnvelopeResponse);
 	});
 
 	router.put("/me/response", async (req, res) => {
@@ -247,7 +249,7 @@ export function createParticipantsRouter({
 			}
 			await evaluateQueue.enqueue({ sessionId: claims.sessionId, questionId, responseId: stored.responseId, revision: stored.revision });
 		}
-		res.status(200).json({ answer: stored.answer, updatedAt: stored.updatedAt });
+		res.status(200).json({ answer: stored.answer, updatedAt: stored.updatedAt } satisfies SubmitResponseEnvelopeResponse);
 	});
 
 	router.post("/me/preview", async (req, res) => {
@@ -281,7 +283,7 @@ export function createParticipantsRouter({
 			}
 			throw error;
 		}
-		res.status(200).json(outcome);
+		res.status(200).json(outcome satisfies PreviewAnswerResponse);
 	});
 
 	return router;

@@ -8,16 +8,18 @@ import QuestionResults from "../../../src/components/QuestionResults.vue";
 import StudentQuestion from "../../../src/components/StudentQuestion.vue";
 import { preloadQuestionTypes, registerQuestionType } from "../../../src/question-types";
 import { resetAuth, setUser } from "../../../src/stores/auth";
-import { fakeWebPlugin, heldLoad, pluginComponents } from "../../fakePlugins";
+import { fakeWebPlugin, heldLoads, instructorComponents, studentComponents } from "../../fakePlugins";
 import { byId, type MockedAxios, mountRoute, settle, stubVisualViewport, uuid, vuetify, week3 } from "../../questions";
 import { deferred, httpError, instructor } from "../../utils";
 
-// B2 (ADR-015): every component of a type comes from its web part's
-// `load()`, called at most once per type per page, and the shells render a
-// type's components only once they have loaded. A type preloaded when the
+// B2 (ADR-015): every component of a type comes from one of its web part's
+// two loaders, each called at most once per type per page: the student's
+// (answer, feedback) on a student's page, the instructor's (summary, editor,
+// results) on an instructor's, and never the other role's. The shells render
+// a type's components only once they have loaded. A type preloaded when the
 // student joined shows on their page the moment its question arrives, with
 // no loading state in between. Each test registers a type of its own, under
-// a type no other test uses, whose `load()` it finishes by hand. The API
+// a type no other test uses, whose loaders it finishes by hand. The API
 // modules are mocked, as the shared contract does not know these types.
 
 vi.mock("../../../src/api/questions", async (importOriginal) => {
@@ -57,15 +59,16 @@ const Results = defineComponent({
 	setup: () => () => h("p", { class: "held-results" }, "Held results"),
 });
 
-const components = () => pluginComponents({ summary: Summary, editor: Editor, answer: Answer, results: Results });
+const heldStudentComponents = () => studentComponents({ answer: Answer });
+const heldInstructorComponents = () => instructorComponents({ summary: Summary, editor: Editor, results: Results });
 
 let unregister: (() => void) | undefined;
 let wrapper: VueWrapper | undefined;
 
-/** Registers a type of this test's own whose `load()` the test finishes. */
+/** Registers a type of this test's own whose loaders the test finishes. */
 function registerHeld(type: string) {
-	const held = heldLoad();
-	unregister = registerQuestionType(fakeWebPlugin(type, held.load, "Held"));
+	const held = heldLoads();
+	unregister = registerQuestionType(fakeWebPlugin(type, held.loaders, "Held"));
 	return held;
 }
 
@@ -117,20 +120,22 @@ afterEach(() => {
 });
 
 describe("preloadQuestionTypes", () => {
-	test("calls every registered type's load() once, however often it runs", async () => {
-		const first = heldLoad();
-		const second = heldLoad();
-		const removeFirst = registerQuestionType(fakeWebPlugin("org.example.preload-first", first.load));
-		const removeSecond = registerQuestionType(fakeWebPlugin("org.example.preload-second", second.load));
+	test("calls every registered type's loadStudentComponents() once, however often it runs, and never its loadInstructorComponents()", async () => {
+		const first = heldLoads();
+		const second = heldLoads();
+		const removeFirst = registerQuestionType(fakeWebPlugin("org.example.preload-first", first.loaders));
+		const removeSecond = registerQuestionType(fakeWebPlugin("org.example.preload-second", second.loaders));
 		try {
 			const preloading = preloadQuestionTypes();
-			first.finish(components());
-			second.finish(components());
+			first.student.finish(heldStudentComponents());
+			second.student.finish(heldStudentComponents());
 			await preloading;
 			await preloadQuestionTypes();
 
-			expect(first.calls()).toBe(1);
-			expect(second.calls()).toBe(1);
+			expect(first.student.calls()).toBe(1);
+			expect(second.student.calls()).toBe(1);
+			expect(first.instructor.calls(), "a student's page never fetches the instructor's components").toBe(0);
+			expect(second.instructor.calls(), "a student's page never fetches the instructor's components").toBe(0);
 		} finally {
 			removeFirst();
 			removeSecond();
@@ -139,7 +144,7 @@ describe("preloadQuestionTypes", () => {
 });
 
 describe("the question list", () => {
-	test("shows a type's summaries only once its components have loaded, loading them once for every question of the type", async () => {
+	test("shows a type's summaries only once its instructor components have loaded, loading them once for every question of the type", async () => {
 		const type = "org.example.held-list";
 		const held = registerHeld(type);
 		questions.listQuestions.mockResolvedValue([storedQuestion(type, 1), storedQuestion(type, 2)] as never);
@@ -151,19 +156,20 @@ describe("the question list", () => {
 		expect(items[0].textContent, "the label is the web part's, there before loading").toContain("Held");
 		expect(document.querySelectorAll(".held-summary")).toHaveLength(0);
 
-		held.finish(components());
+		held.instructor.finish(heldInstructorComponents());
 		await settle();
 
 		expect([...document.querySelectorAll(".held-summary")].map((summary) => summary.textContent)).toEqual([
 			`Summary of ${uuid(6001)}`,
 			`Summary of ${uuid(6002)}`,
 		]);
-		expect(held.calls()).toBe(1);
+		expect(held.instructor.calls()).toBe(1);
+		expect(held.student.calls(), "the list never fetches the student's components").toBe(0);
 	});
 });
 
 describe("the editor shell", () => {
-	test("shows a type's editor only once its components have loaded", async () => {
+	test("shows a type's editor only once its instructor components have loaded", async () => {
 		const type = "org.example.held-editor";
 		const held = registerHeld(type);
 
@@ -172,17 +178,20 @@ describe("the editor shell", () => {
 		expect(byId("question-editor-title").textContent).toContain("New held question");
 		expect(document.getElementById("question-held")).toBeNull();
 
-		held.finish(components());
+		held.instructor.finish(heldInstructorComponents());
 		await settle();
 
 		expect(document.getElementById("question-held")).not.toBeNull();
-		expect(held.calls()).toBe(1);
+		expect(held.instructor.calls()).toBe(1);
+		expect(held.student.calls(), "the editor never fetches the student's components").toBe(0);
 	});
 
 	test("says so when a type's components cannot be loaded", async () => {
 		const type = "org.example.held-broken";
-		unregister = registerQuestionType(fakeWebPlugin(type, async () => {
-			throw new Error("Failed to fetch dynamically imported module");
+		unregister = registerQuestionType(fakeWebPlugin(type, {
+			loadInstructorComponents: async () => {
+				throw new Error("Failed to fetch dynamically imported module");
+			},
 		}, "Broken"));
 
 		wrapper = await mountRoute(`/collections/${week3.id}/questions/new?type=${type}`);
@@ -194,7 +203,7 @@ describe("the editor shell", () => {
 });
 
 describe("the student's question", () => {
-	test("shows a type's answer component only once its components have loaded", async () => {
+	test("shows a type's answer component only once its student components have loaded", async () => {
 		const type = "org.example.held-answer";
 		const held = registerHeld(type);
 		const question = { id: uuid(6101), type, prompt: "Held prompt", content: {} };
@@ -205,18 +214,19 @@ describe("the student's question", () => {
 
 		expect(answerInput()).toBeUndefined();
 
-		held.finish(components());
+		held.student.finish(heldStudentComponents());
 		await settle();
 
 		expect(answerInput()).toBeDefined();
-		expect(held.calls()).toBe(1);
+		expect(held.student.calls()).toBe(1);
+		expect(held.instructor.calls(), "a student's page never fetches the instructor's components").toBe(0);
 	});
 
 	test("shows a type preloaded on joining the moment its question arrives, with no loading state in between", async () => {
 		const type = "org.example.held-preloaded";
 		const held = registerHeld(type);
 		const preloading = preloadQuestionTypes();
-		held.finish(components());
+		held.student.finish(heldStudentComponents());
 		await preloading;
 		const question = { id: uuid(6102), type, prompt: "Held prompt", content: {} };
 		const reply = deferred();
@@ -231,12 +241,13 @@ describe("the student's question", () => {
 
 		expect(answerInput(), "the answer component shows with the question").toBeDefined();
 		expect(studentStatus()).toBe("A new question is open.");
-		expect(held.calls()).toBe(1);
+		expect(held.student.calls()).toBe(1);
+		expect(held.instructor.calls()).toBe(0);
 	});
 });
 
 describe("the results shell", () => {
-	test("shows a type's results component only once its components have loaded", async () => {
+	test("shows a type's results component only once its instructor components have loaded", async () => {
 		const type = "org.example.held-results";
 		const held = registerHeld(type);
 		const question = storedQuestion(type, 1);
@@ -252,10 +263,11 @@ describe("the results shell", () => {
 
 		expect(document.querySelector(".held-results")).toBeNull();
 
-		held.finish(components());
+		held.instructor.finish(heldInstructorComponents());
 		await settle();
 
 		expect(document.querySelector(".held-results")?.textContent).toBe("Held results");
-		expect(held.calls()).toBe(1);
+		expect(held.instructor.calls()).toBe(1);
+		expect(held.student.calls(), "the results never fetch the student's components").toBe(0);
 	});
 });

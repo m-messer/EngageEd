@@ -56,7 +56,8 @@ const auth = createAuthService({
 });
 const liveSessions = createLiveSessionStore(postgres.db, { registry });
 const participants = createParticipantStore(postgres.db);
-const responses = createResponseStore(postgres.db, { registry });
+// A plugin's refused student content is logged by plugin and path, never the content.
+const responses = createResponseStore(postgres.db, { registry, log: console.error });
 // Live results (ADR-009): the seq counters and the BullMQ queue the worker
 // consumes share one request connection, so an outage answers 503 quickly.
 // BullMQ does not close a connection it was given; createShutdown does.
