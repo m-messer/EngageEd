@@ -1,4 +1,4 @@
-import { mathsExpressionStudentQuestionSchema } from "@engageed/plugin-maths-expression";
+import { mathsExpressionAnswerSchema, mathsExpressionStudentQuestionSchema } from "@engageed/plugin-maths-expression";
 import {
 	type CurrentQuestionResponse,
 	currentQuestionResponseSchema,
@@ -153,7 +153,9 @@ describe("criterion 3: a student answers a maths expression question", () => {
 		await settle();
 
 		expect(mockedAxios.put).not.toHaveBeenCalled();
-		const message = submitResponseRequestSchema.safeParse({ questionId: question.id, answer: { type: "mathsExpression", latex: "" } }).error?.issues[0]?.message;
+		// The shared request schema is an envelope (ADR-015), so the message for
+		// the answer's own part comes from the plugin's answer schema.
+		const message = mathsExpressionAnswerSchema.safeParse({ type: "mathsExpression", latex: "" }).error?.issues[0]?.message;
 		expect(message).toBe("You must enter an answer.");
 		expect(pageText()).toContain(message);
 	});

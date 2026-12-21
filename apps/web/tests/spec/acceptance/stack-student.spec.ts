@@ -1,4 +1,4 @@
-import { stackStudentQuestionSchema } from "@engageed/plugin-stack";
+import { stackAnswerSchema, stackStudentQuestionSchema } from "@engageed/plugin-stack";
 import {
 	type CurrentQuestionResponse,
 	currentQuestionResponseSchema,
@@ -171,7 +171,9 @@ describe("a student answers a STACK question", () => {
 		await settle();
 
 		expect(mockedAxios.put).not.toHaveBeenCalled();
-		const message = submitResponseRequestSchema.safeParse({ questionId: question.id, answer: { type: "stack", latex: "" } }).error?.issues[0]?.message;
+		// The shared request schema is an envelope (ADR-015), so the message for
+		// the answer's own part comes from the plugin's answer schema.
+		const message = stackAnswerSchema.safeParse({ type: "stack", latex: "" }).error?.issues[0]?.message;
 		expect(message).toBe("You must enter an answer.");
 		expect(pageText()).toContain(message);
 	});
