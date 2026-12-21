@@ -7,7 +7,10 @@ import {
 	QUESTION_TYPES,
 	questionExplanationSchema,
 	questionEnvelopeSchema,
+	questionListResponseSchema,
+	questionResponseSchema,
 	reorderQuestionsRequestSchema,
+	updateQuestionRequestSchema,
 } from "../../../src/questions/index.js";
 
 const firstMessage = (result: { success: boolean; error?: { issues: { message: string }[] } }) =>
@@ -126,5 +129,65 @@ describe("feedbackVerdictSchema", () => {
 	it("is the verdict every question type shares", () => {
 		expect(feedbackVerdictSchema.options).toEqual(["correct", "partlyCorrect", "incorrect", "unanswered", "ungraded", "checking"]);
 		expect(feedbackVerdictSchema.safeParse("wrong").success).toBe(false);
+	});
+});
+
+/*
+ * F14, slice retire-unions (M2): the question routes' bodies are envelopes
+ * (ADR-015). Core owns the prompt, the explanation, reveal-on-close and the
+ * stored fields; a type's content is its plugin's to parse, so these schemas
+ * take and give a type no union lists, here one no plugin provides, with its
+ * content as sent or as stored.
+ */
+describe("the question routes' bodies, for any type (M2)", () => {
+	const TYPE = "org.example.hologram";
+	const content = { frames: 3, axis: "z" };
+	const stored = {
+		id: ID,
+		collectionId: OTHER,
+		position: 0,
+		prompt: "Which way does it face?",
+		explanation: "",
+		revealOnClose: false,
+		hasResponses: false,
+		inUse: false,
+		createdAt: "2026-12-21T10:00:00.000Z",
+		updatedAt: "2026-12-21T10:00:00.000Z",
+		type: TYPE,
+		content,
+	};
+
+	it.each([
+		["createQuestionRequestSchema", createQuestionRequestSchema],
+		["updateQuestionRequestSchema", updateQuestionRequestSchema],
+	])("%s takes a question of any type and leaves its content to the plugin", (_name, schema) => {
+		expect(schema.parse({ type: TYPE, prompt: "  Which way does it face? ", explanation: "North.", revealOnClose: true, content })).toEqual({
+			type: TYPE,
+			prompt: "Which way does it face?",
+			explanation: "North.",
+			revealOnClose: true,
+			content,
+		});
+	});
+
+	it.each([
+		["createQuestionRequestSchema", createQuestionRequestSchema],
+		["updateQuestionRequestSchema", updateQuestionRequestSchema],
+	])("%s still checks what core owns of any type: the type's length and the prompt", (_name, schema) => {
+		expect(firstMessage(schema.safeParse({ type: "x".repeat(121), prompt: "Q", content }))).toBe("Unknown question type.");
+		expect(schema.safeParse({ type: TYPE, prompt: " ", content }).success).toBe(false);
+		expect(schema.safeParse({ type: TYPE, prompt: "Q", explanation: "x".repeat(2001), content }).success).toBe(false);
+	});
+
+	it("gives a stored question of any type with its content as stored, alone and in a list", () => {
+		expect(questionResponseSchema.parse({ question: stored })).toEqual({ question: stored });
+		expect(questionListResponseSchema.parse({ questions: [stored] })).toEqual({ questions: [stored] });
+	});
+
+	it("still refuses a stored question that does not say whether it is in use, of any type", () => {
+		const { inUse: _, ...withoutInUse } = stored;
+
+		expect(questionResponseSchema.safeParse({ question: withoutInUse }).success).toBe(false);
+		expect(questionListResponseSchema.safeParse({ questions: [withoutInUse] }).success).toBe(false);
 	});
 });

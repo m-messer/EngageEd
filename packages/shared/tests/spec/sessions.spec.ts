@@ -105,3 +105,40 @@ describe("setAnswerRevealedRequestSchema", () => {
 		expect(setAnswerRevealedRequestSchema.safeParse({ questionId: QUESTION_ID }).success).toBe(false);
 	});
 });
+
+/*
+ * F14, slice retire-unions (M2): the results route's body is an envelope
+ * (ADR-015), so it carries a question and its results of a type no union
+ * lists, here one no plugin provides, each type's part as the server gave it.
+ */
+describe("questionResultsResponseSchema, for any type (M2)", () => {
+	const TYPE = "org.example.hologram";
+	const results = { sessionId: SESSION_ID, questionId: QUESTION_ID, version: 3, responseCount: 2, type: TYPE, angles: [40, 42] };
+	const question = {
+		id: QUESTION_ID,
+		collectionId: "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+		position: 0,
+		prompt: "Which way does it face?",
+		explanation: "",
+		revealOnClose: false,
+		type: TYPE,
+		content: { frames: 3, axis: "z" },
+		hasResponses: true,
+		inUse: true,
+		createdAt: "2026-12-21T10:00:00.000Z",
+		updatedAt: "2026-12-21T10:00:00.000Z",
+	};
+
+	it("carries results and the question of any type, as given", () => {
+		expect(questionResultsResponseSchema.parse({ results, question })).toEqual({ results, question });
+	});
+
+	it("still requires what core owns of both", () => {
+		const { responseCount: _, ...withoutCount } = results;
+		const { prompt: __, ...withoutPrompt } = question;
+
+		expect(questionResultsResponseSchema.safeParse({ results: withoutCount, question }).success).toBe(false);
+		expect(questionResultsResponseSchema.safeParse({ results: { ...results, type: "" }, question }).success).toBe(false);
+		expect(questionResultsResponseSchema.safeParse({ results, question: withoutPrompt }).success).toBe(false);
+	});
+});

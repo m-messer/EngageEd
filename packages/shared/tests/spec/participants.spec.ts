@@ -16,6 +16,7 @@ import {
 	UNREADABLE_ANSWER,
 	UNSUPPORTED_ANSWER,
 } from "../../src/participants.js";
+import { QUESTION_TYPE_MAX_LENGTH, UNKNOWN_ANSWER_TYPE } from "../../src/questions/envelope.js";
 
 const SESSION_ID = "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
 const PARTICIPANT_ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
@@ -187,5 +188,59 @@ describe("preview sentences", () => {
 			expect(sentence).toMatch(/^[A-Z].*\.$/);
 			expect(sentence).not.toMatch(/STACK|SymPy|Maxima|compareExpressions/);
 		}
+	});
+});
+
+/*
+ * F14, slice retire-unions (M2): the participant routes' bodies are envelopes
+ * (ADR-015). Core owns the fields around a question, an answer and a
+ * feedback; the type's own part is the plugin registry's to parse, so these
+ * schemas carry a type no union lists, here one no plugin provides, as given.
+ */
+describe("the participant routes' bodies, for any type (M2)", () => {
+	const QUESTION_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+	const TYPE = "org.example.hologram";
+
+	it("carry a current question, its answer and its feedback of any type, each type's part as the server gave it", () => {
+		const body = {
+			question: { id: QUESTION_ID, prompt: "Which way does it face?", type: TYPE, content: { frames: 3, axis: "z" } },
+			phase: "closed",
+			answer: { type: TYPE, angle: 42 },
+			feedback: { type: TYPE, verdict: "correct", explanation: "It faces north.", angle: 40 },
+		};
+
+		expect(currentQuestionResponseSchema.parse(body)).toEqual(body);
+	});
+
+	it("still require what core owns: the question's id and prompt, the answer's type and the feedback's verdict", () => {
+		const question = { id: QUESTION_ID, prompt: "Q", type: TYPE, content: {} };
+		const answer = { type: TYPE, angle: 42 };
+		const feedback = { type: TYPE, verdict: "correct", explanation: "" };
+		const body = { question, phase: "closed", answer, feedback };
+
+		expect(currentQuestionResponseSchema.safeParse({ ...body, question: { ...question, id: "nope" } }).success).toBe(false);
+		expect(currentQuestionResponseSchema.safeParse({ ...body, question: { id: QUESTION_ID, type: TYPE, content: {} } }).success).toBe(false);
+		expect(currentQuestionResponseSchema.safeParse({ ...body, answer: { angle: 42 } }).success).toBe(false);
+		expect(currentQuestionResponseSchema.safeParse({ ...body, feedback: { type: TYPE, explanation: "" } }).success).toBe(false);
+	});
+
+	it("take an answer of any type with its own fields, lower-casing the question id", () => {
+		const answer = { type: TYPE, angle: 42, note: "about north" };
+
+		expect(submitResponseRequestSchema.parse({ questionId: QUESTION_ID.toUpperCase(), answer })).toEqual({ questionId: QUESTION_ID, answer });
+	});
+
+	it("refuse an answer with no type, a blank one or one longer than any plugin id, in the contract's words", () => {
+		for (const answer of [{ angle: 42 }, { type: "", angle: 42 }, { type: "x".repeat(QUESTION_TYPE_MAX_LENGTH + 1), angle: 42 }]) {
+			const result = submitResponseRequestSchema.safeParse({ questionId: QUESTION_ID, answer });
+
+			expect(result.error?.issues[0]?.message, JSON.stringify(answer)).toBe(UNKNOWN_ANSWER_TYPE);
+		}
+	});
+
+	it("answer with the stored answer of any type, as stored", () => {
+		const body = { answer: { type: TYPE, angle: 42 }, updatedAt: "2026-12-21T10:00:00.000Z" };
+
+		expect(submitResponseResponseSchema.parse(body)).toEqual(body);
 	});
 });
