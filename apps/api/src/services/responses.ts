@@ -8,9 +8,9 @@ import {
 	type AnswerEvaluation,
 	answerEvaluationSchema,
 	type AnswerGroup,
+	type CurrentQuestionEnvelopeResponse,
 	type QuestionEnvelope,
 	type QuestionFeedbackEnvelope,
-	type QuestionPhase,
 	type ResponseEntry,
 	type StudentQuestionEnvelope,
 } from "@engageed/shared";
@@ -63,18 +63,6 @@ export type StoredAnswer = { answer: AnswerEnvelope; updatedAt: string; response
 export type StoredAnswers = { entries: ResponseEntry<AnswerEnvelope>[]; groups: AnswerGroup[] };
 
 /**
- * The body of `GET /api/participants/me/question`, over the envelopes of
- * @engageed/shared (ADR-015): each of `question`, `answer` and `feedback`
- * is its type beside the type's own fields.
- */
-export type CurrentQuestion = {
-	question: StudentQuestionEnvelope | null;
-	phase: QuestionPhase | null;
-	answer: AnswerEnvelope | null;
-	feedback: QuestionFeedbackEnvelope | null;
-};
-
-/**
  * Students' answers (ADR-009). The participant methods trust the claims they
  * are given: the route verifies the participant token first. The instructor
  * methods take the owner's id first and treat another owner's session as one
@@ -87,7 +75,7 @@ export type ResponseStore = {
 	 * closed and its answer revealed, their feedback from that version
 	 * (ADR-011); undefined if the participant is gone.
 	 */
-	current(claims: ParticipantClaims): Promise<CurrentQuestion | undefined>;
+	current(claims: ParticipantClaims): Promise<CurrentQuestionEnvelopeResponse | undefined>;
 	/**
 	 * Stores the participant's answer to `questionId`, checked against and
 	 * recorded on the version the session pins, replacing any earlier one, in
