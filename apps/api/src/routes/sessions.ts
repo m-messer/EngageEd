@@ -10,6 +10,7 @@ import {
 	type SessionResponse,
 	type SessionState,
 	QUESTION_TYPE_UNAVAILABLE,
+	type QuestionResultsEnvelopeResponse,
 } from "@engageed/shared";
 import { instructorHandler } from "../middleware/auth";
 import { ApiError } from "../middleware/errors";
@@ -179,7 +180,7 @@ export function createSessionsRouter({
 				throw new ApiError(409, QUESTION_TYPE_UNAVAILABLE);
 			}
 			const results = { ...summary.value, sessionId, questionId, version };
-			res.status(200).json({ results, question });
+			res.status(200).json({ results, question } satisfies QuestionResultsEnvelopeResponse);
 		}),
 	);
 

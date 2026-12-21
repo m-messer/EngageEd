@@ -2,8 +2,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { z } from "zod";
-import { createQuestionRegistry, type QuestionRegistry } from "@engageed/plugin-sdk";
-import type { CheckedPart, CheckerConfigByType, ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
+import {
+	type CheckedPart,
+	type CheckerConfigByType,
+	createServerRegistry,
+	type ServerQuestionPlugin,
+	type ServerRegistry,
+} from "@engageed/plugin-sdk/server";
 import { PLUGINS } from "@engageed/plugins";
 import { DEFAULT_RESULTS_RETENTION } from "./worker";
 
@@ -85,7 +90,7 @@ export function withEnvFile(env: NodeJS.ProcessEnv, path: string): NodeJS.Proces
  * options refuse. Only installed plugins' variables are read.
  */
 function readCheckerConfig(
-	registry: QuestionRegistry<ServerQuestionPlugin>,
+	registry: ServerRegistry,
 	present: Record<string, string | undefined>,
 ): { checkerConfigByType: Record<string, Record<string, string>>; invalid: string[] } {
 	const checkerConfigByType: Record<string, Record<string, string>> = {};
@@ -118,9 +123,10 @@ export function loadConfig(
 	env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV_FILE),
 	plugins: readonly ServerQuestionPlugin[] = PLUGINS,
 ): Config {
-	// Before any plugin's variables are read, so a malformed plugin stops the
-	// process here too, with the registry's PluginRegistryError naming it.
-	const registry = createQuestionRegistry(plugins);
+	// Before any plugin's variables are read, so a malformed plugin, or one
+	// with no server part, stops the process here too, with the registry's
+	// PluginRegistryError naming it.
+	const registry = createServerRegistry(plugins);
 	const parsed = envSchema.safeParse(env);
 	const checkers = readCheckerConfig(registry, env);
 	if (!parsed.success || checkers.invalid.length > 0) {
