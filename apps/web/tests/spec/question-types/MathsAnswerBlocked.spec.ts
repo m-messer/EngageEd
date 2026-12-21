@@ -12,7 +12,7 @@ import StackAnswer from "../../../src/question-types/stack/StackAnswer.vue";
 import type { MockedAxios } from "../../questionFixtures";
 import { uuid } from "../../questionFixtures";
 
-const { answer: McqAnswer } = await mcqWebPlugin.web.load();
+const { answer: McqAnswer } = await mcqWebPlugin.web.loadStudentComponents();
 
 // ADR-014: both maths types' answer components pass the preview's `blocked`
 // state up to the shell as `update:blocked`, and ask about their own

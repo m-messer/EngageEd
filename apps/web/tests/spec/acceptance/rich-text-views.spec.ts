@@ -11,7 +11,8 @@ import { resetAuth, setUser } from "../../../src/stores/auth";
 import { mcqQuestion, type MockedAxios, mountRoute, settle, stubVisualViewport, uuid, vuetify, week3 } from "../../questions";
 import { httpError, instructor } from "../../utils";
 
-const { answer: McqAnswer, results: McqResults, summary: McqSummary } = await mcqWebPlugin.web.load();
+const { answer: McqAnswer } = await mcqWebPlugin.web.loadStudentComponents();
+const { results: McqResults, summary: McqSummary } = await mcqWebPlugin.web.loadInstructorComponents();
 
 // F9 views slice: question text renders through RichText in every place it is
 // shown, so maths and code look the same in the question list, on the session
