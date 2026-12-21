@@ -18,9 +18,9 @@ import { describe, expect, it } from "vitest";
  * The one exception is the declaration of FIRST_PARTY_TYPES in the plugin
  * SDK's manifest module, which maps each first-party id to the short type its
  * questions were stored under (ADR-010, ADR-015). The SDK's testing entry is
- * also left out: its fixture of a third-party plugin that claims a
- * first-party type exists to prove the registry refuses it (R2, R7), and it
- * ships to tests only.
+ * scanned too: its fixture of a third-party plugin that claims a first-party
+ * type, to prove the registry refuses it (R2, R7), takes that type from
+ * FIRST_PARTY_TYPES and never spells it.
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -40,7 +40,6 @@ const SCANNED_ROOTS = [
 const TEXT_FILE = /\.(ts|tsx|mts|cts|js|mjs|cjs|vue|json|scss|css|html|md|svg)$/;
 
 const MANIFEST_MODULE = "packages/plugin-sdk/src/manifest.ts";
-const TESTING_ENTRY = "packages/plugin-sdk/src/testing.ts";
 
 /** Each rule is one way of spelling a first-party type. */
 const TYPE_NAME_RULES: { name: string; pattern: RegExp }[] = [
@@ -97,7 +96,7 @@ function typeNameHits(path: string, source: string): TypeNameHit[] {
 }
 
 function scannedFiles(): string[] {
-	return SCANNED_ROOTS.flatMap(sourceFiles).filter((path) => TEXT_FILE.test(path) && path !== TESTING_ENTRY);
+	return SCANNED_ROOTS.flatMap(sourceFiles).filter((path) => TEXT_FILE.test(path));
 }
 
 describe("the type-name scan (M2)", () => {
