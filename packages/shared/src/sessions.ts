@@ -182,19 +182,6 @@ export const questionResultsResponseSchema = z.object({
 export type QuestionResultsResponse = z.infer<typeof questionResultsResponseSchema>;
 
 /**
- * The body of `questionResultsResponseSchema` for a question of any
- * installed type (ADR-015): its results and the question as the session
- * showed it are envelopes, whose own fields the type's plugin parses. What
- * the API sends.
- */
-export const questionResultsEnvelopeResponseSchema = z.object({
-	results: questionResultsEnvelopeSchema,
-	question: questionEnvelopeSchema,
-});
-
-export type QuestionResultsEnvelopeResponse = z.infer<typeof questionResultsEnvelopeResponseSchema>;
-
-/**
  * One question a session has pinned a version of (ADR-010), as its
  * instructor's session page needs it to say what a reopen will show.
  */

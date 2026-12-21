@@ -4,7 +4,7 @@ import type { Express } from "express";
 import { z } from "zod";
 import {
 	collectionResponseSchema,
-	currentQuestionEnvelopeResponseSchema,
+	currentQuestionResponseSchema,
 	errorResponseSchema,
 	QUESTION_TYPE_UNAVAILABLE,
 	sessionResponseSchema,
@@ -111,7 +111,7 @@ describe.skipIf(!reachable)("GET /api/participants/me/question with a plugin tha
 		const res = await request(app).get("/api/participants/me/question").set("Cookie", cookie);
 
 		expect(res.status, res.text).toBe(200);
-		expect(currentQuestionEnvelopeResponseSchema.strict().parse(res.body).question).toMatchObject({
+		expect(currentQuestionResponseSchema.strict().parse(res.body).question).toMatchObject({
 			type: STRIPPED_TYPE,
 			content: {},
 		});

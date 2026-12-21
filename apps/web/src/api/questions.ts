@@ -11,11 +11,11 @@
  */
 
 import {
-	type QuestionEnvelopeResponse,
-	questionEnvelopeResponseSchema,
 	type QuestionInputEnvelope,
-	type QuestionListEnvelopeResponse,
-	questionListEnvelopeResponseSchema,
+	type QuestionListResponse,
+	questionListResponseSchema,
+	type QuestionResponse,
+	questionResponseSchema,
 	type ReorderQuestionsRequest,
 } from "@engageed/shared";
 import axios from "axios";
@@ -23,17 +23,17 @@ import { JSON_READ, JSON_REQUEST } from "./client";
 import { collectionUrl } from "./collections";
 import { parseQuestion } from "./envelopes";
 
-type Question = QuestionEnvelopeResponse["question"];
-type QuestionList = QuestionListEnvelopeResponse["questions"];
+type Question = QuestionResponse["question"];
+type QuestionList = QuestionListResponse["questions"];
 
-/** Every question in a list, parsed with the shared envelope response schema and then each by its type. */
+/** Every question in a list, parsed with the shared response schema and then each by its type. */
 function parseQuestionList(data: unknown): QuestionList {
-	return questionListEnvelopeResponseSchema.parse(data).questions.map(parseQuestion);
+	return questionListResponseSchema.parse(data).questions.map(parseQuestion);
 }
 
-/** One question, parsed with the shared envelope response schema and then by its type. */
+/** One question, parsed with the shared response schema and then by its type. */
 function parseQuestionBody(data: unknown): Question {
-	return parseQuestion(questionEnvelopeResponseSchema.parse(data).question);
+	return parseQuestion(questionResponseSchema.parse(data).question);
 }
 
 /** `/api/collections/:collectionId/questions`. */

@@ -9,8 +9,8 @@
  */
 
 import {
-	type CurrentQuestionEnvelopeResponse,
-	currentQuestionEnvelopeResponseSchema,
+	type CurrentQuestionResponse,
+	currentQuestionResponseSchema,
 	type JoinSessionRequest,
 	type ParticipantSessionResponse,
 	participantSessionResponseSchema,
@@ -18,8 +18,8 @@ import {
 	type PreviewAnswerResponse,
 	previewAnswerResponseSchema,
 	type SubmitResponseEnvelope,
-	type SubmitResponseEnvelopeResponse,
-	submitResponseEnvelopeResponseSchema,
+	type SubmitResponseResponse,
+	submitResponseResponseSchema,
 } from "@engageed/shared";
 import axios from "axios";
 import { errorStatus, JSON_READ, JSON_REQUEST } from "./client";
@@ -67,12 +67,12 @@ function nullable<Parsed>(parse: (value: unknown) => Parsed, value: unknown): Pa
  * student sees it, and the answer this participant already sent to it. Both
  * are null between questions and once the session has ended. A question of
  * a type this app does not have comes back as its envelope. The body is
- * parsed with the shared envelope response schema, then each part by its
+ * parsed with the shared response schema, then each part by its
  * installed type's schema (ADR-015).
  */
-export async function currentQuestion(): Promise<CurrentQuestionEnvelopeResponse> {
+export async function currentQuestion(): Promise<CurrentQuestionResponse> {
 	const response = await axios.get(PARTICIPANT_QUESTION_URL, JSON_READ);
-	const body = currentQuestionEnvelopeResponseSchema.parse(response.data);
+	const body = currentQuestionResponseSchema.parse(response.data);
 	return {
 		question: nullable(parseStudentQuestion, body.question),
 		phase: body.phase,
@@ -85,12 +85,12 @@ export async function currentQuestion(): Promise<CurrentQuestionEnvelopeResponse
  * `PUT /api/participants/me/response`: answers the open question, replacing
  * any earlier answer. 409 `QUESTION_CLOSED` once it is not open, 400 for an
  * answer it cannot take, 429 for answering too quickly. Resolves with the
- * answer as stored, and when, parsed with the shared envelope response
- * schema and then by the answer's installed type.
+ * answer as stored, and when, parsed with the shared response schema and
+ * then by the answer's installed type.
  */
-export async function submitResponse(request: SubmitResponseEnvelope): Promise<SubmitResponseEnvelopeResponse> {
+export async function submitResponse(request: SubmitResponseEnvelope): Promise<SubmitResponseResponse> {
 	const response = await axios.put(PARTICIPANT_RESPONSE_URL, request, JSON_REQUEST);
-	const body = submitResponseEnvelopeResponseSchema.parse(response.data);
+	const body = submitResponseResponseSchema.parse(response.data);
 	return { answer: parseAnswer(body.answer), updatedAt: body.updatedAt };
 }
 

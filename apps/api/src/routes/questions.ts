@@ -4,10 +4,10 @@ import type { CheckerFacade } from "@engageed/checkers";
 import { QuestionContentError } from "@engageed/plugin-sdk";
 import {
 	MAX_QUESTIONS_PER_COLLECTION,
-	type QuestionEnvelopeResponse,
 	type QuestionInputEnvelope,
 	questionInputEnvelopeSchema,
-	type QuestionListEnvelopeResponse,
+	type QuestionListResponse,
+	type QuestionResponse,
 	reorderQuestionsRequestSchema,
 } from "@engageed/shared";
 import { instructorHandler } from "../middleware/auth";
@@ -130,7 +130,7 @@ export function createQuestionsRouter({ questions, registry = installedRegistry(
 			} catch (error) {
 				throw toCollectionApiError(error);
 			}
-			res.status(200).json({ questions: list } satisfies QuestionListEnvelopeResponse);
+			res.status(200).json({ questions: list } satisfies QuestionListResponse);
 		}),
 	);
 
@@ -146,7 +146,7 @@ export function createQuestionsRouter({ questions, registry = installedRegistry(
 			} catch (error) {
 				throw toQuestionApiError(error, "create");
 			}
-			res.status(201).json({ question } satisfies QuestionEnvelopeResponse);
+			res.status(201).json({ question } satisfies QuestionResponse);
 		}),
 	);
 
@@ -163,7 +163,7 @@ export function createQuestionsRouter({ questions, registry = installedRegistry(
 			} catch (error) {
 				throw toQuestionApiError(error, "reorder");
 			}
-			res.status(200).json({ questions: list } satisfies QuestionListEnvelopeResponse);
+			res.status(200).json({ questions: list } satisfies QuestionListResponse);
 		}),
 	);
 
@@ -175,7 +175,7 @@ export function createQuestionsRouter({ questions, registry = installedRegistry(
 			if (!question) {
 				throw questionNotFound();
 			}
-			res.status(200).json({ question } satisfies QuestionEnvelopeResponse);
+			res.status(200).json({ question } satisfies QuestionResponse);
 		}),
 	);
 
@@ -195,7 +195,7 @@ export function createQuestionsRouter({ questions, registry = installedRegistry(
 			if (!question) {
 				throw questionNotFound();
 			}
-			res.status(200).json({ question } satisfies QuestionEnvelopeResponse);
+			res.status(200).json({ question } satisfies QuestionResponse);
 		}),
 	);
 
