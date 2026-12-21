@@ -4,9 +4,12 @@
  * The web app's question-type registry (ADR-015), built from the installed
  * plugins' web entries. The question list, the editor shell, the student's
  * question and the results shell look a type up here and never name one. A
- * type's components come only from its web part's `load()`, which runs at
- * most once per page: when a question of the type first shows, or ahead of
- * time when a student joins (`preloadQuestionTypes`). To add a type: write
+ * type's components come only from its web part's two loaders, each run at
+ * most once per page: the student's (answer, feedback) when a question of
+ * the type first shows to a student, or ahead of time when a student joins
+ * (`preloadQuestionTypes`); the instructor's (summary, editor, results) when
+ * one first shows in the list, the editor or the results. A student's page
+ * never loads the instructor's. To add a type: write
  * `./<type>/` with `defineWebPlugin` and add it to `INSTALLED` below.
  */
 
@@ -65,24 +68,23 @@ export function registerQuestionType<Types extends PluginTypes, Draft>(plugin: W
 	};
 }
 
-/** A type's components: the student's and the instructor's, loaded together. */
-export type QuestionTypeComponents = StudentComponents & InstructorComponents;
-
-/** Each plugin's loaders, called at most once, while it is pending or once it has succeeded. */
-const loads = new Map<RegisteredQuestionType, Promise<QuestionTypeComponents>>();
-
-/** Each plugin's components once they have loaded, read by the shells as they render. */
-const loaded = shallowReactive(new Map<RegisteredQuestionType, QuestionTypeComponents>());
-
 /**
- * Loads a type's components once, however many shells and preloads ask at
- * the same time. A failed load is forgotten, so a later view tries again.
+ * One role's components for every type: each plugin's loader for the role,
+ * called at most once while it is pending or once it has succeeded, however
+ * many shells and preloads ask at the same time, and what it gave once
+ * loaded, which the shells read as they render. A failed load is forgotten,
+ * so a later view tries again.
  */
-function loadComponents(plugin: RegisteredQuestionType): Promise<QuestionTypeComponents> {
-	let loading = loads.get(plugin);
-	if (!loading) {
-		const attempt = Promise.all([plugin.web.loadStudentComponents(), plugin.web.loadInstructorComponents()]).then(([student, instructor]) => {
-			const components = { ...student, ...instructor };
+function roleCache<Components>(loadFor: (plugin: RegisteredQuestionType) => Promise<Components>) {
+	const loads = new Map<RegisteredQuestionType, Promise<Components>>();
+	const loaded = shallowReactive(new Map<RegisteredQuestionType, Components>());
+
+	function load(plugin: RegisteredQuestionType): Promise<Components> {
+		const pending = loads.get(plugin);
+		if (pending) {
+			return pending;
+		}
+		const attempt = loadFor(plugin).then((components) => {
 			loaded.set(plugin, components);
 			return components;
 		});
@@ -92,51 +94,75 @@ function loadComponents(plugin: RegisteredQuestionType): Promise<QuestionTypeCom
 				loads.delete(plugin);
 			}
 		});
-		loading = attempt;
+		return attempt;
 	}
-	return loading;
+
+	/**
+	 * For a shell: loads the components of the types `types` gives, as they
+	 * change, and says for each whether they have loaded or failed to.
+	 * `componentsOf` is undefined for a type that is still loading, has
+	 * failed or is not installed.
+	 */
+	function use(types: () => readonly string[]) {
+		const failed = reactive(new Set<string>());
+
+		watch(() => [...new Set(types())], (current) => {
+			for (const type of current) {
+				const plugin = registry.get(type);
+				if (!plugin || loaded.has(plugin)) {
+					continue;
+				}
+				failed.delete(type);
+				load(plugin).catch(() => {
+					if (registry.get(type) === plugin) {
+						failed.add(type);
+					}
+				});
+			}
+		}, { immediate: true });
+
+		return {
+			componentsOf(type: string): Components | undefined {
+				const plugin = registry.get(type);
+				return plugin ? loaded.get(plugin) : undefined;
+			},
+			failedToLoad(type: string): boolean {
+				return failed.has(type);
+			},
+		};
+	}
+
+	return { load, use };
 }
 
+const studentCache = roleCache<StudentComponents>((plugin) => plugin.web.loadStudentComponents());
+const instructorCache = roleCache<InstructorComponents>((plugin) => plugin.web.loadInstructorComponents());
+
 /**
- * Loads every registered type's components, and the host kit's code they
- * use, so a student's page fetches nothing while a question opens. The kit
- * never fails this; a type that fails to load rejects it.
+ * Loads every registered type's student components, and the host kit's code
+ * they use, so a student's page fetches nothing while a question opens. It
+ * never loads a type's instructor components. The kit never fails this; a
+ * type that fails to load rejects it.
  */
 export async function preloadQuestionTypes(): Promise<void> {
-	await Promise.all([preloadHostKit(), ...questionTypes().map((plugin) => loadComponents(plugin))]);
+	await Promise.all([preloadHostKit(), ...questionTypes().map((plugin) => studentCache.load(plugin))]);
 }
 
 /**
- * For a shell: loads the components of the types `types` gives, as they
- * change, and says for each whether they have loaded or failed to.
- * `componentsOf` is undefined for a type that is still loading, has failed
- * or is not installed.
+ * Loads every registered type's instructor components. No page needs them
+ * ahead of time; the specs' setup uses it so a spec that renders a type's
+ * instructor component finds it at once, as a student's page finds its own.
  */
-export function useQuestionTypeComponents(types: () => readonly string[]) {
-	const failed = reactive(new Set<string>());
+export async function preloadInstructorComponents(): Promise<void> {
+	await Promise.all(questionTypes().map((plugin) => instructorCache.load(plugin)));
+}
 
-	watch(() => [...new Set(types())], (current) => {
-		for (const type of current) {
-			const plugin = registry.get(type);
-			if (!plugin || loaded.has(plugin)) {
-				continue;
-			}
-			failed.delete(type);
-			loadComponents(plugin).catch(() => {
-				if (registry.get(type) === plugin) {
-					failed.add(type);
-				}
-			});
-		}
-	}, { immediate: true });
+/** For the student's question: the student components (answer, feedback) of the types `types` gives. */
+export function useStudentComponents(types: () => readonly string[]) {
+	return studentCache.use(types);
+}
 
-	return {
-		componentsOf(type: string): QuestionTypeComponents | undefined {
-			const plugin = registry.get(type);
-			return plugin ? loaded.get(plugin) : undefined;
-		},
-		failedToLoad(type: string): boolean {
-			return failed.has(type);
-		},
-	};
+/** For the instructor's list, editor and results: the instructor components (summary, editor, results) of the types `types` gives. */
+export function useInstructorComponents(types: () => readonly string[]) {
+	return instructorCache.use(types);
 }

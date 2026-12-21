@@ -30,7 +30,7 @@ import {getCollection} from "@/api/collections";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import InstructorLayout from "@/components/InstructorLayout.vue";
 import RichTextPreview from "@/components/RichTextPreview.vue";
-import {questionType, questionTypes, useQuestionTypeComponents} from "@/question-types";
+import {questionType, questionTypes, useInstructorComponents} from "@/question-types";
 import type {WebQuestionPlugin} from "@engageed/plugin-sdk/web";
 import router from "@/router";
 import {DEFAULT_RETURN_TO as INSTRUCTOR_HOME_PATH} from "@engageed/shared";
@@ -57,7 +57,7 @@ const FORM_ID = "question-editor-form";
 const collection = ref<Collection | null>(null);
 const stored = ref<QuestionEnvelope | null>(null);
 const entry = shallowRef<WebQuestionPlugin | null>(null);
-const {componentsOf, failedToLoad} = useQuestionTypeComponents(() => (entry.value ? [entry.value.type] : []));
+const {componentsOf, failedToLoad} = useInstructorComponents(() => (entry.value ? [entry.value.type] : []));
 /** The type's editor, once its components have loaded. */
 const editorComponent = computed(() => (entry.value ? componentsOf(entry.value.type)?.editor : undefined));
 const editorFailed = computed(() => entry.value !== null && failedToLoad(entry.value.type));

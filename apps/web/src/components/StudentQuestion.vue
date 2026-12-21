@@ -32,7 +32,7 @@
 import {errorMessage} from "@/api/client";
 import {LazyRichText} from "@/components/LazyRichText";
 import {type CurrentQuestion, currentQuestion, submitResponse} from "@/api/participants";
-import {questionType, useQuestionTypeComponents} from "@/question-types";
+import {questionType, useStudentComponents} from "@/question-types";
 import {
   type FeedbackVerdict,
   QUESTION_CLOSED,
@@ -109,7 +109,7 @@ const question = computed(() => loaded.value?.question ?? null);
 const definition = computed(() => (question.value ? questionType(question.value.type) : undefined));
 /** A question of a type this app does not have (ADR-015). */
 const unavailable = computed(() => question.value !== null && definition.value === undefined);
-const {componentsOf, failedToLoad} = useQuestionTypeComponents(() => (question.value ? [question.value.type] : []));
+const {componentsOf, failedToLoad} = useStudentComponents(() => (question.value ? [question.value.type] : []));
 /** The type's components, once they have loaded. */
 const components = computed(() => (question.value ? componentsOf(question.value.type) : undefined));
 const componentsFailed = computed(() => question.value !== null && failedToLoad(question.value.type));

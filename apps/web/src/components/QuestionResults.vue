@@ -8,7 +8,7 @@
  * server's message with Try again, beside any results already held.
  */
 import RichText from "@/components/RichText.vue";
-import {questionType, useQuestionTypeComponents} from "@/question-types";
+import {questionType, useInstructorComponents} from "@/question-types";
 import type {QuestionEnvelope, QuestionResultsEnvelope} from "@engageed/shared";
 import {computed} from "vue";
 
@@ -25,7 +25,7 @@ const props = defineProps<{
 defineEmits<{ retry: [] }>();
 
 const installed = computed(() => questionType(props.question.type) !== undefined);
-const {componentsOf, failedToLoad} = useQuestionTypeComponents(() => [props.question.type]);
+const {componentsOf, failedToLoad} = useInstructorComponents(() => [props.question.type]);
 const components = computed(() => componentsOf(props.question.type));
 
 const responses = computed(() => {

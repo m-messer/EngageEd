@@ -24,7 +24,7 @@ import {deleteQuestion, listQuestions, reorderQuestions} from "@/api/questions";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import AddQuestionButton from "@/components/questions/AddQuestionButton.vue";
 import RichText from "@/components/RichText.vue";
-import {questionType, useQuestionTypeComponents} from "@/question-types";
+import {questionType, useInstructorComponents} from "@/question-types";
 import {editQuestionPath} from "@/router/questionPaths";
 import {type QuestionFocusTarget, takeQuestionFlash} from "@/stores/questionFlash";
 import {MAX_QUESTIONS_PER_COLLECTION, type QuestionEnvelope as Question} from "@engageed/shared";
@@ -41,7 +41,7 @@ const emit = defineEmits<{
 
 const questions = ref<Question[]>([]);
 
-const {componentsOf, failedToLoad} = useQuestionTypeComponents(() => questions.value.map((question) => question.type));
+const {componentsOf, failedToLoad} = useInstructorComponents(() => questions.value.map((question) => question.type));
 const loading = ref(true);
 const loadError = ref("");
 /** Announced politely: what just happened (moved, deleted, saved). */
