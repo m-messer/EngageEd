@@ -12,7 +12,7 @@ import { type StackFeedback as Feedback, type StackStudentQuestion } from "@enga
 
 vi.mock("@/content/speech", () => ({ speakMathml: vi.fn(async () => null) }));
 
-const { feedback: StackFeedback } = await stackWebPlugin.web.load();
+const { feedback: StackFeedback } = await stackWebPlugin.web.loadStudentComponents();
 
 const vuetify = createVuetify({ components, directives });
 
