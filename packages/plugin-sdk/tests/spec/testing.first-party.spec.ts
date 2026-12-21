@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { FIRST_PARTY_TYPES } from "../../src/index.js";
-import { shortClaimingMcq } from "../../src/testing.js";
+import { shortClaimingFirstPartyType } from "../../src/testing.js";
 
 /**
  * The fixtures name a first-party type only through `FIRST_PARTY_TYPES`, so
@@ -9,8 +9,8 @@ import { shortClaimingMcq } from "../../src/testing.js";
  * exemption for them.
  */
 describe("the fixtures and the first-party types", () => {
-	it("give shortClaimingMcq the multiple choice plugin's type from FIRST_PARTY_TYPES", () => {
-		expect(shortClaimingMcq.type).toBe(FIRST_PARTY_TYPES["io.github.m-messer.engageed.mcq"]);
+	it("give shortClaimingFirstPartyType a type from FIRST_PARTY_TYPES", () => {
+		expect(Object.values(FIRST_PARTY_TYPES)).toContain(shortClaimingFirstPartyType.type);
 	});
 
 	it("never spell a first-party type as a string literal", async () => {

@@ -207,10 +207,10 @@ export const shortWithBadRequires: ServerQuestionPlugin<ShortTypes> = {
 	manifest: { ...shortManifest, requires: "whenever" },
 };
 
-/** A third-party plugin that claims the multiple choice plugin's first-party type. */
-export const shortClaimingMcq: ServerQuestionPlugin<ShortTypes> = {
+/** A third-party plugin that claims a first-party type: the first one FIRST_PARTY_TYPES lists. */
+export const shortClaimingFirstPartyType: ServerQuestionPlugin<ShortTypes> = {
 	...shortPlugin,
-	type: FIRST_PARTY_TYPES["io.github.m-messer.engageed.mcq"],
+	type: Object.values(FIRST_PARTY_TYPES)[0],
 };
 
 /** Its type is neither its id nor a first-party type. */
