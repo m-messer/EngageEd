@@ -103,6 +103,14 @@ describe("the plugin workspaces", () => {
 			}
 		});
 
+		it("are all installed and built, by their folder, wherever any one of them is", () => {
+			const npmLines = lines.filter((line) => /^RUN npm (ci|run build)\b/.test(line));
+			const withPlugin = npmLines.filter((line) => pluginWorkspaces.some((plugin) => positionOf(workspaceFilters(line), plugin) >= 0));
+			for (const line of withPlugin) {
+				expectEveryPluginSelected(workspaceFilters(line), `${containerfile}: ${line}`);
+			}
+		});
+
 		it("have every package.json copied into each stage that runs npm ci", () => {
 			const stages = lines.join("\n").split(/^FROM /m).slice(1);
 			for (const stage of stages.filter((text) => /^RUN npm ci\b/m.test(text))) {
