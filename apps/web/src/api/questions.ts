@@ -10,23 +10,30 @@
  * `errorStatus` and `errorMessage` from `./client` to read them.
  */
 
-import { type QuestionEnvelope, type QuestionInputEnvelope, type ReorderQuestionsRequest } from "@engageed/shared";
+import {
+	type QuestionEnvelopeResponse,
+	questionEnvelopeResponseSchema,
+	type QuestionInputEnvelope,
+	type QuestionListEnvelopeResponse,
+	questionListEnvelopeResponseSchema,
+	type ReorderQuestionsRequest,
+} from "@engageed/shared";
 import axios from "axios";
-import { z } from "zod";
 import { JSON_READ, JSON_REQUEST } from "./client";
 import { collectionUrl } from "./collections";
 import { parseQuestion } from "./envelopes";
 
-/** Every question in a list, each parsed as an envelope and then by its type. */
-const questionListBody = z.object({ questions: z.array(z.unknown()) });
-const questionBody = z.object({ question: z.unknown() });
+type Question = QuestionEnvelopeResponse["question"];
+type QuestionList = QuestionListEnvelopeResponse["questions"];
 
-function parseQuestionList(data: unknown): QuestionEnvelope[] {
-	return questionListBody.parse(data).questions.map(parseQuestion);
+/** Every question in a list, parsed with the shared envelope response schema and then each by its type. */
+function parseQuestionList(data: unknown): QuestionList {
+	return questionListEnvelopeResponseSchema.parse(data).questions.map(parseQuestion);
 }
 
-function parseQuestionBody(data: unknown): QuestionEnvelope {
-	return parseQuestion(questionBody.parse(data).question);
+/** One question, parsed with the shared envelope response schema and then by its type. */
+function parseQuestionBody(data: unknown): Question {
+	return parseQuestion(questionEnvelopeResponseSchema.parse(data).question);
 }
 
 /** `/api/collections/:collectionId/questions`. */
@@ -40,19 +47,19 @@ export function questionUrl(collectionId: string, questionId: string): string {
 }
 
 /** `GET …/questions`: every question in the collection, in position order. 404 when the collection is not the instructor's. */
-export async function listQuestions(collectionId: string): Promise<QuestionEnvelope[]> {
+export async function listQuestions(collectionId: string): Promise<QuestionList> {
 	const response = await axios.get(questionsUrl(collectionId), JSON_READ);
 	return parseQuestionList(response.data);
 }
 
 /** `POST …/questions`: the new question goes last. 409 when the collection is full. */
-export async function createQuestion(collectionId: string, body: QuestionInputEnvelope): Promise<QuestionEnvelope> {
+export async function createQuestion(collectionId: string, body: QuestionInputEnvelope): Promise<Question> {
 	const response = await axios.post(questionsUrl(collectionId), body, JSON_REQUEST);
 	return parseQuestionBody(response.data);
 }
 
 /** `GET …/questions/:questionId`. */
-export async function getQuestion(collectionId: string, questionId: string): Promise<QuestionEnvelope> {
+export async function getQuestion(collectionId: string, questionId: string): Promise<Question> {
 	const response = await axios.get(questionUrl(collectionId, questionId), JSON_READ);
 	return parseQuestionBody(response.data);
 }
@@ -61,7 +68,7 @@ export async function getQuestion(collectionId: string, questionId: string): Pro
  * `PUT …/questions/:questionId`: replaces the whole question. Options kept
  * from the stored question carry their `id`. 409 while it is open in a live session.
  */
-export async function updateQuestion(collectionId: string, questionId: string, body: QuestionInputEnvelope): Promise<QuestionEnvelope> {
+export async function updateQuestion(collectionId: string, questionId: string, body: QuestionInputEnvelope): Promise<Question> {
 	const response = await axios.put(questionUrl(collectionId, questionId), body, JSON_REQUEST);
 	return parseQuestionBody(response.data);
 }
@@ -80,7 +87,7 @@ export async function deleteQuestion(collectionId: string, questionId: string): 
  * Resolves with the questions in that order. 409 when the collection's
  * questions changed since the list was loaded.
  */
-export async function reorderQuestions(collectionId: string, questionIds: ReorderQuestionsRequest["questionIds"]): Promise<QuestionEnvelope[]> {
+export async function reorderQuestions(collectionId: string, questionIds: ReorderQuestionsRequest["questionIds"]): Promise<QuestionList> {
 	const body: ReorderQuestionsRequest = { questionIds: [...questionIds] };
 	const response = await axios.put(`${questionsUrl(collectionId)}/order`, body, JSON_REQUEST);
 	return parseQuestionList(response.data);
