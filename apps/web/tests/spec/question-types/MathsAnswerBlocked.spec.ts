@@ -13,9 +13,9 @@ import { uuid } from "../../questionFixtures";
 import type { MathsExpressionStudentQuestion } from "@engageed/plugin-maths-expression";
 import type { StackStudentQuestion } from "@engageed/plugin-stack";
 
-const { answer: McqAnswer } = await mcqWebPlugin.web.load();
-const { answer: MathsExpressionAnswer } = await mathsExpressionWebPlugin.web.load();
-const { answer: StackAnswer } = await stackWebPlugin.web.load();
+const { answer: McqAnswer } = await mcqWebPlugin.web.loadStudentComponents();
+const { answer: MathsExpressionAnswer } = await mathsExpressionWebPlugin.web.loadStudentComponents();
+const { answer: StackAnswer } = await stackWebPlugin.web.loadStudentComponents();
 
 // ADR-014: both maths types' answer components pass the preview's `blocked`
 // state up to the shell as `update:blocked`, and ask about their own

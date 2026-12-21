@@ -15,9 +15,9 @@ import { sharedPlugin } from "../support/plugin.js";
  *
  * The entry is looked up at run time, by path, so that before it exists each
  * test fails on what it checks instead of the file failing to load. The
- * load() test imports the plugin's .vue files, so it needs the plugin's
+ * loader tests import the plugin's .vue files, so they need the plugin's
  * Vitest config to support them (the Vue plugin and jsdom); until the
- * implementer adds that it fails either way.
+ * implementer adds that they fail either way.
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -27,7 +27,10 @@ const sourceRoot = join(pluginRoot, "src");
 interface WebEntry {
 	manifest: unknown;
 	type: string;
-	web: { load(): Promise<Record<string, unknown>> };
+	web: {
+		loadStudentComponents(): Promise<Record<string, unknown>>;
+		loadInstructorComponents(): Promise<Record<string, unknown>>;
+	};
 }
 
 async function webPlugin(): Promise<WebEntry> {
@@ -65,12 +68,23 @@ describe("the STACK plugin's web entry (M1)", () => {
 		expect(web.type).toBe("stack");
 	});
 
-	it("loads five components: summary, editor, answer, feedback and results", async () => {
+	it("loads the student's two components: answer and feedback", async () => {
 		const web = await webPlugin();
 
-		const components = await web.web.load();
+		const components = await web.web.loadStudentComponents();
 
-		expect(Object.keys(components).sort()).toEqual(["answer", "editor", "feedback", "results", "summary"]);
+		expect(Object.keys(components).sort()).toEqual(["answer", "feedback"]);
+		for (const component of Object.values(components)) {
+			expect(component).toBeTruthy();
+		}
+	});
+
+	it("loads the instructor's three components: summary, editor and results", async () => {
+		const web = await webPlugin();
+
+		const components = await web.web.loadInstructorComponents();
+
+		expect(Object.keys(components).sort()).toEqual(["editor", "results", "summary"]);
 		for (const component of Object.values(components)) {
 			expect(component).toBeTruthy();
 		}

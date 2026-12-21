@@ -3,6 +3,8 @@ import { mount, type VueWrapper } from "@vue/test-utils";
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import StudentQuestion from "../../../src/components/StudentQuestion.vue";
+import { registerQuestionType } from "../../../src/question-types";
+import { fakeWebPlugin } from "../../fakePlugins";
 import { type MockedAxios, settle, uuid, vuetify } from "../../questions";
 import { deferred, httpError, networkError } from "../../utils";
 
@@ -471,5 +473,30 @@ describe("StudentQuestion, a question of a type this app does not have (B4, ADR-
 
 		expect(alert()).toContain(QUESTION_TYPE_UNAVAILABLE);
 		expect(sendButton()).toBeUndefined();
+	});
+});
+
+describe("StudentQuestion, a question whose type's components fail to load (F7)", () => {
+	const BROKEN_TYPE = "org.example.broken-student";
+	const broken = { id: uuid(10), type: BROKEN_TYPE, prompt: "Answer the broken question.", content: {} };
+	let unregister: (() => void) | undefined;
+
+	afterEach(() => {
+		unregister?.();
+		unregister = undefined;
+	});
+
+	test("says it could not be shown in an alert, so a screen reader announces it", async () => {
+		unregister = registerQuestionType(fakeWebPlugin(BROKEN_TYPE, {
+			loadStudentComponents: async () => {
+				throw new Error("Failed to fetch dynamically imported module");
+			},
+		}, "Broken"));
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { question: broken, phase: "open", answer: null, feedback: null } });
+
+		await mountQuestion(broken.id);
+
+		const alerts = [...document.querySelectorAll("[role=alert]")].map((element) => element.textContent?.trim());
+		expect(alerts).toContain("This question could not be shown. Reload the page to try again.");
 	});
 });

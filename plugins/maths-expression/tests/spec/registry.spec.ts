@@ -1,5 +1,4 @@
-import { createQuestionRegistry } from "@engageed/plugin-sdk";
-import { type AnswerEvaluation, type AnswerGroup } from "@engageed/shared";
+import { type AnswerEvaluation, type AnswerGroup, createQuestionRegistry } from "@engageed/plugin-sdk";
 import { describe, expect, it } from "vitest";
 import { feedbackForMathsExpression, summariseMathsExpression, type MathsExpressionAnswer, type MathsExpressionContent } from "../../src/schemas.js";
 import { sharedPlugin } from "../support/plugin.js";

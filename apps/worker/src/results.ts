@@ -209,12 +209,14 @@ export function createResultsDatabase(pool: Pool): ResultsDatabase {
 			return rows.map((row) => row.answer);
 		},
 		entries(sessionId, questionId) {
-			// Oldest first, so a summariser that keeps the first spelling of equal answers gives the same tally on every read.
+			// Oldest first, and by id among answers stored at the same instant, so a
+			// summariser that keeps the first spelling of equal answers gives the same
+			// tally on every read, and the same as the API's results read.
 			return db
 				.select({ answer: responses.answer, evaluation: responses.evaluation })
 				.from(responses)
 				.where(and(eq(responses.sessionId, sessionId), eq(responses.questionId, questionId)))
-				.orderBy(asc(responses.createdAt));
+				.orderBy(asc(responses.createdAt), asc(responses.id));
 		},
 		groups(sessionId, questionId) {
 			// The pin ties the groups to the version the session shows.

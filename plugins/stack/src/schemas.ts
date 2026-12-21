@@ -7,7 +7,7 @@ import {
 	type ResponseEntry,
 	resultsBaseShape,
 	studentQuestionBaseShape,
-} from "@engageed/shared";
+} from "@engageed/plugin-sdk";
 import {
 	DEFAULT_MAX_GROUPS,
 	groupedFeedbackShape,

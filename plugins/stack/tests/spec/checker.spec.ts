@@ -1,6 +1,6 @@
-import { type Checker, createCheckerFacade } from "@engageed/checkers";
+import { createCheckerFacade } from "@engageed/checkers";
 import { createQuestionRegistry } from "@engageed/plugin-sdk";
-import { type CheckedPart, checkersFor } from "@engageed/plugin-sdk/server";
+import { type CheckedPart, type Checker, checkersFor } from "@engageed/plugin-sdk/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { serverPlugin } from "../support/plugin.js";
 
@@ -66,6 +66,21 @@ describe("the stack plugin's configuration (F4)", () => {
 
 	it("parses URL", () => {
 		expect(checkedPart().options.safeParse({ URL: "http://stack.internal:8080" }).success).toBe(true);
+	});
+
+	it("ignores a key it does not know, such as TEST_PORT from the compose stack's CHECKER_STACK_TEST_PORT", () => {
+		const parsed = checkedPart().options.safeParse({ URL: "http://stack.internal:8080", TEST_PORT: "8091" });
+
+		expect(parsed.success).toBe(true);
+		expect(parsed.data).toEqual({ URL: "http://stack.internal:8080" });
+	});
+
+	it("makes its adapter through checkersFor when its configuration holds a key it does not know", () => {
+		const registry = createQuestionRegistry([serverPlugin()]);
+
+		const checkers = checkersFor(registry, { stack: { TEST_PORT: "8091" } }, "check");
+
+		expect(Object.keys(checkers)).toEqual(["stack"]);
 	});
 
 	it.each(["not a url", ""])("refuses URL of %j", (value) => {

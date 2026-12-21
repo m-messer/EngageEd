@@ -1,4 +1,4 @@
-import { type Checker, CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError, type CheckResult } from "@engageed/checkers";
+import { type Checker, CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError, type CheckResult } from "@engageed/plugin-sdk/server";
 
 /**
  * The maths expression adapter (ADR-012). It speaks µEd to Lambda Feedback's

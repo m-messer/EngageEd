@@ -1,5 +1,5 @@
-import { type Checker, CheckerRejectedError, CheckerUnavailableError, type PreviewResult } from "@engageed/checkers";
-import { PREVIEW_LATEX_MAX_LENGTH } from "@engageed/shared";
+import { type Checker, CheckerRejectedError, CheckerUnavailableError, type PreviewResult } from "@engageed/plugin-sdk/server";
+import { PREVIEW_LATEX_MAX_LENGTH } from "@engageed/plugin-sdk";
 import { type StackAnswerTest, stackAnswerTestSchema } from "./schemas.js";
 import { latexToMaxima } from "./stack-latex.js";
 

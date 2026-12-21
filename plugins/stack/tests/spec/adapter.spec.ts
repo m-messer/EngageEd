@@ -1,6 +1,6 @@
-import { type Checker, CheckerRejectedError, CheckerUnavailableError } from "@engageed/checkers";
+import { type Checker, CheckerRejectedError, CheckerUnavailableError } from "@engageed/plugin-sdk/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { PREVIEW_LATEX_MAX_LENGTH } from "@engageed/shared";
+import { PREVIEW_LATEX_MAX_LENGTH } from "@engageed/plugin-sdk";
 import { STACK_ANSWER_TESTS, type StackAnswerTest } from "../../src/schemas.js";
 import { createStackChecker, type StackCheckSettings } from "../../src/checker.js";
 import { refusedUrl } from "../support/refused-url.js";

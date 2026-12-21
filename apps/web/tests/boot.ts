@@ -94,6 +94,7 @@ export async function bootApp(path: string, server: FakeServer) {
 	const { hostKit } = await import("../src/plugins");
 	const registry = await import("../src/question-types");
 	await registry.preloadQuestionTypes?.();
+	await registry.preloadInstructorComponents?.();
 
 	await router.push(path);
 	const wrapper: VueWrapper = mount(App, {

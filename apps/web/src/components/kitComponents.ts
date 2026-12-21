@@ -3,9 +3,11 @@ import { loadOnce } from "@/content/loadOnce";
 
 // The host kit's components that only question types use (ADR-015), each in
 // a chunk of its own, so the join page carries none of them, nor the Vuetify
-// components they use. A student's page loads them ahead of time on joining
-// (see `content/preload.ts`), and an instructor's page when a type first
-// shows one. RichText and MathsLatex have lazy wrappers of their own, which
+// components they use. A student's page loads the ones a type's student
+// components use ahead of time on joining (see `content/preload.ts`), and
+// never the ones only an instructor's views use (RichTextPreview in the
+// editors, GroupedResults in the results); an instructor's page loads each
+// when a type first shows one. RichText and MathsLatex have lazy wrappers of their own, which
 // show the source as plain text while they load.
 
 /**
@@ -52,7 +54,12 @@ export const LazyMathsAnswer = mathsAnswer.component;
 export const LazyMathsAnswerFeedback = mathsAnswerFeedback.component;
 export const LazyGroupedResults = groupedResults.component;
 
-/** Loads every one of them; resolves once all have settled, and never rejects. */
-export async function preloadKitComponents(): Promise<void> {
-	await Promise.allSettled([richTextPreview, mathInput, mathsAnswer, mathsAnswerFeedback, groupedResults].map((kitComponent) => kitComponent.preload()));
+/** Loads the ones only an instructor's views use; resolves once all have settled, and never rejects. */
+export async function preloadInstructorKitComponents(): Promise<void> {
+	await Promise.allSettled([richTextPreview, groupedResults].map((kitComponent) => kitComponent.preload()));
+}
+
+/** Loads the ones a type's student components use; resolves once all have settled, and never rejects. */
+export async function preloadStudentKitComponents(): Promise<void> {
+	await Promise.allSettled([mathInput, mathsAnswer, mathsAnswerFeedback].map((kitComponent) => kitComponent.preload()));
 }

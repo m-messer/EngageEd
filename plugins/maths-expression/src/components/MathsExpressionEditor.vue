@@ -14,7 +14,7 @@
  * removed in a status region.
  */
 import {maxGroupsSchema} from "@engageed/plugin-sdk/maths";
-import {MAX_ANSWER_GROUPS} from "@engageed/shared";
+import {MAX_ANSWER_GROUPS} from "@engageed/plugin-sdk";
 import {MATHS_EXPRESSION_MAX_ACCEPTED_ANSWERS, MATHS_EXPRESSION_MIN_ACCEPTED_ANSWERS} from "../schemas.js";
 import {computed, nextTick, ref} from "vue";
 import {type MathsExpressionDraft, type MathsExpressionDraftAnswer, newAcceptedAnswer} from "../draft.js";

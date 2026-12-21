@@ -6,13 +6,13 @@ import * as directives from "vuetify/directives";
 import { defineComponent, h, type PropType } from "vue";
 import QuestionResults from "../../../src/components/QuestionResults.vue";
 import { registerQuestionType } from "../../../src/question-types";
-import { fakeWebPlugin, pluginComponents } from "../../fakePlugins";
+import { fakeWebPlugin, instructorComponents } from "../../fakePlugins";
 import { settle } from "../../questions";
 import { mcqQuestion, uuid } from "../../questionFixtures";
 
 // The shell shows any type's results through the registry: a type it has
 // never seen, registered here and nowhere else, renders with its own
-// component, which the shell gets from the type's `load()` (ADR-015).
+// component, which the shell gets from the type's instructor loader (ADR-015).
 
 const vuetify = createVuetify({ components, directives });
 
@@ -33,7 +33,7 @@ let unregister: () => void;
 
 beforeAll(() => {
 	// Only `results` matters here.
-	unregister = registerQuestionType(fakeWebPlugin(SCALE_TYPE, async () => pluginComponents({ results: ScaleResultsView }), "Scale"));
+	unregister = registerQuestionType(fakeWebPlugin(SCALE_TYPE, { loadInstructorComponents: async () => instructorComponents({ results: ScaleResultsView }) }, "Scale"));
 });
 
 afterAll(() => unregister());
@@ -105,6 +105,37 @@ describe("QuestionResults", () => {
 		const wrapper = await mountShell({ question: { ...scaleQuestion, type: "org.example.essay" }, results: { ...scaleResults(1), type: "org.example.essay" } });
 
 		expect(region(wrapper).text()).toMatch(/cannot be shown/);
+		wrapper.unmount();
+	});
+});
+
+describe("QuestionResults, when the type's results cannot be shown (F7)", () => {
+	const BROKEN_TYPE = "org.example.broken-results";
+
+	test("a type whose components fail to load says so in an alert", async () => {
+		const removeBroken = registerQuestionType(fakeWebPlugin(BROKEN_TYPE, {
+			loadInstructorComponents: async () => {
+				throw new Error("Failed to fetch dynamically imported module");
+			},
+		}, "Broken"));
+		try {
+			const question = { ...scaleQuestion, type: BROKEN_TYPE };
+			const wrapper = await mountShell({ question, results: { ...scaleResults(2), type: BROKEN_TYPE } });
+
+			const alerts = [...document.querySelectorAll("[role=alert]")].map((element) => element.textContent?.trim());
+			expect(alerts).toContain("The results could not be shown. Reload the page to try again.");
+			wrapper.unmount();
+		} finally {
+			removeBroken();
+		}
+	});
+
+	test("a type this app does not have says so in a status region", async () => {
+		const question = { ...scaleQuestion, type: "org.example.hologram" };
+		const wrapper = await mountShell({ question, results: { ...scaleResults(2), type: "org.example.hologram" } });
+
+		const statuses = [...document.querySelectorAll("[role=status]")].map((element) => element.textContent?.trim());
+		expect(statuses).toContain("Results for this question type cannot be shown.");
 		wrapper.unmount();
 	});
 });

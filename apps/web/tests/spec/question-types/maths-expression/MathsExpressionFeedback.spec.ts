@@ -13,7 +13,7 @@ import { type MathsExpressionFeedback as Feedback, type MathsExpressionStudentQu
 
 vi.mock("@/content/speech", () => ({ speakMathml: vi.fn(async () => null) }));
 
-const { feedback: MathsExpressionFeedback } = await mathsExpressionWebPlugin.web.load();
+const { feedback: MathsExpressionFeedback } = await mathsExpressionWebPlugin.web.loadStudentComponents();
 
 const vuetify = createVuetify({ components, directives });
 
