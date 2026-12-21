@@ -248,3 +248,59 @@ export const shortCheckedWithBadEnvName: ServerQuestionPlugin<ShortTypes, Record
 	...shortCheckedPlugin,
 	checked: { ...shortCheckedPart, envName: "short-checker" },
 };
+
+/** Its answer schema is not a schema: it has no `safeParse`. */
+export const shortWithAnswerSchemaThatIsNotOne: ServerQuestionPlugin<ShortTypes> = {
+	...shortPlugin,
+	shared: {
+		...shortPlugin.shared,
+		// Malformed on purpose, so it does not fit its type.
+		schemas: { ...shortPlugin.shared.schemas, answer: {} as typeof shortAnswerSchema },
+	},
+};
+
+/** Its shared part has no feedbacker. */
+const { feedbackFor: _omittedFeedbackFor, ...sharedWithoutFeedbacker } = shortPlugin.shared;
+export const shortWithoutFeedbacker: ServerQuestionPlugin<ShortTypes> = {
+	...shortPlugin,
+	// Malformed on purpose, so it does not fit its type.
+	shared: sharedWithoutFeedbacker as typeof shortPlugin.shared,
+};
+
+/** Its server part cannot show a question to a student: it has no `toStudentContent`. */
+const { toStudentContent: _omittedToStudentContent, ...serverWithoutStudentContent } = shortPlugin.server;
+export const shortWithoutStudentContent: ServerQuestionPlugin<ShortTypes> = {
+	...shortPlugin,
+	// Malformed on purpose, so it does not fit its type.
+	server: serverWithoutStudentContent as typeof shortPlugin.server,
+};
+
+/** Its checker part cannot check a stored answer: it has no `toCheckRequest`. */
+const { toCheckRequest: _omittedToCheckRequest, ...checkedPartWithoutCheckRequest } = shortCheckedPart;
+export const shortCheckedWithoutCheckRequest: ServerQuestionPlugin<ShortTypes, Record<never, never>, { URL: string }> = {
+	...shortCheckedPlugin,
+	// Malformed on purpose, so it does not fit its type.
+	checked: checkedPartWithoutCheckRequest as typeof shortCheckedPart,
+};
+
+/** Its checker part's `envName` would read `CHECKER_TIMEOUT_MS`, which is core's own time limit. */
+export const shortCheckedWithReservedEnvName: ServerQuestionPlugin<ShortTypes, Record<never, never>, { URL: string }> = {
+	...shortCheckedPlugin,
+	checked: { ...shortCheckedPart, envName: "TIMEOUT" },
+};
+
+/** The checked short answer type under another id and type, with a checker part named by `envName`. */
+function shortCheckedUnder(id: string, envName: string): ServerQuestionPlugin<ShortTypes, Record<never, never>, { URL: string }> {
+	return {
+		...shortCheckedPlugin,
+		manifest: { ...shortManifest, id, name: "Another checked short answer" },
+		type: id,
+		checked: { ...shortCheckedPart, envName },
+	};
+}
+
+/** Valid on its own, but its `envName` is `SHORT`, which `shortCheckedPlugin` already has. */
+export const shortCheckedSharingEnvName = shortCheckedUnder("org.example.short-checked-twin", "SHORT");
+
+/** Valid on its own, but its `envName`, `SHORT_EXTRA`, is inside `shortCheckedPlugin`'s: `CHECKER_SHORT_EXTRA_URL` would be read by both. */
+export const shortCheckedInsideEnvName = shortCheckedUnder("org.example.short-checked-extra", "SHORT_EXTRA");

@@ -3,6 +3,7 @@ import type { z } from "zod";
 import type { PluginTypes, QuestionPlugin } from "./plugin.js";
 
 export * from "./errors.js";
+export { RESERVED_CHECKER_VARIABLES } from "./checker-names.js";
 
 /**
  * The checker contract a checker part implements (ADR-012), re-exported so a
