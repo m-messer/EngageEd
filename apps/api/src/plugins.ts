@@ -1,8 +1,8 @@
 import type { CheckerFacade } from "@engageed/checkers";
-import type { ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
+import { createServerRegistry, type ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
 import { createApiCheckerFacade, createApiPreviewCheckerFacade } from "./checkers";
 import type { Config } from "./config";
-import { createServerRegistry, type ServerRegistry } from "./registry";
+import type { ServerRegistry } from "./registry";
 
 /** What the API builds from its installed plugins before it opens any connection. */
 export type QuestionTypes = {
