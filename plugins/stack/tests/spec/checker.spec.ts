@@ -68,6 +68,21 @@ describe("the stack plugin's configuration (F4)", () => {
 		expect(checkedPart().options.safeParse({ URL: "http://stack.internal:8080" }).success).toBe(true);
 	});
 
+	it("ignores a key it does not know, such as TEST_PORT from the compose stack's CHECKER_STACK_TEST_PORT", () => {
+		const parsed = checkedPart().options.safeParse({ URL: "http://stack.internal:8080", TEST_PORT: "8091" });
+
+		expect(parsed.success).toBe(true);
+		expect(parsed.data).toEqual({ URL: "http://stack.internal:8080" });
+	});
+
+	it("makes its adapter through checkersFor when its configuration holds a key it does not know", () => {
+		const registry = createQuestionRegistry([serverPlugin()]);
+
+		const checkers = checkersFor(registry, { stack: { TEST_PORT: "8091" } }, "check");
+
+		expect(Object.keys(checkers)).toEqual(["stack"]);
+	});
+
 	it.each(["not a url", ""])("refuses URL of %j", (value) => {
 		expect(checkedPart().options.safeParse({ URL: value }).success).toBe(false);
 	});
