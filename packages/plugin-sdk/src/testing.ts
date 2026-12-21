@@ -4,6 +4,14 @@ import { FIRST_PARTY_TYPES, type PluginManifest } from "./manifest.js";
 import { type CheckedPart, defineServerPlugin, type ServerQuestionPlugin } from "./server.js";
 
 /**
+ * Core's checker facade (ADR-012), with its time limit and error mapping, so
+ * a plugin's tests can put the plugin's checker behind it as core does
+ * without importing core's checker package.
+ */
+export { createCheckerFacade } from "@engageed/checkers";
+export type { CheckerFacade } from "@engageed/checkers";
+
+/**
  * Test fixtures for the plugin contract (ADR-015): a small third-party
  * plugin, `org.example.short`, that core knows nothing about, and copies of
  * it with one thing wrong each, which `createQuestionRegistry` must refuse.
