@@ -2,8 +2,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { z } from "zod";
-import { createQuestionRegistry, type QuestionRegistry } from "@engageed/plugin-sdk";
-import type { CheckedPart, CheckerConfigByType, ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
+import type { QuestionRegistry } from "@engageed/plugin-sdk";
+import {
+	type CheckedPart,
+	type CheckerConfigByType,
+	createServerRegistry,
+	type ServerQuestionPlugin,
+} from "@engageed/plugin-sdk/server";
 import { PLUGINS } from "@engageed/plugins";
 import { DEFAULT_RESULTS_BATCH_MS } from "@engageed/shared";
 import { DEFAULT_SESSION_MAX_AGE_SECONDS } from "./services/sessions";
@@ -218,7 +223,11 @@ export function withEnvFile(env: NodeJS.ProcessEnv, path: string): NodeJS.Proces
 /**
  * Each checked plugin's CHECKER_<envName>_* variables among `present`, by
  * its type, keyed by what follows the prefix, and the names of those its
- * options refuse. Only installed plugins' variables are read.
+ * options refuse. Only installed plugins' variables are read. The reading
+ * is unambiguous because the registry, built first, refuses an envName that
+ * would read one of the SDK's RESERVED_CHECKER_VARIABLES or share variables
+ * with another plugin's, so no variable here belongs to core or to two
+ * plugins; tests/spec/config.checker-names.spec.ts holds the two together.
  */
 function readCheckerConfig(
 	registry: QuestionRegistry<ServerQuestionPlugin>,
@@ -256,7 +265,7 @@ export function loadConfig(
 ): Config {
 	// Before any plugin's variables are read, so a malformed plugin stops the
 	// process here too, with the registry's PluginRegistryError naming it.
-	const registry = createQuestionRegistry(plugins);
+	const registry = createServerRegistry(plugins);
 	// An empty variable counts as unset, so compose can pass through optional
 	// settings with `${NAME:-}` without repeating the defaults here.
 	const present = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== ""));

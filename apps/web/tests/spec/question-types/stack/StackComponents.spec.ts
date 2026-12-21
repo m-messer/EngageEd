@@ -10,7 +10,7 @@ import { mathsOf, renderedMaths } from "../../../renderedMaths";
 import { type StackFeedback as Feedback, type StackStudentQuestion } from "@engageed/plugin-stack";
 
 // The STACK type's summary and feedback components, taken from the web
-// registry's plugin through its `load()` (ADR-015) so these tests leave the type's file layout to the implementation
+// registry's plugin through its loaders (ADR-015) so these tests leave the type's file layout to the implementation
 // (it may share components with the maths expression type).
 //
 // - Summary (the question list): the teacher answer as maths in a list or
@@ -31,12 +31,14 @@ function feedback(checkFailed = false): Feedback {
 	return { type: "stack", verdict: checkFailed ? "ungraded" : "correct", explanation: "", acceptedAnswers: ["2x+1"], checkFailed };
 }
 
-/** The STACK type's component of this kind, from the registry's plugin as its `load()` gives it. */
+/** The STACK type's component of this kind, from the registry's plugin as the loader of its role gives it. */
 async function stackComponent(kind: "summary" | "feedback"): Promise<Component> {
 	const plugin = questionType("stack");
 	expect(plugin, "the web registry has a \"stack\" type").toBeDefined();
-	const loaded = await plugin!.web.load();
-	return loaded[kind];
+	if (kind === "summary") {
+		return (await plugin!.web.loadInstructorComponents()).summary;
+	}
+	return (await plugin!.web.loadStudentComponents()).feedback;
 }
 
 let wrapper: { unmount(): void } | undefined;

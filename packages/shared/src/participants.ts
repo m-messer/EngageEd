@@ -1,9 +1,12 @@
 import { z } from "zod";
 import { displayNameSchema } from "./auth.js";
 import {
+	answerEnvelopeSchema,
 	answerSchema,
 	idInputSchema,
+	questionFeedbackEnvelopeSchema,
 	questionFeedbackSchema,
+	studentQuestionEnvelopeSchema,
 	studentQuestionSchema,
 } from "./questions/index.js";
 import { MATHS_LATEX_MAX_LENGTH, mathsLatexSchema } from "./questions/legacy-grouped.js";
@@ -103,6 +106,20 @@ export const currentQuestionResponseSchema = z.object({
 export type CurrentQuestionResponse = z.infer<typeof currentQuestionResponseSchema>;
 
 /**
+ * The body of `currentQuestionResponseSchema` for a question of any
+ * installed type (ADR-015): the question, the answer and the feedback are
+ * envelopes, whose own fields the type's plugin parses. What the API sends.
+ */
+export const currentQuestionEnvelopeResponseSchema = z.object({
+	question: studentQuestionEnvelopeSchema.nullable(),
+	phase: questionPhaseSchema.nullable(),
+	answer: answerEnvelopeSchema.nullable(),
+	feedback: questionFeedbackEnvelopeSchema.nullable(),
+});
+
+export type CurrentQuestionEnvelopeResponse = z.infer<typeof currentQuestionEnvelopeResponseSchema>;
+
+/**
  * `PUT /api/participants/me/response` request body: an answer to the
  * session's open question, replacing any this participant sent before (one
  * answer per participant per question, last write wins). A question that is
@@ -129,6 +146,14 @@ export const submitResponseResponseSchema = z.object({
 });
 
 export type SubmitResponseResponse = z.infer<typeof submitResponseResponseSchema>;
+
+/** The body of `submitResponseResponseSchema` for an answer of any installed type (ADR-015). What the API sends. */
+export const submitResponseEnvelopeResponseSchema = z.object({
+	answer: answerEnvelopeSchema,
+	updatedAt: z.iso.datetime(),
+});
+
+export type SubmitResponseEnvelopeResponse = z.infer<typeof submitResponseEnvelopeResponseSchema>;
 
 /** The 409 sentence of answering a question that is not open, or whose session has ended. */
 export const QUESTION_CLOSED = "This question is closed.";

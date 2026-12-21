@@ -18,15 +18,20 @@ export const mathsExpressionWebPlugin = defineWebPlugin<MathsExpressionTypes, Ma
 		toContent: mathsExpressionContentFromDraft,
 		unavailableMessage: "The answer checker is unavailable, so the accepted answers could not be checked and the question was not saved. Try again in a moment.",
 		emptyAnswer: () => ({ latex: "" }),
-		async load() {
-			const [summary, editor, answer, feedback, results] = await Promise.all([
-				import("./components/MathsExpressionSummary.vue"),
-				import("./components/MathsExpressionEditor.vue"),
+		async loadStudentComponents() {
+			const [answer, feedback] = await Promise.all([
 				import("./components/MathsExpressionAnswer.vue"),
 				import("./components/MathsExpressionFeedback.vue"),
+			]);
+			return { answer: answer.default, feedback: feedback.default };
+		},
+		async loadInstructorComponents() {
+			const [summary, editor, results] = await Promise.all([
+				import("./components/MathsExpressionSummary.vue"),
+				import("./components/MathsExpressionEditor.vue"),
 				import("./components/MathsExpressionResults.vue"),
 			]);
-			return { summary: summary.default, editor: editor.default, answer: answer.default, feedback: feedback.default, results: results.default };
+			return { summary: summary.default, editor: editor.default, results: results.default };
 		},
 	},
 });

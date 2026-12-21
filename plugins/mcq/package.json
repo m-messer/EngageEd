@@ -40,9 +40,7 @@
 		"test": "vitest run"
 	},
 	"dependencies": {
-		"@engageed/checkers": "*",
 		"@engageed/plugin-sdk": "*",
-		"@engageed/shared": "*",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {

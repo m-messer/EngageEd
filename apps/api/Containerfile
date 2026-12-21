@@ -1,3 +1,6 @@
+# syntax=docker/dockerfile:1.20.0
+# Pinned: COPY --parents, which copies every plugin workspace by its folder, needs
+# the Dockerfile frontend 1.20.0 or later.
 # Build from the repository root: docker build -f apps/api/Containerfile .
 FROM node:24.22.3-alpine3.24 AS build
 WORKDIR /app
@@ -12,7 +15,7 @@ COPY apps/api/package.json /app/apps/api/
 COPY apps/web/package.json /app/apps/web/
 COPY apps/worker/package.json /app/apps/worker/
 COPY e2e/package.json /app/e2e/
-RUN npm ci -w @engageed/shared -w @engageed/checkers -w @engageed/plugin-sdk -w @engageed/plugin-mcq -w @engageed/plugin-maths-expression -w @engageed/plugin-stack -w @engageed/plugins -w @engageed/db -w @engageed/api
+RUN npm ci -w @engageed/shared -w @engageed/checkers -w @engageed/plugin-sdk -w plugins -w @engageed/plugins -w @engageed/db -w @engageed/api
 COPY packages/shared /app/packages/shared
 COPY packages/checkers /app/packages/checkers
 COPY packages/plugin-sdk /app/packages/plugin-sdk
@@ -20,7 +23,7 @@ COPY plugins /app/plugins
 COPY packages/plugins /app/packages/plugins
 COPY packages/db /app/packages/db
 COPY apps/api /app/apps/api
-RUN npm run build -w @engageed/shared -w @engageed/checkers -w @engageed/plugin-sdk -w @engageed/plugin-mcq -w @engageed/plugin-maths-expression -w @engageed/plugin-stack -w @engageed/plugins -w @engageed/db -w @engageed/api
+RUN npm run build -w @engageed/shared -w @engageed/checkers -w @engageed/plugin-sdk -w plugins -w @engageed/plugins -w @engageed/db -w @engageed/api
 
 FROM node:24.22.3-alpine3.24
 ENV NODE_ENV=production
@@ -36,7 +39,7 @@ COPY apps/api/package.json /app/apps/api/
 COPY apps/web/package.json /app/apps/web/
 COPY apps/worker/package.json /app/apps/worker/
 COPY e2e/package.json /app/e2e/
-RUN npm ci --omit=dev --omit=optional --omit=peer -w @engageed/shared -w @engageed/checkers -w @engageed/plugin-sdk -w @engageed/plugin-mcq -w @engageed/plugin-maths-expression -w @engageed/plugin-stack -w @engageed/plugins -w @engageed/db -w @engageed/api
+RUN npm ci --omit=dev --omit=optional --omit=peer -w @engageed/shared -w @engageed/checkers -w @engageed/plugin-sdk -w plugins -w @engageed/plugins -w @engageed/db -w @engageed/api
 COPY --from=build /app/packages/shared/dist /app/packages/shared/dist
 COPY --from=build /app/packages/checkers/dist /app/packages/checkers/dist
 COPY --from=build /app/packages/plugin-sdk/dist /app/packages/plugin-sdk/dist

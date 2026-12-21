@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { idInputSchema, questionResultsSchema, questionSchema, type QuestionResults } from "./questions/index.js";
+import {
+	idInputSchema,
+	questionEnvelopeSchema,
+	questionResultsEnvelopeSchema,
+	questionResultsSchema,
+	questionSchema,
+	type QuestionResults,
+} from "./questions/index.js";
 
 /**
  * Live sessions: an instructor runs one of their collections, opening one
@@ -180,6 +187,19 @@ export const questionResultsResponseSchema = z.object({
 });
 
 export type QuestionResultsResponse = z.infer<typeof questionResultsResponseSchema>;
+
+/**
+ * The body of `questionResultsResponseSchema` for a question of any
+ * installed type (ADR-015): its results and the question as the session
+ * showed it are envelopes, whose own fields the type's plugin parses. What
+ * the API sends.
+ */
+export const questionResultsEnvelopeResponseSchema = z.object({
+	results: questionResultsEnvelopeSchema,
+	question: questionEnvelopeSchema,
+});
+
+export type QuestionResultsEnvelopeResponse = z.infer<typeof questionResultsEnvelopeResponseSchema>;
 
 /**
  * One question a session has pinned a version of (ADR-010), as its

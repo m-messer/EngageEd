@@ -10,14 +10,17 @@ import { mathsExpressionQuestion, mcqQuestion, stackQuestion } from "../../quest
 
 // The web registry is built from the installed plugins' web entries
 // (ADR-015): each is a `WebQuestionPlugin`, its manifest and shared part with
-// a web part beside them, and every component of a type comes from its web
-// part's `load()`.
+// a web part beside them, and every component of a type comes from one of
+// its web part's two loaders: the student's or the instructor's.
 
 /** The installed types, in the order instructors are offered them. */
 const INSTALLED = ["mcq", "mathsExpression", "stack"] as const;
 
-/** The component kinds every type's `load()` gives. */
-const COMPONENT_KINDS = ["summary", "editor", "answer", "feedback", "results"] as const;
+/** The component kinds every type's student loader gives. */
+const STUDENT_KINDS = ["answer", "feedback"] as const;
+
+/** The component kinds every type's instructor loader gives. */
+const INSTRUCTOR_KINDS = ["summary", "editor", "results"] as const;
 
 /** The answer a student starts from, with its type, as the student's page sends it. */
 function startingAnswer(type: string) {
@@ -34,20 +37,25 @@ describe("question-type registry", () => {
 			expect(plugin?.shared.schemas.contentInput, `the shared part of "${type}"`).toBeTruthy();
 			expect(plugin?.web.label).toBeTruthy();
 			expect(plugin?.web.noun).toBeTruthy();
-			expect(typeof plugin?.web.load).toBe("function");
+			expect(typeof plugin?.web.loadStudentComponents).toBe("function");
+			expect(typeof plugin?.web.loadInstructorComponents).toBe("function");
 		}
 	});
 
-	test("every component of a type comes from its web part's load(), never from the entry itself", async () => {
+	test("every component of a type comes from its web part's loaders, never from the entry itself", async () => {
 		for (const type of INSTALLED) {
 			const plugin = questionType(type)!;
-			for (const kind of COMPONENT_KINDS) {
-				expect(kind in plugin, `"${type}" carries its ${kind} component outside load()`).toBe(false);
-				expect(kind in plugin.web, `"${type}" carries its ${kind} component outside load()`).toBe(false);
+			for (const kind of [...STUDENT_KINDS, ...INSTRUCTOR_KINDS]) {
+				expect(kind in plugin, `"${type}" carries its ${kind} component outside its loaders`).toBe(false);
+				expect(kind in plugin.web, `"${type}" carries its ${kind} component outside its loaders`).toBe(false);
 			}
-			const components = await plugin.web.load();
-			for (const kind of COMPONENT_KINDS) {
-				expect(components[kind], `no ${kind} component for "${type}"`).toBeTruthy();
+			const student = await plugin.web.loadStudentComponents();
+			for (const kind of STUDENT_KINDS) {
+				expect(student[kind], `no ${kind} component for "${type}"`).toBeTruthy();
+			}
+			const instructor = await plugin.web.loadInstructorComponents();
+			for (const kind of INSTRUCTOR_KINDS) {
+				expect(instructor[kind], `no ${kind} component for "${type}"`).toBeTruthy();
 			}
 		}
 	});

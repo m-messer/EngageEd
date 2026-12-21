@@ -8,7 +8,7 @@
  * server's message with Try again, beside any results already held.
  */
 import RichText from "@/components/RichText.vue";
-import {questionType, useQuestionTypeComponents} from "@/question-types";
+import {questionType, useInstructorComponents} from "@/question-types";
 import type {QuestionEnvelope, QuestionResultsEnvelope} from "@engageed/shared";
 import {computed} from "vue";
 
@@ -25,7 +25,7 @@ const props = defineProps<{
 defineEmits<{ retry: [] }>();
 
 const installed = computed(() => questionType(props.question.type) !== undefined);
-const {componentsOf, failedToLoad} = useQuestionTypeComponents(() => [props.question.type]);
+const {componentsOf, failedToLoad} = useInstructorComponents(() => [props.question.type]);
 const components = computed(() => componentsOf(props.question.type));
 
 const responses = computed(() => {
@@ -65,8 +65,8 @@ const responses = computed(() => {
         :results="results"
         id-prefix="question-results"
       ></component>
-      <p v-else-if="!installed" class="text-body-1">Results for this question type cannot be shown.</p>
-      <p v-else-if="failedToLoad(question.type)" class="text-body-1">The results could not be shown. Reload the page to try again.</p>
+      <p v-else-if="!installed" role="status" class="text-body-1">Results for this question type cannot be shown.</p>
+      <p v-else-if="failedToLoad(question.type)" role="alert" class="text-body-1">The results could not be shown. Reload the page to try again.</p>
     </template>
   </section>
 </template>

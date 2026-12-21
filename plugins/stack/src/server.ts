@@ -9,7 +9,9 @@ export type { StackCheckSettings };
 /**
  * The STACK checker's configuration, from its `CHECKER_STACK_*` variables:
  * the STACK API's base URL, which works under the compose stack's published
- * port by default. Checks and previews share it.
+ * port by default. Checks and previews share it. Not strict: core hands it
+ * every `CHECKER_STACK_*` variable, among them the compose stack's
+ * `CHECKER_STACK_TEST_PORT`, so a key it does not know is dropped.
  */
 const optionsSchema = z.object({
 	URL: z.url().default("http://localhost:8091"),

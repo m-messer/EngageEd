@@ -5,7 +5,9 @@
  * to the whole app under HOST_KIT, so a type imports nothing of the app's.
  * Every component in it loads in a chunk of its own on first use, so the
  * join page carries none of them, nor KaTeX and markdown-it, until a student
- * joins and the page loads them ahead of time (see `content/preload.ts`).
+ * joins and the page loads the ones students use ahead of time (see
+ * `content/preload.ts`); RichTextPreview and GroupedResults, which only an
+ * instructor's views use, never load on a student's page.
  */
 
 import { previewAnswer } from "@/api/participants";

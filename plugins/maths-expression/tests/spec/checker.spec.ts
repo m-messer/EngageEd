@@ -1,6 +1,6 @@
-import { type Checker, createCheckerFacade } from "@engageed/checkers";
+import { createCheckerFacade } from "@engageed/checkers";
 import { createQuestionRegistry } from "@engageed/plugin-sdk";
-import { type CheckedPart, checkersFor } from "@engageed/plugin-sdk/server";
+import { type CheckedPart, type Checker, checkersFor } from "@engageed/plugin-sdk/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { serverPlugin } from "../support/plugin.js";
 
@@ -73,6 +73,21 @@ describe("the mathsExpression plugin's configuration (F4)", () => {
 		});
 
 		expect(parsed.success).toBe(true);
+	});
+
+	it("ignores a key it does not know, as core hands it every CHECKER_MATHS_EXPRESSION_* variable", () => {
+		const parsed = checkedPart().options.safeParse({ URL: "http://checker.internal:9000", TEST_PORT: "8090" });
+
+		expect(parsed.success).toBe(true);
+		expect(parsed.data).not.toHaveProperty("TEST_PORT");
+	});
+
+	it("makes its adapter through checkersFor when its configuration holds a key it does not know", () => {
+		const registry = createQuestionRegistry([serverPlugin()]);
+
+		const checkers = checkersFor(registry, { mathsExpression: { TEST_PORT: "8090" } }, "check");
+
+		expect(Object.keys(checkers)).toEqual(["mathsExpression"]);
 	});
 
 	it.each([
