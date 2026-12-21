@@ -12,15 +12,20 @@ export const mcq = defineWebPlugin<McqTypes, McqDraft>({
 		toDraft: (content) => mcqDraftFromQuestion({ content }),
 		toContent: mcqContentFromDraft,
 		emptyAnswer: () => ({ optionIds: [] }),
-		async load() {
-			const [summary, editor, answer, feedback, results] = await Promise.all([
-				import("./McqSummary.vue"),
-				import("./McqEditor.vue"),
+		async loadStudentComponents() {
+			const [answer, feedback] = await Promise.all([
 				import("./McqAnswer.vue"),
 				import("./McqFeedback.vue"),
+			]);
+			return { answer: answer.default, feedback: feedback.default };
+		},
+		async loadInstructorComponents() {
+			const [summary, editor, results] = await Promise.all([
+				import("./McqSummary.vue"),
+				import("./McqEditor.vue"),
 				import("./McqResults.vue"),
 			]);
-			return { summary: summary.default, editor: editor.default, answer: answer.default, feedback: feedback.default, results: results.default };
+			return { summary: summary.default, editor: editor.default, results: results.default };
 		},
 	},
 });

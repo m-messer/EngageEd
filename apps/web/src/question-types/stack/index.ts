@@ -18,15 +18,20 @@ export const stack = defineWebPlugin<StackTypes, StackDraft>({
 		toContent: stackContentFromDraft,
 		unavailableMessage: "The answer checker is unavailable, so the teacher answer could not be checked and the question was not saved. Try again in a moment.",
 		emptyAnswer: () => ({ latex: "" }),
-		async load() {
-			const [summary, editor, answer, feedback, results] = await Promise.all([
-				import("./StackSummary.vue"),
-				import("./StackEditor.vue"),
+		async loadStudentComponents() {
+			const [answer, feedback] = await Promise.all([
 				import("./StackAnswer.vue"),
 				import("./StackFeedback.vue"),
+			]);
+			return { answer: answer.default, feedback: feedback.default };
+		},
+		async loadInstructorComponents() {
+			const [summary, editor, results] = await Promise.all([
+				import("./StackSummary.vue"),
+				import("./StackEditor.vue"),
 				import("./StackResults.vue"),
 			]);
-			return { summary: summary.default, editor: editor.default, answer: answer.default, feedback: feedback.default, results: results.default };
+			return { summary: summary.default, editor: editor.default, results: results.default };
 		},
 	},
 });

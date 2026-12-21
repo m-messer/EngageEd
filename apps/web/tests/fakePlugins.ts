@@ -1,5 +1,6 @@
 import { shortPlugin } from "@engageed/plugin-sdk/testing";
-import { defineWebPlugin, type QuestionPluginComponents, type WebQuestionPlugin } from "@engageed/plugin-sdk/web";
+import { defineWebPlugin, type WebQuestionPlugin } from "@engageed/plugin-sdk/web";
+import type { QuestionTypeComponents } from "../src/question-types";
 import { defineComponent } from "vue";
 import { deferred } from "./utils";
 
@@ -12,7 +13,7 @@ import { deferred } from "./utils";
 export const RendersNothing = defineComponent({ name: "RendersNothing", setup: () => () => null });
 
 /** A type's five components: the ones given, and ones that render nothing for the rest. */
-export function pluginComponents(given: Partial<QuestionPluginComponents> = {}): QuestionPluginComponents {
+export function pluginComponents(given: Partial<QuestionTypeComponents> = {}): QuestionTypeComponents {
 	return {
 		summary: RendersNothing,
 		editor: RendersNothing,
@@ -27,7 +28,21 @@ export function pluginComponents(given: Partial<QuestionPluginComponents> = {}):
  * A web plugin whose type, and id, is `type` (a reverse domain name, as a
  * third-party type must be), labelled `label`, whose components come from `load`.
  */
-export function fakeWebPlugin(type: string, load: () => Promise<QuestionPluginComponents>, label = "Short answer"): WebQuestionPlugin {
+export function fakeWebPlugin(type: string, load: () => Promise<QuestionTypeComponents>, label = "Short answer"): WebQuestionPlugin {
+	// Both loaders share one call of `load` while it is pending or once it has succeeded.
+	let loading: Promise<QuestionTypeComponents> | undefined;
+	const loadShared = () => {
+		if (!loading) {
+			const attempt = load();
+			loading = attempt;
+			attempt.catch(() => {
+				if (loading === attempt) {
+					loading = undefined;
+				}
+			});
+		}
+		return loading;
+	};
 	const plugin = defineWebPlugin({
 		manifest: { ...shortPlugin.manifest, id: type, name: label },
 		type,
@@ -39,7 +54,14 @@ export function fakeWebPlugin(type: string, load: () => Promise<QuestionPluginCo
 			toDraft: (content) => ({ answer: content.answers[0] ?? "" }),
 			toContent: (draft: { answer: string }) => ({ answers: [draft.answer] }),
 			emptyAnswer: () => ({ text: "" }),
-			load,
+			loadStudentComponents: async () => {
+				const { answer, feedback } = await loadShared();
+				return { answer, feedback };
+			},
+			loadInstructorComponents: async () => {
+				const { summary, editor, results } = await loadShared();
+				return { summary, editor, results };
+			},
 		},
 	});
 	return plugin as unknown as WebQuestionPlugin;
@@ -50,11 +72,11 @@ export function heldLoad() {
 	const held = deferred();
 	let calls = 0;
 	return {
-		load: async (): Promise<QuestionPluginComponents> => {
+		load: async (): Promise<QuestionTypeComponents> => {
 			calls += 1;
 			return held.promise;
 		},
-		finish: (components: QuestionPluginComponents) => held.resolve(components),
+		finish: (components: QuestionTypeComponents) => held.resolve(components),
 		calls: () => calls,
 	};
 }

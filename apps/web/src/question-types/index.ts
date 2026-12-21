@@ -11,7 +11,7 @@
  */
 
 import type { PluginTypes } from "@engageed/plugin-sdk";
-import type { QuestionPluginComponents, WebQuestionPlugin } from "@engageed/plugin-sdk/web";
+import type { InstructorComponents, StudentComponents, WebQuestionPlugin } from "@engageed/plugin-sdk/web";
 import { preloadHostKit } from "@/content/preload";
 import { reactive, shallowReactive, watch } from "vue";
 import { mathsExpression } from "./maths-expression";
@@ -65,20 +65,24 @@ export function registerQuestionType<Types extends PluginTypes, Draft>(plugin: W
 	};
 }
 
-/** Each plugin's `load()`, called at most once, while it is pending or once it has succeeded. */
-const loads = new Map<RegisteredQuestionType, Promise<QuestionPluginComponents>>();
+/** A type's components: the student's and the instructor's, loaded together. */
+export type QuestionTypeComponents = StudentComponents & InstructorComponents;
+
+/** Each plugin's loaders, called at most once, while it is pending or once it has succeeded. */
+const loads = new Map<RegisteredQuestionType, Promise<QuestionTypeComponents>>();
 
 /** Each plugin's components once they have loaded, read by the shells as they render. */
-const loaded = shallowReactive(new Map<RegisteredQuestionType, QuestionPluginComponents>());
+const loaded = shallowReactive(new Map<RegisteredQuestionType, QuestionTypeComponents>());
 
 /**
  * Loads a type's components once, however many shells and preloads ask at
  * the same time. A failed load is forgotten, so a later view tries again.
  */
-function loadComponents(plugin: RegisteredQuestionType): Promise<QuestionPluginComponents> {
+function loadComponents(plugin: RegisteredQuestionType): Promise<QuestionTypeComponents> {
 	let loading = loads.get(plugin);
 	if (!loading) {
-		const attempt = plugin.web.load().then((components) => {
+		const attempt = Promise.all([plugin.web.loadStudentComponents(), plugin.web.loadInstructorComponents()]).then(([student, instructor]) => {
+			const components = { ...student, ...instructor };
 			loaded.set(plugin, components);
 			return components;
 		});
@@ -127,7 +131,7 @@ export function useQuestionTypeComponents(types: () => readonly string[]) {
 	}, { immediate: true });
 
 	return {
-		componentsOf(type: string): QuestionPluginComponents | undefined {
+		componentsOf(type: string): QuestionTypeComponents | undefined {
 			const plugin = registry.get(type);
 			return plugin ? loaded.get(plugin) : undefined;
 		},
