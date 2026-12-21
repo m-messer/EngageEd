@@ -1,6 +1,9 @@
 import type { PreviewAnswerResponse } from "@engageed/shared";
 import type { Component, InjectionKey } from "vue";
+import { PluginRegistryError } from "./errors.js";
 import type { PluginTypes, QuestionPlugin } from "./plugin.js";
+import { createQuestionRegistry, type QuestionRegistry } from "./registry.js";
+import { ownProperty } from "./registry-checks.js";
 
 /**
  * The components a student's page shows for a question type (ADR-015). A
@@ -65,6 +68,29 @@ export interface WebQuestionPlugin<Types extends PluginTypes = PluginTypes, Draf
 /** Declares a plugin's web entry, typed by its own types. Returns it unchanged. */
 export function defineWebPlugin<Types extends PluginTypes, Draft>(plugin: WebQuestionPlugin<Types, Draft>): WebQuestionPlugin<Types, Draft> {
 	return plugin;
+}
+
+/** The registry the web app looks every type up in: of web plugins. */
+export type WebRegistry = QuestionRegistry<WebQuestionPlugin>;
+
+/**
+ * The registry of `plugins`, with the shared registry's boot checks and one
+ * more for the browser: every plugin has a web part of its own. The shared
+ * registry cannot know it is in the browser, so a plugin built only for the
+ * server passes it; here it throws `PluginRegistryError` naming the plugin,
+ * so a missing part stops the app's start instead of failing the first view
+ * of one of its questions.
+ */
+export function createWebRegistry(plugins: readonly WebQuestionPlugin[]): WebRegistry {
+	const registry = createQuestionRegistry(plugins);
+	for (const plugin of registry.plugins) {
+		const web: unknown = ownProperty(plugin, "web");
+		if (typeof web !== "object" || web === null) {
+			const pluginId = plugin.manifest.id;
+			throw new PluginRegistryError(`The question type plugin ${pluginId} cannot be installed in the web app: it has no web part.`, pluginId);
+		}
+	}
+	return registry;
 }
 
 /** A Vuetify field rule: `true` when valid, otherwise the message to show. */

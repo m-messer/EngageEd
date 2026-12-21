@@ -14,7 +14,7 @@
  */
 
 import type { PluginTypes } from "@engageed/plugin-sdk";
-import type { InstructorComponents, StudentComponents, WebQuestionPlugin } from "@engageed/plugin-sdk/web";
+import { createWebRegistry, type InstructorComponents, type StudentComponents, type WebQuestionPlugin } from "@engageed/plugin-sdk/web";
 import { preloadInstructorKitComponents } from "@/components/kitComponents";
 import { preloadHostKit } from "@/content/preload";
 import { reactive, shallowReactive, watch } from "vue";
@@ -40,7 +40,12 @@ const INSTALLED: readonly RegisteredQuestionType[] = [
 	stack,
 ];
 
-const registry = new Map<string, RegisteredQuestionType>(INSTALLED.map((plugin) => [plugin.type, plugin]));
+/**
+ * Built through the SDK's registry, whose boot checks (manifests, parts,
+ * duplicate types) and refusal of a plugin with no web part stop the app's
+ * start, naming the plugin, instead of failing the first view of a question.
+ */
+const registry = new Map<string, RegisteredQuestionType>(createWebRegistry(INSTALLED).plugins.map((plugin) => [plugin.type, plugin as RegisteredQuestionType]));
 
 /** The web plugin for a `type`, or `undefined` for one this app does not have. */
 export function questionType(type: string): RegisteredQuestionType | undefined {
