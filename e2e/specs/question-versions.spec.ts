@@ -1,5 +1,5 @@
 import { joinPath, questionListResponseSchema, questionResultsResponseSchema, type Session, sessionResponseSchema } from "@engageed/shared";
-import { type McqQuestion, type McqResults } from "@engageed/plugin-mcq";
+import { type McqQuestion, type McqResults, mcqQuestionSchema, mcqResultsSchema } from "@engageed/plugin-mcq";
 import type { APIRequestContext, Browser, BrowserContext, Page } from "@playwright/test";
 import { expect, expectAccessible, mcq, test, uniqueTitle } from "../fixtures.js";
 
@@ -45,7 +45,7 @@ const questionCard = (page: Page, n: number) =>
 async function storedQuestions(request: APIRequestContext, collectionId: string): Promise<McqQuestion[]> {
 	const response = await request.get(`/api/collections/${collectionId}/questions`);
 	expect(response.status()).toBe(200);
-	return questionListResponseSchema.parse(await response.json()).questions as McqQuestion[];
+	return questionListResponseSchema.parse(await response.json()).questions.map((question) => mcqQuestionSchema.parse(question));
 }
 
 async function storedSession(request: APIRequestContext, sessionId: string): Promise<Session> {
@@ -58,7 +58,7 @@ async function storedSession(request: APIRequestContext, sessionId: string): Pro
 async function results(request: APIRequestContext, sessionId: string, questionId: string): Promise<McqResults> {
 	const response = await request.get(`/api/sessions/${sessionId}/questions/${questionId}/results`);
 	expect(response.status(), await response.text()).toBe(200);
-	return questionResultsResponseSchema.parse(await response.json()).results as McqResults;
+	return mcqResultsSchema.parse(questionResultsResponseSchema.parse(await response.json()).results);
 }
 
 /** Each option's id with its count, in display order. */
@@ -110,7 +110,7 @@ test("an answered question stays editable, the next session shows the edit and p
 	const { page, request } = alice;
 	const title = uniqueTitle(testInfo, "Versions");
 	const collection = await alice.createCollection(title);
-	const planets = (await alice.createQuestion(collection.id, mcq("Which planet is largest?", ["Jupiter", "Mars"]))) as McqQuestion;
+	const planets = mcqQuestionSchema.parse(await alice.createQuestion(collection.id, mcq("Which planet is largest?", ["Jupiter", "Mars"])));
 	const colours = await alice.createQuestion(collection.id, mcq("Pick a colour", ["Red", "Green"]));
 	const [jupiterId, marsId] = planets.content.options.map((option) => option.id);
 
@@ -258,7 +258,7 @@ test("a session's page shows its results against the question as that session sh
 	const { page, request } = alice;
 	const title = uniqueTitle(testInfo, "Pinned results");
 	const collection = await alice.createCollection(title);
-	const planets = (await alice.createQuestion(collection.id, mcq("Which planet is largest?", ["Jupiter", "Mars"]))) as McqQuestion;
+	const planets = mcqQuestionSchema.parse(await alice.createQuestion(collection.id, mcq("Which planet is largest?", ["Jupiter", "Mars"])));
 	const [jupiterId, marsId] = planets.content.options.map((option) => option.id);
 
 	// The student answers Mars, and the question is closed.
