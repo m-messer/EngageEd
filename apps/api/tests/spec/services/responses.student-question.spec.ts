@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
 import { shortManifest, shortPlugin } from "@engageed/plugin-sdk/testing";
+import { mcqServerPlugin } from "@engageed/plugins";
 import type { QuestionEnvelope } from "@engageed/shared";
 import { QuestionTypeUnavailableError } from "../../../src/services/questions";
 import { toStudentQuestion } from "../../../src/services/responses";
@@ -85,5 +86,35 @@ describe("toStudentQuestion", () => {
 		expect(logged[0]).toContain(shortPlugin.manifest.id);
 		expect(logged[0]).toContain("studentContent");
 		expect(logged[0]).not.toMatch(/Paris|true/);
+	});
+});
+
+describe("toStudentQuestion with the multiple choice plugin", () => {
+	const mcq = mcqServerPlugin as unknown as ServerQuestionPlugin;
+
+	/** A multiple choice question on screen, with one option marked correct. */
+	const shownMcq: QuestionEnvelope = {
+		...shown(mcq.type),
+		prompt: "Which city is the capital of France?",
+		content: {
+			allowMultiple: false,
+			options: [
+				{ id: "2b0f8f9e-4f0a-4c8e-9a51-6c1f0d3b7a01", text: "Paris", correct: true },
+				{ id: "2b0f8f9e-4f0a-4c8e-9a51-6c1f0d3b7a02", text: "Lyon", correct: false },
+			],
+		},
+	};
+
+	it("sends each option's id and text, and never which options are correct", () => {
+		const question = toStudentQuestion(mcq, shownMcq, () => undefined);
+
+		expect(question.content).toEqual({
+			allowMultiple: false,
+			options: [
+				{ id: "2b0f8f9e-4f0a-4c8e-9a51-6c1f0d3b7a01", text: "Paris" },
+				{ id: "2b0f8f9e-4f0a-4c8e-9a51-6c1f0d3b7a02", text: "Lyon" },
+			],
+		});
+		expect(JSON.stringify(question)).not.toContain("correct");
 	});
 });
