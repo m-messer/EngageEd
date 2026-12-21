@@ -8,7 +8,8 @@ import { mathsExpressionPlugin, type MathsExpressionTypes } from "./index.js";
  * The maths expression checker's configuration, from its
  * `CHECKER_MATHS_EXPRESSION_*` variables. The defaults work under the compose
  * stack's published ports: the checks' pool, and the preview pool of its own
- * (ADR-014).
+ * (ADR-014). Not strict: core hands it every `CHECKER_MATHS_EXPRESSION_*`
+ * variable, so a key it does not know is dropped.
  */
 const optionsSchema = z.object({
 	URL: z.url().default("http://localhost:8090"),

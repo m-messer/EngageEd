@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idInputSchema, MAX_QUESTIONS_PER_COLLECTION } from "./base.js";
+import { questionEnvelopeSchema } from "./envelope.js";
 import type { AnswerEvaluation, AnswerGroup, ResponseEntry } from "./evaluation.js";
 import {
 	feedbackForMathsExpression,
@@ -248,3 +249,20 @@ export const questionListResponseSchema = z.object({
 });
 
 export type QuestionListResponse = z.infer<typeof questionListResponseSchema>;
+
+/**
+ * The bodies of `questionResponseSchema` and `questionListResponseSchema`
+ * for a question of any installed type (ADR-015): each question is an
+ * envelope, whose content its type's plugin parses. What the API sends.
+ */
+export const questionEnvelopeResponseSchema = z.object({
+	question: questionEnvelopeSchema,
+});
+
+export type QuestionEnvelopeResponse = z.infer<typeof questionEnvelopeResponseSchema>;
+
+export const questionListEnvelopeResponseSchema = z.object({
+	questions: z.array(questionEnvelopeSchema),
+});
+
+export type QuestionListEnvelopeResponse = z.infer<typeof questionListEnvelopeResponseSchema>;
