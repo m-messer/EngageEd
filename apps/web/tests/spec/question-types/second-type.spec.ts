@@ -372,6 +372,7 @@ describe("a second question type, registered only in this test", () => {
 
 		expect(byId<HTMLInputElement>("question-answer").value).toBe("42");
 		expect(shortInstructorLoads).toBe(1);
+		expect(shortStudentLoads, "an instructor's views never fetch the student's components").toBe(0);
 	});
 });
 
@@ -414,7 +415,9 @@ describe("a second question type on a student's phone, registered only in this t
 	const pageText = () => document.body.textContent?.replace(/\s+/g, " ") ?? "";
 
 	test("closed, the shell shows its answer component read-only with the student's answer, and no feedback yet", async () => {
+		const instructorLoadsBefore = shortInstructorLoads;
 		await mountClosed(false);
+		expect(shortInstructorLoads, "a student's page never fetches the instructor's components").toBe(instructorLoadsBefore);
 
 		const input = [...document.querySelectorAll<HTMLInputElement>("input")].find((el) => accessibleName(el) === "Your short answer");
 		expect(input, "the type's answer component").toBeDefined();

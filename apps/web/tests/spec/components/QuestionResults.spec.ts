@@ -6,13 +6,13 @@ import * as directives from "vuetify/directives";
 import { defineComponent, h, type PropType } from "vue";
 import QuestionResults from "../../../src/components/QuestionResults.vue";
 import { registerQuestionType } from "../../../src/question-types";
-import { fakeWebPlugin, pluginComponents } from "../../fakePlugins";
+import { fakeWebPlugin, instructorComponents } from "../../fakePlugins";
 import { settle } from "../../questions";
 import { mcqQuestion, uuid } from "../../questionFixtures";
 
 // The shell shows any type's results through the registry: a type it has
 // never seen, registered here and nowhere else, renders with its own
-// component, which the shell gets from the type's `load()` (ADR-015).
+// component, which the shell gets from the type's instructor loader (ADR-015).
 
 const vuetify = createVuetify({ components, directives });
 
@@ -33,7 +33,7 @@ let unregister: () => void;
 
 beforeAll(() => {
 	// Only `results` matters here.
-	unregister = registerQuestionType(fakeWebPlugin(SCALE_TYPE, async () => pluginComponents({ results: ScaleResultsView }), "Scale"));
+	unregister = registerQuestionType(fakeWebPlugin(SCALE_TYPE, { loadInstructorComponents: async () => instructorComponents({ results: ScaleResultsView }) }, "Scale"));
 });
 
 afterAll(() => unregister());

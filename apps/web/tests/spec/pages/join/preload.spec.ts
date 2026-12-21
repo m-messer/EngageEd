@@ -6,8 +6,9 @@ import type { StudentWatchHandlers } from "../../../../src/realtime/studentSocke
 import { byId, type MockedAxios, mountRoute, settle, stubVisualViewport, type } from "../../../questions";
 import { httpError } from "../../../utils";
 
-// B3 (ADR-015): a type's components are fetched by its `load()`, so a
-// student's page preloads every installed type's components right after the
+// B3 (ADR-015): a type's student components are fetched by its
+// `loadStudentComponents()`, so a student's page preloads every installed
+// type's student components right after the
 // student joins, and nothing is fetched while a question opens over a busy
 // lecture hall's wifi. The registry's preload is replaced by a spy, so these
 // tests see when the join page asks for it; the student socket by a fake.

@@ -3,10 +3,10 @@ import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { expect, expectAccessible, mcq, test, uniqueTitle } from "../fixtures.js";
 
 // F14 "freeze plugin contract v1", criterion B8, end to end against the real
-// stack. A question type's components are fetched by its plugin's `load()`
-// (ADR-015), so the student's page fetches every installed type's code right
-// after the student joins, and nothing while a question opens over a busy
-// lecture hall's wifi. Alice starts a session of a collection with a
+// stack. A question type's student components are fetched by its plugin's
+// `loadStudentComponents()` (ADR-015), so the student's page fetches every
+// installed type's student code right after the student joins, and nothing
+// while a question opens over a busy lecture hall's wifi. Alice starts a session of a collection with a
 // multiple-choice question and a maths expression question. A student on a
 // phone, in a browser context of their own, joins: scripts load after the
 // join. Alice opens the multiple-choice question, then the maths expression
