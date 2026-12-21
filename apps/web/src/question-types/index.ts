@@ -15,6 +15,7 @@
 
 import type { PluginTypes } from "@engageed/plugin-sdk";
 import type { InstructorComponents, StudentComponents, WebQuestionPlugin } from "@engageed/plugin-sdk/web";
+import { preloadInstructorKitComponents } from "@/components/kitComponents";
 import { preloadHostKit } from "@/content/preload";
 import { reactive, shallowReactive, watch } from "vue";
 import { mathsExpression } from "./maths-expression";
@@ -149,12 +150,13 @@ export async function preloadQuestionTypes(): Promise<void> {
 }
 
 /**
- * Loads every registered type's instructor components. No page needs them
- * ahead of time; the specs' setup uses it so a spec that renders a type's
- * instructor component finds it at once, as a student's page finds its own.
+ * Loads every registered type's instructor components, and the host kit's
+ * components only they use. No page needs them ahead of time; the specs'
+ * setup uses it so a spec that renders a type's instructor component finds
+ * it whole at once, as a student's page finds its own.
  */
 export async function preloadInstructorComponents(): Promise<void> {
-	await Promise.all(questionTypes().map((plugin) => instructorCache.load(plugin)));
+	await Promise.all([preloadInstructorKitComponents(), ...questionTypes().map((plugin) => instructorCache.load(plugin))]);
 }
 
 /** For the student's question: the student components (answer, feedback) of the types `types` gives. */

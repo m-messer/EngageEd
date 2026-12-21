@@ -54,6 +54,11 @@ export const LazyMathsAnswer = mathsAnswer.component;
 export const LazyMathsAnswerFeedback = mathsAnswerFeedback.component;
 export const LazyGroupedResults = groupedResults.component;
 
+/** Loads the ones only an instructor's views use; resolves once all have settled, and never rejects. */
+export async function preloadInstructorKitComponents(): Promise<void> {
+	await Promise.allSettled([richTextPreview, groupedResults].map((kitComponent) => kitComponent.preload()));
+}
+
 /** Loads the ones a type's student components use; resolves once all have settled, and never rejects. */
 export async function preloadStudentKitComponents(): Promise<void> {
 	await Promise.allSettled([mathInput, mathsAnswer, mathsAnswerFeedback].map((kitComponent) => kitComponent.preload()));
