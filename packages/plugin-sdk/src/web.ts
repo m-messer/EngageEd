@@ -3,18 +3,26 @@ import type { Component, InjectionKey } from "vue";
 import type { PluginTypes, QuestionPlugin } from "./plugin.js";
 
 /**
- * A question type's components, which the browser loads only when it needs
- * them (ADR-015). Props are as `QuestionPluginComponents` documents each.
+ * The components a student's page shows for a question type (ADR-015). A
+ * joined student's page preloads these for every installed type, and only
+ * these. Props are as each documents.
  */
-export interface QuestionPluginComponents {
-	/** A stored question's content in the list, below its number and prompt. Props: `question`, `idPrefix`. */
-	summary: Component;
-	/** Edits a draft. Props: `modelValue` (v-model), `idPrefix`, `readonly`. */
-	editor: Component;
+export interface StudentComponents {
 	/** The student's answer to an open question. Props: `question`, `modelValue` (v-model), `disabled`; may emit `update:blocked`. */
 	answer: Component;
 	/** One student's feedback once the answer is revealed. Props: `question`, `answer`, `feedback`. */
 	feedback: Component;
+}
+
+/**
+ * The components an instructor's pages show for a question type (ADR-015),
+ * which a student's page never fetches. Props are as each documents.
+ */
+export interface InstructorComponents {
+	/** A stored question's content in the list, below its number and prompt. Props: `question`, `idPrefix`. */
+	summary: Component;
+	/** Edits a draft. Props: `modelValue` (v-model), `idPrefix`, `readonly`. */
+	editor: Component;
 	/** The class's results on the session page. Props: `question`, `results`. */
 	results: Component;
 }
@@ -36,11 +44,17 @@ export interface WebPart<Types extends PluginTypes = PluginTypes, Draft = unknow
 	/** What to tell the instructor when saving fails because the type's checker is unavailable. */
 	unavailableMessage?: string;
 	/**
-	 * Loads the components. The browser calls it at most once per page, when
-	 * a question of the type first shows, or ahead of time when a student
-	 * joins, so nothing is fetched while a question opens.
+	 * Loads the student's components. The browser calls it at most once per
+	 * page: ahead of time when a student joins, so nothing is fetched while a
+	 * question opens, or when a question of the type first shows.
 	 */
-	load(): Promise<QuestionPluginComponents>;
+	loadStudentComponents(): Promise<StudentComponents>;
+	/**
+	 * Loads the instructor's components. The browser calls it at most once
+	 * per page, when a question of the type first shows in the list, the
+	 * editor or the session's results; a student's page never calls it.
+	 */
+	loadInstructorComponents(): Promise<InstructorComponents>;
 }
 
 /** A plugin as the browser sees it. */

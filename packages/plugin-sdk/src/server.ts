@@ -4,6 +4,23 @@ import type { PluginTypes, QuestionPlugin } from "./plugin.js";
 
 export * from "./errors.js";
 
+/**
+ * The checker contract a checker part implements (ADR-012), re-exported so a
+ * plugin imports only the SDK. These are core's own classes and types, not
+ * copies: a plugin that throws `CheckerRejectedError` from here throws the
+ * class the facade, the worker and the API test with `instanceof`.
+ */
+export {
+	CheckerRejectedError,
+	CheckerTimeoutError,
+	CheckerUnavailableError,
+	type Checker,
+	type CheckerRejectedErrorOptions,
+	type CheckRequest,
+	type CheckResult,
+	type PreviewResult,
+} from "@engageed/checkers";
+
 /** The server part of a plugin: what the API and the worker need beyond the shared part. All pure. */
 export interface ServerPart<Types extends PluginTypes = PluginTypes> {
 	/**
