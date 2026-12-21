@@ -50,7 +50,7 @@ describe("questionResultsResponseSchema", () => {
 
 	it("wraps one question's results with the question as the session showed it", () => {
 		expect(questionResultsResponseSchema.parse({ results, question })).toEqual({ results, question });
-		expect(questionResultsResponseSchema.safeParse({ results: { ...results, type: "essay" }, question }).success).toBe(false);
+		expect(questionResultsResponseSchema.safeParse({ results: { ...results, responseCount: -1 }, question }).success).toBe(false);
 	});
 
 	it("requires the question, so results are never drawn against another version's options", () => {

@@ -1,8 +1,7 @@
-import { mcqQuestionInputSchema } from "@engageed/plugin-mcq";
+import { mcqAnswerSchema, mcqQuestionInputSchema } from "@engageed/plugin-mcq";
 import { emptyMcqDraft, mcqContentFromDraft, mcqDraftFromQuestion, newMcqOption } from "@engageed/plugin-mcq/web";
-import { answerSchema } from "@engageed/shared";
-import { mathsExpressionQuestionInputSchema } from "@engageed/plugin-maths-expression";
-import { stackQuestionInputSchema } from "@engageed/plugin-stack";
+import { mathsExpressionAnswerSchema, mathsExpressionQuestionInputSchema } from "@engageed/plugin-maths-expression";
+import { stackAnswerSchema, stackQuestionInputSchema } from "@engageed/plugin-stack";
 import { pluginManifestSchema } from "@engageed/plugin-sdk";
 import { describe, expect, test } from "vitest";
 import { questionType, questionTypes, registerQuestionType } from "../../../src/question-types";
@@ -66,11 +65,11 @@ describe("question-type registry", () => {
 });
 
 describe("multiple-choice answer", () => {
-	test("starts with no option chosen, which the shared contract refuses with its own message", () => {
+	test("starts with no option chosen, which its plugin's answer schema refuses with its own message", () => {
 		const empty = startingAnswer("mcq");
 
 		expect(empty).toEqual({ type: "mcq", optionIds: [] });
-		const parsed = answerSchema.safeParse(empty);
+		const parsed = mcqAnswerSchema.safeParse(empty);
 		expect(parsed.success).toBe(false);
 		expect(parsed.error?.issues[0]?.message).toBe("You must choose an option.");
 	});
@@ -143,10 +142,10 @@ describe("maths expression type (F12)", () => {
 		expect(parsed.error?.issues[0]?.message).toBe("You must enter each accepted answer.");
 	});
 
-	test("starts a student's answer empty, which the shared contract refuses with its own message", () => {
+	test("starts a student's answer empty, which its plugin's answer schema refuses with its own message", () => {
 		const empty = startingAnswer("mathsExpression");
 
-		const parsed = answerSchema.safeParse(empty);
+		const parsed = mathsExpressionAnswerSchema.safeParse(empty);
 		expect(parsed.success).toBe(false);
 		expect(parsed.error?.issues[0]?.message).toBe("You must enter an answer.");
 	});
@@ -194,11 +193,11 @@ describe("STACK type (F12)", () => {
 		expect(message).toMatch(/try again/i);
 	});
 
-	test("starts a student's answer empty, which the shared contract refuses with its own message", () => {
+	test("starts a student's answer empty, which its plugin's answer schema refuses with its own message", () => {
 		const empty = startingAnswer("stack");
 
 		expect(empty).toEqual({ type: "stack", latex: "" });
-		const parsed = answerSchema.safeParse(empty);
+		const parsed = stackAnswerSchema.safeParse(empty);
 		expect(parsed.success).toBe(false);
 		expect(parsed.error?.issues[0]?.message).toBe("You must enter an answer.");
 	});

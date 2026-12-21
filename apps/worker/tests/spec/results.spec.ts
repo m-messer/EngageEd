@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import { questionResultsSchema, sessionInstructorRoom, summariseResponses, type Answer, type QuestionResults } from "@engageed/shared";
+import { mcqResultsSchema, summariseMcq, type McqAnswer as Answer, type McqContent } from "@engageed/plugin-mcq";
+import { sessionInstructorRoom, type QuestionResults } from "@engageed/shared";
 import {
 	loadResultsSeams,
 	resultsSeamProblems,
@@ -107,15 +108,15 @@ function world({
 
 const job = (seq: number) => ({ sessionId, questionId, seq });
 
-/** The results a push must carry for these answers at this version: summariseResponses plus the ids. */
+/** The results a push must carry for these answers at this version: the multiple-choice plugin's tally, the count and the ids. */
 const expectedResults = (question: StoredQuestion, answers: Answer[], version: number) => ({
 	sessionId,
 	questionId,
 	version,
-	...summariseResponses(
-		question as unknown as { type: "mcq"; content: never },
+	responseCount: answers.length,
+	...summariseMcq(
+		question.content as McqContent,
 		answers.map((answer) => ({ answer, evaluation: null })),
-		[],
 	),
 });
 
@@ -143,7 +144,7 @@ describe("the results processor", () => {
 	});
 
 	describe("tallies a job no tally has covered yet", () => {
-		it("emits exactly one session:results to the session's instructor room, with summariseResponses' counts", async () => {
+		it("emits exactly one session:results to the session's instructor room, with the multiple-choice plugin's counts", async () => {
 			const answers = [choose(0), choose(0), choose(1)];
 			const w = world({ seq: 3, done: 0, answers });
 
@@ -153,7 +154,7 @@ describe("the results processor", () => {
 			const [push] = w.emitted;
 			expect(push.room).toBe(sessionInstructorRoom(sessionId));
 			expect(push.event).toBe("session:results");
-			expect(questionResultsSchema.safeParse(push.results).success, JSON.stringify(push.results)).toBe(true);
+			expect(mcqResultsSchema.safeParse(push.results).success, JSON.stringify(push.results)).toBe(true);
 			expect(push.results).toEqual(expectedResults(stored(), answers, 3));
 			// Spelled out too, so the test does not only agree with the summariser.
 			expect(push.results).toEqual({

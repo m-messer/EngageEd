@@ -1,4 +1,4 @@
-import { currentQuestionResponseSchema, studentQuestionSchema } from "@engageed/shared";
+import { currentQuestionResponseSchema, studentQuestionEnvelopeSchema } from "@engageed/shared";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import axios from "axios";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -17,7 +17,7 @@ global.ResizeObserver = require("resize-observer-polyfill");
 const mockedAxios = axios as unknown as MockedAxios;
 const QUESTION_URL = "/api/participants/me/question";
 
-const question = studentQuestionSchema.parse({ id: uuid(1), type: "mathsExpression", prompt: "Simplify x plus x.", content: {} });
+const question = studentQuestionEnvelopeSchema.parse({ id: uuid(1), type: "mathsExpression", prompt: "Simplify x plus x.", content: {} });
 const checking = {
 	status: 200,
 	data: currentQuestionResponseSchema.parse({

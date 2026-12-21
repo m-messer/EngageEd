@@ -1,11 +1,10 @@
+import { feedbackForMcq, type McqAnswer as Answer } from "@engageed/plugin-mcq";
 import {
-	type Answer,
 	type CurrentQuestionResponse,
 	currentQuestionResponseSchema,
-	feedbackFor,
 	QUESTION_CLOSED,
-	type StudentQuestion,
-	studentQuestionSchema,
+	type StudentQuestionEnvelope as StudentQuestion,
+	studentQuestionEnvelopeSchema,
 } from "@engageed/shared";
 import type { VueWrapper } from "@vue/test-utils";
 import axios from "axios";
@@ -33,8 +32,9 @@ import { httpError } from "../../utils";
 // The join page is mounted on the real router. Only the network is faked:
 // axios, behind a fake API that follows the contract (each body is parsed
 // with `currentQuestionResponseSchema`, and the feedback comes from the
-// contract's own `feedbackFor`), and the student socket module, which hands
-// the page's handlers to the test so it can push session:state.
+// multiple-choice plugin's own `feedbackForMcq`), and the student socket
+// module, which hands the page's handlers to the test so it can push
+// session:state.
 
 global.ResizeObserver = require("resize-observer-polyfill");
 stubVisualViewport();
@@ -110,9 +110,9 @@ const poll = stored(3, "Which colour do you like best?", [["Teal", false], ["Amb
 const planets = stored(4, "Which planet is largest?", [["Jupiter", true], ["Mars", false]]);
 const questions = [capital, primes, poll, planets];
 
-/** As a student sees it: no correct flags, no explanation (`studentQuestionSchema`). */
+/** As a student sees it: no correct flags, no explanation (`studentQuestionEnvelopeSchema`). */
 function asStudent(question: Stored): StudentQuestion {
-	return studentQuestionSchema.parse({
+	return studentQuestionEnvelopeSchema.parse({
 		id: question.id,
 		type: question.type,
 		prompt: question.prompt,
@@ -149,7 +149,7 @@ function currentQuestionBody(): CurrentQuestionResponse {
 		question: onScreen ? asStudent(onScreen) : null,
 		phase: onScreen ? state.questionPhase : null,
 		answer,
-		feedback: revealed ? { ...feedbackFor(onScreen, answer), explanation: onScreen.explanation } : null,
+		feedback: revealed ? { ...feedbackForMcq(onScreen.content, answer), explanation: onScreen.explanation } : null,
 	});
 }
 

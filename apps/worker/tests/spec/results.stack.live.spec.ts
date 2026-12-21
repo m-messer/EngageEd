@@ -15,7 +15,8 @@ import {
 	sessions,
 	users,
 } from "@engageed/db";
-import { type AnswerEvaluation, type QuestionResults, questionResultsSchema, sessionInstructorRoom } from "@engageed/shared";
+import { stackResultsSchema } from "@engageed/plugin-stack";
+import { type AnswerEvaluation, type QuestionResults, sessionInstructorRoom } from "@engageed/shared";
 import {
 	createMigratedTestDatabase,
 	postgresAnswers,
@@ -191,7 +192,7 @@ describe.skipIf(!reachable)("the results tally of a STACK question against a liv
 		expect(pushes).toHaveLength(1);
 		expect(pushes[0].room).toBe(sessionInstructorRoom(room.sessionId));
 		expect(pushes[0].event).toBe("session:results");
-		expect(questionResultsSchema.parse(pushes[0].results)).toEqual({
+		expect(stackResultsSchema.parse(pushes[0].results)).toEqual({
 			sessionId: room.sessionId,
 			questionId: room.questionId,
 			version: 8,

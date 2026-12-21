@@ -1,4 +1,4 @@
-import { currentQuestionResponseSchema, type CurrentQuestionResponse, studentQuestionSchema } from "@engageed/shared";
+import { currentQuestionResponseSchema, type CurrentQuestionResponse, studentQuestionEnvelopeSchema } from "@engageed/shared";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -25,9 +25,9 @@ const PREVIEW_URL = "/api/participants/me/preview";
 const UNREADABLE = "We can't read this as maths yet. Check for a missing number, bracket or symbol.";
 const WAIT = { timeout: 5000, interval: 20 };
 
-const question = studentQuestionSchema.parse({ id: uuid(1), type: "mathsExpression", prompt: "Simplify x plus x.", content: {} });
-const stackQuestion = studentQuestionSchema.parse({ id: uuid(2), type: "stack", prompt: "Write two x plus one.", content: {} });
-const choice = studentQuestionSchema.parse({
+const question = studentQuestionEnvelopeSchema.parse({ id: uuid(1), type: "mathsExpression", prompt: "Simplify x plus x.", content: {} });
+const stackQuestion = studentQuestionEnvelopeSchema.parse({ id: uuid(2), type: "stack", prompt: "Write two x plus one.", content: {} });
+const choice = studentQuestionEnvelopeSchema.parse({
 	id: uuid(3),
 	type: "mcq",
 	prompt: "Pick one.",

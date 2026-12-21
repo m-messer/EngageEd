@@ -1,9 +1,9 @@
+import { mathsExpressionStudentQuestionSchema } from "@engageed/plugin-maths-expression";
 import {
 	type CurrentQuestionResponse,
 	currentQuestionResponseSchema,
 	type FeedbackVerdict,
 	type QuestionPhase,
-	studentQuestionSchema,
 	submitResponseRequestSchema,
 } from "@engageed/shared";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
@@ -48,7 +48,7 @@ const RESPONSE_URL = "/api/participants/me/response";
 const POLL_MS = 2_000;
 
 /** The prompt holds no maths, so every formula on the page comes from the type's components. */
-const question = studentQuestionSchema.parse({ id: uuid(1), type: "mathsExpression", prompt: "Simplify x plus x.", content: {} });
+const question = mathsExpressionStudentQuestionSchema.parse({ id: uuid(1), type: "mathsExpression", prompt: "Simplify x plus x.", content: {} });
 const ACCEPTED = ["2x", "2\\cdot x"];
 
 /** A reply as the contract has it, so a test cannot hand the page a body the API could never send. */

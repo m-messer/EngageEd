@@ -4,7 +4,7 @@ import {
 	joinPath,
 	joinSessionRequestSchema,
 	participantSessionResponseSchema,
-	PREVIEW_NOT_MATHS,
+	PREVIEW_NOT_SUPPORTED,
 	previewAnswerRequestSchema,
 	previewAnswerResponseSchema,
 	QUESTION_CLOSED,
@@ -80,20 +80,20 @@ describe("currentQuestionResponseSchema", () => {
 			answer: null,
 			feedback: null,
 		});
+		// The type's plugin gives the student's content (toStudentContent), so the
+		// envelope carries it as the server built it, with no correct flags.
 		const body = {
 			question: {
 				id: QUESTION_ID,
 				prompt: "Q",
 				type: "mcq",
-				content: { allowMultiple: false, options: [{ id: OPTION, text: "A", correct: true }] },
+				content: { allowMultiple: false, options: [{ id: OPTION, text: "A" }] },
 			},
 			phase: "open",
 			answer: { type: "mcq", optionIds: [OPTION] },
 			feedback: null,
 		};
-		const parsed = currentQuestionResponseSchema.parse(body);
-		expect(JSON.stringify(parsed)).not.toContain("correct");
-		expect(parsed.answer).toEqual(body.answer);
+		expect(currentQuestionResponseSchema.parse(body)).toEqual(body);
 	});
 });
 
@@ -107,11 +107,13 @@ describe("submitResponseRequestSchema", () => {
 		).toEqual({ questionId: QUESTION_ID, answer: { type: "mcq", optionIds: [OPTION] } });
 	});
 
-	it("refuses extra keys, a missing answer and an unknown answer type", () => {
+	// Whether the answer's type is installed is the plugin registry's to say
+	// (ADR-015), so the request schema refuses only an answer with no type.
+	it("refuses extra keys, a missing answer and an answer with no type", () => {
 		const answer = { type: "mcq", optionIds: [OPTION] };
 		expect(submitResponseRequestSchema.safeParse({ questionId: QUESTION_ID, answer, sessionId: SESSION_ID }).success).toBe(false);
 		expect(submitResponseRequestSchema.safeParse({ questionId: QUESTION_ID }).success).toBe(false);
-		expect(submitResponseRequestSchema.safeParse({ questionId: QUESTION_ID, answer: { type: "essay" } }).success).toBe(false);
+		expect(submitResponseRequestSchema.safeParse({ questionId: QUESTION_ID, answer: { optionIds: [OPTION] } }).success).toBe(false);
 	});
 
 	it("is answered with the stored answer and when it was stored", () => {
@@ -181,7 +183,7 @@ describe("previewAnswerResponseSchema", () => {
 
 describe("preview sentences", () => {
 	it("are plain sentences that name no checker", () => {
-		for (const sentence of [UNREADABLE_ANSWER, UNSUPPORTED_ANSWER, TOO_MANY_PREVIEWS, PREVIEW_NOT_MATHS]) {
+		for (const sentence of [UNREADABLE_ANSWER, UNSUPPORTED_ANSWER, TOO_MANY_PREVIEWS, PREVIEW_NOT_SUPPORTED]) {
 			expect(sentence).toMatch(/^[A-Z].*\.$/);
 			expect(sentence).not.toMatch(/STACK|SymPy|Maxima|compareExpressions/);
 		}

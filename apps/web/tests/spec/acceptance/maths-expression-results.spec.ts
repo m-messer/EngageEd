@@ -1,4 +1,4 @@
-import { type QuestionResults as Results, questionResultsSchema } from "@engageed/shared";
+import { type QuestionResultsEnvelope as Results, questionResultsEnvelopeSchema } from "@engageed/shared";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -64,7 +64,7 @@ function inputNamed(name: string): HTMLInputElement | undefined {
 
 /** Results for `question` as the API sends them: five groups by count, the first and the fourth correct. */
 function groupedResults(questionId: string): Results {
-	return questionResultsSchema.parse({
+	return questionResultsEnvelopeSchema.parse({
 		sessionId: SESSION_ID,
 		questionId,
 		type: "mathsExpression",

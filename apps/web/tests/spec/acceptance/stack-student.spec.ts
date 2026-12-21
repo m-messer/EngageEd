@@ -1,9 +1,9 @@
+import { stackStudentQuestionSchema } from "@engageed/plugin-stack";
 import {
 	type CurrentQuestionResponse,
 	currentQuestionResponseSchema,
 	type FeedbackVerdict,
 	type QuestionPhase,
-	studentQuestionSchema,
 	submitResponseRequestSchema,
 } from "@engageed/shared";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
@@ -48,7 +48,7 @@ const RESPONSE_URL = "/api/participants/me/response";
 const POLL_MS = 2_000;
 
 /** The prompt holds no maths, so every formula on the page comes from the type's components. */
-const question = studentQuestionSchema.parse({ id: uuid(1), type: "stack", prompt: "Write two x plus one.", content: {} });
+const question = stackStudentQuestionSchema.parse({ id: uuid(1), type: "stack", prompt: "Write two x plus one.", content: {} });
 const TEACHER_ANSWER = "2x+1";
 
 /** The instructor-facing names of the answer tests, and STACK's own, none of which a student sees. */

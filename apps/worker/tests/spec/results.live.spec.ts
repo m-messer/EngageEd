@@ -4,8 +4,8 @@ import { Pool } from "pg";
 import { Redis } from "ioredis";
 import { Queue } from "bullmq";
 import { eq } from "drizzle-orm";
-import { collectionResponseSchema, participantSessionResponseSchema, type Question, questionResultsSchema, type QuestionResults, RESULTS_KEY_TTL_SECONDS, RESULTS_QUEUE_NAME, type ResultsJob, resultsDoneKey, resultsSeqKey, sessionSchema, type Session } from "@engageed/shared";
-import { type McqQuestion } from "@engageed/plugin-mcq";
+import { collectionResponseSchema, participantSessionResponseSchema, type Question, type QuestionResults, RESULTS_KEY_TTL_SECONDS, RESULTS_QUEUE_NAME, type ResultsJob, resultsDoneKey, resultsSeqKey, sessionSchema, type Session } from "@engageed/shared";
+import { mcqResultsSchema, type McqQuestion } from "@engageed/plugin-mcq";
 import { collections, databaseNow, participants, questions, sessions, touchUpdatedAt, users } from "@engageed/db";
 // The API as two replicas run it, from the API's own sources and test support,
 // so the push is proven to reach a real instructor socket through the Redis
@@ -328,7 +328,7 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 			const sentAt = await answer(left, sam, q, 1);
 			const first = await pushMatching(onRight.pushes, () => true, PUSH_WITHIN_MS + 2000, "for the first answer");
 			expect(first.at - sentAt, "how long the push took").toBeLessThanOrEqual(PUSH_WITHIN_MS);
-			expect(questionResultsSchema.safeParse(first.results).success, JSON.stringify(first.results)).toBe(true);
+			expect(mcqResultsSchema.safeParse(first.results).success, JSON.stringify(first.results)).toBe(true);
 			expect(first.results).toEqual({
 				sessionId: session.id,
 				questionId: q.id,
@@ -389,7 +389,7 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 			}
 			// Every push covers at least every answer up to its version (one answer per participant here).
 			for (const { results } of onRight.pushes) {
-				expect(questionResultsSchema.safeParse(results).success).toBe(true);
+				expect(mcqResultsSchema.safeParse(results).success).toBe(true);
 				expect(results.responseCount, `version ${results.version}`).toBeGreaterThanOrEqual(results.version);
 			}
 			// Jobs a tally already covered were skipped: a burst is not tallied once per answer.

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
 	answerSchema,
 	feedbackFor,
-	feedbackVerdictSchema,
 	questionFeedbackSchema,
 	questionResultsSchema,
 	studentQuestionSchema,
@@ -98,13 +97,6 @@ describe("summariseResponses", () => {
 			...summariseResponses(question, [], []),
 		});
 		expect(results.responseCount).toBe(0);
-	});
-});
-
-describe("feedbackVerdictSchema", () => {
-	it("is the verdict every question type shares", () => {
-		expect(feedbackVerdictSchema.options).toEqual(["correct", "partlyCorrect", "incorrect", "unanswered", "ungraded", "checking"]);
-		expect(feedbackVerdictSchema.safeParse("wrong").success).toBe(false);
 	});
 });
 
