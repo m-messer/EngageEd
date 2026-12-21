@@ -35,9 +35,10 @@ const envSchema = z.object({
 	EVALUATE_JOB_BUDGET_MS: positiveInt.default(20000),
 	// Each checked plugin's checker is configured by its own
 	// CHECKER_<envName>_* variables (ADR-015), read below from the installed
-	// plugins rather than listed here: the first-party ones keep today's
-	// CHECKER_MATHS_EXPRESSION_URL, _TRANSPORT and CHECKER_STACK_URL, with
-	// defaults that reach the opt-in test publishes on the host.
+	// plugins rather than listed here. Each plugin names its variables and
+	// their defaults in its options; the first-party plugins keep the names
+	// they had before plugins existed, with defaults that reach the opt-in
+	// test publishes on the host.
 });
 
 export type Config = {

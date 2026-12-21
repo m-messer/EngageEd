@@ -3,7 +3,7 @@
  * The results of a question type with grouped answers (ADR-013), for its
  * instructor: a row per group of equivalent answers, largest first, with its
  * maths, its count and percentage as text beside a bar named by the maths and
- * then the count, as McqResults does. Correct groups say so in text, never by
+ * then the count, as a choice type's results do. Correct groups say so in text, never by
  * colour alone. The groups beyond the number to show fold into Other with
  * the answers in no group; the answers still being checked, and those that
  * could not be checked, are counted in text. The number to show starts at

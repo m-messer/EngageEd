@@ -120,7 +120,7 @@ function checkCheckerPart(pluginId: string, plugin: QuestionPlugin): void {
 	if (typeof envName !== "string" || !ENV_NAME_PATTERN.test(envName)) {
 		refuse(
 			pluginId,
-			`its checker part's envName, ${JSON.stringify(envName)}, must be upper snake case, such as MATHS_EXPRESSION.`,
+			`its checker part's envName, ${JSON.stringify(envName)}, must be upper snake case, such as SHORT_ANSWER.`,
 		);
 	}
 }

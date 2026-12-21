@@ -11,7 +11,7 @@ export interface CheckRequest<Settings, Payload = string> {
 	references: Payload[];
 	/** The student's answer. */
 	response: Payload;
-	/** The question type's own settings, such as STACK's answer test. */
+	/** The question type's own settings, such as which answer test to apply. */
 	settings: Settings;
 }
 

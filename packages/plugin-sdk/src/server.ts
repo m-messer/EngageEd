@@ -49,8 +49,8 @@ export type CheckerPurpose = "check" | "preview";
 
 /**
  * The checker part of a plugin whose answers a checker judges (ADR-012).
- * `Settings` are what its checker takes beside the answers, such as STACK's
- * answer test; `Options` are its configuration.
+ * `Settings` are what its checker takes beside the answers, such as which
+ * answer test to apply; `Options` are its configuration.
  */
 export interface CheckedPart<Types extends PluginTypes = PluginTypes, Settings = unknown, Options = unknown> {
 	/**

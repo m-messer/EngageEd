@@ -128,7 +128,7 @@ function sanitize(html: string): string {
 /**
  * Renders question text to sanitised HTML.
  * @param source The Markdown the instructor typed.
- * @param options inline renders inline Markdown only, with no block elements, for an MCQ option.
+ * @param options inline renders inline Markdown only, with no block elements, for a choice's option.
  * @return HTML that is safe for RichText to put in the page.
  */
 export function renderMarkdown(source: string, options: { inline?: boolean } = {}): string {

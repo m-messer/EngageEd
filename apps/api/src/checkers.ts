@@ -25,8 +25,8 @@ export function createApiCheckerFacade(
 
 /**
  * The facade of the preview route (ADR-014): each checked plugin's adapter
- * made for previews, which a plugin may send to a pool of their own, as the
- * maths expression plugin does. Only the preview route uses it.
+ * made for previews, which a plugin may send to a pool of their own. Only
+ * the preview route uses it.
  */
 export function createApiPreviewCheckerFacade(
 	config: Config,

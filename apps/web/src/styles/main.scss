@@ -62,7 +62,7 @@ a:focus-visible,
 
 // Question text (RichText). Vuetify's reset zeroes every margin and padding,
 // so blocks in a prompt would run together and list bullets would hang
-// outside the card. Inline text (an MCQ option) has no such blocks.
+// outside the card. Inline text (a choice's option) has no such blocks.
 .rich-text > :not(:first-child):is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6, hr, .rich-text-scroll) {
   margin-block-start: 0.75em;
 }
