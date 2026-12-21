@@ -1,6 +1,6 @@
 import { createFakeChecker } from "@engageed/checkers/testing";
 import { z } from "zod";
-import type { PluginManifest } from "./manifest.js";
+import { FIRST_PARTY_TYPES, type PluginManifest } from "./manifest.js";
 import { type CheckedPart, defineServerPlugin, type ServerQuestionPlugin } from "./server.js";
 
 /**
@@ -207,10 +207,10 @@ export const shortWithBadRequires: ServerQuestionPlugin<ShortTypes> = {
 	manifest: { ...shortManifest, requires: "whenever" },
 };
 
-/** A third-party plugin that claims the first-party type `mcq`. */
+/** A third-party plugin that claims the multiple choice plugin's first-party type. */
 export const shortClaimingMcq: ServerQuestionPlugin<ShortTypes> = {
 	...shortPlugin,
-	type: "mcq",
+	type: FIRST_PARTY_TYPES["io.github.m-messer.engageed.mcq"],
 };
 
 /** Its type is neither its id nor a first-party type. */
