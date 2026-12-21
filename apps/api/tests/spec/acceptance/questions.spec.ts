@@ -4,7 +4,7 @@ import request, { type Response } from "supertest";
 import type { Express } from "express";
 import { z } from "zod";
 import { collectionSchema, createQuestionRequestSchema, errorResponseSchema, MAX_QUESTIONS_PER_COLLECTION, questionEnvelopeSchema, reorderQuestionsRequestSchema, type QuestionEnvelope as Question } from "@engageed/shared";
-import { mcqContentSchema, mcqOptionSchema, mcqQuestionSchema } from "@engageed/plugin-mcq";
+import { mcqContentSchema, mcqOptionSchema, mcqQuestionInputSchema, mcqQuestionSchema } from "@engageed/plugin-mcq";
 import { COLLECTION_NOT_FOUND } from "../../../src/routes/collections";
 import {
 	QUESTION_LIMIT_REACHED,
@@ -64,9 +64,22 @@ function expectJsonError(res: Response, status: number, message?: string) {
 	}
 }
 
-/** The first message the shared contract gives for `body`: what the API must answer with. */
+/**
+ * The first message the contract gives for `body`: what the API must answer
+ * with. The shared request schema is an envelope (ADR-015), so it gives the
+ * message only for what core owns; an envelope of a type no installed plugin
+ * provides is "Unknown question type.", and an MCQ's own part is the MCQ
+ * plugin's schema to refuse.
+ */
 function contractMessage(body: unknown): string {
-	const parsed = createQuestionRequestSchema.safeParse(body);
+	const envelope = createQuestionRequestSchema.safeParse(body);
+	if (!envelope.success) {
+		return envelope.error.issues[0]?.message ?? "";
+	}
+	if (envelope.data.type !== "mcq") {
+		return "Unknown question type.";
+	}
+	const parsed = mcqQuestionInputSchema.safeParse(body);
 	expect(parsed.success, "the case is invalid by the contract").toBe(false);
 	return parsed.error?.issues[0]?.message ?? "";
 }
