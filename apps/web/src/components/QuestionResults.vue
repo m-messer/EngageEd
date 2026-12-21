@@ -65,8 +65,8 @@ const responses = computed(() => {
         :results="results"
         id-prefix="question-results"
       ></component>
-      <p v-else-if="!installed" class="text-body-1">Results for this question type cannot be shown.</p>
-      <p v-else-if="failedToLoad(question.type)" class="text-body-1">The results could not be shown. Reload the page to try again.</p>
+      <p v-else-if="!installed" role="status" class="text-body-1">Results for this question type cannot be shown.</p>
+      <p v-else-if="failedToLoad(question.type)" role="alert" class="text-body-1">The results could not be shown. Reload the page to try again.</p>
     </template>
   </section>
 </template>

@@ -127,6 +127,22 @@ function lockedNoteId(question: Question) {
   return `question-locked-${question.id}`;
 }
 
+function notInstalledNoteId(question: Question) {
+  return `question-not-installed-${question.id}`;
+}
+
+/** The ids of the notes that say why a question's Edit button is disabled, if any. */
+function editDescribedBy(question: Question): string | undefined {
+  const notes: string[] = [];
+  if (!questionType(question.type)) {
+    notes.push(notInstalledNoteId(question));
+  }
+  if (question.inUse) {
+    notes.push(lockedNoteId(question));
+  }
+  return notes.length > 0 ? notes.join(" ") : undefined;
+}
+
 function focusLost(): boolean {
   return !document.activeElement || document.activeElement === document.body;
 }
@@ -368,6 +384,9 @@ async function confirmDelete() {
   }
 }
 
+/** Some question's type is installed but its components failed to load: said once for the list, in an alert. */
+const detailsFailed = computed(() => questions.value.some((question) => questionType(question.type) !== undefined && failedToLoad(question.type)));
+
 const isEmpty = computed(() => !loading.value && !loadError.value && questions.value.length === 0);
 const isPopulated = computed(() => !loading.value && !loadError.value && questions.value.length > 0);
 const atCapacity = computed(() => questions.value.length >= MAX_QUESTIONS_PER_COLLECTION);
@@ -400,6 +419,9 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
     <v-progress-linear v-if="loading" indeterminate class="mb-4" aria-hidden="true"></v-progress-linear>
 
     <v-alert v-if="actionError" id="questions-action-error" type="error" class="mb-4">{{ actionError }}</v-alert>
+    <v-alert v-if="isPopulated && detailsFailed" id="questions-details-error" type="error" class="mb-4">
+      The details of some questions could not be loaded. Reload the page to try again.
+    </v-alert>
 
     <div v-if="loadError" id="questions-load-error">
       <v-alert type="error" class="mb-4">{{ loadError }}</v-alert>
@@ -425,7 +447,7 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
           <p class="text-body-2 text-medium-emphasis mb-2">{{ questionType(question.type)?.web.label ?? "Unknown question type" }}</p>
           <RichText :source="question.prompt" class="question-prompt text-break text-body-1 mb-3"></RichText>
 
-          <p v-if="!questionType(question.type)" class="text-body-2">This question type isn’t installed.</p>
+          <p v-if="!questionType(question.type)" :id="notInstalledNoteId(question)" class="text-body-2">This question type isn’t installed.</p>
           <component
             :is="componentsOf(question.type)?.summary"
             v-else-if="componentsOf(question.type)"
@@ -463,7 +485,7 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
               prepend-icon="mdi-pencil"
               :to="question.inUse || !questionType(question.type) ? undefined : editQuestionPath(collectionId, question.id)"
               :aria-label="`Edit question ${index + 1}`"
-              :aria-describedby="question.inUse ? lockedNoteId(question) : undefined"
+              :aria-describedby="editDescribedBy(question)"
               :disabled="question.inUse || !questionType(question.type) || busyIds.has(question.id)"
             >Edit</v-btn>
             <v-btn

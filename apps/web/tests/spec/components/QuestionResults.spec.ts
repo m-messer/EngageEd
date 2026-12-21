@@ -108,3 +108,34 @@ describe("QuestionResults", () => {
 		wrapper.unmount();
 	});
 });
+
+describe("QuestionResults, when the type's results cannot be shown (F7)", () => {
+	const BROKEN_TYPE = "org.example.broken-results";
+
+	test("a type whose components fail to load says so in an alert", async () => {
+		const removeBroken = registerQuestionType(fakeWebPlugin(BROKEN_TYPE, {
+			loadInstructorComponents: async () => {
+				throw new Error("Failed to fetch dynamically imported module");
+			},
+		}, "Broken"));
+		try {
+			const question = { ...scaleQuestion, type: BROKEN_TYPE };
+			const wrapper = await mountShell({ question, results: { ...scaleResults(2), type: BROKEN_TYPE } });
+
+			const alerts = [...document.querySelectorAll("[role=alert]")].map((element) => element.textContent?.trim());
+			expect(alerts).toContain("The results could not be shown. Reload the page to try again.");
+			wrapper.unmount();
+		} finally {
+			removeBroken();
+		}
+	});
+
+	test("a type this app does not have says so in a status region", async () => {
+		const question = { ...scaleQuestion, type: "org.example.hologram" };
+		const wrapper = await mountShell({ question, results: { ...scaleResults(2), type: "org.example.hologram" } });
+
+		const statuses = [...document.querySelectorAll("[role=status]")].map((element) => element.textContent?.trim());
+		expect(statuses).toContain("Results for this question type cannot be shown.");
+		wrapper.unmount();
+	});
+});

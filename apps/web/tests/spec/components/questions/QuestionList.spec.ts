@@ -1,6 +1,7 @@
 import type { VueWrapper } from "@vue/test-utils";
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { registerQuestionType } from "../../../../src/question-types";
 import { resetAuth, setUser } from "../../../../src/stores/auth";
 import { setQuestionFlash } from "../../../../src/stores/questionFlash";
 import {
@@ -19,6 +20,7 @@ import {
 	week2,
 	week3,
 } from "../../../questions";
+import { fakeWebPlugin } from "../../../fakePlugins";
 import { deferred, httpError, instructor, networkError } from "../../../utils";
 
 global.ResizeObserver = require("resize-observer-polyfill");
@@ -620,5 +622,46 @@ describe("question list: a question of a type that isn't installed (B5, ADR-015)
 		// The installed type's question beside it is untouched.
 		expect(items()[0].textContent).not.toMatch(/isn[’']t installed/);
 		expect(button(`edit-question-${mcqQuestion(1).id}`).getAttribute("href")).toBe(`/collections/${week3.id}/questions/${mcqQuestion(1).id}`);
+	});
+});
+
+describe("question list: messages about a question's type (F7)", () => {
+	const hologram = { ...mcqQuestion(2), type: "org.example.hologram", prompt: "Look at the hologram.", content: { beams: 3 } };
+
+	test("the disabled Edit button of a question whose type isn't installed is described by that note", async () => {
+		lists[week3.id] = [mcqQuestion(1), hologram];
+		await openPage();
+
+		expect(description(button(`edit-question-${hologram.id}`))).toMatch(/This question type isn[’']t installed\./);
+		expect(description(button(`edit-question-${mcqQuestion(1).id}`))).toBe("");
+	});
+
+	test("a question that is on screen and of a type that isn't installed has both notes in its Edit button's description", async () => {
+		lists[week3.id] = [{ ...hologram, inUse: true }];
+		await openPage();
+
+		const described = description(button(`edit-question-${hologram.id}`));
+		expect(described).toMatch(/This question type isn[’']t installed\./);
+		expect(described).toMatch(/on screen in a live session/);
+	});
+
+	test("a type whose components fail to load says so in an alert", async () => {
+		const brokenType = "org.example.broken-list";
+		const removeBroken = registerQuestionType(fakeWebPlugin(brokenType, {
+			loadInstructorComponents: async () => {
+				throw new Error("Failed to fetch dynamically imported module");
+			},
+		}, "Broken"));
+		try {
+			// The fake type is the SDK's short answer type, whose content is its accepted answers.
+			lists[week3.id] = [{ ...mcqQuestion(1), type: brokenType, content: { answers: ["42"] } }, { ...mcqQuestion(2), type: brokenType, content: { answers: ["7"] } }];
+			await openPage();
+			await settle();
+
+			const alerts = [...document.querySelectorAll("[role=alert]")].map((element) => element.textContent?.trim() ?? "");
+			expect(alerts.filter((text) => /could not be loaded\. Reload the page to try again\./.test(text)), "announced once for the list, not once per question").toHaveLength(1);
+		} finally {
+			removeBroken();
+		}
 	});
 });

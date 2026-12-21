@@ -326,7 +326,7 @@ async function send() {
     <div :id="`${idPrefix}-prompt`" ref="promptElement" class="student-question-prompt text-body-1 text-break mb-4" tabindex="-1">
       <LazyRichText :source="question.prompt"></LazyRichText>
     </div>
-    <p v-if="componentsFailed" class="text-body-1">{{ NOT_LOADED }}</p>
+    <p v-if="componentsFailed" role="alert" class="text-body-1">{{ NOT_LOADED }}</p>
     <form v-if="components" novalidate @submit.prevent="send">
       <component
         :is="components.answer"
