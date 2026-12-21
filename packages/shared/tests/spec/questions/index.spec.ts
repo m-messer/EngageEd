@@ -4,7 +4,6 @@ import {
 	MAX_QUESTIONS_PER_COLLECTION,
 	feedbackVerdictSchema,
 	QUESTION_EXPLANATION_MAX_LENGTH,
-	QUESTION_TYPES,
 	questionExplanationSchema,
 	questionEnvelopeSchema,
 	questionListResponseSchema,
@@ -23,10 +22,6 @@ const options = (count: number) =>
 	Array.from({ length: count }, (_, index) => ({ text: `Option ${index + 1}`, correct: index === 0 }));
 
 describe("createQuestionRequestSchema", () => {
-	it("knows the mcq, maths expression and STACK types", () => {
-		expect(QUESTION_TYPES).toEqual(["mcq", "mathsExpression", "stack"]);
-	});
-
 	// Whether a type is installed is the plugin registry's to say (ADR-015),
 	// so the request schema refuses only a missing or blank type.
 	it("refuses a missing or blank type", () => {
