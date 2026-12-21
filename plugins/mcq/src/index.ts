@@ -40,9 +40,9 @@ export const mcqManifest: PluginManifest = {
 };
 
 /**
- * Multiple choice (ADR-015): the shared part wraps the schemas, the
- * summariser and the feedbacker that live in `@engageed/shared`, leaving out
- * the `type` and the fields core adds beside each.
+ * Multiple choice (ADR-015): the shared part wraps the plugin's own schemas,
+ * summariser and feedbacker, leaving out the `type` and the fields core adds
+ * beside each.
  */
 export const mcqPlugin = defineQuestionPlugin<McqTypes>({
 	manifest: mcqManifest,

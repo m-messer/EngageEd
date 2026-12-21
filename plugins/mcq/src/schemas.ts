@@ -8,7 +8,7 @@ import {
 	resultsBaseShape,
 	studentQuestionBaseShape,
 	type ResponseEntry,
-} from "@engageed/shared";
+} from "@engageed/plugin-sdk";
 import { z } from "zod";
 
 export const MCQ_MIN_OPTIONS = 2;
