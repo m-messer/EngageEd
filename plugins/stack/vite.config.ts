@@ -20,7 +20,10 @@ export default defineConfig({
 			fileName: () => "web.js",
 		},
 		rollupOptions: {
-			external: [/^vue$/, /^zod(\/.*)?$/, /^vuetify(\/.*)?$/, /^@engageed\/.*/],
+			external: (id) =>
+				id === "vue" ||
+				id.startsWith("@engageed/") ||
+				["zod", "vuetify"].some((name) => id === name || id.startsWith(`${name}/`)),
 		},
 	},
 });

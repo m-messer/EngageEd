@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 /*
@@ -19,7 +20,17 @@ const pluginFolders = readdirSync(join(repositoryRoot, "plugins"), { withFileTyp
 	.filter((entry) => entry.isDirectory())
 	.map((entry) => `plugins/${entry.name}`);
 
-const ALLOWED = /^(@engageed\/plugin-sdk(\/[\w-]+)?|vue|vuetify(\/[\w./-]+)?|zod|node:[\w/]+|\.{1,2}\/.*)$/;
+const ALLOWED_PACKAGES = ["@engageed/plugin-sdk", "vue", "vuetify", "zod"];
+const ALLOWED_PREFIXES = ["@engageed/plugin-sdk/", "vuetify/", "node:", "./", "../"];
+
+function isAllowed(specifier: string): boolean {
+	return ALLOWED_PACKAGES.includes(specifier) || ALLOWED_PREFIXES.some((prefix) => specifier.startsWith(prefix));
+}
+
+/** The specifier of every static and dynamic import and re-export, read by TypeScript's own scanner. */
+function importedSpecifiers(text: string): string[] {
+	return ts.preProcessFile(text, true, true).importedFiles.map((imported) => imported.fileName);
+}
 
 function sourceFiles(directory: string): string[] {
 	return readdirSync(directory).flatMap((name) => {
@@ -37,9 +48,9 @@ describe("the bundled plugins' imports", () => {
 		const found: string[] = [];
 		for (const file of sourceFiles(join(repositoryRoot, folder, "src"))) {
 			const text = readFileSync(file, "utf8");
-			for (const match of text.matchAll(/(?:from\s+|import\s*\(\s*|import\s+)["']([^"']+)["']/g)) {
-				if (!ALLOWED.test(match[1])) {
-					found.push(`${file.slice(repositoryRoot.length + 1)}: ${match[1]}`);
+			for (const specifier of importedSpecifiers(text)) {
+				if (!isAllowed(specifier)) {
+					found.push(`${file.slice(repositoryRoot.length + 1)}: ${specifier}`);
 				}
 			}
 		}

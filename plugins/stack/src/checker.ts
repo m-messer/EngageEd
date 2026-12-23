@@ -258,7 +258,7 @@ function readingOf(validation: string): PreviewResult {
 		throw new CheckerUnavailableError("The STACK API answered a validation without its reading.");
 	}
 	const reading = validation.slice(start + READING_START.length, end);
-	if (reading === "" || reading.length > PREVIEW_LATEX_MAX_LENGTH || /[<&]/.test(reading)) {
+	if (reading === "" || reading.length > PREVIEW_LATEX_MAX_LENGTH || reading.includes("<") || reading.includes("&")) {
 		throw new CheckerUnavailableError("The STACK API answered a reading that cannot be shown.");
 	}
 	return { reading };
