@@ -32,6 +32,7 @@
 	"dependencies": {
 		"@engageed/checkers": "*",
 		"@engageed/shared": "*",
+		"semver": "^7.8.6",
 		"zod": "^4.6.7"
 	},
 	"peerDependencies": {
@@ -43,6 +44,7 @@
 		}
 	},
 	"devDependencies": {
+		"@types/semver": "^7.8.0",
 		"typescript": "^5.9.3",
 		"vitest": "^5.1.0",
 		"vue": "^3.5.13"
