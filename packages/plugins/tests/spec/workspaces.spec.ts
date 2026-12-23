@@ -33,7 +33,7 @@ const containerfiles = ["apps/api/Containerfile", "apps/worker/Containerfile", "
 
 /** The workspace filters of an npm command line, in order: each `-w <filter>` or `--workspace=<filter>`. */
 function workspaceFilters(commandLine: string): string[] {
-	const words = commandLine.trim().split(/\s+/);
+	const words = commandLine.replaceAll("\t", " ").split(" ").filter((word) => word !== "");
 	const filters: string[] = [];
 	words.forEach((word, index) => {
 		if ((word === "-w" || word === "--workspace") && index + 1 < words.length) {
@@ -53,13 +53,30 @@ function selects(filter: string, workspace: Workspace): boolean {
 	return (
 		filter === workspace.name ||
 		normalize(filter) === normalize(workspace.folder) ||
-		normalize(dirname(workspace.folder)) === normalize(filter).replace(/\/$/, "")
+		join(dirname(workspace.folder), "/") === join(filter, "/")
 	);
 }
 
 /** The position of the first filter that selects the workspace, or -1. */
 function positionOf(filters: string[], workspace: Workspace): number {
 	return filters.findIndex((filter) => selects(filter, workspace));
+}
+
+/** Whether a Containerfile line is a RUN of this npm command. */
+function runs(line: string, command: string): boolean {
+	return line === `RUN npm ${command}` || line.startsWith(`RUN npm ${command} `);
+}
+
+/** The lines of each build stage: from each FROM line to the next. */
+function stagesOf(lines: string[]): string[][] {
+	const stages: string[][] = [];
+	for (const line of lines) {
+		if (line.startsWith("FROM ")) {
+			stages.push([]);
+		}
+		stages.at(-1)?.push(line);
+	}
+	return stages;
 }
 
 const sdk: Workspace = { name: "@engageed/plugin-sdk", folder: "packages/plugin-sdk" };
@@ -96,7 +113,7 @@ describe("the plugin workspaces", () => {
 		const lines = readFileSync(join(repositoryRoot, containerfile), "utf8").split("\n");
 
 		it("are all installed and built wherever @engageed/plugins is", () => {
-			const npmLines = lines.filter((line) => /^RUN npm (ci|run build)\b/.test(line));
+			const npmLines = lines.filter((line) => runs(line, "ci") || runs(line, "run build"));
 			const withList = npmLines.filter((line) => positionOf(workspaceFilters(line), list) >= 0);
 			for (const line of withList) {
 				expectEveryPluginSelected(workspaceFilters(line), `${containerfile}: ${line}`);
@@ -104,17 +121,19 @@ describe("the plugin workspaces", () => {
 		});
 
 		it("have every package.json copied into each stage that runs npm ci", () => {
-			const stages = lines.join("\n").split(/^FROM /m).slice(1);
-			for (const stage of stages.filter((text) => /^RUN npm ci\b/m.test(text))) {
-				expect(stage).toMatch(/^COPY --parents plugins\/\*\/package\.json \/app\/$/m);
+			const stages = stagesOf(lines).filter((stage) => stage.some((line) => runs(line, "ci")));
+			for (const stage of stages) {
+				expect(stage).toContain("COPY --parents plugins/*/package.json /app/");
 			}
 		});
 
 		it("pins a Dockerfile syntax that has COPY --parents, on its first line", () => {
 			// COPY --parents left the labs channel in docker/dockerfile 1.20.0; an exact version keeps every build on the same frontend.
-			const match = /^# syntax=docker\/dockerfile:(\d+)\.(\d+)\.(\d+)$/.exec(lines[0]);
-			expect(match, `${containerfile} starts with a pinned # syntax line`).not.toBeNull();
-			const [major, minor] = [Number(match?.[1]), Number(match?.[2])];
+			const prefix = "# syntax=docker/dockerfile:";
+			expect(lines[0].startsWith(prefix), `${containerfile} starts with a # syntax line`).toBe(true);
+			const parts = lines[0].slice(prefix.length).split(".").map(Number);
+			expect(parts.length === 3 && parts.every(Number.isInteger), `${containerfile} pins an exact version`).toBe(true);
+			const [major, minor] = parts;
 			expect(major > 1 || (major === 1 && minor >= 20)).toBe(true);
 		});
 	});
