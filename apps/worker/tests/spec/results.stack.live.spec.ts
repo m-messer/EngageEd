@@ -31,7 +31,7 @@ import { createResultsDatabase, createResultsProcessor, type ResultsCounters } f
 // question-type unions, the worker's tally treats a STACK question as it
 // treats a maths expression one. It reads each answer's stored check and the
 // question's answer groups, so the session:results it pushes to the
-// instructor room carries `type: "stack"`, the groups, Other, checking and
+// instructor room carries `type: "io.github.m-messer.engageed.stack"`, the groups, Other, checking and
 // could-not-check counts, and it never calls a checker. The processor runs
 // over the real createResultsDatabase on a live Postgres seeded with
 // Drizzle, as the API and the evaluate job leave it; its counters and
@@ -90,7 +90,7 @@ describe.skipIf(!reachable)("the results tally of a STACK question against a liv
 			.insert(questions)
 			.values({
 				collectionId,
-				type: "stack",
+				type: "io.github.m-messer.engageed.stack",
 				position: 0,
 				prompt: "Factorise $x^2-1$.",
 				content: { teacherAnswer, answerTest: "FacForm", maxGroups },
@@ -121,7 +121,7 @@ describe.skipIf(!reachable)("the results tally of a STACK question against a liv
 			.insert(participants)
 			.values({ sessionId: room.sessionId, displayName: "Student" })
 			.returning({ id: participants.id });
-		const responseId = await insertPinnedResponse(db, { ...room, participantId, answer: { type: "stack", latex } });
+		const responseId = await insertPinnedResponse(db, { ...room, participantId, answer: { type: "io.github.m-messer.engageed.stack", latex } });
 		await db.update(responses).set({ answerRevision: 1, evaluation }).where(eq(responses.id, responseId));
 	}
 
@@ -196,7 +196,7 @@ describe.skipIf(!reachable)("the results tally of a STACK question against a liv
 			sessionId: room.sessionId,
 			questionId: room.questionId,
 			version: 8,
-			type: "stack",
+			type: "io.github.m-messer.engageed.stack",
 			responseCount: 8,
 			groups: [
 				{ id: wrongId, latex: "x^2-1", count: 3, correct: false },
@@ -221,7 +221,7 @@ describe.skipIf(!reachable)("the results tally of a STACK question against a liv
 				sessionId: room.sessionId,
 				questionId: room.questionId,
 				version: 2,
-				type: "stack",
+				type: "io.github.m-messer.engageed.stack",
 				responseCount: 2,
 				groups: [],
 				otherCount: 0,
@@ -263,7 +263,7 @@ describe.skipIf(!reachable)("the results tally of a STACK question against a liv
 
 		expect(pushes, "the tally pushes the question's results").toHaveLength(1);
 		expect(pushes[0].results).toMatchObject({
-			type: "stack",
+			type: "io.github.m-messer.engageed.stack",
 			responseCount: 1,
 			groups: [{ id: groupId, latex: "(x-1)(x+1)", count: 1, correct: true }],
 		});
@@ -277,7 +277,7 @@ describe.skipIf(!reachable)("the results tally of a STACK question against a liv
 		const { pushes, logged } = await tally(room, 2);
 
 		expect(pushes, "the tally pushes the question's results").toHaveLength(1);
-		expect(pushes[0].results).toMatchObject({ type: "stack", responseCount: 2, checkingCount: 1, uncheckedCount: 1 });
+		expect(pushes[0].results).toMatchObject({ type: "io.github.m-messer.engageed.stack", responseCount: 2, checkingCount: 1, uncheckedCount: 1 });
 		expect(JSON.stringify(logged)).not.toContain("hunter2");
 	});
 });

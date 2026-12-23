@@ -260,7 +260,7 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 		const res = await http(r)
 			.put("/api/participants/me/response")
 			.set("Cookie", cookie)
-			.send({ questionId: question.id, answer: { type: "mcq", optionIds: indexes.map((i) => question.content.options[i].id) } });
+			.send({ questionId: question.id, answer: { type: "io.github.m-messer.engageed.mcq", optionIds: indexes.map((i) => question.content.options[i].id) } });
 		expect(res.status, res.text).toBe(200);
 		return Date.now();
 	}
@@ -333,7 +333,7 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 				sessionId: session.id,
 				questionId: q.id,
 				version: 1,
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				options: q.content.options.map((option, i) => ({ optionId: option.id, count: i === 1 ? 1 : 0 })),
 				responseCount: 1,
 			});
@@ -481,7 +481,7 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 			for (const position of [0, 1]) {
 				const [{ id }] = await postgres.db
 					.insert(questions)
-					.values({ collectionId, type: "mcq", position, prompt: "Which?", content })
+					.values({ collectionId, type: "io.github.m-messer.engageed.mcq", position, prompt: "Which?", content })
 					.returning({ id: questions.id });
 				questionIds.push(id);
 			}
@@ -505,7 +505,7 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 					.insert(participants)
 					.values({ sessionId, displayName: "Sam" })
 					.returning({ id: participants.id });
-				const answer = { type: "mcq", optionIds: [content.options[optionIndex].id] };
+				const answer = { type: "io.github.m-messer.engageed.mcq", optionIds: [content.options[optionIndex].id] };
 				await insertPinnedResponse(postgres.db, { sessionId, collectionId, participantId, questionId, answer });
 				return answer;
 			};
@@ -521,7 +521,7 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 			const db = seams.createResultsDatabase(pool);
 			const { live, q1, content, wanted } = await seeded();
 
-			expect(await db.question(live, q1)).toEqual({ type: "mcq", contentVersion: 1, content });
+			expect(await db.question(live, q1)).toEqual({ type: "io.github.m-messer.engageed.mcq", contentVersion: 1, content });
 			const answers = await db.answers(live, q1);
 			expect([...answers].sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y)))).toEqual(
 				[...wanted].sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y))),
@@ -584,7 +584,7 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 				sessionId: session.id,
 				questionId: question.id,
 				version: 1,
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				options: question.content.options.map((option, index) => ({ optionId: option.id, count: index === 0 ? 1 : 0 })),
 				responseCount: 1,
 			});
@@ -596,7 +596,7 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 			const { session, questions: [question] } = await started(ada);
 			await moveHead(question);
 
-			expect(await resultsDatabase.question(session.id, question.id)).toEqual({ type: "mcq", contentVersion: 1, content: question.content });
+			expect(await resultsDatabase.question(session.id, question.id)).toEqual({ type: "io.github.m-messer.engageed.mcq", contentVersion: 1, content: question.content });
 		});
 	});
 

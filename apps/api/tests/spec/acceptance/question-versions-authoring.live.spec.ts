@@ -76,7 +76,7 @@ const mcq = (prompt: string, count = 3) => mcqInput(prompt, count);
 /** The prompt and content of a question as a student sees it, without `correct`. */
 const studentView = (question: Pick<McqQuestion, "id" | "prompt" | "content">) => ({
 	id: question.id,
-	type: "mcq",
+	type: "io.github.m-messer.engageed.mcq",
 	prompt: question.prompt,
 	content: {
 		allowMultiple: question.content.allowMultiple,
@@ -312,7 +312,7 @@ describe.skipIf(!reachable)("question versions authoring acceptance against live
 	/** The body of answering `question` with the options at `indexes`. */
 	const answer = (question: Pick<McqQuestion, "id" | "content">, ...indexes: number[]) => ({
 		questionId: question.id,
-		answer: { type: "mcq" as const, optionIds: indexes.map((index) => question.content.options[index].id) },
+		answer: { type: "io.github.m-messer.engageed.mcq" as const, optionIds: indexes.map((index) => question.content.options[index].id) },
 	});
 
 	/** Answers the open `question` as the participant, which must succeed. */
@@ -329,7 +329,7 @@ describe.skipIf(!reachable)("question versions authoring acceptance against live
 	const editBody = (question: McqQuestion) => {
 		const [first, second] = question.content.options;
 		return {
-			type: "mcq",
+			type: "io.github.m-messer.engageed.mcq",
 			prompt: `${question.prompt} (edited)`,
 			content: {
 				allowMultiple: question.content.allowMultiple,

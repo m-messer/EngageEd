@@ -86,7 +86,7 @@ function expectJsonError(res: Response, status: number, message?: string) {
 }
 
 type Opt = { id?: string; text: string; correct: boolean };
-const mcq = (prompt: string, options: Opt[]) => ({ type: "mcq", prompt, content: { options } });
+const mcq = (prompt: string, options: Opt[]) => ({ type: "io.github.m-messer.engageed.mcq", prompt, content: { options } });
 const opts = (n: number, correct: (i: number) => boolean = (i) => i === 0): Opt[] =>
 	Array.from({ length: n }, (_, i) => ({ text: `Option ${i + 1}`, correct: correct(i) }));
 
@@ -365,7 +365,7 @@ describe.skipIf(!reachable)("questions acceptance against live Postgres and Valk
 		for (let i = 0; i < MAX_QUESTIONS_PER_COLLECTION - 3; i++) {
 			await postgres.db.insert(questions).values({
 				collectionId: c.id,
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				position: i,
 				prompt: `Q${i}`,
 				content: { options: [{ id: randomUUID(), text: "a", correct: true }, { id: randomUUID(), text: "b", correct: false }] },
@@ -557,7 +557,7 @@ describe.skipIf(!reachable)("questions acceptance against live Postgres and Valk
 		for (let i = 2; i < MAX_QUESTIONS_PER_COLLECTION; i++) {
 			await postgres.db.insert(questions).values({
 				collectionId: bobs.id,
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				position: i,
 				prompt: "Q",
 				content: { options: [{ id: randomUUID(), text: "a", correct: true }, { id: randomUUID(), text: "b", correct: false }] },

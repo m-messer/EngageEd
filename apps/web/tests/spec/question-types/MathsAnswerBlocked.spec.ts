@@ -30,8 +30,8 @@ const vuetify = createVuetify({ components, directives });
 
 const UNREADABLE = "We can't read this as maths yet. Check for a missing number, bracket or symbol.";
 
-const mathsExpressionQuestion: MathsExpressionStudentQuestion = { id: uuid(1), type: "mathsExpression", prompt: "Simplify x plus x.", content: {} };
-const stackQuestion: StackStudentQuestion = { id: uuid(2), type: "stack", prompt: "Write two x plus one.", content: {} };
+const mathsExpressionQuestion: MathsExpressionStudentQuestion = { id: uuid(1), type: "io.github.m-messer.engageed.maths-expression", prompt: "Simplify x plus x.", content: {} };
+const stackQuestion: StackStudentQuestion = { id: uuid(2), type: "io.github.m-messer.engageed.stack", prompt: "Write two x plus one.", content: {} };
 
 let wrapper: VueWrapper | undefined;
 
@@ -50,8 +50,8 @@ afterEach(() => {
 const blocked = (mounted: VueWrapper) => (mounted.emitted("update:blocked") ?? []).map(([value]) => value);
 
 describe.each([
-	["mathsExpression", MathsExpressionAnswer, mathsExpressionQuestion],
-	["stack", StackAnswer, stackQuestion],
+	["io.github.m-messer.engageed.maths-expression", MathsExpressionAnswer, mathsExpressionQuestion],
+	["io.github.m-messer.engageed.stack", StackAnswer, stackQuestion],
 ] as const)("the %s answer component", (type, Answer, question) => {
 	function mountAnswer(latex: string) {
 		wrapper = mount(Answer, {
@@ -101,9 +101,9 @@ describe("the multiple-choice answer component", () => {
 	test("never emits update:blocked", async () => {
 		const mounted = mount(McqAnswer, {
 			props: {
-				question: { id: uuid(3), type: "mcq", prompt: "Pick", content: { allowMultiple: false, options: [{ id: uuid(11), text: "Red" }, { id: uuid(12), text: "Blue" }] } },
+				question: { id: uuid(3), type: "io.github.m-messer.engageed.mcq", prompt: "Pick", content: { allowMultiple: false, options: [{ id: uuid(11), text: "Red" }, { id: uuid(12), text: "Blue" }] } },
 				idPrefix: "q",
-				modelValue: { type: "mcq", optionIds: [] },
+				modelValue: { type: "io.github.m-messer.engageed.mcq", optionIds: [] },
 			},
 			global: { plugins: [vuetify] },
 			attachTo: document.body,

@@ -560,7 +560,7 @@ describe("the editor keeps its behaviour with previews showing", () => {
 
 		expect(mockedAxios.post).toHaveBeenCalledTimes(1);
 		expect(mockedAxios.post.mock.calls[0][1]).toStrictEqual({
-			type: "mcq",
+			type: "io.github.m-messer.engageed.mcq",
 			prompt: MATHS_PROMPT,
 			explanation: "",
 			revealOnClose: false,

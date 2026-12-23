@@ -70,7 +70,7 @@ describe("the checker variables loadConfig reads (F14, ADR-015)", () => {
 
 		const config = loadConfig(env);
 
-		expect(config.checkerConfigByType).toEqual({ mathsExpression: {}, stack: {} });
+		expect(config.checkerConfigByType).toEqual({ "io.github.m-messer.engageed.maths-expression": {}, "io.github.m-messer.engageed.stack": {} });
 	});
 
 	it("hands a plugin core has never heard of none of them either", () => {
@@ -84,6 +84,6 @@ describe("the checker variables loadConfig reads (F14, ADR-015)", () => {
 	it("hands the STACK plugin compose's CHECKER_STACK_TEST_PORT as TEST_PORT, which its options ignore", () => {
 		const config = loadConfig({ CHECKER_STACK_TEST_PORT: "8091" });
 
-		expect(config.checkerConfigByType.stack).toEqual({ TEST_PORT: "8091" });
+		expect(config.checkerConfigByType["io.github.m-messer.engageed.stack"]).toEqual({ TEST_PORT: "8091" });
 	});
 });

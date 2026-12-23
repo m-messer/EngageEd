@@ -14,7 +14,7 @@ type Entry = { answer: { type: string }; evaluation: AnswerEvaluation | null };
 
 /** The tally the plugin must give: the summariser over the question's own answers, with their count. */
 function summariseResponses(subject: { content: StackContent }, entries: readonly Entry[], groups: readonly AnswerGroup[]) {
-	const own = entries.filter((entry) => entry.answer.type === "stack") as unknown as Parameters<typeof summariseStack>[1];
+	const own = entries.filter((entry) => entry.answer.type === "io.github.m-messer.engageed.stack") as unknown as Parameters<typeof summariseStack>[1];
 	return { ...summariseStack(subject.content, own, groups), responseCount: own.length };
 }
 
@@ -34,14 +34,14 @@ const STRANGER_GROUP = "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
 
 const content = { teacherAnswer: "(x-1)(x+1)", answerTest: "FacForm" as const, maxGroups: 10 };
 
-const subject = { type: "stack" as const, content };
+const subject = { type: "io.github.m-messer.engageed.stack" as const, content };
 
 const groups: AnswerGroup[] = [
 	{ id: FIRST_GROUP, position: 0, canonical: "(x-1)(x+1)", correct: true },
 	{ id: SECOND_GROUP, position: 1, canonical: "x^2-1", correct: false },
 ];
 
-const answer = (latex: string) => ({ type: "stack" as const, latex });
+const answer = (latex: string) => ({ type: "io.github.m-messer.engageed.stack" as const, latex });
 
 const inGroup = (groupId: string | null, correct: boolean): AnswerEvaluation => ({ status: "evaluated", correct, groupId, canonical: null });
 
@@ -63,17 +63,17 @@ function registry() {
 
 describe("the stack plugin reads content like the shared schema (F3)", () => {
 	it("reads stored content at version 1 as the stored schema does", () => {
-		expect(registry().readContent("stack", 1, content)).toEqual({ status: "ok", value: content });
+		expect(registry().readContent("io.github.m-messer.engageed.stack", 1, content)).toEqual({ status: "ok", value: content });
 	});
 
 	it("reads content stored without maxGroups as 10", () => {
 		const { maxGroups: _left, ...stored } = content;
 
-		expect(registry().readContent("stack", 1, stored)).toEqual({ status: "ok", value: { ...content, maxGroups: 10 } });
+		expect(registry().readContent("io.github.m-messer.engageed.stack", 1, stored)).toEqual({ status: "ok", value: { ...content, maxGroups: 10 } });
 	});
 
 	it("refuses content with no teacher answer, an answer test STACK has that EngageEd does not offer, or a maxGroups outside 1 to 50", () => {
-		const read = (stored: unknown) => registry().readContent("stack", 1, stored).status;
+		const read = (stored: unknown) => registry().readContent("io.github.m-messer.engageed.stack", 1, stored).status;
 
 		expect(read({ answerTest: "FacForm", maxGroups: 10 })).toBe("invalid");
 		expect(read({ ...content, answerTest: "NumRelative" })).toBe("invalid");
@@ -82,20 +82,20 @@ describe("the stack plugin reads content like the shared schema (F3)", () => {
 	});
 
 	it("refuses a content version the plugin does not have", () => {
-		expect(registry().readContent("stack", 2, content).status).toBe("invalid");
-		expect(registry().readContent("stack", 0, content).status).toBe("invalid");
+		expect(registry().readContent("io.github.m-messer.engageed.stack", 2, content).status).toBe("invalid");
+		expect(registry().readContent("io.github.m-messer.engageed.stack", 0, content).status).toBe("invalid");
 	});
 });
 
 describe("the stack plugin parses input and answers like the shared schemas (F3)", () => {
 	it.each(["AlgEquiv", "EqualComAss", "FacForm", "Expanded"])("takes the teacher answer trimmed with the answer test %s", (answerTest) => {
-		const lookup = registry().parseContentInput("stack", { teacherAnswer: " (x-1)(x+1) ", answerTest, maxGroups: 5 });
+		const lookup = registry().parseContentInput("io.github.m-messer.engageed.stack", { teacherAnswer: " (x-1)(x+1) ", answerTest, maxGroups: 5 });
 
 		expect(lookup).toEqual({ status: "ok", value: { teacherAnswer: "(x-1)(x+1)", answerTest, maxGroups: 5 } });
 	});
 
 	it("refuses no teacher answer, a blank one, no answer test, one STACK has that EngageEd does not offer and a maxGroups of 0", () => {
-		const parse = (sent: unknown) => registry().parseContentInput("stack", sent).status;
+		const parse = (sent: unknown) => registry().parseContentInput("io.github.m-messer.engageed.stack", sent).status;
 
 		expect(parse({ answerTest: "AlgEquiv" })).toBe("invalid");
 		expect(parse({ teacherAnswer: "   ", answerTest: "AlgEquiv" })).toBe("invalid");
@@ -105,19 +105,19 @@ describe("the stack plugin parses input and answers like the shared schemas (F3)
 	});
 
 	it("does not read maths expression content as STACK content", () => {
-		expect(registry().parseContentInput("stack", { acceptedAnswers: ["x"] }).status).toBe("invalid");
+		expect(registry().parseContentInput("io.github.m-messer.engageed.stack", { acceptedAnswers: ["x"] }).status).toBe("invalid");
 	});
 
 
 	it("takes an answer as trimmed LaTeX and refuses empty, too long, control characters or extra fields", () => {
 		const parse = (value: unknown) => registry().parseAnswer(value);
 
-		expect(parse({ type: "stack", latex: " x+1 " })).toEqual({ status: "ok", value: { type: "stack", latex: "x+1" } });
-		expect(parse({ type: "stack", latex: "x".repeat(500) }).status).toBe("ok");
-		expect(parse({ type: "stack", latex: "x".repeat(501) }).status).toBe("invalid");
-		expect(parse({ type: "stack", latex: "   " }).status).toBe("invalid");
-		expect(parse({ type: "stack", latex: "x\u0007" }).status).toBe("invalid");
-		expect(parse({ type: "stack", latex: "x", correct: true }).status).toBe("invalid");
+		expect(parse({ type: "io.github.m-messer.engageed.stack", latex: " x+1 " })).toEqual({ status: "ok", value: { type: "io.github.m-messer.engageed.stack", latex: "x+1" } });
+		expect(parse({ type: "io.github.m-messer.engageed.stack", latex: "x".repeat(500) }).status).toBe("ok");
+		expect(parse({ type: "io.github.m-messer.engageed.stack", latex: "x".repeat(501) }).status).toBe("invalid");
+		expect(parse({ type: "io.github.m-messer.engageed.stack", latex: "   " }).status).toBe("invalid");
+		expect(parse({ type: "io.github.m-messer.engageed.stack", latex: "x\u0007" }).status).toBe("invalid");
+		expect(parse({ type: "io.github.m-messer.engageed.stack", latex: "x", correct: true }).status).toBe("invalid");
 	});
 });
 
@@ -129,7 +129,7 @@ describe("the stack plugin summarises like summariseResponses (F3)", () => {
 		expect(lookup).toEqual({
 			status: "ok",
 			value: {
-				type: "stack",
+				type: "io.github.m-messer.engageed.stack",
 				responseCount: 7,
 				groups: [
 					{ id: SECOND_GROUP, latex: "x^2-1", count: 2, correct: false },
@@ -153,7 +153,7 @@ describe("the stack plugin summarises like summariseResponses (F3)", () => {
 	});
 
 	it("leaves out an answer of another type, from the tally and the count", () => {
-		const mixed = [...entries, { answer: { type: "mcq", optionIds: [] } as never, evaluation: null }];
+		const mixed = [...entries, { answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [] } as never, evaluation: null }];
 
 		const lookup = registry().summarise(subject, mixed, groups);
 
@@ -178,12 +178,12 @@ describe("the stack plugin gives feedback like feedbackFor (F3)", () => {
 		expect(lookup).toEqual({ status: "ok", value: feedbackFor(subject, given, evaluation, groups) });
 		expect(lookup).toEqual({
 			status: "ok",
-			value: { type: "stack", verdict, checkFailed, acceptedAnswers: ["(x-1)(x+1)"] },
+			value: { type: "io.github.m-messer.engageed.stack", verdict, checkFailed, acceptedAnswers: ["(x-1)(x+1)"] },
 		});
 	});
 
 	it("counts an answer of another type as none", () => {
-		const lookup = registry().feedbackFor(subject, { type: "mcq", optionIds: [] }, null, groups);
+		const lookup = registry().feedbackFor(subject, { type: "io.github.m-messer.engageed.mcq", optionIds: [] }, null, groups);
 
 		expect(lookup.status === "ok" && lookup.value.verdict).toBe("unanswered");
 	});

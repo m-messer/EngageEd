@@ -199,7 +199,7 @@ export function createMemoryQuestionStore(collections: MemoryCollections, now: (
 			const at = now();
 			const row: StoredQuestion = {
 				id: randomUUID(),
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				position: inCollection(partial.collectionId).length,
 				prompt: "Raw",
 				explanation: "",
@@ -266,7 +266,7 @@ export function createQuestionsTestApp(
 /** An MCQ request body with `count` options, the first one correct. */
 export function mcqInput(prompt = "Which is a vector?", count = 2): McqQuestionInput {
 	return {
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		prompt,
 		content: {
 			options: Array.from({ length: count }, (_, index) => ({ text: `Option ${index + 1}`, correct: index === 0 })),
@@ -280,7 +280,7 @@ export function mathsExpressionInput(
 	acceptedAnswers: string[] = ["2x+2"],
 	{ content = {}, ...extra }: { content?: object; explanation?: unknown; revealOnClose?: unknown } = {},
 ) {
-	return { type: "mathsExpression", prompt, content: { acceptedAnswers, ...content }, ...extra };
+	return { type: "io.github.m-messer.engageed.maths-expression", prompt, content: { acceptedAnswers, ...content }, ...extra };
 }
 
 /**
@@ -293,7 +293,7 @@ export function stackInput(
 	answerTest = "FacForm",
 	{ content = {}, ...extra }: { content?: object; explanation?: unknown; revealOnClose?: unknown } = {},
 ) {
-	return { type: "stack", prompt, content: { teacherAnswer, answerTest, ...content }, ...extra };
+	return { type: "io.github.m-messer.engageed.stack", prompt, content: { teacherAnswer, answerTest, ...content }, ...extra };
 }
 
 /** POSTs a question and returns it, parsed with the shared schema. */

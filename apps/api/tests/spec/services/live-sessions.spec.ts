@@ -117,7 +117,7 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 		for (let position = 0; position < questionCount; position++) {
 			const [row] = await postgres.db
 				.insert(questions)
-				.values({ collectionId: id, type: "mcq", position, prompt: "Q", content: {} })
+				.values({ collectionId: id, type: "io.github.m-messer.engageed.mcq", position, prompt: "Q", content: {} })
 				.returning({ id: questions.id });
 			questionIds.push(row.id);
 		}

@@ -85,9 +85,9 @@ describe("the mathsExpression plugin's configuration (F4)", () => {
 	it("makes its adapter through checkersFor when its configuration holds a key it does not know", () => {
 		const registry = createQuestionRegistry([serverPlugin()]);
 
-		const checkers = checkersFor(registry, { mathsExpression: { TEST_PORT: "8090" } }, "check");
+		const checkers = checkersFor(registry, { "io.github.m-messer.engageed.maths-expression": { TEST_PORT: "8090" } }, "check");
 
-		expect(Object.keys(checkers)).toEqual(["mathsExpression"]);
+		expect(Object.keys(checkers)).toEqual(["io.github.m-messer.engageed.maths-expression"]);
 	});
 
 	it.each([
@@ -103,7 +103,7 @@ describe("the mathsExpression plugin's configuration (F4)", () => {
 	it("names only the variable, never the value, when it refuses one", () => {
 		const registry = createQuestionRegistry([serverPlugin()]);
 
-		const refuse = () => checkersFor(registry, { mathsExpression: { TRANSPORT: "secret-value" } }, "check");
+		const refuse = () => checkersFor(registry, { "io.github.m-messer.engageed.maths-expression": { TRANSPORT: "secret-value" } }, "check");
 
 		expect(refuse).toThrow("CHECKER_MATHS_EXPRESSION_TRANSPORT");
 		expect(refuse).not.toThrow(/secret-value/);
@@ -180,8 +180,8 @@ describe("the mathsExpression plugin with checkersFor (F4)", () => {
 		for (const purpose of ["check", "preview"] as const) {
 			const checkers = checkersFor(registry, {}, purpose);
 
-			expect(Object.keys(checkers)).toEqual(["mathsExpression"]);
-			expect(typeof checkers["mathsExpression"].check).toBe("function");
+			expect(Object.keys(checkers)).toEqual(["io.github.m-messer.engageed.maths-expression"]);
+			expect(typeof checkers["io.github.m-messer.engageed.maths-expression"].check).toBe("function");
 		}
 	});
 
@@ -190,6 +190,6 @@ describe("the mathsExpression plugin with checkersFor (F4)", () => {
 
 		const facade = createCheckerFacade({ checkers: checkersFor(registry, {}, "check"), timeoutMs: 1000 });
 
-		expect(facade.has("mathsExpression")).toBe(true);
+		expect(facade.has("io.github.m-messer.engageed.maths-expression")).toBe(true);
 	});
 });

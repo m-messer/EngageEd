@@ -65,7 +65,7 @@ describe("questions API client", () => {
 	test("createQuestion POSTs the body as JSON; new options carry no id", async () => {
 		mockedAxios.post.mockResolvedValueOnce({ status: 201, data: { question: q1 } });
 		const body = {
-			type: "mcq" as const,
+			type: "io.github.m-messer.engageed.mcq" as const,
 			prompt: "Capital of France?",
 			content: { options: [{ text: "Paris", correct: true }, { text: "Lyon", correct: false }] },
 		};
@@ -89,7 +89,7 @@ describe("questions API client", () => {
 		const updated = { ...q1, prompt: "Changed" };
 		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { question: updated } });
 		const body = {
-			type: "mcq" as const,
+			type: "io.github.m-messer.engageed.mcq" as const,
 			prompt: "Changed",
 			content: {
 				options: [
@@ -131,7 +131,7 @@ describe("questions API client", () => {
 		expect(errorMessage(missing)).toBe("Collection not found.");
 
 		mockedAxios.post.mockRejectedValueOnce(httpError(409, { error: "A collection can have at most 200 questions." }, base));
-		const full = await createQuestion(week3.id, { type: "mcq", prompt: "x", content: { options: [] } }).catch((error: unknown) => error);
+		const full = await createQuestion(week3.id, { type: "io.github.m-messer.engageed.mcq", prompt: "x", content: { options: [] } }).catch((error: unknown) => error);
 		expect(errorStatus(full)).toBe(409);
 		expect(errorMessage(full)).toBe("A collection can have at most 200 questions.");
 

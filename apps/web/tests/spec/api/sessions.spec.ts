@@ -88,7 +88,7 @@ describe("sessions API client", () => {
 	});
 
 	test("getQuestionResults reads a question's results in the session and returns them parsed, with the question as the session showed it", async () => {
-		const results = { sessionId: session.id, questionId: uuid(1), version: 3, responseCount: 2, type: "mcq", options: [{ optionId: uuid(11), count: 2 }] };
+		const results = { sessionId: session.id, questionId: uuid(1), version: 3, responseCount: 2, type: "io.github.m-messer.engageed.mcq", options: [{ optionId: uuid(11), count: 2 }] };
 		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { results, question: mcqQuestion(1) } });
 
 		await expect(getQuestionResults(session.id, uuid(1))).resolves.toEqual({ results, question: mcqQuestion(1) });

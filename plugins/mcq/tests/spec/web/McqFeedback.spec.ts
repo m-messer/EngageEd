@@ -11,7 +11,7 @@ const vuetify = createVuetify({ components, directives });
 
 const question: McqStudentQuestion = {
 	id: uuid(1),
-	type: "mcq",
+	type: "io.github.m-messer.engageed.mcq",
 	prompt: "Which planet is largest?",
 	content: {
 		allowMultiple: false,
@@ -20,10 +20,10 @@ const question: McqStudentQuestion = {
 };
 
 function feedback(correctOptionIds: string[], verdict: Feedback["verdict"] = "incorrect"): Feedback {
-	return { type: "mcq", verdict, explanation: "", correctOptionIds };
+	return { type: "io.github.m-messer.engageed.mcq", verdict, explanation: "", correctOptionIds };
 }
 
-const chose = (...optionIds: string[]): McqAnswer => ({ type: "mcq", optionIds });
+const chose = (...optionIds: string[]): McqAnswer => ({ type: "io.github.m-messer.engageed.mcq", optionIds });
 
 function mountFeedback(value: Feedback, answer: McqAnswer | null) {
 	return mount(McqFeedback, {

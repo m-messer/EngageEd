@@ -101,7 +101,7 @@ const mcq = (prompt: string) => ({ ...mcqInput(prompt, 3), revealOnClose: false 
 /** The student view of a stored MCQ, as the contract defines it. */
 const studentView = (question: McqQuestion) => ({
 	id: question.id,
-	type: "mcq",
+	type: "io.github.m-messer.engageed.mcq",
 	prompt: question.prompt,
 	content: {
 		allowMultiple: question.content.allowMultiple,
@@ -112,7 +112,7 @@ const studentView = (question: McqQuestion) => ({
 /** The body of answering `question` with the options at `indexes`. */
 const answer = (question: Pick<McqQuestion, "id" | "content">, ...indexes: number[]) => ({
 	questionId: question.id,
-	answer: { type: "mcq" as const, optionIds: indexes.map((index) => question.content.options[index].id) },
+	answer: { type: "io.github.m-messer.engageed.mcq" as const, optionIds: indexes.map((index) => question.content.options[index].id) },
 });
 
 /**

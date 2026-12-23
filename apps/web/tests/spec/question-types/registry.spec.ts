@@ -13,7 +13,7 @@ import { mathsExpressionQuestion, mcqQuestion, stackQuestion } from "../../quest
 // its web part's two loaders: the student's or the instructor's.
 
 /** The installed types, in the order instructors are offered them. */
-const INSTALLED = ["mcq", "mathsExpression", "stack"] as const;
+const INSTALLED = ["io.github.m-messer.engageed.mcq", "io.github.m-messer.engageed.maths-expression", "io.github.m-messer.engageed.stack"] as const;
 
 /** The component kinds every type's student loader gives. */
 const STUDENT_KINDS = ["answer", "feedback"] as const;
@@ -61,7 +61,7 @@ describe("question-type registry", () => {
 
 	test("unknown types are undefined, and a registered type can be removed again", () => {
 		expect(questionType("org.example.essay")).toBeUndefined();
-		const mcq = questionType("mcq")!;
+		const mcq = questionType("io.github.m-messer.engageed.mcq")!;
 		const fake = { ...mcq, type: "org.example.essay", web: { ...mcq.web, label: "Essay" } };
 		const unregister = registerQuestionType(fake);
 		expect(questionType("org.example.essay")).toBe(fake);
@@ -74,9 +74,9 @@ describe("question-type registry", () => {
 
 describe("multiple-choice answer", () => {
 	test("starts with no option chosen, which its plugin's answer schema refuses with its own message", () => {
-		const empty = startingAnswer("mcq");
+		const empty = startingAnswer("io.github.m-messer.engageed.mcq");
 
-		expect(empty).toEqual({ type: "mcq", optionIds: [] });
+		expect(empty).toEqual({ type: "io.github.m-messer.engageed.mcq", optionIds: [] });
 		const parsed = mcqAnswerSchema.safeParse(empty);
 		expect(parsed.success).toBe(false);
 		expect(parsed.error?.issues[0]?.message).toBe("You must choose an option.");
@@ -119,13 +119,13 @@ describe("multiple-choice draft", () => {
 		const draft = emptyMcqDraft();
 		draft.options[0].text = "Yes";
 		draft.options[1].text = "No";
-		const parsed = mcqQuestionInputSchema.safeParse({ type: "mcq", prompt: "Poll?", content: mcqContentFromDraft(draft) });
+		const parsed = mcqQuestionInputSchema.safeParse({ type: "io.github.m-messer.engageed.mcq", prompt: "Poll?", content: mcqContentFromDraft(draft) });
 		expect(parsed.success).toBe(true);
 	});
 });
 
 describe("maths expression type (F12)", () => {
-	const maths = () => questionType("mathsExpression")?.web;
+	const maths = () => questionType("io.github.m-messer.engageed.maths-expression")?.web;
 
 	test("is offered as \"Maths expression\", a \"maths expression question\"", () => {
 		expect(maths()?.label).toBe("Maths expression");
@@ -145,13 +145,13 @@ describe("maths expression type (F12)", () => {
 
 		expect(content.acceptedAnswers).toEqual([""]);
 		expect(content.maxGroups).toBe(10);
-		const parsed = mathsExpressionQuestionInputSchema.safeParse({ type: "mathsExpression", prompt: "Simplify.", content });
+		const parsed = mathsExpressionQuestionInputSchema.safeParse({ type: "io.github.m-messer.engageed.maths-expression", prompt: "Simplify.", content });
 		expect(parsed.success).toBe(false);
 		expect(parsed.error?.issues[0]?.message).toBe("You must enter each accepted answer.");
 	});
 
 	test("starts a student's answer empty, which its plugin's answer schema refuses with its own message", () => {
-		const empty = startingAnswer("mathsExpression");
+		const empty = startingAnswer("io.github.m-messer.engageed.maths-expression");
 
 		const parsed = mathsExpressionAnswerSchema.safeParse(empty);
 		expect(parsed.success).toBe(false);
@@ -160,7 +160,7 @@ describe("maths expression type (F12)", () => {
 });
 
 describe("STACK type (F12)", () => {
-	const stack = () => questionType("stack")?.web;
+	const stack = () => questionType("io.github.m-messer.engageed.stack")?.web;
 
 	/** The STACK web part, failing the test by name when the registry has none. */
 	function stackDefinition() {
@@ -189,7 +189,7 @@ describe("STACK type (F12)", () => {
 		const content = definition.toContent(definition.emptyDraft()) as { teacherAnswer?: unknown, answerTest?: unknown, maxGroups?: unknown };
 
 		expect(content).toStrictEqual({ teacherAnswer: "", answerTest: "AlgEquiv", maxGroups: 10 });
-		const parsed = stackQuestionInputSchema.safeParse({ type: "stack", prompt: "Expand.", content });
+		const parsed = stackQuestionInputSchema.safeParse({ type: "io.github.m-messer.engageed.stack", prompt: "Expand.", content });
 		expect(parsed.success).toBe(false);
 		expect(parsed.error?.issues[0]?.message).toBe("You must enter the teacher answer.");
 	});
@@ -202,9 +202,9 @@ describe("STACK type (F12)", () => {
 	});
 
 	test("starts a student's answer empty, which its plugin's answer schema refuses with its own message", () => {
-		const empty = startingAnswer("stack");
+		const empty = startingAnswer("io.github.m-messer.engageed.stack");
 
-		expect(empty).toEqual({ type: "stack", latex: "" });
+		expect(empty).toEqual({ type: "io.github.m-messer.engageed.stack", latex: "" });
 		const parsed = stackAnswerSchema.safeParse(empty);
 		expect(parsed.success).toBe(false);
 		expect(parsed.error?.issues[0]?.message).toBe("You must enter an answer.");

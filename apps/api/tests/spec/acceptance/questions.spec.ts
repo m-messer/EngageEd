@@ -76,7 +76,7 @@ function contractMessage(body: unknown): string {
 	if (!envelope.success) {
 		return envelope.error.issues[0]?.message ?? "";
 	}
-	if (envelope.data.type !== "mcq") {
+	if (envelope.data.type !== "io.github.m-messer.engageed.mcq") {
 		return "Unknown question type.";
 	}
 	const parsed = mcqQuestionInputSchema.safeParse(body);
@@ -91,7 +91,7 @@ function clock(start = Date.parse("2026-11-17T09:00:00Z")) {
 }
 
 type Opt = { id?: string; text: string; correct: boolean };
-const mcq = (prompt: string, options: Opt[]) => ({ type: "mcq", prompt, content: { options } });
+const mcq = (prompt: string, options: Opt[]) => ({ type: "io.github.m-messer.engageed.mcq", prompt, content: { options } });
 const opts = (n: number, correct: (i: number) => boolean = (i) => i === 0): Opt[] =>
 	Array.from({ length: n }, (_, i) => ({ text: `Option ${i + 1}`, correct: correct(i) }));
 
@@ -124,7 +124,7 @@ describe("AC1: an instructor creates an MCQ in their own collection", () => {
 		expect(res.status).toBe(201);
 		expect(questionEnvelopeSchema.safeParse(res.body.question).success).toBe(true);
 		const first = strictQuestionResponse.parse(res.body).question;
-		expect(first).toMatchObject({ type: "mcq", collectionId: c.id, position: 0, prompt: "Which of these is a vector?", hasResponses: false });
+		expect(first).toMatchObject({ type: "io.github.m-messer.engageed.mcq", collectionId: c.id, position: 0, prompt: "Which of these is a vector?", hasResponses: false });
 		expect(isUuid(first.id)).toBe(true);
 		expect(first.createdAt).toBe(first.updatedAt);
 		const ids = first.content.options.map((o) => o.id);
@@ -723,10 +723,10 @@ describe("AC10: validation, Content-Type and malformed ids", () => {
 		["one option", mcq("Q", opts(1)), "A multiple-choice question needs at least 2 options."],
 		["no options", mcq("Q", []), "A multiple-choice question needs at least 2 options."],
 		["eleven options", mcq("Q", opts(11)), "A multiple-choice question can have at most 10 options."],
-		["options missing", { type: "mcq", prompt: "Q", content: {} }, "You must give the options."],
-		["options not an array", { type: "mcq", prompt: "Q", content: { options: "a,b" } }, "You must give the options."],
-		["content missing", { type: "mcq", prompt: "Q" }],
-		["prompt missing", { type: "mcq", content: { options: two } }, "You must enter the question."],
+		["options missing", { type: "io.github.m-messer.engageed.mcq", prompt: "Q", content: {} }, "You must give the options."],
+		["options not an array", { type: "io.github.m-messer.engageed.mcq", prompt: "Q", content: { options: "a,b" } }, "You must give the options."],
+		["content missing", { type: "io.github.m-messer.engageed.mcq", prompt: "Q" }],
+		["prompt missing", { type: "io.github.m-messer.engageed.mcq", content: { options: two } }, "You must enter the question."],
 		["empty prompt", mcq("", two), "You must enter the question."],
 		["space-only prompt", mcq("   \n\t  ", two), "You must enter the question."],
 		["invisible-only prompt", mcq("​​", two), "You must enter the question."],
@@ -769,7 +769,7 @@ describe("AC10: validation, Content-Type and malformed ids", () => {
 
 	it.each([
 		["an array", "[]"],
-		["a string", '"mcq"'],
+		["a string", '"io.github.m-messer.engageed.mcq"'],
 		["null", "null"],
 		["malformed JSON", '{"type":'],
 		["an empty body", ""],

@@ -70,7 +70,7 @@ import {
 // with maths and never sees the teacher answer or the answer test, the
 // answer is queued for the STACK checker, and the results route and
 // /me/question read the stored checks and groups (ADR-013) and never call a
-// checker, as for the maths expression type, with `type: "stack"` and the
+// checker, as for the maths expression type, with `type: "io.github.m-messer.engageed.stack"` and the
 // teacher answer alone as the accepted answers in feedback.
 //
 // One API replica (`api`) as src/index.ts builds it: the questions router
@@ -119,7 +119,7 @@ function expectJsonError(res: Response, status: number, message?: string) {
 /** Status, type and body of a response, for proving two 404s are the same. */
 const snapshot = (res: Response) => ({ status: res.status, type: res.type, body: res.text });
 
-const stackAnswer = (latex: string) => ({ type: "stack", latex });
+const stackAnswer = (latex: string) => ({ type: "io.github.m-messer.engageed.stack", latex });
 
 describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valkey", () => {
 	const keyPrefix = `engageed:acceptance-stack:${randomBytes(4).toString("hex")}:`;
@@ -373,7 +373,7 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 				.from(questionsTable)
 				.where(eq(questionsTable.id, question.id));
 			expect(row).toEqual({
-				type: "stack",
+				type: "io.github.m-messer.engageed.stack",
 				content: { teacherAnswer: TEACHER_ANSWER, answerTest: ANSWER_TEST, maxGroups: 10 },
 			});
 			const back = await http(api).get(`/api/collections/${collection.id}/questions/${question.id}`).set("Cookie", ada.cookie);
@@ -432,7 +432,7 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 			const { body, text } = await shown(sam.cookie);
 
 			expect(body).toEqual({
-				question: { id: question.id, type: "stack", prompt: PROMPT, content: {} },
+				question: { id: question.id, type: "io.github.m-messer.engageed.stack", prompt: PROMPT, content: {} },
 				phase: "open",
 				answer: null,
 				feedback: null,
@@ -468,9 +468,9 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 				{ questionId: question.id, answer: stackAnswer("x\u0007+1") },
 				{ questionId: question.id, answer: stackAnswer("x‮+1") },
 				{ questionId: question.id, answer: stackAnswer("   ") },
-				{ questionId: question.id, answer: { type: "stack" } },
-				{ questionId: question.id, answer: { type: "stack", latex: 42 } },
-				{ questionId: question.id, answer: { type: "stack", latex: "x", correct: true } },
+				{ questionId: question.id, answer: { type: "io.github.m-messer.engageed.stack" } },
+				{ questionId: question.id, answer: { type: "io.github.m-messer.engageed.stack", latex: 42 } },
+				{ questionId: question.id, answer: { type: "io.github.m-messer.engageed.stack", latex: "x", correct: true } },
 			];
 
 			for (const body of bodies) {
@@ -499,9 +499,9 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 
 			const mathsToStack = await respond(sam.cookie, {
 				questionId: question.id,
-				answer: { type: "mathsExpression", latex: TEACHER_ANSWER },
+				answer: { type: "io.github.m-messer.engageed.maths-expression", latex: TEACHER_ANSWER },
 			});
-			const mcqToStack = await respond(sam.cookie, { questionId: question.id, answer: { type: "mcq", optionIds: [randomUUID()] } });
+			const mcqToStack = await respond(sam.cookie, { questionId: question.id, answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [randomUUID()] } });
 			parsedSession(await setCurrent(ada, session.id, maths.id));
 			const stackToMaths = await respond(sam.cookie, { questionId: maths.id, answer: stackAnswer("2x+2") });
 			parsedSession(await setCurrent(ada, session.id, mcq.id));
@@ -593,7 +593,7 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 			expect(res.body.results).toMatchObject({
 				sessionId: session.id,
 				questionId: question.id,
-				type: "stack",
+				type: "io.github.m-messer.engageed.stack",
 				responseCount: 2,
 				groups: [],
 				otherCount: 0,
@@ -663,7 +663,7 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 				sessionId: session.id,
 				questionId: question.id,
 				version: expect.any(Number),
-				type: "stack",
+				type: "io.github.m-messer.engageed.stack",
 				responseCount: 8,
 				groups: [
 					{ id: wrongId, latex: "x^2-1", count: 3, correct: false },
@@ -688,7 +688,7 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 			expect(res.status, res.text).toBe(200);
 			expect(res.body.question).toMatchObject({
 				id: question.id,
-				type: "stack",
+				type: "io.github.m-messer.engageed.stack",
 				content: { teacherAnswer: TEACHER_ANSWER, answerTest: ANSWER_TEST, maxGroups: 10 },
 			});
 			expect(res.text).not.toContain("changed-head-answer");
@@ -734,8 +734,8 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 			const closedTally = await results(ada, session.id, question.id);
 
 			expect([open.status, tally.status, revealed.status, closedTally.status]).toEqual([200, 200, 200, 200]);
-			expect(revealed.body.feedback).toMatchObject({ type: "stack", verdict: "correct" });
-			expect(closedTally.body.results).toMatchObject({ type: "stack", groups: [{ id: groupId, count: 1 }] });
+			expect(revealed.body.feedback).toMatchObject({ type: "io.github.m-messer.engageed.stack", verdict: "correct" });
+			expect(closedTally.body.results).toMatchObject({ type: "io.github.m-messer.engageed.stack", groups: [{ id: groupId, count: 1 }] });
 			expect(down.callCount()).toBe(0);
 			expect(working.callCount()).toBe(callsBefore);
 		});
@@ -784,7 +784,7 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 				expect(text).not.toContain("answerTest");
 				return body.feedback;
 			};
-			const common = { type: "stack", explanation: "A difference of two squares.", acceptedAnswers: [TEACHER_ANSWER] };
+			const common = { type: "io.github.m-messer.engageed.stack", explanation: "A difference of two squares.", acceptedAnswers: [TEACHER_ANSWER] };
 
 			expect(await feedback(pending.cookie)).toEqual({ ...common, verdict: "checking", checkFailed: false });
 			expect(await feedback(failed.cookie)).toEqual({ ...common, verdict: "ungraded", checkFailed: true });
@@ -803,8 +803,8 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 
 			await storeCheck(sam.participantId, { status: "evaluated", correct: true, groupId: null, canonical: TEACHER_ANSWER });
 
-			expect(before).toMatchObject({ type: "stack", verdict: "checking" });
-			expect((await shown(sam.cookie)).body.feedback).toMatchObject({ type: "stack", verdict: "correct", checkFailed: false });
+			expect(before).toMatchObject({ type: "io.github.m-messer.engageed.stack", verdict: "checking" });
+			expect((await shown(sam.cookie)).body.feedback).toMatchObject({ type: "io.github.m-messer.engageed.stack", verdict: "correct", checkFailed: false });
 		});
 
 		it("gives unanswered, with the teacher answer, to a student who did not answer", async () => {
@@ -815,7 +815,7 @@ describe.skipIf(!reachable)("STACK API acceptance against live Postgres and Valk
 			parsedSession(await setRevealed(ada, session.id, question.id));
 
 			expect((await shown(sam.cookie)).body.feedback).toMatchObject({
-				type: "stack",
+				type: "io.github.m-messer.engageed.stack",
 				verdict: "unanswered",
 				checkFailed: false,
 				acceptedAnswers: [TEACHER_ANSWER],

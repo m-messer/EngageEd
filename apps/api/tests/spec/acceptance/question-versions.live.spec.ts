@@ -92,7 +92,7 @@ const mcq = (prompt: string, count = 3) => mcqInput(prompt, count);
 /** The prompt and content of a question as a student sees it, without `correct`. */
 const studentView = (question: Pick<McqQuestion, "id" | "prompt" | "content">) => ({
 	id: question.id,
-	type: "mcq",
+	type: "io.github.m-messer.engageed.mcq",
 	prompt: question.prompt,
 	content: {
 		allowMultiple: question.content.allowMultiple,
@@ -306,7 +306,7 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 	/** The body of answering `question` with the options at `indexes`. */
 	const answer = (question: Pick<McqQuestion, "id" | "content">, ...indexes: number[]) => ({
 		questionId: question.id,
-		answer: { type: "mcq" as const, optionIds: indexes.map((index) => question.content.options[index].id) },
+		answer: { type: "io.github.m-messer.engageed.mcq" as const, optionIds: indexes.map((index) => question.content.options[index].id) },
 	});
 
 	/**
@@ -323,7 +323,7 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 			.put(`/api/collections/${question.collectionId}/questions/${question.id}`)
 			.set("Cookie", who.cookie)
 			.send({
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				prompt: `${question.prompt}${EDITED_PROMPT_SUFFIX}`,
 				content: {
 					allowMultiple: question.content.allowMultiple,
@@ -447,7 +447,7 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 					questionId: questions[0].id,
 					collectionId: questions[0].collectionId,
 					number: 1,
-					type: "mcq",
+					type: "io.github.m-messer.engageed.mcq",
 					prompt: "Again",
 					content: questions[0].content,
 				}),
@@ -482,7 +482,7 @@ describe.skipIf(!reachable)("question versions acceptance against live Postgres 
 				question_id: questions[0].id,
 				collection_id: collection.id,
 				number: 1,
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				prompt: questions[0].prompt,
 				content: questions[0].content,
 			});

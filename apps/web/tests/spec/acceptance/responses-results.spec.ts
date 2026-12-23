@@ -334,7 +334,7 @@ function resultsOf(question: McqFixture, version: number, counts: number[], resp
 		questionId: question.id,
 		version,
 		responseCount,
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		options: question.content.options.map((option, i) => ({ optionId: option.id, count: counts[i] })),
 	};
 }

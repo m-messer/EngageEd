@@ -35,7 +35,7 @@ const JOIN = "/api/participants";
 const ME_QUESTION = "/api/participants/me/question";
 const QUESTION = {
 	id: "8b1e2c3d-4f5a-4b6c-8d7e-9f0a1b2c3d4e",
-	type: "mcq",
+	type: "io.github.m-messer.engageed.mcq",
 	prompt: "Favourite colour?",
 	content: {
 		allowMultiple: false,

@@ -572,7 +572,7 @@ describe("session page: results drawn against the version the session showed", (
 		return {
 			sessionId: SESSION_ID,
 			questionId: q1.id,
-			type: "mcq" as const,
+			type: "io.github.m-messer.engageed.mcq" as const,
 			version,
 			responseCount: counts.reduce((sum, option) => sum + option.count, 0),
 			options: counts,
@@ -667,7 +667,7 @@ describe("session page: results of a closed question", () => {
 	test("say \"Closed\" while the closed question stays on screen, and \"Open now\" again once it reopens", async () => {
 		const others = mockedAxios.get.getMockImplementation() as (url: string, ...rest: unknown[]) => Promise<unknown>;
 		mockedAxios.get.mockImplementation(async (url: string, ...rest: unknown[]) => (url === RESULTS
-			? { status: 200, data: { results: { sessionId: SESSION_ID, questionId: q1.id, type: "mcq", version: 1, responseCount: 0, options: q1.content.options.map((option) => ({ optionId: option.id, count: 0 })) }, question: q1 } }
+			? { status: 200, data: { results: { sessionId: SESSION_ID, questionId: q1.id, type: "io.github.m-messer.engageed.mcq", version: 1, responseCount: 0, options: q1.content.options.map((option) => ({ optionId: option.id, count: 0 })) }, question: q1 } }
 			: others(url, ...rest)));
 		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, questionPhase: "closed" }) } });
 		await openPage();

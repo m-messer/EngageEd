@@ -68,7 +68,7 @@ function groupedResults(questionId: string): Results {
 	return questionResultsEnvelopeSchema.parse({
 		sessionId: SESSION_ID,
 		questionId,
-		type: "stack",
+		type: "io.github.m-messer.engageed.stack",
 		version: 3,
 		responseCount: 20,
 		groups: [

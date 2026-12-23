@@ -82,7 +82,7 @@ describe("buildWorkerQuestionTypes", () => {
 		const { registry } = build(PLUGINS, loadConfig({}), () => undefined);
 
 		expect(registry.plugins.map((plugin) => plugin.type)).toEqual(PLUGINS.map((plugin) => plugin.type));
-		expect(registry.plugin("mcq")).toBe(mcqServerPlugin);
+		expect(registry.plugin("io.github.m-messer.engageed.mcq")).toBe(mcqServerPlugin);
 	});
 
 	it("builds the facade from the checked plugins only", async () => {
@@ -90,9 +90,9 @@ describe("buildWorkerQuestionTypes", () => {
 
 		const { checkers } = build(PLUGINS, loadConfig({}), () => undefined);
 
-		expect(checkers.has("mathsExpression")).toBe(true);
-		expect(checkers.has("stack")).toBe(true);
-		expect(checkers.has("mcq")).toBe(false);
+		expect(checkers.has("io.github.m-messer.engageed.maths-expression")).toBe(true);
+		expect(checkers.has("io.github.m-messer.engageed.stack")).toBe(true);
+		expect(checkers.has("io.github.m-messer.engageed.mcq")).toBe(false);
 	});
 
 	it("installs a plugin core has never heard of, with a checker only when it has a checker part", async () => {
@@ -104,10 +104,10 @@ describe("buildWorkerQuestionTypes", () => {
 			() => undefined,
 		);
 
-		expect(registry.plugins.map((plugin) => plugin.type)).toEqual(["mcq", SHORT_TYPE, SHORT_CHECKED_TYPE]);
+		expect(registry.plugins.map((plugin) => plugin.type)).toEqual(["io.github.m-messer.engageed.mcq", SHORT_TYPE, SHORT_CHECKED_TYPE]);
 		expect(checkers.has(SHORT_TYPE)).toBe(false);
 		expect(checkers.has(SHORT_CHECKED_TYPE)).toBe(true);
-		expect(checkers.has("mathsExpression")).toBe(false);
+		expect(checkers.has("io.github.m-messer.engageed.maths-expression")).toBe(false);
 	});
 
 	it("refuses a checked plugin whose options refuse its variables, naming the plugin and the variable but not the value", async () => {

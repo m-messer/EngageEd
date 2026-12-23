@@ -108,7 +108,7 @@ describe.skipIf(!reachable)("answer evaluation on submit, against a live Postgre
 		const options = [0, 1, 2].map((index) => ({ id: randomUUID(), text: `Option ${index + 1}`, correct: index === 0 }));
 		const [{ id: questionId }] = await postgres.db
 			.insert(questions)
-			.values({ collectionId, type: "mcq", position: 0, prompt: "Which?", content: { allowMultiple: false, options } })
+			.values({ collectionId, type: "io.github.m-messer.engageed.mcq", position: 0, prompt: "Which?", content: { allowMultiple: false, options } })
 			.returning({ id: questions.id });
 		const [{ id: sessionId }] = await postgres.db
 			.insert(sessionsTable)
@@ -132,7 +132,7 @@ describe.skipIf(!reachable)("answer evaluation on submit, against a live Postgre
 			participantIds.push(participantId);
 			cookies.push(`engageed_participant=${signParticipantToken({ participantId, sessionId }, TEST_PARTICIPANT_TOKEN)}`);
 		}
-		const answer = (optionIndex: number) => ({ type: "mcq", optionIds: [options[optionIndex].id] });
+		const answer = (optionIndex: number) => ({ type: "io.github.m-messer.engageed.mcq", optionIds: [options[optionIndex].id] });
 		return { sessionId, questionId, cookies, participantIds, answer };
 	}
 
@@ -233,7 +233,7 @@ describe.skipIf(!reachable)("answer evaluation on submit, against a live Postgre
 		const check: AnswerEvaluation = { status: "evaluated", correct: true, groupId: null, canonical: null };
 		await storeCheck(participantIds[0], check);
 
-		const unfit = await put(cookies[0], questionId, { type: "mcq", optionIds: [randomUUID()] });
+		const unfit = await put(cookies[0], questionId, { type: "io.github.m-messer.engageed.mcq", optionIds: [randomUUID()] });
 		await postgres.db.update(sessionsTable).set({ questionClosed: true }).where(eq(sessionsTable.id, sessionId));
 		const closed = await put(cookies[0], questionId, answer(1));
 

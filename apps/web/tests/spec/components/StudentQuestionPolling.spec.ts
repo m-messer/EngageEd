@@ -17,14 +17,14 @@ global.ResizeObserver = require("resize-observer-polyfill");
 const mockedAxios = axios as unknown as MockedAxios;
 const QUESTION_URL = "/api/participants/me/question";
 
-const question = studentQuestionEnvelopeSchema.parse({ id: uuid(1), type: "mathsExpression", prompt: "Simplify x plus x.", content: {} });
+const question = studentQuestionEnvelopeSchema.parse({ id: uuid(1), type: "io.github.m-messer.engageed.maths-expression", prompt: "Simplify x plus x.", content: {} });
 const checking = {
 	status: 200,
 	data: currentQuestionResponseSchema.parse({
 		question,
 		phase: "closed",
-		answer: { type: "mathsExpression", latex: "x+x" },
-		feedback: { type: "mathsExpression", verdict: "checking", explanation: "", acceptedAnswers: ["2x"], checkFailed: false },
+		answer: { type: "io.github.m-messer.engageed.maths-expression", latex: "x+x" },
+		feedback: { type: "io.github.m-messer.engageed.maths-expression", verdict: "checking", explanation: "", acceptedAnswers: ["2x"], checkFailed: false },
 	}),
 };
 

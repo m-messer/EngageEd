@@ -109,12 +109,12 @@ describe.runIf(servicesRequired && !reachable)("the compareExpressions preview p
 
 describe.skipIf(!reachable)("a burst of previews against the live compareExpressions preview pool", () => {
 	const facade = createCheckerFacade({
-		checkers: { mathsExpression: createMathsExpressionChecker({ url: baseUrl }) },
+		checkers: { "io.github.m-messer.engageed.maths-expression": createMathsExpressionChecker({ url: baseUrl }) },
 		timeoutMs: CALLER_TIMEOUT_MS,
 	});
 
 	function previewBatch(latexAnswers: string[]) {
-		return Promise.allSettled(latexAnswers.map((latex) => facade.preview("mathsExpression", latex, settings)));
+		return Promise.allSettled(latexAnswers.map((latex) => facade.preview("io.github.m-messer.engageed.maths-expression", latex, settings)));
 	}
 
 	it(

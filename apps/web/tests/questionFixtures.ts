@@ -28,7 +28,7 @@ export function uuid(n: number): string {
 export interface McqFixture {
 	id: string
 	collectionId: string
-	type: "mcq"
+	type: "io.github.m-messer.engageed.mcq"
 	position: number
 	prompt: string
 	explanation: string
@@ -53,7 +53,7 @@ export function mcqQuestion(n: number, { content, ...overrides }: McqFixtureOver
 	return {
 		id: uuid(1000 + n),
 		collectionId: week3.id,
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		position: n - 1,
 		prompt: `Question text ${n}`,
 		explanation: "",
@@ -75,7 +75,7 @@ export function mcqQuestion(n: number, { content, ...overrides }: McqFixtureOver
 }
 
 export interface MathsExpressionFixture extends Omit<McqFixture, "type" | "content"> {
-	type: "mathsExpression"
+	type: "io.github.m-messer.engageed.maths-expression"
 	content: { acceptedAnswers: string[], maxGroups: number }
 }
 
@@ -91,7 +91,7 @@ export function mathsExpressionQuestion(
 	return {
 		id: uuid(1000 + n),
 		collectionId: week3.id,
-		type: "mathsExpression",
+		type: "io.github.m-messer.engageed.maths-expression",
 		position: n - 1,
 		prompt: `Maths question ${n}`,
 		explanation: "",
@@ -106,7 +106,7 @@ export function mathsExpressionQuestion(
 }
 
 export interface StackFixture extends Omit<McqFixture, "type" | "content"> {
-	type: "stack"
+	type: "io.github.m-messer.engageed.stack"
 	content: { teacherAnswer: string, answerTest: "AlgEquiv" | "EqualComAss" | "FacForm" | "Expanded", maxGroups: number }
 }
 
@@ -122,7 +122,7 @@ export function stackQuestion(
 	return {
 		id: uuid(1000 + n),
 		collectionId: week3.id,
-		type: "stack",
+		type: "io.github.m-messer.engageed.stack",
 		position: n - 1,
 		prompt: `STACK question ${n}`,
 		explanation: "",

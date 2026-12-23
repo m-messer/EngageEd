@@ -131,7 +131,7 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 	};
 
 	/** The settings of each checked type these tests use; the checker contract itself no longer lists the types (ADR-015). */
-	type SettingsByType = { mathsExpression: MathsExpressionCheckSettings; stack: StackCheckSettings };
+	type SettingsByType = { "io.github.m-messer.engageed.maths-expression": MathsExpressionCheckSettings; "io.github.m-messer.engageed.stack": StackCheckSettings };
 	/** The adapters a test builds the facade from, by type. */
 	type CheckersByType = { [Type in keyof SettingsByType]?: Checker<SettingsByType[Type]> };
 
@@ -220,10 +220,10 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 	}
 
 	const mathsContent = (acceptedAnswers: string[]) => ({ acceptedAnswers, maxGroups: 10 });
-	const mathsAnswer = (latex: string) => ({ type: "mathsExpression", latex });
+	const mathsAnswer = (latex: string) => ({ type: "io.github.m-messer.engageed.maths-expression", latex });
 
 	/** A maths expression question accepting 2(x+1), answered with each of `latex`. */
-	const seedMaths = (...latex: string[]) => seed("mathsExpression", mathsContent(["2(x+1)"]), latex.map(mathsAnswer));
+	const seedMaths = (...latex: string[]) => seed("io.github.m-messer.engageed.maths-expression", mathsContent(["2(x+1)"]), latex.map(mathsAnswer));
 
 	const jobFor = ({ sessionId, questionId, responseIds }: Seeded, index = 0, revision = 1): EvaluateJob => ({
 		sessionId,
@@ -245,9 +245,9 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 	describe("a check that gives a verdict", () => {
 		it("checks the answer against the pinned accepted answers with no settings, and stores it as evaluated with the LaTeX read back", async () => {
 			const seeded = await seedMaths("2x+2");
-			const checker = fake<"mathsExpression">({ mode: "answer", results: { "2x+2": { correct: true, canonical: "2x+2" } } });
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "answer", results: { "2x+2": { correct: true, canonical: "2x+2" } } });
 
-			await processorWith({ mathsExpression: checker })(jobFor(seeded), { finalAttempt: false });
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(seeded), { finalAttempt: false });
 
 			expect(checker.calls.check).toEqual([{ references: ["2(x+1)"], response: "2x+2", settings: {} }]);
 			const { evaluation, revision } = await stored(seeded.responseIds[0]);
@@ -258,9 +258,9 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 
 		it("writes the read-back as canonical only, never under the old latex key (ADR-015, K5)", async () => {
 			const seeded = await seedMaths("2x+2");
-			const checker = fake<"mathsExpression">({ mode: "answer", results: { "2x+2": { correct: true, canonical: "2x+2" } } });
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "answer", results: { "2x+2": { correct: true, canonical: "2x+2" } } });
 
-			await processorWith({ mathsExpression: checker })(jobFor(seeded), { finalAttempt: false });
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(seeded), { finalAttempt: false });
 
 			const { evaluation } = await stored(seeded.responseIds[0]);
 			expect(evaluation).toMatchObject({ status: "evaluated", correct: true, canonical: "2x+2" });
@@ -269,9 +269,9 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 
 		it("stores an incorrect answer as evaluated and not correct, with canonical null when the checker reads none back", async () => {
 			const seeded = await seedMaths("2x+1");
-			const checker = fake<"mathsExpression">({ mode: "answer", results: { "2x+1": { correct: false } } });
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "answer", results: { "2x+1": { correct: false } } });
 
-			await processorWith({ mathsExpression: checker })(jobFor(seeded), { finalAttempt: false });
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(seeded), { finalAttempt: false });
 
 			const { evaluation } = await stored(seeded.responseIds[0]);
 			expect(answerEvaluationSchema.safeParse(evaluation).success, JSON.stringify(evaluation)).toBe(true);
@@ -280,9 +280,9 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 
 		it("writes only the job's response, leaving another student's answer unchecked", async () => {
 			const seeded = await seedMaths("2x+2", "2x+2");
-			const checker = fake<"mathsExpression">({ mode: "answer", results: { "2x+2": { correct: true } } });
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "answer", results: { "2x+2": { correct: true } } });
 
-			await processorWith({ mathsExpression: checker })(jobFor(seeded, 1), { finalAttempt: false });
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(seeded, 1), { finalAttempt: false });
 
 			expect((await stored(seeded.responseIds[0])).evaluation).toBeNull();
 			expect((await stored(seeded.responseIds[1])).evaluation).toMatchObject({ status: "evaluated", correct: true });
@@ -290,9 +290,9 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 
 		it("then queues exactly one tally of the question, after the check was stored (ADR-009's order)", async () => {
 			const seeded = await seedMaths("2x+2");
-			const checker = fake<"mathsExpression">({ mode: "answer", results: { "2x+2": { correct: true } } });
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "answer", results: { "2x+2": { correct: true } } });
 
-			await processorWith({ mathsExpression: checker })(jobFor(seeded), { finalAttempt: false });
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(seeded), { finalAttempt: false });
 
 			expect(notified).toHaveLength(1);
 			expect(notified[0]).toMatchObject({ sessionId: seeded.sessionId, questionId: seeded.questionId });
@@ -302,30 +302,30 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 		it("checks against the version the session pins, not the question's head edited since (ADR-010)", async () => {
 			const seeded = await seedMaths("2x+2");
 			await db.update(questions).set({ content: mathsContent(["x^2"]) }).where(eq(questions.id, seeded.questionId));
-			const checker = fake<"mathsExpression">({ mode: "answer" });
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "answer" });
 
-			await processorWith({ mathsExpression: checker })(jobFor(seeded), { finalAttempt: false });
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(seeded), { finalAttempt: false });
 
 			expect(checker.calls.check.map((call) => call.references)).toEqual([["2(x+1)"]]);
 		});
 
 		it("checks every accepted answer of a maths expression question, in order", async () => {
-			const seeded = await seed("mathsExpression", mathsContent(["2(x+1)", "2x+2", "2+2x"]), [mathsAnswer("x+x+2")]);
-			const checker = fake<"mathsExpression">({ mode: "answer" });
+			const seeded = await seed("io.github.m-messer.engageed.maths-expression", mathsContent(["2(x+1)", "2x+2", "2+2x"]), [mathsAnswer("x+x+2")]);
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "answer" });
 
-			await processorWith({ mathsExpression: checker })(jobFor(seeded), { finalAttempt: false });
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(seeded), { finalAttempt: false });
 
 			expect(checker.calls.check).toEqual([{ references: ["2(x+1)", "2x+2", "2+2x"], response: "x+x+2", settings: {} }]);
 		});
 
 		it("checks a STACK answer against the teacher answer alone, with the chosen answer test as its settings", async () => {
-			const seeded = await seed("stack", { teacherAnswer: "(x-1)(x+1)", answerTest: "FacForm", maxGroups: 10 }, [
-				{ type: "stack", latex: "(x+1)(x-1)" },
+			const seeded = await seed("io.github.m-messer.engageed.stack", { teacherAnswer: "(x-1)(x+1)", answerTest: "FacForm", maxGroups: 10 }, [
+				{ type: "io.github.m-messer.engageed.stack", latex: "(x+1)(x-1)" },
 			]);
-			const stack = fake<"stack">({ mode: "answer", results: { "(x+1)(x-1)": { correct: true } } });
-			const maths = fake<"mathsExpression">({ mode: "answer" });
+			const stack = fake<"io.github.m-messer.engageed.stack">({ mode: "answer", results: { "(x+1)(x-1)": { correct: true } } });
+			const maths = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "answer" });
 
-			await processorWith({ mathsExpression: maths, stack })(jobFor(seeded), { finalAttempt: false });
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": maths, stack })(jobFor(seeded), { finalAttempt: false });
 
 			expect(maths.calls.check).toEqual([]);
 			expect(stack.calls.check).toEqual([
@@ -340,9 +340,9 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 		it("skips a job for an older revision than the stored one: no check, no write, no tally", async () => {
 			const seeded = await seedMaths("2x+2");
 			await updateResponse(seeded.responseIds[0], { answerRevision: 2 });
-			const checker = fake<"mathsExpression">({ mode: "answer", results: { "2x+2": { correct: true } } });
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "answer", results: { "2x+2": { correct: true } } });
 
-			await expect(processorWith({ mathsExpression: checker })(jobFor(seeded, 0, 1), { finalAttempt: false })).resolves.toBeUndefined();
+			await expect(processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(seeded, 0, 1), { finalAttempt: false })).resolves.toBeUndefined();
 
 			expect(checker.calls.check).toEqual([]);
 			expect(await stored(seeded.responseIds[0])).toMatchObject({ evaluation: null, revision: 2 });
@@ -351,10 +351,10 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 
 		it("ends a job whose response no longer exists without a check or a tally", async () => {
 			const seeded = await seedMaths("2x+2");
-			const checker = fake<"mathsExpression">({ mode: "answer" });
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "answer" });
 			const job = { ...jobFor(seeded), responseId: randomUUID() };
 
-			await expect(processorWith({ mathsExpression: checker })(job, { finalAttempt: false })).resolves.toBeUndefined();
+			await expect(processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(job, { finalAttempt: false })).resolves.toBeUndefined();
 
 			expect(checker.calls.check).toEqual([]);
 			expect(notified).toEqual([]);
@@ -363,7 +363,7 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 		it("drops the check when a newer answer arrives while it runs, keeping the newer answer unchecked and queueing no tally", async () => {
 			const seeded = await seedMaths("2x+2");
 			const responseId = seeded.responseIds[0];
-			const inner = fake<"mathsExpression">({ mode: "answer", results: { "2x+2": { correct: true } } });
+			const inner = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "answer", results: { "2x+2": { correct: true } } });
 			// The student answers again, as the API's upsert does, while the checker is working.
 			const racing: Checker<Record<never, never>> & { checked: number } = {
 				checked: 0,
@@ -375,7 +375,7 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 				equivalent: (first, second, settings, signal) => inner.equivalent(first, second, settings, signal),
 			};
 
-			await settle(processorWith({ mathsExpression: racing })(jobFor(seeded), { finalAttempt: false }));
+			await settle(processorWith({ "io.github.m-messer.engageed.maths-expression": racing })(jobFor(seeded), { finalAttempt: false }));
 
 			expect(racing.checked).toBe(1);
 			expect(await stored(responseId)).toEqual({ answer: mathsAnswer("3x"), evaluation: null, revision: 2 });
@@ -386,9 +386,9 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 	describe("a check that cannot give a verdict", () => {
 		it("stores a check that times out as failed/timeout at once, without retrying, and queues the tally", async () => {
 			const seeded = await seedMaths("2x+2");
-			const checker = fake<"mathsExpression">({ mode: "hang" });
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "hang" });
 
-			await expect(processorWith({ mathsExpression: checker })(jobFor(seeded), { finalAttempt: false })).resolves.toBeUndefined();
+			await expect(processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(seeded), { finalAttempt: false })).resolves.toBeUndefined();
 
 			expect(checker.calls.check).toHaveLength(1);
 			expect((await stored(seeded.responseIds[0])).evaluation).toEqual({ status: "failed", reason: "timeout" });
@@ -398,9 +398,9 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 
 		it("stores an answer the checker cannot read as failed/rejected at once, never as incorrect, and queues the tally", async () => {
 			const seeded = await seedMaths("\\frac{");
-			const checker = fake<"mathsExpression">({ mode: "reject" });
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "reject" });
 
-			await expect(processorWith({ mathsExpression: checker })(jobFor(seeded), { finalAttempt: false })).resolves.toBeUndefined();
+			await expect(processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(seeded), { finalAttempt: false })).resolves.toBeUndefined();
 
 			expect((await stored(seeded.responseIds[0])).evaluation).toEqual({ status: "failed", reason: "rejected" });
 			expect(notified).toHaveLength(1);
@@ -408,9 +408,9 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 
 		it("fails the job for BullMQ to retry when the checker is unavailable before its last attempt, storing nothing and queueing no tally", async () => {
 			const seeded = await seedMaths("2x+2");
-			const checker = fake<"mathsExpression">({ mode: "fail" });
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "fail" });
 
-			await expect(processorWith({ mathsExpression: checker })(jobFor(seeded), { finalAttempt: false })).rejects.toThrow();
+			await expect(processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(seeded), { finalAttempt: false })).rejects.toThrow();
 
 			expect((await stored(seeded.responseIds[0])).evaluation).toBeNull();
 			expect(notified).toEqual([]);
@@ -418,9 +418,9 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 
 		it("stores failed/unavailable when the checker is still unavailable on the last attempt, and queues the tally", async () => {
 			const seeded = await seedMaths("2x+2");
-			const checker = fake<"mathsExpression">({ mode: "fail" });
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "fail" });
 
-			await settle(processorWith({ mathsExpression: checker })(jobFor(seeded), { finalAttempt: true }));
+			await settle(processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(seeded), { finalAttempt: true }));
 
 			expect((await stored(seeded.responseIds[0])).evaluation).toEqual({ status: "failed", reason: "unavailable" });
 			expect(notified).toHaveLength(1);
@@ -430,9 +430,9 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 		it("does not store a failure over a newer answer: the last attempt's write is conditional on the revision too", async () => {
 			const seeded = await seedMaths("2x+2");
 			await updateResponse(seeded.responseIds[0], { answerRevision: 2 });
-			const checker = fake<"mathsExpression">({ mode: "fail" });
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "fail" });
 
-			await settle(processorWith({ mathsExpression: checker })(jobFor(seeded, 0, 1), { finalAttempt: true }));
+			await settle(processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(seeded, 0, 1), { finalAttempt: true }));
 
 			expect((await stored(seeded.responseIds[0])).evaluation).toBeNull();
 			expect(notified).toEqual([]);
@@ -441,10 +441,10 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 
 	describe("a job that is not a check", () => {
 		it("rejects data that is not an evaluate job, checking nothing", async () => {
-			const checker = fake<"mathsExpression">({ mode: "answer" });
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "answer" });
 
 			await expect(
-				processorWith({ mathsExpression: checker })({ responseId: "not-a-uuid", revision: 0 }, { finalAttempt: false }),
+				processorWith({ "io.github.m-messer.engageed.maths-expression": checker })({ responseId: "not-a-uuid", revision: 0 }, { finalAttempt: false }),
 			).rejects.toBeDefined();
 
 			expect(checker.calls.check).toEqual([]);
@@ -454,13 +454,13 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 		it("never checks or marks an answer to a question type without a checker, such as multiple choice", async () => {
 			const optionId = randomUUID();
 			const seeded = await seed(
-				"mcq",
+				"io.github.m-messer.engageed.mcq",
 				{ allowMultiple: false, options: [{ id: optionId, text: "A", correct: true }] },
-				[{ type: "mcq", optionIds: [optionId] }],
+				[{ type: "io.github.m-messer.engageed.mcq", optionIds: [optionId] }],
 			);
-			const checker = fake<"mathsExpression">({ mode: "answer" });
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "answer" });
 
-			await settle(processorWith({ mathsExpression: checker })(jobFor(seeded), { finalAttempt: true }));
+			await settle(processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(seeded), { finalAttempt: true }));
 
 			expect(checker.calls.check).toEqual([]);
 			expect((await stored(seeded.responseIds[0])).evaluation).toBeNull();

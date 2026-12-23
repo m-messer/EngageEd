@@ -69,7 +69,7 @@ describe("questionEnvelopeSchema", () => {
 		hasResponses: true,
 		createdAt: "2026-11-22T09:00:00.000Z",
 		updatedAt: "2026-11-22T09:00:00.000Z",
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		content: { allowMultiple: false, options: [{ id: ID, text: "A", correct: true }, { id: OTHER, text: "B", correct: false }] },
 	};
 
@@ -111,7 +111,7 @@ describe("questionExplanationSchema", () => {
 	});
 
 	it("is optional in a question the instructor sends", () => {
-		const body = { type: "mcq", prompt: "Q", content: { options: options(2) } };
+		const body = { type: "io.github.m-messer.engageed.mcq", prompt: "Q", content: { options: options(2) } };
 		expect(createQuestionRequestSchema.parse(body)).not.toHaveProperty("explanation");
 		expect(createQuestionRequestSchema.parse({ ...body, explanation: "  " })).toMatchObject({ explanation: "" });
 		expect(createQuestionRequestSchema.parse({ ...body, revealOnClose: true })).toMatchObject({ revealOnClose: true });

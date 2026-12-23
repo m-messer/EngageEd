@@ -32,7 +32,7 @@ describe("toQuestion", () => {
 	const row = {
 		id: randomUUID(),
 		collectionId: randomUUID(),
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		position: 0,
 		prompt: "Q",
 		explanation: "Because.",

@@ -67,7 +67,7 @@ function groupedResults(questionId: string): Results {
 	return questionResultsEnvelopeSchema.parse({
 		sessionId: SESSION_ID,
 		questionId,
-		type: "mathsExpression",
+		type: "io.github.m-messer.engageed.maths-expression",
 		version: 3,
 		responseCount: 20,
 		groups: [

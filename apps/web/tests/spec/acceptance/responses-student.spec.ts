@@ -295,7 +295,7 @@ const later = (iso: string, ms = 1000) => new Date(Date.parse(iso) + ms).toISOSt
 function studentMcq(n: number, texts: string[], allowMultiple = false): StudentQuestion {
 	return studentQuestionEnvelopeSchema.parse({
 		id: uuid(1000 + n),
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		prompt: `Student question ${n}`,
 		content: { allowMultiple, options: texts.map((text, i) => ({ id: uuid(2000 + n * 10 + i + 1), text })) },
 	});
@@ -772,7 +772,7 @@ describe("criterion 12: the open question appears without a reload", () => {
 		expect(innermost(SENT), "the old confirmation is gone").toBeNull();
 		await pick("No");
 		await send();
-		expect(sentBodies(axios).at(-1)).toEqual({ questionId: another.id, answer: { type: "mcq", optionIds: [optionId(another, "No")] } });
+		expect(sentBodies(axios).at(-1)).toEqual({ questionId: another.id, answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [optionId(another, "No")] } });
 	});
 });
 
@@ -787,10 +787,10 @@ describe("criterion 13: sending an answer, and changing it", () => {
 
 		expect(responseCalls(axios)).toHaveLength(1);
 		const [, body, options] = responseCalls(axios)[0] as [string, unknown, { headers?: Record<string, string> }];
-		expect(body).toEqual({ questionId: single.id, answer: { type: "mcq", optionIds: [optionId(single, "Lyon")] } });
+		expect(body).toEqual({ questionId: single.id, answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [optionId(single, "Lyon")] } });
 		expect(options?.headers?.["Content-Type"]).toBe("application/json");
 		expectAnnounced(SENT, ["status"]);
-		expect(server.answers.get(single.id)).toEqual({ type: "mcq", optionIds: [optionId(single, "Lyon")] });
+		expect(server.answers.get(single.id)).toEqual({ type: "io.github.m-messer.engageed.mcq", optionIds: [optionId(single, "Lyon")] });
 	});
 
 	test("with allowMultiple, every ticked option is sent", async () => {
@@ -806,7 +806,7 @@ describe("criterion 13: sending an answer, and changing it", () => {
 		expect(responseCalls(axios)).toHaveLength(1);
 		const [sent] = sentBodies(axios);
 		expect(sent.questionId).toBe(multiple.id);
-		expect(sent.answer.type).toBe("mcq");
+		expect(sent.answer.type).toBe("io.github.m-messer.engageed.mcq");
 		expect([...(sent.answer as McqAnswer).optionIds].sort()).toEqual([optionId(multiple, "Two"), optionId(multiple, "Five")].sort());
 		expectAnnounced(SENT, ["status"]);
 	});
@@ -821,10 +821,10 @@ describe("criterion 13: sending an answer, and changing it", () => {
 		await send();
 
 		expect(sentBodies(axios).map((b) => b.answer)).toEqual([
-			{ type: "mcq", optionIds: [optionId(single, "Paris")] },
-			{ type: "mcq", optionIds: [optionId(single, "Marseille")] },
+			{ type: "io.github.m-messer.engageed.mcq", optionIds: [optionId(single, "Paris")] },
+			{ type: "io.github.m-messer.engageed.mcq", optionIds: [optionId(single, "Marseille")] },
 		]);
-		expect(server.answers.get(single.id)).toEqual({ type: "mcq", optionIds: [optionId(single, "Marseille")] });
+		expect(server.answers.get(single.id)).toEqual({ type: "io.github.m-messer.engageed.mcq", optionIds: [optionId(single, "Marseille")] });
 		expectAnnounced(SENT, ["status"]);
 	});
 
@@ -841,7 +841,7 @@ describe("criterion 13: sending an answer, and changing it", () => {
 		expect(choice("Paris").checked).toBe(false);
 		await pick("Paris");
 		await send();
-		expect(sentBodies(axios)).toEqual([{ questionId: single.id, answer: { type: "mcq", optionIds: [optionId(single, "Paris")] } }]);
+		expect(sentBodies(axios)).toEqual([{ questionId: single.id, answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [optionId(single, "Paris")] } }]);
 	});
 
 	test("a stored answer with several options shows each of them ticked", async () => {
@@ -854,7 +854,7 @@ describe("criterion 13: sending an answer, and changing it", () => {
 				answerRevealed: false,
 				updatedAt: STARTED,
 			},
-			answers: new Map([[multiple.id, { type: "mcq", optionIds: [optionId(multiple, "Three"), optionId(multiple, "Four")] }]]),
+			answers: new Map([[multiple.id, { type: "io.github.m-messer.engageed.mcq", optionIds: [optionId(multiple, "Three"), optionId(multiple, "Four")] }]]),
 		});
 		await boot(server);
 
@@ -945,7 +945,7 @@ describe("criterion 14: the question closes", () => {
 		expect(innermost(CLOSED)).toBeNull();
 		await pick("Yes");
 		await send();
-		expect(sentBodies(axios)).toEqual([{ questionId: another.id, answer: { type: "mcq", optionIds: [optionId(another, "Yes")] } }]);
+		expect(sentBodies(axios)).toEqual([{ questionId: another.id, answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [optionId(another, "Yes")] } }]);
 	});
 
 	test("a send refused with 409 because the question closed first shows the API's message", async () => {

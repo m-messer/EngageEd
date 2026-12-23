@@ -450,7 +450,7 @@ describe("AC11: adding a multiple-choice question", () => {
 		const [url, body, config] = axios.post.mock.calls[0];
 		expect(url).toBe(QUESTIONS);
 		expect(body).toEqual({
-			type: "mcq",
+			type: "io.github.m-messer.engageed.mcq",
 			prompt: "Which are mammals?",
 			explanation: "",
 			revealOnClose: false,
@@ -601,7 +601,7 @@ describe("AC11: editing a question", () => {
 		const [url, body, config] = axios.put.mock.calls[0];
 		expect(url).toBe(questionUrl(q2.id));
 		expect(body).toEqual({
-			type: "mcq",
+			type: "io.github.m-messer.engageed.mcq",
 			prompt: "Which are prime numbers?",
 			explanation: "",
 			revealOnClose: false,
@@ -875,7 +875,7 @@ describe("F8 AC11: students can choose more than one option", () => {
 		const [url, body] = axios.post.mock.calls[0];
 		expect(url).toBe(QUESTIONS);
 		expect(body).toEqual({
-			type: "mcq",
+			type: "io.github.m-messer.engageed.mcq",
 			prompt: "Select all",
 			explanation: "",
 			revealOnClose: false,

@@ -56,7 +56,7 @@ describe.skipIf(!reachable)("the fast path's choice, against a live Postgres", (
 		const [{ id: collectionId }] = await db.insert(collections).values({ ownerId, title: "Calculus" }).returning({ id: collections.id });
 		const [{ id: questionId }] = await db
 			.insert(questions)
-			.values({ collectionId, type: "mathsExpression", position: 0, prompt: "Simplify", content: { acceptedAnswers: ["2(x+1)"], maxGroups: 10 } })
+			.values({ collectionId, type: "io.github.m-messer.engageed.maths-expression", position: 0, prompt: "Simplify", content: { acceptedAnswers: ["2(x+1)"], maxGroups: 10 } })
 			.returning({ id: questions.id });
 		const [{ id: sessionId }] = await db
 			.insert(sessions)
@@ -76,7 +76,7 @@ describe.skipIf(!reachable)("the fast path's choice, against a live Postgres", (
 				.insert(participants)
 				.values({ sessionId, displayName: `Student ${index}` })
 				.returning({ id: participants.id });
-			const answer = { type: "mathsExpression", latex: "2x+2" };
+			const answer = { type: "io.github.m-messer.engageed.maths-expression", latex: "2x+2" };
 			responseId = await insertPinnedResponse(db, { sessionId, collectionId, participantId, questionId, answer });
 			await db.update(responses).set({ answerRevision: 1, evaluation }).where(eq(responses.id, responseId));
 		}

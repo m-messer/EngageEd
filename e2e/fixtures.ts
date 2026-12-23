@@ -76,7 +76,7 @@ export interface SignedIn {
 /** The request body for a two-option MCQ with the first option correct. */
 export function mcq(prompt: string, options = ["Yes", "No"]): CreateQuestionRequest {
 	return {
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		prompt,
 		content: { options: options.map((text, index) => ({ text, correct: index === 0 })) },
 	};

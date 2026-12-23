@@ -78,9 +78,9 @@ describe("the stack plugin's configuration (F4)", () => {
 	it("makes its adapter through checkersFor when its configuration holds a key it does not know", () => {
 		const registry = createQuestionRegistry([serverPlugin()]);
 
-		const checkers = checkersFor(registry, { stack: { TEST_PORT: "8091" } }, "check");
+		const checkers = checkersFor(registry, { "io.github.m-messer.engageed.stack": { TEST_PORT: "8091" } }, "check");
 
-		expect(Object.keys(checkers)).toEqual(["stack"]);
+		expect(Object.keys(checkers)).toEqual(["io.github.m-messer.engageed.stack"]);
 	});
 
 	it.each(["not a url", ""])("refuses URL of %j", (value) => {
@@ -90,7 +90,7 @@ describe("the stack plugin's configuration (F4)", () => {
 	it("names only the variable, never the value, when it refuses one", () => {
 		const registry = createQuestionRegistry([serverPlugin()]);
 
-		const refuse = () => checkersFor(registry, { stack: { URL: "secret-value" } }, "check");
+		const refuse = () => checkersFor(registry, { "io.github.m-messer.engageed.stack": { URL: "secret-value" } }, "check");
 
 		expect(refuse).toThrow("CHECKER_STACK_URL");
 		expect(refuse).not.toThrow(/secret-value/);
@@ -126,8 +126,8 @@ describe("the stack plugin with checkersFor (F4)", () => {
 		for (const purpose of ["check", "preview"] as const) {
 			const checkers = checkersFor(registry, {}, purpose);
 
-			expect(Object.keys(checkers)).toEqual(["stack"]);
-			expect(typeof checkers["stack"].check).toBe("function");
+			expect(Object.keys(checkers)).toEqual(["io.github.m-messer.engageed.stack"]);
+			expect(typeof checkers["io.github.m-messer.engageed.stack"].check).toBe("function");
 		}
 	});
 
@@ -136,6 +136,6 @@ describe("the stack plugin with checkersFor (F4)", () => {
 
 		const facade = createCheckerFacade({ checkers: checkersFor(registry, {}, "check"), timeoutMs: 1000 });
 
-		expect(facade.has("stack")).toBe(true);
+		expect(facade.has("io.github.m-messer.engageed.stack")).toBe(true);
 	});
 });

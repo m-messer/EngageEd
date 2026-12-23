@@ -119,7 +119,7 @@ describe.skipIf(!reachable)("collection routes against a live Postgres", () => {
 		const doomed = await create(ada, "Doomed");
 		await postgres.db
 			.insert(questions)
-			.values({ collectionId: doomed.id, type: "mcq", position: 0, prompt: "Q", content: {} });
+			.values({ collectionId: doomed.id, type: "io.github.m-messer.engageed.mcq", position: 0, prompt: "Q", content: {} });
 
 		await request(app)
 			.delete(`/api/collections/${doomed.id}`)

@@ -25,17 +25,17 @@ const PREVIEW_URL = "/api/participants/me/preview";
 const UNREADABLE = "We can't read this as maths yet. Check for a missing number, bracket or symbol.";
 const WAIT = { timeout: 5000, interval: 20 };
 
-const question = studentQuestionEnvelopeSchema.parse({ id: uuid(1), type: "mathsExpression", prompt: "Simplify x plus x.", content: {} });
-const stackQuestion = studentQuestionEnvelopeSchema.parse({ id: uuid(2), type: "stack", prompt: "Write two x plus one.", content: {} });
+const question = studentQuestionEnvelopeSchema.parse({ id: uuid(1), type: "io.github.m-messer.engageed.maths-expression", prompt: "Simplify x plus x.", content: {} });
+const stackQuestion = studentQuestionEnvelopeSchema.parse({ id: uuid(2), type: "io.github.m-messer.engageed.stack", prompt: "Write two x plus one.", content: {} });
 const choice = studentQuestionEnvelopeSchema.parse({
 	id: uuid(3),
-	type: "mcq",
+	type: "io.github.m-messer.engageed.mcq",
 	prompt: "Pick one.",
 	content: { allowMultiple: false, options: [{ id: uuid(11), text: "Red" }, { id: uuid(12), text: "Blue" }] },
 });
 
 function open(shown: typeof question | typeof stackQuestion | typeof choice, latex: string | null = null): { status: number, data: CurrentQuestionResponse } {
-	const answer = latex === null ? null : { type: shown.type as "mathsExpression" | "stack", latex };
+	const answer = latex === null ? null : { type: shown.type as "io.github.m-messer.engageed.maths-expression" | "io.github.m-messer.engageed.stack", latex };
 	return { status: 200, data: currentQuestionResponseSchema.parse({ question: shown, phase: "open", answer, feedback: null }) };
 }
 
@@ -105,7 +105,7 @@ describe("StudentQuestion with a maths answer: the preview and Send answer", () 
 
 		expect(previews()[0][1]).toStrictEqual({ questionId: question.id, latex: "x+x" });
 		expect(mockedAxios.put).toHaveBeenCalledTimes(1);
-		expect(mockedAxios.put.mock.calls[0][1]).toStrictEqual({ questionId: question.id, answer: { type: "mathsExpression", latex: "x+x" } });
+		expect(mockedAxios.put.mock.calls[0][1]).toStrictEqual({ questionId: question.id, answer: { type: "io.github.m-messer.engageed.maths-expression", latex: "x+x" } });
 	});
 
 	test("Send answer stays disabled while the preview says unreadable, and names the reason as its description", async () => {

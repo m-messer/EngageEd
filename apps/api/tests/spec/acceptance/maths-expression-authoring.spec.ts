@@ -69,7 +69,7 @@ function contractMessage(body: unknown): string {
 }
 
 /** The same request body with `acceptedAnswers` (and any other content) in place of its content. */
-const withContent = (content: object) => ({ type: "mathsExpression", prompt: "Simplify 2(x+1).", content });
+const withContent = (content: object) => ({ type: "io.github.m-messer.engageed.maths-expression", prompt: "Simplify 2(x+1).", content });
 
 async function setup(checkers: RecordedFacade = recordedFacade()) {
 	const test = createQuestionsTestApp({ checkers: checkers.facade });
@@ -89,7 +89,7 @@ async function setup(checkers: RecordedFacade = recordedFacade()) {
 		const res = await create(test.app, cid, body, who.cookie);
 		expect(res.status, res.text).toBe(201);
 		const { question } = questionResponseSchema.parse(res.body);
-		expect(question.type).toBe("mcq");
+		expect(question.type).toBe("io.github.m-messer.engageed.mcq");
 		return question;
 	};
 	const listed = async (who: SignedInInstructor, cid: string) =>
@@ -116,7 +116,7 @@ describe("criterion 1: an instructor creates a maths expression question", () =>
 		const { question } = strictQuestionResponse.parse(res.body);
 		expect(question).toMatchObject({
 			collectionId: c.id,
-			type: "mathsExpression",
+			type: "io.github.m-messer.engageed.maths-expression",
 			position: 0,
 			prompt: "Simplify $2(x+1)$.",
 			content: { acceptedAnswers: ["2x+2", "2\\left(x+1\\right)"], maxGroups: 10 },
@@ -161,8 +161,8 @@ describe("criterion 1: an instructor creates a maths expression question", () =>
 		expect(strictQuestionResponse.parse(res.body).question).toEqual(maths);
 		const all = (await listed(ada, c.id)) as { id: string; type: string }[];
 		expect(all.map(({ id, type }) => ({ id, type }))).toEqual([
-			{ id: mcq.id, type: "mcq" },
-			{ id: maths.id, type: "mathsExpression" },
+			{ id: mcq.id, type: "io.github.m-messer.engageed.mcq" },
+			{ id: maths.id, type: "io.github.m-messer.engageed.maths-expression" },
 		]);
 		expect(strictQuestion.parse(all[1])).toEqual(maths);
 	});
@@ -235,7 +235,7 @@ describe("criterion 1: a maths expression question is replaced whole, and keeps 
 		expect(replaced).toMatchObject({
 			id: question.id,
 			position: question.position,
-			type: "mathsExpression",
+			type: "io.github.m-messer.engageed.maths-expression",
 			prompt: "Expand",
 			content: { acceptedAnswers: ["x^2+2x+1", "1+2x+x^2"], maxGroups: 12 },
 			explanation: "FOIL",

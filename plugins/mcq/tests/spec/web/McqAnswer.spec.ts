@@ -12,7 +12,7 @@ const vuetify = createVuetify({ components, directives });
 function question(allowMultiple: boolean): McqStudentQuestion {
 	return {
 		id: uuid(1),
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		prompt: "Pick",
 		content: { allowMultiple, options: [{ id: uuid(11), text: "Red" }, { id: uuid(12), text: "Blue" }] },
 	};
@@ -20,7 +20,7 @@ function question(allowMultiple: boolean): McqStudentQuestion {
 
 function mountAnswer(allowMultiple: boolean, optionIds: string[] = [], disabled = false) {
 	return mount(McqAnswer, {
-		props: { question: question(allowMultiple), idPrefix: "q", disabled, modelValue: { type: "mcq", optionIds } as Answer },
+		props: { question: question(allowMultiple), idPrefix: "q", disabled, modelValue: { type: "io.github.m-messer.engageed.mcq", optionIds } as Answer },
 		global: { plugins: [vuetify] },
 		attachTo: document.body,
 	});
@@ -38,7 +38,7 @@ describe("McqAnswer", () => {
 		expect(new Set(radios.map((r) => r.name)).size).toBe(1);
 		expect(wrapper.get("[role=radiogroup]").attributes("aria-labelledby")).toBe("q-prompt");
 		await wrapper.findAll("input[type=radio]")[1].setValue(true);
-		expect(emitted(wrapper)).toEqual([{ type: "mcq", optionIds: [uuid(12)] }]);
+		expect(emitted(wrapper)).toEqual([{ type: "io.github.m-messer.engageed.mcq", optionIds: [uuid(12)] }]);
 		wrapper.unmount();
 	});
 
@@ -59,7 +59,7 @@ describe("McqAnswer", () => {
 		expect(labelledBy[0]).toBe("q-prompt");
 		expect(document.getElementById(labelledBy[1])?.textContent).toBe("Select all that apply");
 		await boxes[1].setValue(true);
-		expect(emitted(wrapper)).toEqual([{ type: "mcq", optionIds: [uuid(11), uuid(12)] }]);
+		expect(emitted(wrapper)).toEqual([{ type: "io.github.m-messer.engageed.mcq", optionIds: [uuid(11), uuid(12)] }]);
 		wrapper.unmount();
 	});
 

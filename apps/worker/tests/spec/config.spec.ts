@@ -17,7 +17,7 @@ const DEFAULTS = {
 	checkerTimeoutMs: 5000,
 	evaluateJobBudgetMs: 20000,
 	// F14 (ADR-015): each checked plugin's CHECKER_<envName>_* variables, as set; none are. The plugin's options fill the defaults (the maths expression checker's container on the dev publish, the STACK API on the test publish, the Lambda emulator transport) when it makes its checker.
-	checkerConfigByType: { mathsExpression: {}, stack: {} },
+	checkerConfigByType: { "io.github.m-messer.engageed.maths-expression": {}, "io.github.m-messer.engageed.stack": {} },
 };
 
 describe("loadConfig", () => {
@@ -52,8 +52,8 @@ describe("loadConfig", () => {
 			checkerTimeoutMs: 2500,
 			evaluateJobBudgetMs: 12000,
 			checkerConfigByType: {
-				mathsExpression: { URL: "http://checker-maths-expression:8080", TRANSPORT: "http" },
-				stack: { URL: "http://checker-stack:80" },
+				"io.github.m-messer.engageed.maths-expression": { URL: "http://checker-maths-expression:8080", TRANSPORT: "http" },
+				"io.github.m-messer.engageed.stack": { URL: "http://checker-stack:80" },
 			},
 		});
 	});

@@ -65,7 +65,7 @@ describe("the STACK plugin's web entry (M1)", () => {
 		const web = await webPlugin();
 
 		expect(web.manifest).toEqual(sharedPlugin().manifest);
-		expect(web.type).toBe("stack");
+		expect(web.type).toBe("io.github.m-messer.engageed.stack");
 	});
 
 	it("loads the student's two components: answer and feedback", async () => {

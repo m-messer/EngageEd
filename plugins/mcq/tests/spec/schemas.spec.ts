@@ -32,7 +32,7 @@ const content: McqContent = {
 	],
 };
 
-const answer = (...optionIds: string[]): McqAnswer => ({ type: "mcq", optionIds });
+const answer = (...optionIds: string[]): McqAnswer => ({ type: "io.github.m-messer.engageed.mcq", optionIds });
 
 describe("allowMultiple", () => {
 	it("defaults to false in stored content, so rows saved before it existed still parse", () => {
@@ -114,36 +114,36 @@ describe("mcqStudentContentSchema", () => {
 	});
 
 	it("is the content of the student view of a question", () => {
-		const question = mcqStudentQuestionSchema.parse({ id: SESSION_ID, prompt: "Q", type: "mcq", content });
-		expect(question).toEqual({ id: SESSION_ID, prompt: "Q", type: "mcq", content: mcqStudentContentSchema.parse(content) });
+		const question = mcqStudentQuestionSchema.parse({ id: SESSION_ID, prompt: "Q", type: "io.github.m-messer.engageed.mcq", content });
+		expect(question).toEqual({ id: SESSION_ID, prompt: "Q", type: "io.github.m-messer.engageed.mcq", content: mcqStudentContentSchema.parse(content) });
 		expect(JSON.stringify(question)).not.toContain("correct");
 	});
 });
 
 describe("mcqAnswerSchema", () => {
 	it("accepts one or more option ids and lower-cases them", () => {
-		expect(mcqAnswerSchema.parse({ type: "mcq", optionIds: [A.toUpperCase()] })).toEqual(answer(A));
-		expect(mcqAnswerSchema.parse({ type: "mcq", optionIds: [A, B] })).toEqual(answer(A, B));
+		expect(mcqAnswerSchema.parse({ type: "io.github.m-messer.engageed.mcq", optionIds: [A.toUpperCase()] })).toEqual(answer(A));
+		expect(mcqAnswerSchema.parse({ type: "io.github.m-messer.engageed.mcq", optionIds: [A, B] })).toEqual(answer(A, B));
 	});
 
 	it("refuses an empty selection", () => {
-		expect(firstMessage(mcqAnswerSchema.safeParse({ type: "mcq", optionIds: [] }))).toBe("You must choose an option.");
-		expect(firstMessage(mcqAnswerSchema.safeParse({ type: "mcq" }))).toBe("You must choose an option.");
+		expect(firstMessage(mcqAnswerSchema.safeParse({ type: "io.github.m-messer.engageed.mcq", optionIds: [] }))).toBe("You must choose an option.");
+		expect(firstMessage(mcqAnswerSchema.safeParse({ type: "io.github.m-messer.engageed.mcq" }))).toBe("You must choose an option.");
 	});
 
 	it("refuses an option chosen twice, in any letter case", () => {
-		expect(firstMessage(mcqAnswerSchema.safeParse({ type: "mcq", optionIds: [A, A.toUpperCase()] }))).toBe(
+		expect(firstMessage(mcqAnswerSchema.safeParse({ type: "io.github.m-messer.engageed.mcq", optionIds: [A, A.toUpperCase()] }))).toBe(
 			"Each option can be chosen only once.",
 		);
 	});
 
 	it("refuses more ids than a question can have options, non-UUIDs and extra keys", () => {
 		const tooMany = Array.from({ length: MCQ_MAX_OPTIONS + 1 }, () => crypto.randomUUID());
-		expect(firstMessage(mcqAnswerSchema.safeParse({ type: "mcq", optionIds: tooMany }))).toBe(
+		expect(firstMessage(mcqAnswerSchema.safeParse({ type: "io.github.m-messer.engageed.mcq", optionIds: tooMany }))).toBe(
 			`You can choose at most ${MCQ_MAX_OPTIONS} options.`,
 		);
-		expect(mcqAnswerSchema.safeParse({ type: "mcq", optionIds: ["a"] }).success).toBe(false);
-		expect(mcqAnswerSchema.safeParse({ type: "mcq", optionIds: [A], correct: true }).success).toBe(false);
+		expect(mcqAnswerSchema.safeParse({ type: "io.github.m-messer.engageed.mcq", optionIds: ["a"] }).success).toBe(false);
+		expect(mcqAnswerSchema.safeParse({ type: "io.github.m-messer.engageed.mcq", optionIds: [A], correct: true }).success).toBe(false);
 	});
 });
 
@@ -154,7 +154,7 @@ describe("mcqResultsSchema", () => {
 			questionId: A,
 			version: 3,
 			responseCount: 2,
-			type: "mcq",
+			type: "io.github.m-messer.engageed.mcq",
 			options: [{ optionId: A, count: 2 }],
 		};
 		expect(mcqResultsSchema.parse(results)).toEqual(results);
@@ -170,7 +170,7 @@ describe("summariseMcq", () => {
 
 	it("counts every option in display order, zero included", () => {
 		expect(summariseMcq(content, [answer(B), answer(B), answer(A)].map(unchecked))).toEqual({
-			type: "mcq",
+			type: "io.github.m-messer.engageed.mcq",
 			options: [
 				{ optionId: A, count: 1 },
 				{ optionId: B, count: 2 },
@@ -201,7 +201,7 @@ describe("summariseMcq", () => {
 });
 
 describe("mcqFeedbackSchema", () => {
-	const feedback = { type: "mcq", verdict: "partlyCorrect", explanation: "Because.", correctOptionIds: [A, C] };
+	const feedback = { type: "io.github.m-messer.engageed.mcq", verdict: "partlyCorrect", explanation: "Because.", correctOptionIds: [A, C] };
 
 	it("carries the verdict, the explanation and the correct option ids", () => {
 		expect(mcqFeedbackSchema.parse(feedback)).toEqual(feedback);
@@ -243,7 +243,7 @@ describe("feedbackForMcq", () => {
 	const verdict = (question: McqContent, given: McqAnswer | null) => feedbackForMcq(question, given).verdict;
 
 	it("gives the type, the verdict and the correct option ids, and no explanation", () => {
-		expect(feedbackForMcq(single, answer(A))).toEqual({ type: "mcq", verdict: "correct", correctOptionIds: [A] });
+		expect(feedbackForMcq(single, answer(A))).toEqual({ type: "io.github.m-messer.engageed.mcq", verdict: "correct", correctOptionIds: [A] });
 	});
 
 	it("lists the correct options in display order, whatever the answer", () => {
@@ -335,7 +335,7 @@ describe("feedbackForMcq", () => {
 
 	describe("a poll, which has no correct option", () => {
 		it("is ungraded for any answer and shows no correct options", () => {
-			expect(feedbackForMcq(poll, answer(A))).toEqual({ type: "mcq", verdict: "ungraded", correctOptionIds: [] });
+			expect(feedbackForMcq(poll, answer(A))).toEqual({ type: "io.github.m-messer.engageed.mcq", verdict: "ungraded", correctOptionIds: [] });
 			expect(verdict({ ...poll, allowMultiple: true }, answer(A, B))).toBe("ungraded");
 			expect(verdict(poll, answer(UNKNOWN))).toBe("ungraded");
 		});

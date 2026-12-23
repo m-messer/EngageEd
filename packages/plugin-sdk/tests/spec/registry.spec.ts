@@ -2,33 +2,33 @@ import { describe, expect, it } from "vitest";
 import { createQuestionRegistry, type QuestionPlugin } from "../../src/index.js";
 import { SHORT_CHECKED_TYPE, SHORT_TYPE, shortCheckedPlugin, shortManifest, shortPlugin } from "../../src/testing.js";
 
-/** A first-party plugin built from the short answer fixture: its type is the short type `FIRST_PARTY_TYPES` gives its id. */
-const firstPartyMcq: QuestionPlugin = {
+/** A plugin with a bundled plugin's id, built from the short answer fixture. */
+const mcqPlugin: QuestionPlugin = {
 	...shortPlugin,
 	manifest: { ...shortManifest, id: "io.github.m-messer.engageed.mcq", name: "Multiple choice" },
-	type: "mcq",
+	type: "io.github.m-messer.engageed.mcq",
 };
 
 describe("createQuestionRegistry: the installed plugins (R1)", () => {
 	it("keeps the plugins in the order it was given them", () => {
-		const registry = createQuestionRegistry([shortCheckedPlugin, firstPartyMcq, shortPlugin]);
+		const registry = createQuestionRegistry([shortCheckedPlugin, mcqPlugin, shortPlugin]);
 
-		expect(registry.plugins).toEqual([shortCheckedPlugin, firstPartyMcq, shortPlugin]);
+		expect(registry.plugins).toEqual([shortCheckedPlugin, mcqPlugin, shortPlugin]);
 	});
 
 	it("finds each plugin by its type", () => {
-		const registry = createQuestionRegistry([firstPartyMcq, shortPlugin, shortCheckedPlugin]);
+		const registry = createQuestionRegistry([mcqPlugin, shortPlugin, shortCheckedPlugin]);
 
-		expect(registry.plugin("mcq")).toBe(firstPartyMcq);
+		expect(registry.plugin("io.github.m-messer.engageed.mcq")).toBe(mcqPlugin);
 		expect(registry.plugin(SHORT_TYPE)).toBe(shortPlugin);
 		expect(registry.plugin(SHORT_CHECKED_TYPE)).toBe(shortCheckedPlugin);
 	});
 
-	it("gives undefined for a type no plugin has, including a first-party plugin's id and a prototype key", () => {
-		const registry = createQuestionRegistry([firstPartyMcq, shortPlugin]);
+	it("gives undefined for a type no plugin has, including a short name and a prototype key", () => {
+		const registry = createQuestionRegistry([mcqPlugin, shortPlugin]);
 
 		expect(registry.plugin("hologram")).toBeUndefined();
-		expect(registry.plugin("io.github.m-messer.engageed.mcq")).toBeUndefined();
+		expect(registry.plugin("mcq")).toBeUndefined();
 		expect(registry.plugin("")).toBeUndefined();
 		expect(registry.plugin("constructor")).toBeUndefined();
 		expect(registry.plugin("toString")).toBeUndefined();
@@ -52,11 +52,11 @@ describe("createQuestionRegistry: the installed plugins (R1)", () => {
 		const list: QuestionPlugin[] = [shortPlugin];
 		const registry = createQuestionRegistry(list);
 
-		list.push(firstPartyMcq);
+		list.push(mcqPlugin);
 		list[0] = shortCheckedPlugin;
 
 		expect(registry.plugins).toEqual([shortPlugin]);
-		expect(registry.plugin("mcq")).toBeUndefined();
+		expect(registry.plugin("io.github.m-messer.engageed.mcq")).toBeUndefined();
 		expect(registry.plugin(SHORT_TYPE)).toBe(shortPlugin);
 	});
 });

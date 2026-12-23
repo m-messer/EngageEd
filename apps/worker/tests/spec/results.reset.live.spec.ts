@@ -195,7 +195,7 @@ describe.skipIf(!reachable)("the results worker after the counters were reset", 
 			const sent = await http(replica)
 				.put("/api/participants/me/response")
 				.set("Cookie", cookie)
-				.send({ questionId: q.id, answer: { type: "mcq", optionIds: [q.content.options[index].id] } });
+				.send({ questionId: q.id, answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [q.content.options[index].id] } });
 			expect(sent.status, sent.text).toBe(200);
 		};
 
@@ -227,7 +227,7 @@ describe.skipIf(!reachable)("the results worker after the counters were reset", 
 			"no push counted the answer given after the reset",
 		);
 		expect(afterReset).toMatchObject({ version: 1, responseCount: 3 });
-		expect(afterReset?.type === "mcq" && (afterReset as McqResults).options.map((option) => option.count)).toEqual([1, 1, 1]);
+		expect(afterReset?.type === "io.github.m-messer.engageed.mcq" && (afterReset as McqResults).options.map((option) => option.count)).toEqual([1, 1, 1]);
 		await eventually(() => redis.get(doneKey), (done) => done === "1", "done was not set down to the new seq");
 
 		// With done back in step, the next answer takes the normal path.

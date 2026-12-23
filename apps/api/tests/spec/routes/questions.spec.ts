@@ -42,7 +42,7 @@ const base = (collectionId: string) => `/api/collections/${collectionId}/questio
 const json = { "Content-Type": "application/json" };
 
 function options(question: Question) {
-	if (question.type !== "mcq") {
+	if (question.type !== "io.github.m-messer.engageed.mcq") {
 		throw new Error("expected an mcq");
 	}
 	return mcqContentSchema.parse(question.content).options;
@@ -55,11 +55,11 @@ describe("POST /api/collections/:collectionId/questions", () => {
 		const res = await request(app)
 			.post(base(adas.id))
 			.set("Cookie", ada.cookie)
-			.send({ type: "mcq", prompt: "  Which?\r\nPick one.  ", content: { options: [{ text: "A", correct: true }, { text: "B", correct: false }] } })
+			.send({ type: "io.github.m-messer.engageed.mcq", prompt: "  Which?\r\nPick one.  ", content: { options: [{ text: "A", correct: true }, { text: "B", correct: false }] } })
 			.expect(201);
 
 		const { question } = questionResponseSchema.parse(res.body);
-		expect(question).toMatchObject({ collectionId: adas.id, type: "mcq", position: 0, prompt: "Which?\nPick one.", hasResponses: false });
+		expect(question).toMatchObject({ collectionId: adas.id, type: "io.github.m-messer.engageed.mcq", position: 0, prompt: "Which?\nPick one.", hasResponses: false });
 		expect(Object.keys(res.body.question).sort()).toEqual(
 			[
 				"collectionId",
@@ -143,7 +143,7 @@ describe("POST /api/collections/:collectionId/questions", () => {
 			const res = await request(app)
 				.post(base(adas.id))
 				.set("Cookie", ada.cookie)
-				.send({ type: "mcq", prompt: "Poll", content: { options: [{ text: "A", correct }, { text: "B", correct }] } })
+				.send({ type: "io.github.m-messer.engageed.mcq", prompt: "Poll", content: { options: [{ text: "A", correct }, { text: "B", correct }] } })
 				.expect(201);
 			expect(options(questionResponseSchema.parse(res.body).question).every((option) => option.correct === correct)).toBe(true);
 		}
@@ -155,8 +155,8 @@ describe("POST /api/collections/:collectionId/questions", () => {
 		["an unknown type", { type: "essay", prompt: "Q", content: {} }, "Unknown question type."],
 		["no type", { prompt: "Q", content: { options: [] } }, "Unknown question type."],
 		["an empty prompt", { ...mcqInput(), prompt: "   " }, "You must enter the question."],
-		["an empty option", { type: "mcq", prompt: "Q", content: { options: [{ text: " ", correct: true }, { text: "B", correct: false }] } }, "You must enter the option's text."],
-		["an option without correct", { type: "mcq", prompt: "Q", content: { options: [{ text: "A" }, { text: "B", correct: false }] } }, "You must say whether each option is correct."],
+		["an empty option", { type: "io.github.m-messer.engageed.mcq", prompt: "Q", content: { options: [{ text: " ", correct: true }, { text: "B", correct: false }] } }, "You must enter the option's text."],
+		["an option without correct", { type: "io.github.m-messer.engageed.mcq", prompt: "Q", content: { options: [{ text: "A" }, { text: "B", correct: false }] } }, "You must say whether each option is correct."],
 	])("answers 400 with the first message for %s", async (_name, body, message) => {
 		const { app, ada, adas, questions } = await setup();
 
@@ -308,7 +308,7 @@ describe("PUT /api/collections/:collectionId/questions/:questionId", () => {
 			.put(`${base(adas.id)}/${question.id}`)
 			.set("Cookie", ada.cookie)
 			.send({
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				prompt: "New prompt",
 				position: 0,
 				content: { options: [{ text: "New", correct: true }, { id: keep.id, text: "Kept", correct: false }] },
@@ -352,7 +352,7 @@ describe("PUT /api/collections/:collectionId/questions/:questionId", () => {
 			.put(`${base(adas.id)}/${question.id}`)
 			.set("Cookie", ada.cookie)
 			.send({
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				prompt: "Changed",
 				content: { options: [{ id: keep.id, text: "Kept", correct: true }, { id: randomUUID(), text: "Foreign", correct: false }] },
 			})
@@ -369,7 +369,7 @@ describe("PUT /api/collections/:collectionId/questions/:questionId", () => {
 		const res = await request(app)
 			.put(`${base(adas.id)}/${question.id}`)
 			.set("Cookie", ada.cookie)
-			.send({ type: "mcq", prompt: "Q", content: { options: [{ id: first.id, text: "A", correct: true }, { id: first.id, text: "B", correct: false }] } })
+			.send({ type: "io.github.m-messer.engageed.mcq", prompt: "Q", content: { options: [{ id: first.id, text: "A", correct: true }, { id: first.id, text: "B", correct: false }] } })
 			.expect(400);
 		expect(res.body).toEqual({ error: "Each option can appear only once." });
 	});

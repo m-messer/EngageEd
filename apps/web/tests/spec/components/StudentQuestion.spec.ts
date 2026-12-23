@@ -24,7 +24,7 @@ const NEW_QUESTION = "A new question is open.";
 const red = uuid(11);
 const question: Question = {
 	id: uuid(1),
-	type: "mcq",
+	type: "io.github.m-messer.engageed.mcq",
 	prompt: "Favourite colour?",
 	content: { allowMultiple: false, options: [{ id: red, text: "Red" }, { id: uuid(12), text: "Blue" }] },
 };
@@ -174,7 +174,7 @@ describe("StudentQuestion", () => {
 
 		expect(mockedAxios.put).toHaveBeenCalledWith(
 			RESPONSE_URL,
-			{ questionId: question.id, answer: { type: "mcq", optionIds: [red] } },
+			{ questionId: question.id, answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [red] } },
 			expect.objectContaining({ headers: expect.objectContaining({ "Content-Type": "application/json" }) }),
 		);
 		expect(status()).toBe(SENT);
@@ -274,11 +274,11 @@ describe("StudentQuestion", () => {
 
 describe("StudentQuestion, a closed question that stays on screen (ADR-011)", () => {
 	const blue = uuid(12);
-	const closedBody = (feedback: unknown = null, answer: unknown = { type: "mcq", optionIds: [blue] }) => ({
+	const closedBody = (feedback: unknown = null, answer: unknown = { type: "io.github.m-messer.engageed.mcq", optionIds: [blue] }) => ({
 		status: 200,
 		data: { question, phase: "closed", answer, feedback },
 	});
-	const revealed = (verdict: string, explanation = "") => ({ type: "mcq", verdict, explanation, correctOptionIds: [red] });
+	const revealed = (verdict: string, explanation = "") => ({ type: "io.github.m-messer.engageed.mcq", verdict, explanation, correctOptionIds: [red] });
 	const text = () => document.body.textContent?.replace(/\s+/g, " ") ?? "";
 	const headingTexts = () => [...document.querySelectorAll("h1, h2, h3")].map((el) => el.textContent?.trim());
 
@@ -424,7 +424,7 @@ describe("StudentQuestion, a closed question that stays on screen (ADR-011)", ()
 	test("reopening the same question refetches and makes it answerable again", async () => {
 		mockedAxios.get.mockResolvedValue(closedBody());
 		const w = await mountQuestion(question.id, false, "closed");
-		mockedAxios.get.mockResolvedValue({ status: 200, data: { question, phase: "open", answer: { type: "mcq", optionIds: [blue] }, feedback: null } });
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { question, phase: "open", answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [blue] }, feedback: null } });
 
 		await w.setProps({ phase: "open" });
 		await settle();

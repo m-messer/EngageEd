@@ -80,15 +80,15 @@ describe("createWorkerCheckerFacade", () => {
 	it("has the maths expression and STACK checkers", () => {
 		const facade = createWorkerCheckerFacade(loadConfig({}));
 
-		expect(facade.has("mathsExpression")).toBe(true);
-		expect(facade.has("stack")).toBe(true);
+		expect(facade.has("io.github.m-messer.engageed.maths-expression")).toBe(true);
+		expect(facade.has("io.github.m-messer.engageed.stack")).toBe(true);
 	});
 
 	it("checks STACK answers with the API at CHECKER_STACK_URL", async () => {
 		const backend = await startStackApi();
 		const facade = createWorkerCheckerFacade(loadConfig({ CHECKER_STACK_URL: backend.url }));
 
-		const result = await facade.check("stack", {
+		const result = await facade.check("io.github.m-messer.engageed.stack", {
 			references: ["2x"],
 			response: "x+x",
 			settings: { answerTest: "AlgEquiv" },
@@ -102,7 +102,7 @@ describe("createWorkerCheckerFacade", () => {
 		const backend = await startBackend(compareExpressions);
 		const facade = createWorkerCheckerFacade(loadConfig({ CHECKER_MATHS_EXPRESSION_URL: backend.url }));
 
-		const result = await facade.check("mathsExpression", { references: ["2x"], response: "x+x", settings: {} });
+		const result = await facade.check("io.github.m-messer.engageed.maths-expression", { references: ["2x"], response: "x+x", settings: {} });
 
 		expect(result.correct).toBe(true);
 		expect(backend.paths.length).toBeGreaterThan(0);
@@ -115,7 +115,7 @@ describe("createWorkerCheckerFacade", () => {
 			loadConfig({ CHECKER_MATHS_EXPRESSION_URL: backend.url, CHECKER_MATHS_EXPRESSION_TRANSPORT: "http" }),
 		);
 
-		const result = await facade.check("mathsExpression", { references: ["2x"], response: "x+x", settings: {} });
+		const result = await facade.check("io.github.m-messer.engageed.maths-expression", { references: ["2x"], response: "x+x", settings: {} });
 
 		expect(result.correct).toBe(true);
 		expect(backend.paths.length).toBeGreaterThan(0);
@@ -128,6 +128,6 @@ describe("createWorkerCheckerFacade", () => {
 			loadConfig({ CHECKER_MATHS_EXPRESSION_URL: backend.url, CHECKER_TIMEOUT_MS: "50" }),
 		);
 
-		await expect(facade.equivalent("mathsExpression", "x+x", "2x", {})).rejects.toBeInstanceOf(CheckerTimeoutError);
+		await expect(facade.equivalent("io.github.m-messer.engageed.maths-expression", "x+x", "2x", {})).rejects.toBeInstanceOf(CheckerTimeoutError);
 	});
 });

@@ -31,7 +31,7 @@ import { maxGroupsSchema } from "@engageed/plugin-sdk/maths";
 //   to start with, "Add accepted answer" adds one up to five, and "Remove
 //   accepted answer N" removes one down to one.
 // - "Groups to show" is a whole number from 1 to 50, 10 for a new question.
-// - Creating sends exactly { type: "mathsExpression", prompt, explanation,
+// - Creating sends exactly { type: "io.github.m-messer.engageed.maths-expression", prompt, explanation,
 //   revealOnClose, content: { acceptedAnswers, maxGroups } }; editing loads the
 //   stored answers and groups.
 // - The API checks each accepted answer on save: its 400 names the answer
@@ -251,7 +251,7 @@ describe("criterion 1: an instructor adds a maths expression question", () => {
 		const [url, body] = mockedAxios.post.mock.calls[0];
 		expect(url).toBe(LIST_URL);
 		expect(body).toStrictEqual({
-			type: "mathsExpression",
+			type: "io.github.m-messer.engageed.maths-expression",
 			prompt: "Simplify $x+x$.",
 			explanation: "Collect like terms.",
 			revealOnClose: false,
@@ -370,7 +370,7 @@ describe("criterion 1: an instructor edits a maths expression question", () => {
 		const [url, body] = mockedAxios.put.mock.calls[0];
 		expect(url).toBe(`${LIST_URL}/${question.id}`);
 		expect(body).toStrictEqual({
-			type: "mathsExpression",
+			type: "io.github.m-messer.engageed.maths-expression",
 			prompt: "Expand $2(x+1)$ fully.",
 			explanation: "",
 			revealOnClose: false,

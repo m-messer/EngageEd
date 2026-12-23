@@ -63,7 +63,7 @@ describe("loadConfig", () => {
 			resultsBatchMs: 150,
 			checkerTimeoutMs: 5000,
 			// F14 (ADR-015): each checked plugin's CHECKER_<envName>_* variables, as set; none are.
-			checkerConfigByType: { mathsExpression: {}, stack: {} },
+			checkerConfigByType: { "io.github.m-messer.engageed.maths-expression": {}, "io.github.m-messer.engageed.stack": {} },
 			oidc: {
 				issuer: "http://localhost:8180/realms/engageed",
 				discoveryUrl: "http://localhost:8180/realms/engageed",
@@ -318,7 +318,7 @@ describe("loadConfig", () => {
 			const config = loadConfig({});
 
 			expect(config.checkerTimeoutMs).toBe(5000);
-			expect(checkerOptions(config, "mathsExpression")).toMatchObject({
+			expect(checkerOptions(config, "io.github.m-messer.engageed.maths-expression")).toMatchObject({
 				URL: "http://localhost:8090",
 				TRANSPORT: "lambda-emulator",
 			});
@@ -332,11 +332,11 @@ describe("loadConfig", () => {
 			});
 
 			expect(config.checkerTimeoutMs).toBe(2500);
-			expect(checkerConfigOf(config).mathsExpression).toEqual({
+			expect(checkerConfigOf(config)["io.github.m-messer.engageed.maths-expression"]).toEqual({
 				URL: "http://checker-maths-expression:8080",
 				TRANSPORT: "http",
 			});
-			expect(checkerOptions(config, "mathsExpression")).toMatchObject({
+			expect(checkerOptions(config, "io.github.m-messer.engageed.maths-expression")).toMatchObject({
 				URL: "http://checker-maths-expression:8080",
 				TRANSPORT: "http",
 			});
@@ -359,20 +359,20 @@ describe("loadConfig", () => {
 		});
 
 		it("defaults the STACK checker to its test publish on the host, as the worker does (slice 10)", () => {
-			expect(checkerOptions(loadConfig({}), "stack")).toMatchObject({ URL: "http://localhost:8091" });
+			expect(checkerOptions(loadConfig({}), "io.github.m-messer.engageed.stack")).toMatchObject({ URL: "http://localhost:8091" });
 		});
 
 		it("reads CHECKER_STACK_URL from the environment", () => {
 			const config = loadConfig({ CHECKER_STACK_URL: "http://checker-stack:80" });
 
-			expect(checkerConfigOf(config).stack).toEqual({ URL: "http://checker-stack:80" });
-			expect(checkerOptions(config, "stack")).toMatchObject({ URL: "http://checker-stack:80" });
+			expect(checkerConfigOf(config)["io.github.m-messer.engageed.stack"]).toEqual({ URL: "http://checker-stack:80" });
+			expect(checkerOptions(config, "io.github.m-messer.engageed.stack")).toMatchObject({ URL: "http://checker-stack:80" });
 		});
 
 		// F13 "parse preview" (ADR-014): the preview route's maths expression
 		// checker is a pool of its own, reached with its own URL and transport.
 		it("defaults the maths expression preview checker to its test publish on the host, through the Lambda emulator", () => {
-			expect(checkerOptions(loadConfig({}), "mathsExpression")).toMatchObject({
+			expect(checkerOptions(loadConfig({}), "io.github.m-messer.engageed.maths-expression")).toMatchObject({
 				PREVIEW_URL: "http://localhost:8092",
 				PREVIEW_TRANSPORT: "lambda-emulator",
 			});
@@ -385,7 +385,7 @@ describe("loadConfig", () => {
 				CHECKER_MATHS_EXPRESSION_PREVIEW_TRANSPORT: "http",
 			});
 
-			expect(checkerOptions(config, "mathsExpression")).toEqual({
+			expect(checkerOptions(config, "io.github.m-messer.engageed.maths-expression")).toEqual({
 				URL: "http://checker-maths-expression-proxy:8080",
 				TRANSPORT: "lambda-emulator",
 				PREVIEW_URL: "http://checker-maths-expression-preview-proxy:8080",
@@ -418,7 +418,7 @@ describe("loadConfig", () => {
 		const loadWith = loadConfig as (env: NodeJS.ProcessEnv, plugins: readonly ServerQuestionPlugin[]) => Config;
 
 		it("gives every installed checked plugin of PLUGINS a slice, and a plugin without a checker none", () => {
-			expect(Object.keys(checkerConfigOf(loadConfig({}))).sort()).toEqual(["mathsExpression", "stack"]);
+			expect(Object.keys(checkerConfigOf(loadConfig({}))).sort()).toEqual(["io.github.m-messer.engageed.maths-expression", "io.github.m-messer.engageed.stack"]);
 		});
 
 		it("hands a plugin core has never heard of its own CHECKER_<envName>_* variables, keyed by what follows the prefix", () => {

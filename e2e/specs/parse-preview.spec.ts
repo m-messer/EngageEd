@@ -58,8 +58,8 @@ test("a student sees why an answer cannot be read, corrects it, and sees how STA
 	const { page } = alice;
 	const title = uniqueTitle(testInfo, "Parse preview");
 	const collection = await alice.createCollection(title);
-	await alice.createQuestion(collection.id, { type: "mathsExpression", prompt: SQUARE_PROMPT, content: { acceptedAnswers: ["x^2"] } });
-	await alice.createQuestion(collection.id, { type: "stack", prompt: PRODUCT_PROMPT, content: { teacherAnswer: "2xy", answerTest: "AlgEquiv" } });
+	await alice.createQuestion(collection.id, { type: "io.github.m-messer.engageed.maths-expression", prompt: SQUARE_PROMPT, content: { acceptedAnswers: ["x^2"] } });
+	await alice.createQuestion(collection.id, { type: "io.github.m-messer.engageed.stack", prompt: PRODUCT_PROMPT, content: { teacherAnswer: "2xy", answerTest: "AlgEquiv" } });
 	const session = await alice.startSession(collection.id);
 
 	await page.goto(`/sessions/${session.id}`);

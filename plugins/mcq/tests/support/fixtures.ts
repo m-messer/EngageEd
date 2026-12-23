@@ -9,7 +9,7 @@ export function mcqQuestion(number: number, overrides: { content?: { allowMultip
 	return {
 		id: uuid(1000 + number),
 		collectionId: "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
-		type: "mcq" as const,
+		type: "io.github.m-messer.engageed.mcq" as const,
 		position: number - 1,
 		prompt: `Question text ${number}`,
 		explanation: "",

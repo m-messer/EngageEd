@@ -59,7 +59,7 @@ describe.skipIf(!reachable && !servicesRequired)("the response store racing a cl
 		const options = [0, 1, 2].map((i) => ({ id: randomUUID(), text: `Option ${i + 1}`, correct: i === 0 }));
 		const [{ id: questionId }] = await postgres.db
 			.insert(questions)
-			.values({ collectionId, type: "mcq", position: 0, prompt: "Which?", content: { allowMultiple: false, options } })
+			.values({ collectionId, type: "io.github.m-messer.engageed.mcq", position: 0, prompt: "Which?", content: { allowMultiple: false, options } })
 			.returning({ id: questions.id });
 		const [{ id: sessionId }] = await postgres.db
 			.insert(sessionsTable)
@@ -82,7 +82,7 @@ describe.skipIf(!reachable && !servicesRequired)("the response store racing a cl
 				.returning({ id: participants.id });
 			claims.push({ participantId: id, sessionId });
 		}
-		const answerOf = (i: number): Answer => ({ type: "mcq", optionIds: [options[i % options.length].id] });
+		const answerOf = (i: number): Answer => ({ type: "io.github.m-messer.engageed.mcq", optionIds: [options[i % options.length].id] });
 		return { ownerId, sessionId, questionId, claims, answerOf };
 	}
 

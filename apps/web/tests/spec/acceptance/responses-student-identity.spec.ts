@@ -277,7 +277,7 @@ const YOURE_IN = (name: string) => new RegExp(`You[’']re in as ${name}`);
 
 const question: StudentQuestion = studentQuestionEnvelopeSchema.parse({
 	id: uuid(1001),
-	type: "mcq",
+	type: "io.github.m-messer.engageed.mcq",
 	prompt: "Student question 1",
 	content: { allowMultiple: false, options: [{ id: uuid(2011), text: "Paris" }, { id: uuid(2012), text: "Lyon" }] },
 });

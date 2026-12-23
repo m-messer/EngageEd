@@ -14,7 +14,7 @@ type Entry = { answer: { type: string }; evaluation: AnswerEvaluation | null };
 
 /** The tally the plugin must give: the summariser over the question's own answers, with their count. */
 function summariseResponses(subject: { content: MathsExpressionContent }, entries: readonly Entry[], groups: readonly AnswerGroup[]) {
-	const own = entries.filter((entry) => entry.answer.type === "mathsExpression") as unknown as Parameters<typeof summariseMathsExpression>[1];
+	const own = entries.filter((entry) => entry.answer.type === "io.github.m-messer.engageed.maths-expression") as unknown as Parameters<typeof summariseMathsExpression>[1];
 	return { ...summariseMathsExpression(subject.content, own, groups), responseCount: own.length };
 }
 
@@ -34,14 +34,14 @@ const STRANGER_GROUP = "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
 
 const content = { acceptedAnswers: ["(x-1)(x+1)", "x^2-1"], maxGroups: 10 };
 
-const subject = { type: "mathsExpression" as const, content };
+const subject = { type: "io.github.m-messer.engageed.maths-expression" as const, content };
 
 const groups: AnswerGroup[] = [
 	{ id: FIRST_GROUP, position: 0, canonical: "(x-1)(x+1)", correct: true },
 	{ id: SECOND_GROUP, position: 1, canonical: "x^2-1", correct: false },
 ];
 
-const answer = (latex: string) => ({ type: "mathsExpression" as const, latex });
+const answer = (latex: string) => ({ type: "io.github.m-messer.engageed.maths-expression" as const, latex });
 
 const inGroup = (groupId: string | null, correct: boolean): AnswerEvaluation => ({ status: "evaluated", correct, groupId, canonical: null });
 
@@ -63,17 +63,17 @@ function registry() {
 
 describe("the mathsExpression plugin reads content like the shared schema (F3)", () => {
 	it("reads stored content at version 1 as the stored schema does", () => {
-		expect(registry().readContent("mathsExpression", 1, content)).toEqual({ status: "ok", value: content });
+		expect(registry().readContent("io.github.m-messer.engageed.maths-expression", 1, content)).toEqual({ status: "ok", value: content });
 	});
 
 	it("reads content stored without maxGroups as 10", () => {
 		const { maxGroups: _left, ...stored } = content;
 
-		expect(registry().readContent("mathsExpression", 1, stored)).toEqual({ status: "ok", value: { ...content, maxGroups: 10 } });
+		expect(registry().readContent("io.github.m-messer.engageed.maths-expression", 1, stored)).toEqual({ status: "ok", value: { ...content, maxGroups: 10 } });
 	});
 
 	it("refuses content with no accepted answer, more than five, or a maxGroups outside 1 to 50", () => {
-		const read = (stored: unknown) => registry().readContent("mathsExpression", 1, stored).status;
+		const read = (stored: unknown) => registry().readContent("io.github.m-messer.engageed.maths-expression", 1, stored).status;
 
 		expect(read({ ...content, acceptedAnswers: [] })).toBe("invalid");
 		expect(read({ ...content, acceptedAnswers: ["a", "b", "c", "d", "e", "f"] })).toBe("invalid");
@@ -82,20 +82,20 @@ describe("the mathsExpression plugin reads content like the shared schema (F3)",
 	});
 
 	it("refuses a content version the plugin does not have", () => {
-		expect(registry().readContent("mathsExpression", 2, content).status).toBe("invalid");
-		expect(registry().readContent("mathsExpression", 0, content).status).toBe("invalid");
+		expect(registry().readContent("io.github.m-messer.engageed.maths-expression", 2, content).status).toBe("invalid");
+		expect(registry().readContent("io.github.m-messer.engageed.maths-expression", 0, content).status).toBe("invalid");
 	});
 });
 
 describe("the mathsExpression plugin parses input and answers like the shared schemas (F3)", () => {
 	it("takes accepted answers trimmed, and leaves maxGroups out when it is not sent", () => {
-		const lookup = registry().parseContentInput("mathsExpression", { acceptedAnswers: [" 2x ", "x+x"] });
+		const lookup = registry().parseContentInput("io.github.m-messer.engageed.maths-expression", { acceptedAnswers: [" 2x ", "x+x"] });
 
 		expect(lookup).toEqual({ status: "ok", value: { acceptedAnswers: ["2x", "x+x"] } });
 	});
 
 	it("refuses no accepted answer, six, a blank one, the same one twice and a maxGroups of 0", () => {
-		const parse = (sent: unknown) => registry().parseContentInput("mathsExpression", sent).status;
+		const parse = (sent: unknown) => registry().parseContentInput("io.github.m-messer.engageed.maths-expression", sent).status;
 
 		expect(parse({ acceptedAnswers: [] })).toBe("invalid");
 		expect(parse({ acceptedAnswers: ["a", "b", "c", "d", "e", "f"] })).toBe("invalid");
@@ -108,12 +108,12 @@ describe("the mathsExpression plugin parses input and answers like the shared sc
 	it("takes an answer as trimmed LaTeX and refuses empty, too long, control characters or extra fields", () => {
 		const parse = (value: unknown) => registry().parseAnswer(value);
 
-		expect(parse({ type: "mathsExpression", latex: " x+1 " })).toEqual({ status: "ok", value: { type: "mathsExpression", latex: "x+1" } });
-		expect(parse({ type: "mathsExpression", latex: "x".repeat(500) }).status).toBe("ok");
-		expect(parse({ type: "mathsExpression", latex: "x".repeat(501) }).status).toBe("invalid");
-		expect(parse({ type: "mathsExpression", latex: "   " }).status).toBe("invalid");
-		expect(parse({ type: "mathsExpression", latex: "x\u0007" }).status).toBe("invalid");
-		expect(parse({ type: "mathsExpression", latex: "x", correct: true }).status).toBe("invalid");
+		expect(parse({ type: "io.github.m-messer.engageed.maths-expression", latex: " x+1 " })).toEqual({ status: "ok", value: { type: "io.github.m-messer.engageed.maths-expression", latex: "x+1" } });
+		expect(parse({ type: "io.github.m-messer.engageed.maths-expression", latex: "x".repeat(500) }).status).toBe("ok");
+		expect(parse({ type: "io.github.m-messer.engageed.maths-expression", latex: "x".repeat(501) }).status).toBe("invalid");
+		expect(parse({ type: "io.github.m-messer.engageed.maths-expression", latex: "   " }).status).toBe("invalid");
+		expect(parse({ type: "io.github.m-messer.engageed.maths-expression", latex: "x\u0007" }).status).toBe("invalid");
+		expect(parse({ type: "io.github.m-messer.engageed.maths-expression", latex: "x", correct: true }).status).toBe("invalid");
 	});
 });
 
@@ -125,7 +125,7 @@ describe("the mathsExpression plugin summarises like summariseResponses (F3)", (
 		expect(lookup).toEqual({
 			status: "ok",
 			value: {
-				type: "mathsExpression",
+				type: "io.github.m-messer.engageed.maths-expression",
 				responseCount: 7,
 				groups: [
 					{ id: SECOND_GROUP, latex: "x^2-1", count: 2, correct: false },
@@ -149,7 +149,7 @@ describe("the mathsExpression plugin summarises like summariseResponses (F3)", (
 	});
 
 	it("leaves out an answer of another type, from the tally and the count", () => {
-		const mixed = [...entries, { answer: { type: "mcq", optionIds: [] } as never, evaluation: null }];
+		const mixed = [...entries, { answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [] } as never, evaluation: null }];
 
 		const lookup = registry().summarise(subject, mixed, groups);
 
@@ -174,12 +174,12 @@ describe("the mathsExpression plugin gives feedback like feedbackFor (F3)", () =
 		expect(lookup).toEqual({ status: "ok", value: feedbackFor(subject, given, evaluation, groups) });
 		expect(lookup).toEqual({
 			status: "ok",
-			value: { type: "mathsExpression", verdict, checkFailed, acceptedAnswers: ["(x-1)(x+1)", "x^2-1"] },
+			value: { type: "io.github.m-messer.engageed.maths-expression", verdict, checkFailed, acceptedAnswers: ["(x-1)(x+1)", "x^2-1"] },
 		});
 	});
 
 	it("counts an answer of another type as none", () => {
-		const lookup = registry().feedbackFor(subject, { type: "mcq", optionIds: [] }, null, groups);
+		const lookup = registry().feedbackFor(subject, { type: "io.github.m-messer.engageed.mcq", optionIds: [] }, null, groups);
 
 		expect(lookup.status === "ok" && lookup.value.verdict).toBe("unanswered");
 	});

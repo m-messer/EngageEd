@@ -56,9 +56,9 @@ describe("stackStudentContentSchema", () => {
 
 describe("stackAnswerSchema", () => {
 	it("is LaTeX with the type, and nothing else", () => {
-		expect(stackAnswerSchema.parse({ type: "stack", latex: "x" })).toEqual({ type: "stack", latex: "x" });
-		expect(stackAnswerSchema.safeParse({ type: "stack", latex: "x", extra: 1 }).success).toBe(false);
-		expect(stackAnswerSchema.safeParse({ type: "mathsExpression", latex: "x" }).success).toBe(false);
+		expect(stackAnswerSchema.parse({ type: "io.github.m-messer.engageed.stack", latex: "x" })).toEqual({ type: "io.github.m-messer.engageed.stack", latex: "x" });
+		expect(stackAnswerSchema.safeParse({ type: "io.github.m-messer.engageed.stack", latex: "x", extra: 1 }).success).toBe(false);
+		expect(stackAnswerSchema.safeParse({ type: "io.github.m-messer.engageed.maths-expression", latex: "x" }).success).toBe(false);
 	});
 });
 
@@ -69,21 +69,21 @@ describe("stackResultsSchema and stackFeedbackSchema", () => {
 			questionId: QUESTION_ID,
 			version: 0,
 			responseCount: 0,
-			type: "stack",
+			type: "io.github.m-messer.engageed.stack",
 			groups: [],
 			otherCount: 0,
 			checkingCount: 0,
 			uncheckedCount: 0,
 		};
 		expect(stackResultsSchema.parse(results)).toEqual(results);
-		const feedback = { type: "stack", verdict: "ungraded", explanation: "", acceptedAnswers: ["x"], checkFailed: true };
+		const feedback = { type: "io.github.m-messer.engageed.stack", verdict: "ungraded", explanation: "", acceptedAnswers: ["x"], checkFailed: true };
 		expect(stackFeedbackSchema.parse(feedback)).toEqual(feedback);
 	});
 });
 
 describe("stackStudentQuestionSchema", () => {
 	it("is a prompt with empty content, and refuses a question that carries the teacher answer or the answer test", () => {
-		const studentQuestion = { id: QUESTION_ID, prompt: "Factorise", type: "stack", content: {} };
+		const studentQuestion = { id: QUESTION_ID, prompt: "Factorise", type: "io.github.m-messer.engageed.stack", content: {} };
 		expect(stackStudentQuestionSchema.parse(studentQuestion)).toEqual(studentQuestion);
 		const leaking = { ...studentQuestion, content: { teacherAnswer: "(x+1)^2", answerTest: "FacForm", maxGroups: 10 } };
 		expect(stackStudentQuestionSchema.safeParse(leaking).success).toBe(false);
@@ -103,7 +103,7 @@ const secondGroup: AnswerGroup = { id: SECOND_GROUP_ID, position: 1, canonical: 
 const thirdGroup: AnswerGroup = { id: THIRD_GROUP_ID, position: 2, canonical: "(x-1)^2", correct: false };
 
 function answer(latex: string): StackAnswer {
-	return { type: "stack", latex };
+	return { type: "io.github.m-messer.engageed.stack", latex };
 }
 
 function inGroup(groupId: string | null, correct = false): AnswerEvaluation {
@@ -117,7 +117,7 @@ function entry(evaluation: AnswerEvaluation | null, latex = "x"): StackEntry {
 describe("summariseStack", () => {
 	it("lists every group given with a count of zero when nobody has answered", () => {
 		expect(summariseStack(content, [], [firstGroup, secondGroup])).toEqual({
-			type: "stack",
+			type: "io.github.m-messer.engageed.stack",
 			groups: [
 				{ id: FIRST_GROUP_ID, latex: "(x+1)^2", count: 0, correct: true },
 				{ id: SECOND_GROUP_ID, latex: "x^2+2x+1", count: 0, correct: false },
@@ -126,7 +126,7 @@ describe("summariseStack", () => {
 			checkingCount: 0,
 			uncheckedCount: 0,
 		});
-		expect(summariseStack(content, [], [])).toEqual({ type: "stack", groups: [], otherCount: 0, checkingCount: 0, uncheckedCount: 0 });
+		expect(summariseStack(content, [], [])).toEqual({ type: "io.github.m-messer.engageed.stack", groups: [], otherCount: 0, checkingCount: 0, uncheckedCount: 0 });
 	});
 
 	it("counts each answer in exactly one place: checking, could not check, its group or Other", () => {
@@ -144,7 +144,7 @@ describe("summariseStack", () => {
 		];
 		const summary = summariseStack(content, entries, [firstGroup, secondGroup, thirdGroup]);
 		expect(summary).toEqual({
-			type: "stack",
+			type: "io.github.m-messer.engageed.stack",
 			groups: [
 				{ id: SECOND_GROUP_ID, latex: "x^2+2x+1", count: 2, correct: false },
 				{ id: FIRST_GROUP_ID, latex: "(x+1)^2", count: 1, correct: true },
@@ -160,7 +160,7 @@ describe("summariseStack", () => {
 
 	it("counts every checked answer as Other when the question has no groups", () => {
 		const summary = summariseStack(content, [entry(inGroup(FIRST_GROUP_ID, true)), entry(inGroup(null))], []);
-		expect(summary).toEqual({ type: "stack", groups: [], otherCount: 2, checkingCount: 0, uncheckedCount: 0 });
+		expect(summary).toEqual({ type: "io.github.m-messer.engageed.stack", groups: [], otherCount: 2, checkingCount: 0, uncheckedCount: 0 });
 	});
 
 	it("orders the groups by count, highest first, then by position, whatever order they are given in", () => {
@@ -192,7 +192,7 @@ describe("feedbackForStack", () => {
 	const correctCheck = inGroup(FIRST_GROUP_ID, true);
 
 	it("gives unanswered without an answer, even when a check is passed", () => {
-		const unanswered = { type: "stack", verdict: "unanswered", acceptedAnswers: ["(x+1)^2"], checkFailed: false };
+		const unanswered = { type: "io.github.m-messer.engageed.stack", verdict: "unanswered", acceptedAnswers: ["(x+1)^2"], checkFailed: false };
 		expect(feedbackForStack(content, null, null, [])).toEqual(unanswered);
 		expect(feedbackForStack(content, null, correctCheck, [firstGroup])).toEqual(unanswered);
 		expect(feedbackForStack(content, null, { status: "failed", reason: "rejected" }, [])).toEqual(unanswered);
@@ -200,7 +200,7 @@ describe("feedbackForStack", () => {
 
 	it("gives checking for an answer not checked yet", () => {
 		expect(feedbackForStack(content, answer("(1+x)^2"), null, [firstGroup])).toEqual({
-			type: "stack",
+			type: "io.github.m-messer.engageed.stack",
 			verdict: "checking",
 			acceptedAnswers: ["(x+1)^2"],
 			checkFailed: false,
@@ -210,7 +210,7 @@ describe("feedbackForStack", () => {
 	it("gives no verdict and says the check failed, for any reason", () => {
 		for (const reason of ["timeout", "unavailable", "rejected"] as const) {
 			expect(feedbackForStack(content, answer("(1+x)^2"), { status: "failed", reason }, [firstGroup])).toEqual({
-				type: "stack",
+				type: "io.github.m-messer.engageed.stack",
 				verdict: "ungraded",
 				acceptedAnswers: ["(x+1)^2"],
 				checkFailed: true,
@@ -220,13 +220,13 @@ describe("feedbackForStack", () => {
 
 	it("gives correct or incorrect from the stored check, whether or not the answer is in a group", () => {
 		expect(feedbackForStack(content, answer("(1+x)^2"), correctCheck, [firstGroup])).toEqual({
-			type: "stack",
+			type: "io.github.m-messer.engageed.stack",
 			verdict: "correct",
 			acceptedAnswers: ["(x+1)^2"],
 			checkFailed: false,
 		});
 		expect(feedbackForStack(content, answer("x^2+2x+1"), inGroup(SECOND_GROUP_ID, false), [firstGroup, secondGroup])).toEqual({
-			type: "stack",
+			type: "io.github.m-messer.engageed.stack",
 			verdict: "incorrect",
 			acceptedAnswers: ["(x+1)^2"],
 			checkFailed: false,
@@ -253,7 +253,7 @@ describe("feedbackForStack", () => {
 	it("gives what the caller completes into a valid feedback payload with the version's explanation", () => {
 		const feedback = { ...feedbackForStack(content, answer("(x+1)^2"), correctCheck, [firstGroup]), explanation: "Spot the square." };
 		expect(stackFeedbackSchema.parse(feedback)).toEqual({
-			type: "stack",
+			type: "io.github.m-messer.engageed.stack",
 			verdict: "correct",
 			explanation: "Spot the square.",
 			acceptedAnswers: ["(x+1)^2"],

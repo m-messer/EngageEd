@@ -103,15 +103,15 @@ describe("createApiCheckerFacade", () => {
 	it("has the maths expression and STACK checkers", async () => {
 		const facade = await createApiCheckerFacade(loadConfig({}));
 
-		expect(facade.has("mathsExpression")).toBe(true);
-		expect(facade.has("stack")).toBe(true);
+		expect(facade.has("io.github.m-messer.engageed.maths-expression")).toBe(true);
+		expect(facade.has("io.github.m-messer.engageed.stack")).toBe(true);
 	});
 
 	it("checks maths expressions with the container at CHECKER_MATHS_EXPRESSION_URL", async () => {
 		const backend = await startBackend(compareExpressions);
 		const facade = await createApiCheckerFacade(loadConfig({ CHECKER_MATHS_EXPRESSION_URL: backend.url }));
 
-		const result = await facade.check("mathsExpression", { references: ["2x"], response: "x+x", settings: {} });
+		const result = await facade.check("io.github.m-messer.engageed.maths-expression", { references: ["2x"], response: "x+x", settings: {} });
 
 		expect(result.correct).toBe(true);
 		expect(backend.paths.length).toBeGreaterThan(0);
@@ -122,7 +122,7 @@ describe("createApiCheckerFacade", () => {
 		const backend = await startStackApi();
 		const facade = await createApiCheckerFacade(loadConfig({ CHECKER_STACK_URL: backend.url }));
 
-		const result = await facade.check("stack", {
+		const result = await facade.check("io.github.m-messer.engageed.stack", {
 			references: ["(x-1)(x+1)"],
 			response: "(x-1)(x+1)",
 			settings: { answerTest: "AlgEquiv" },
@@ -138,7 +138,7 @@ describe("createApiCheckerFacade", () => {
 			loadConfig({ CHECKER_MATHS_EXPRESSION_URL: backend.url, CHECKER_MATHS_EXPRESSION_TRANSPORT: "http" }),
 		);
 
-		const result = await facade.check("mathsExpression", { references: ["2x"], response: "x+x", settings: {} });
+		const result = await facade.check("io.github.m-messer.engageed.maths-expression", { references: ["2x"], response: "x+x", settings: {} });
 
 		expect(result.correct).toBe(true);
 		expect(backend.paths.length).toBeGreaterThan(0);
@@ -151,7 +151,7 @@ describe("createApiCheckerFacade", () => {
 			loadConfig({ CHECKER_MATHS_EXPRESSION_URL: backend.url, CHECKER_TIMEOUT_MS: "50" }),
 		);
 
-		await expect(facade.equivalent("mathsExpression", "x+x", "2x", {})).rejects.toBeInstanceOf(CheckerTimeoutError);
+		await expect(facade.equivalent("io.github.m-messer.engageed.maths-expression", "x+x", "2x", {})).rejects.toBeInstanceOf(CheckerTimeoutError);
 	});
 });
 
@@ -196,8 +196,8 @@ describe("createApiPreviewCheckerFacade", () => {
 	it("has the maths expression and STACK checkers", async () => {
 		const facade = await createApiPreviewCheckerFacade(loadConfig({}));
 
-		expect(facade.has("mathsExpression")).toBe(true);
-		expect(facade.has("stack")).toBe(true);
+		expect(facade.has("io.github.m-messer.engageed.maths-expression")).toBe(true);
+		expect(facade.has("io.github.m-messer.engageed.stack")).toBe(true);
 	});
 
 	it("previews maths expressions with the container at CHECKER_MATHS_EXPRESSION_PREVIEW_URL, never the evaluation pool's", async () => {
@@ -214,7 +214,7 @@ describe("createApiPreviewCheckerFacade", () => {
 			}),
 		);
 
-		const result = await facade.preview("mathsExpression", "2x", {});
+		const result = await facade.preview("io.github.m-messer.engageed.maths-expression", "2x", {});
 
 		expect(result).toEqual({ reading: "2x" });
 		expect(preview.paths.length).toBeGreaterThan(0);
@@ -231,7 +231,7 @@ describe("createApiPreviewCheckerFacade", () => {
 			}),
 		);
 
-		const result = await facade.preview("mathsExpression", "2x", {});
+		const result = await facade.preview("io.github.m-messer.engageed.maths-expression", "2x", {});
 
 		expect(result).toEqual({ reading: "2x" });
 		expect(backend.paths.length).toBeGreaterThan(0);
@@ -242,7 +242,7 @@ describe("createApiPreviewCheckerFacade", () => {
 		const backend = await startStackValidation();
 		const facade = await createApiPreviewCheckerFacade(loadConfig({ CHECKER_STACK_URL: backend.url }));
 
-		const result = await facade.preview("stack", "x", { answerTest: "AlgEquiv" });
+		const result = await facade.preview("io.github.m-messer.engageed.stack", "x", { answerTest: "AlgEquiv" });
 
 		expect(result).toEqual({ reading: "x" });
 		expect(backend.paths).toEqual(["/validate"]);
@@ -254,7 +254,7 @@ describe("createApiPreviewCheckerFacade", () => {
 			loadConfig({ CHECKER_MATHS_EXPRESSION_PREVIEW_URL: backend.url, CHECKER_TIMEOUT_MS: "50" }),
 		);
 
-		await expect(facade.preview("mathsExpression", "2x", {})).rejects.toBeInstanceOf(CheckerTimeoutError);
+		await expect(facade.preview("io.github.m-messer.engageed.maths-expression", "2x", {})).rejects.toBeInstanceOf(CheckerTimeoutError);
 	});
 
 	it("leaves the authoring facade on the evaluation pool: it never reaches the preview pool", async () => {
@@ -273,7 +273,7 @@ describe("createApiPreviewCheckerFacade", () => {
 			}),
 		);
 
-		await facade.check("mathsExpression", { references: ["2x"], response: "x+x", settings: {} });
+		await facade.check("io.github.m-messer.engageed.maths-expression", { references: ["2x"], response: "x+x", settings: {} });
 
 		expect(evaluation.paths.length).toBeGreaterThan(0);
 		expect(previewRequests).toEqual([]);

@@ -25,15 +25,15 @@ vi.mock("@/content/speech", () => ({ speakMathml: vi.fn(async () => null) }));
 
 const vuetify = createVuetify({ components, directives });
 
-const question: StackStudentQuestion = { id: uuid(1), type: "stack", prompt: "Write two x plus one.", content: {} };
+const question: StackStudentQuestion = { id: uuid(1), type: "io.github.m-messer.engageed.stack", prompt: "Write two x plus one.", content: {} };
 
 function feedback(checkFailed = false): Feedback {
-	return { type: "stack", verdict: checkFailed ? "ungraded" : "correct", explanation: "", acceptedAnswers: ["2x+1"], checkFailed };
+	return { type: "io.github.m-messer.engageed.stack", verdict: checkFailed ? "ungraded" : "correct", explanation: "", acceptedAnswers: ["2x+1"], checkFailed };
 }
 
 /** The STACK type's component of this kind, from the registry's plugin as the loader of its role gives it. */
 async function stackComponent(kind: "summary" | "feedback"): Promise<Component> {
-	const plugin = questionType("stack");
+	const plugin = questionType("io.github.m-messer.engageed.stack");
 	expect(plugin, "the web registry has a \"stack\" type").toBeDefined();
 	if (kind === "summary") {
 		return (await plugin!.web.loadInstructorComponents()).summary;
@@ -60,7 +60,7 @@ function listNames(): string[] {
 describe("STACK feedback", () => {
 	async function mountFeedback(value: Feedback) {
 		wrapper = mount(await stackComponent("feedback"), {
-			props: { question, answer: { type: "stack", latex: "1+2x" }, feedback: value, idPrefix: "f" },
+			props: { question, answer: { type: "io.github.m-messer.engageed.stack", latex: "1+2x" }, feedback: value, idPrefix: "f" },
 			global: { plugins: [vuetify] },
 			attachTo: document.body,
 		});

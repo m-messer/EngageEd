@@ -79,7 +79,7 @@ test("a student answers an open question and the instructor sees the counts live
 	const collection = await alice.createCollection(title);
 	const planets = await alice.createQuestion(collection.id, mcq("Which planet is largest?", ["Jupiter", "Mars"]));
 	const primes = await alice.createQuestion(collection.id, {
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		prompt: "Which of these are prime?",
 		content: {
 			allowMultiple: true,

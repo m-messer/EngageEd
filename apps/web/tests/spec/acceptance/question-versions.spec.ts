@@ -702,7 +702,7 @@ describe("criterion 9: the editor locks a question only while it is in use", () 
 		expect(axios.put).toHaveBeenCalledTimes(1);
 		const [url, body] = axios.put.mock.calls[0];
 		expect(url).toBe(questionUrl(answered.id));
-		expect(body).toMatchObject({ type: "mcq", prompt: "Which are prime numbers?" });
+		expect(body).toMatchObject({ type: "io.github.m-messer.engageed.mcq", prompt: "Which are prime numbers?" });
 		await vi.waitFor(() => expect(router.currentRoute.value.path).toBe(listPath), { timeout: 5000 });
 	});
 

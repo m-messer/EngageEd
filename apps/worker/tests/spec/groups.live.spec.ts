@@ -136,7 +136,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 	type MathsSettings = MathsExpressionCheckSettings;
 	type StackSettings = StackCheckSettings;
 	/** The settings of each checked type these tests use; the checker contract itself no longer lists the types (ADR-015). */
-	type SettingsByType = { mathsExpression: MathsSettings; stack: StackSettings };
+	type SettingsByType = { "io.github.m-messer.engageed.maths-expression": MathsSettings; "io.github.m-messer.engageed.stack": StackSettings };
 	/** The adapters a test builds the facade from, by type. */
 	type CheckersByType = { [Type in keyof SettingsByType]?: Checker<SettingsByType[Type]> };
 
@@ -254,10 +254,10 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 		return responseId;
 	}
 
-	const mathsAnswer = (latex: string) => ({ type: "mathsExpression", latex });
-	const mathsRoom = (acceptedAnswers: string[]) => seedRoom("mathsExpression", { acceptedAnswers, maxGroups: 10 });
+	const mathsAnswer = (latex: string) => ({ type: "io.github.m-messer.engageed.maths-expression", latex });
+	const mathsRoom = (acceptedAnswers: string[]) => seedRoom("io.github.m-messer.engageed.maths-expression", { acceptedAnswers, maxGroups: 10 });
 	const stackRoom = (teacherAnswer: string, answerTest = "AlgEquiv") =>
-		seedRoom("stack", { teacherAnswer, answerTest, maxGroups: 10 });
+		seedRoom("io.github.m-messer.engageed.stack", { teacherAnswer, answerTest, maxGroups: 10 });
 
 	/** A maths expression question accepting each of `acceptedAnswers`, answered with each of `latex`; returns the room and the responses. */
 	async function seedMaths(acceptedAnswers: string[], ...latex: string[]) {
@@ -417,7 +417,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 		it("seeds one correct group per accepted answer, in order, on the session's pinned version, at the first check of the question", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)", "2x+2", "2+2x"], "x^2");
 
-			await processorWith({ mathsExpression: fake<"mathsExpression">() })(jobFor(room, responseIds[0]), firstAttempt);
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": fake<"io.github.m-messer.engageed.maths-expression">() })(jobFor(room, responseIds[0]), firstAttempt);
 
 			const groups = await groupsOf(room);
 			expect(groups.slice(0, 3)).toEqual([
@@ -442,15 +442,15 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 				.set({ content: { acceptedAnswers: ["y^2"], maxGroups: 10 } })
 				.where(eq(questions.id, room.questionId));
 
-			await processorWith({ mathsExpression: fake<"mathsExpression">() })(jobFor(room, responseIds[0]), firstAttempt);
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": fake<"io.github.m-messer.engageed.maths-expression">() })(jobFor(room, responseIds[0]), firstAttempt);
 
 			expect((await groupsOf(room))[0]).toMatchObject({ position: 0, canonical: "2(x+1)", correct: true });
 		});
 
 		it("seeds a STACK question with its teacher answer alone, at position 0", async () => {
 			const room = await stackRoom("(x-1)(x+1)", "FacForm");
-			const responseId = await addAnswer(room, { type: "stack", latex: "(x+1)(x-1)" });
-			const stack = fake<"stack">({ "(x+1)(x-1)": { correct: true } }, [["(x-1)(x+1)", "(x+1)(x-1)"]]);
+			const responseId = await addAnswer(room, { type: "io.github.m-messer.engageed.stack", latex: "(x+1)(x-1)" });
+			const stack = fake<"io.github.m-messer.engageed.stack">({ "(x+1)(x-1)": { correct: true } }, [["(x-1)(x+1)", "(x+1)(x-1)"]]);
 
 			await processorWith({ stack })(jobFor(room, responseId), firstAttempt);
 
@@ -462,7 +462,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 		it("seeds once: later checks of the question in the session add no second set", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)", "2x+2"], "2x+2", "2(x+1)", "2 x+2");
 			const processor = processorWith({
-				mathsExpression: fake<"mathsExpression">({ "2x+2": { correct: true }, "2(x+1)": { correct: true } }, [["2(x+1)", "2x+2"]]),
+				"io.github.m-messer.engageed.maths-expression": fake<"io.github.m-messer.engageed.maths-expression">({ "2x+2": { correct: true }, "2(x+1)": { correct: true } }, [["2(x+1)", "2x+2"]]),
 			});
 
 			for (const responseId of responseIds) {
@@ -477,11 +477,11 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 		it("seeds exactly one set when the first two checks of a question run at the same time", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)", "2x+2"], "x+x+2", "2+2x");
-			const inner = fake<"mathsExpression">(
+			const inner = fake<"io.github.m-messer.engageed.maths-expression">(
 				{ "x+x+2": { correct: true }, "2+2x": { correct: true } },
 				[["2(x+1)", "2x+2", "x+x+2", "2+2x"]],
 			);
-			const processor = processorWith({ mathsExpression: gated(inner, { check: gate(2) }) });
+			const processor = processorWith({ "io.github.m-messer.engageed.maths-expression": gated(inner, { check: gate(2) }) });
 
 			const outcomes = await Promise.allSettled(responseIds.map((responseId) => processor(jobFor(room, responseId), firstAttempt)));
 
@@ -499,9 +499,9 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 	describe("joining a group", () => {
 		it("joins the first group, by position, the answer is equivalent to, comparing the answer with each group's LaTeX in order", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)", "2x+2"], "x+x+2");
-			const checker = fake<"mathsExpression">({ "x+x+2": { correct: true } }, [["2(x+1)", "2x+2", "x+x+2"]]);
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ "x+x+2": { correct: true } }, [["2(x+1)", "2x+2", "x+x+2"]]);
 
-			await processorWith({ mathsExpression: checker })(jobFor(room, responseIds[0]), firstAttempt);
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(room, responseIds[0]), firstAttempt);
 
 			const groups = await groupsOf(room);
 			expect(groups).toHaveLength(2);
@@ -511,9 +511,9 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 		it("joins a later seeded group when it is equivalent to that one only", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)", "x^2"], "x \\cdot x");
-			const checker = fake<"mathsExpression">({ "x \\cdot x": { correct: true } }, [["x^2", "x \\cdot x"]]);
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ "x \\cdot x": { correct: true } }, [["x^2", "x \\cdot x"]]);
 
-			await processorWith({ mathsExpression: checker })(jobFor(room, responseIds[0]), firstAttempt);
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(room, responseIds[0]), firstAttempt);
 
 			const groups = await groupsOf(room);
 			expect(groups).toHaveLength(2);
@@ -527,9 +527,9 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 		it("joins only a group whose correct is the check's, so an equivalent answer the check marks wrong starts its own group", async () => {
 			// Under a STACK form test an answer can be equivalent to the teacher answer and still wrong.
 			const { room, responseIds } = await seedMaths(["2(x+1)"], "x+x+2");
-			const checker = fake<"mathsExpression">({ "x+x+2": { correct: false } }, [["2(x+1)", "x+x+2"]]);
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ "x+x+2": { correct: false } }, [["2(x+1)", "x+x+2"]]);
 
-			await processorWith({ mathsExpression: checker })(jobFor(room, responseIds[0]), firstAttempt);
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(room, responseIds[0]), firstAttempt);
 
 			const groups = await groupsOf(room);
 			expect(groups).toHaveLength(2);
@@ -540,8 +540,8 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 		it("compares STACK answers under the question's own settings", async () => {
 			const room = await stackRoom("(x-1)(x+1)", "FacForm");
-			const responseId = await addAnswer(room, { type: "stack", latex: "(x+1)(x-1)" });
-			const stack = fake<"stack">({ "(x+1)(x-1)": { correct: true } }, [["(x-1)(x+1)", "(x+1)(x-1)"]]);
+			const responseId = await addAnswer(room, { type: "io.github.m-messer.engageed.stack", latex: "(x+1)(x-1)" });
+			const stack = fake<"io.github.m-messer.engageed.stack">({ "(x+1)(x-1)": { correct: true } }, [["(x-1)(x+1)", "(x+1)(x-1)"]]);
 
 			await processorWith({ stack })(jobFor(room, responseId), firstAttempt);
 
@@ -553,9 +553,9 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 	describe("starting a group", () => {
 		it("starts a group at the next position, with the answer's LaTeX and its check's correct, when it is equivalent to none", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)", "2x+2"], "x^2");
-			const checker = fake<"mathsExpression">({ "x^2": { correct: false } }, [["2(x+1)", "2x+2"]]);
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ "x^2": { correct: false } }, [["2(x+1)", "2x+2"]]);
 
-			await processorWith({ mathsExpression: checker })(jobFor(room, responseIds[0]), firstAttempt);
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(room, responseIds[0]), firstAttempt);
 
 			const groups = await groupsOf(room);
 			expect(groups).toHaveLength(3);
@@ -565,9 +565,9 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 		it("starts a correct group for an answer the check judges correct that is equivalent to no seeded group", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)"], "2\\left(x+1\\right)");
-			const checker = fake<"mathsExpression">({ "2\\left(x+1\\right)": { correct: true } });
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ "2\\left(x+1\\right)": { correct: true } });
 
-			await processorWith({ mathsExpression: checker })(jobFor(room, responseIds[0]), firstAttempt);
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(room, responseIds[0]), firstAttempt);
 
 			const groups = await groupsOf(room);
 			expect(groups[1]).toMatchObject({ position: 1, canonical: "2\\left(x+1\\right)", correct: true });
@@ -576,7 +576,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 		it("puts a later answer equivalent to a student's group in that group, not a new one", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)"], "x^2", "x \\cdot x");
-			const processor = processorWith({ mathsExpression: fake<"mathsExpression">({}, [["x^2", "x \\cdot x"]]) });
+			const processor = processorWith({ "io.github.m-messer.engageed.maths-expression": fake<"io.github.m-messer.engageed.maths-expression">({}, [["x^2", "x \\cdot x"]]) });
 
 			await processor(jobFor(room, responseIds[0]), firstAttempt);
 			await processor(jobFor(room, responseIds[1]), firstAttempt);
@@ -589,7 +589,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 		it("finds the group a first attempt started when the same job runs again, starting no second one", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)"], "x^2");
-			const processor = processorWith({ mathsExpression: fake<"mathsExpression">() });
+			const processor = processorWith({ "io.github.m-messer.engageed.maths-expression": fake<"io.github.m-messer.engageed.maths-expression">() });
 
 			await processor(jobFor(room, responseIds[0]), firstAttempt);
 			await processor(jobFor(room, responseIds[0]), firstAttempt);
@@ -604,9 +604,9 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 		it("ends in one group when two equivalent new answers are grouped at the same time", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)"], "x^2", "x \\cdot x");
-			const inner = fake<"mathsExpression">({}, [["x^2", "x \\cdot x"]]);
+			const inner = fake<"io.github.m-messer.engageed.maths-expression">({}, [["x^2", "x \\cdot x"]]);
 			// Both jobs compare with the seed before either starts a group.
-			const processor = processorWith({ mathsExpression: gated(inner, { equivalent: gate(2) }) });
+			const processor = processorWith({ "io.github.m-messer.engageed.maths-expression": gated(inner, { equivalent: gate(2) }) });
 
 			const outcomes = await Promise.allSettled(responseIds.map((responseId) => processor(jobFor(room, responseId), firstAttempt)));
 
@@ -621,7 +621,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 		it("starts two groups when two answers that are not equivalent are grouped at the same time", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)"], "x^2", "x^3");
-			const processor = processorWith({ mathsExpression: gated(fake<"mathsExpression">(), { equivalent: gate(2) }) });
+			const processor = processorWith({ "io.github.m-messer.engageed.maths-expression": gated(fake<"io.github.m-messer.engageed.maths-expression">(), { equivalent: gate(2) }) });
 
 			await Promise.allSettled(responseIds.map((responseId) => processor(jobFor(room, responseId), firstAttempt)));
 
@@ -640,9 +640,9 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 			const groupId = await insertGroup(room, 0, "2(x+1)", true);
 			const copied: AnswerEvaluation = { status: "evaluated", correct: true, groupId, canonical: "2x+2" };
 			await db.update(responses).set({ evaluation: copied }).where(eq(responses.id, responseIds[0]));
-			const checker = fake<"mathsExpression">();
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">();
 
-			await processorWith({ mathsExpression: checker })(jobFor(room, responseIds[1]), firstAttempt);
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(room, responseIds[1]), firstAttempt);
 
 			expect(checker.calls).toEqual({ check: [], equivalent: [], preview: [] });
 			expect(await evaluationOf(responseIds[1])).toEqual(copied);
@@ -656,9 +656,9 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 					.update(responses)
 					.set({ evaluation: { status: "failed", reason } })
 					.where(eq(responses.id, responseIds[0]));
-				const checker = fake<"mathsExpression">();
+				const checker = fake<"io.github.m-messer.engageed.maths-expression">();
 
-				await processorWith({ mathsExpression: checker })(jobFor(room, responseIds[1]), firstAttempt);
+				await processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(room, responseIds[1]), firstAttempt);
 
 				expect(checker.calls).toEqual({ check: [], equivalent: [], preview: [] });
 				expect(await evaluationOf(responseIds[1])).toEqual({ status: "failed", reason });
@@ -671,9 +671,9 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 				.update(responses)
 				.set({ evaluation: { status: "failed", reason: "unavailable" } })
 				.where(eq(responses.id, responseIds[0]));
-			const checker = fake<"mathsExpression">({ "2x+2": { correct: true } }, [["2(x+1)", "2x+2"]]);
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ "2x+2": { correct: true } }, [["2(x+1)", "2x+2"]]);
 
-			await processorWith({ mathsExpression: checker })(jobFor(room, responseIds[1]), firstAttempt);
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(room, responseIds[1]), firstAttempt);
 
 			expect(checker.calls.check).toHaveLength(1);
 			const [seed] = await groupsOf(room);
@@ -691,9 +691,9 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 			await endSession(first);
 			const second = await openSession(first);
 			const later = await addAnswer(second, mathsAnswer("x^2"));
-			const checker = fake<"mathsExpression">({ "x^2": { correct: false } });
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ "x^2": { correct: false } });
 
-			await processorWith({ mathsExpression: checker })(jobFor(second, later), firstAttempt);
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(second, later), firstAttempt);
 
 			expect(checker.calls.check).toHaveLength(1);
 			const groups = await groupsOf(second);
@@ -705,8 +705,8 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 	describe("the cap on groups, and Other", () => {
 		it("evaluates an answer equivalent to no group once the cap is reached as Other, keeping its verdict and starting no group", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)"], "x^2", "2+2x+0");
-			const checker = fake<"mathsExpression">({ "2+2x+0": { correct: true, canonical: "2+2x" } });
-			const processor = processorWith({ mathsExpression: checker }, { maxAnswerGroups: 2 });
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">({ "2+2x+0": { correct: true, canonical: "2+2x" } });
+			const processor = processorWith({ "io.github.m-messer.engageed.maths-expression": checker }, { maxAnswerGroups: 2 });
 
 			await processor(jobFor(room, responseIds[0]), firstAttempt);
 			await processor(jobFor(room, responseIds[1]), firstAttempt);
@@ -720,7 +720,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 		it("still puts an answer equivalent to an existing group in it once the cap is reached", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)"], "x^2", "x \\cdot x");
 			const processor = processorWith(
-				{ mathsExpression: fake<"mathsExpression">({}, [["x^2", "x \\cdot x"]]) },
+				{ "io.github.m-messer.engageed.maths-expression": fake<"io.github.m-messer.engageed.maths-expression">({}, [["x^2", "x \\cdot x"]]) },
 				{ maxAnswerGroups: 2 },
 			);
 
@@ -735,7 +735,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 		it("counts the seeds towards the cap", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)", "2x+2"], "x^2");
 
-			await processorWith({ mathsExpression: fake<"mathsExpression">() }, { maxAnswerGroups: 2 })(
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": fake<"io.github.m-messer.engageed.maths-expression">() }, { maxAnswerGroups: 2 })(
 				jobFor(room, responseIds[0]),
 				firstAttempt,
 			);
@@ -750,9 +750,9 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 			for (let position = 1; position < 50; position++) {
 				await insertGroup(room, position, `x^{${position}}`, false);
 			}
-			const checker = fake<"mathsExpression">();
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">();
 
-			await processorWith({ mathsExpression: checker })(jobFor(room, responseIds[0]), firstAttempt);
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": checker })(jobFor(room, responseIds[0]), firstAttempt);
 
 			expect(await groupsOf(room)).toHaveLength(50);
 			// Every group but the correct seed, the only ones a wrong answer could join.
@@ -764,10 +764,10 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 	describe("a checker that fails while grouping", () => {
 		it("keeps the check's verdict and counts the answer as Other when comparing times out, starting no group", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)"], "2x+2");
-			const answers = fake<"mathsExpression">({ "2x+2": { correct: true } });
+			const answers = fake<"io.github.m-messer.engageed.maths-expression">({ "2x+2": { correct: true } });
 			const hangs = createFakeChecker<MathsSettings>({ mode: "hang" });
 
-			await processorWith({ mathsExpression: split(answers, hangs) }, { timeoutMs: SHORT_TIMEOUT_MS })(
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": split(answers, hangs) }, { timeoutMs: SHORT_TIMEOUT_MS })(
 				jobFor(room, responseIds[0]),
 				firstAttempt,
 			);
@@ -779,11 +779,11 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 		it("keeps the check's verdict and counts the answer as Other when the checker is unavailable for comparing on the last attempt", async () => {
 			const room = await stackRoom("(x-1)(x+1)");
-			const responseId = await addAnswer(room, { type: "stack", latex: "x^2-1" });
-			const answers = fake<"stack">({ "x^2-1": { correct: true } });
+			const responseId = await addAnswer(room, { type: "io.github.m-messer.engageed.stack", latex: "x^2-1" });
+			const answers = fake<"io.github.m-messer.engageed.stack">({ "x^2-1": { correct: true } });
 			const fails = createFakeChecker<StackSettings>({ mode: "fail" });
 
-			await processorWith({ stack: split(answers, fails) })(jobFor(room, responseId), { finalAttempt: true });
+			await processorWith({ "io.github.m-messer.engageed.stack": split(answers, fails) })(jobFor(room, responseId), { finalAttempt: true });
 
 			expect(fails.calls.equivalent.length).toBeGreaterThan(0);
 			expect((await groupsOf(room)).map(({ canonical }) => canonical)).toEqual(["(x-1)(x+1)"]);
@@ -794,11 +794,11 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 	describe("the tally of what was stored", () => {
 		it("counts each answer in its group, Other or checking when the stored checks and groups are summarised", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)"], "2x+2", "x^2", "x \\cdot x", "y", "2x+2");
-			const checker = fake<"mathsExpression">(
+			const checker = fake<"io.github.m-messer.engageed.maths-expression">(
 				{ "2x+2": { correct: true } },
 				[["2(x+1)", "2x+2"], ["x^2", "x \\cdot x"]],
 			);
-			const processor = processorWith({ mathsExpression: checker }, { maxAnswerGroups: 2 });
+			const processor = processorWith({ "io.github.m-messer.engageed.maths-expression": checker }, { maxAnswerGroups: 2 });
 			// The last answer is left unchecked.
 			for (const responseId of responseIds.slice(0, 4)) {
 				await processor(jobFor(room, responseId), firstAttempt);
@@ -828,10 +828,10 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 	it("makes no groups for a question type without a checker, such as multiple choice", async () => {
 		const optionId = randomUUID();
-		const room = await seedRoom("mcq", { allowMultiple: false, options: [{ id: optionId, text: "A", correct: true }] });
-		const responseId = await addAnswer(room, { type: "mcq", optionIds: [optionId] });
+		const room = await seedRoom("io.github.m-messer.engageed.mcq", { allowMultiple: false, options: [{ id: optionId, text: "A", correct: true }] });
+		const responseId = await addAnswer(room, { type: "io.github.m-messer.engageed.mcq", optionIds: [optionId] });
 
-		await processorWith({ mathsExpression: fake<"mathsExpression">() })(jobFor(room, responseId), { finalAttempt: true }).catch(
+		await processorWith({ "io.github.m-messer.engageed.maths-expression": fake<"io.github.m-messer.engageed.maths-expression">() })(jobFor(room, responseId), { finalAttempt: true }).catch(
 			() => undefined,
 		);
 

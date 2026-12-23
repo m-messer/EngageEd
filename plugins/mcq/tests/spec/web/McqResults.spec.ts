@@ -25,7 +25,7 @@ function results(counts: number[], responseCount: number, optionIds = question.c
 		questionId: question.id,
 		version: 1,
 		responseCount,
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		options: optionIds.map((optionId, i) => ({ optionId, count: counts[i] })),
 	};
 }

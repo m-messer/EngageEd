@@ -48,7 +48,7 @@ describe("mathsExpressionContentInputSchema", () => {
 	});
 
 	it("is the content of a maths expression question as the instructor sends it", () => {
-		const input = { type: "mathsExpression", prompt: "Simplify", content: { acceptedAnswers: ["x"] } };
+		const input = { type: "io.github.m-messer.engageed.maths-expression", prompt: "Simplify", content: { acceptedAnswers: ["x"] } };
 		expect(mathsExpressionQuestionInputSchema.parse(input)).toEqual(input);
 	});
 });
@@ -62,13 +62,13 @@ describe("mathsExpressionStudentContentSchema", () => {
 
 describe("mathsExpressionAnswerSchema", () => {
 	it("is LaTeX with the type, and nothing else", () => {
-		expect(mathsExpressionAnswerSchema.parse({ type: "mathsExpression", latex: " x " })).toEqual({
-			type: "mathsExpression",
+		expect(mathsExpressionAnswerSchema.parse({ type: "io.github.m-messer.engageed.maths-expression", latex: " x " })).toEqual({
+			type: "io.github.m-messer.engageed.maths-expression",
 			latex: "x",
 		});
-		expect(mathsExpressionAnswerSchema.safeParse({ type: "mathsExpression", latex: "x", extra: 1 }).success).toBe(false);
-		expect(mathsExpressionAnswerSchema.safeParse({ type: "mathsExpression", latex: "x".repeat(501) }).success).toBe(false);
-		expect(mathsExpressionAnswerSchema.safeParse({ type: "mathsExpression", latex: "x‮" }).success).toBe(false);
+		expect(mathsExpressionAnswerSchema.safeParse({ type: "io.github.m-messer.engageed.maths-expression", latex: "x", extra: 1 }).success).toBe(false);
+		expect(mathsExpressionAnswerSchema.safeParse({ type: "io.github.m-messer.engageed.maths-expression", latex: "x".repeat(501) }).success).toBe(false);
+		expect(mathsExpressionAnswerSchema.safeParse({ type: "io.github.m-messer.engageed.maths-expression", latex: "x‮" }).success).toBe(false);
 	});
 });
 
@@ -79,7 +79,7 @@ describe("mathsExpressionResultsSchema", () => {
 			questionId: QUESTION_ID,
 			version: 2,
 			responseCount: 6,
-			type: "mathsExpression",
+			type: "io.github.m-messer.engageed.maths-expression",
 			groups: [{ id: GROUP_ID, latex: "x+1", count: 3, correct: true }],
 			otherCount: 1,
 			checkingCount: 1,
@@ -94,7 +94,7 @@ describe("mathsExpressionResultsSchema", () => {
 
 describe("mathsExpressionFeedbackSchema", () => {
 	it("carries the verdict, the accepted answers and whether the check failed", () => {
-		const feedback = { type: "mathsExpression", verdict: "checking", explanation: "", acceptedAnswers: ["x"], checkFailed: false };
+		const feedback = { type: "io.github.m-messer.engageed.maths-expression", verdict: "checking", explanation: "", acceptedAnswers: ["x"], checkFailed: false };
 		expect(mathsExpressionFeedbackSchema.parse(feedback)).toEqual(feedback);
 		expect(mathsExpressionFeedbackSchema.safeParse({ ...feedback, checkFailed: undefined }).success).toBe(false);
 	});
@@ -102,7 +102,7 @@ describe("mathsExpressionFeedbackSchema", () => {
 
 describe("mathsExpressionStudentQuestionSchema", () => {
 	it("is a prompt with empty content, and refuses a question that carries an accepted answer", () => {
-		const studentQuestion = { id: QUESTION_ID, prompt: "Simplify", type: "mathsExpression", content: {} };
+		const studentQuestion = { id: QUESTION_ID, prompt: "Simplify", type: "io.github.m-messer.engageed.maths-expression", content: {} };
 		expect(mathsExpressionStudentQuestionSchema.parse(studentQuestion)).toEqual(studentQuestion);
 		const leaking = { ...studentQuestion, content: { acceptedAnswers: ["x"], maxGroups: 10 } };
 		expect(mathsExpressionStudentQuestionSchema.safeParse(leaking).success).toBe(false);
@@ -121,7 +121,7 @@ const secondGroup: AnswerGroup = { id: SECOND_GROUP_ID, position: 1, canonical: 
 const thirdGroup: AnswerGroup = { id: THIRD_GROUP_ID, position: 2, canonical: "x^2", correct: false };
 
 function answer(latex: string): MathsExpressionAnswer {
-	return { type: "mathsExpression", latex };
+	return { type: "io.github.m-messer.engageed.maths-expression", latex };
 }
 
 function inGroup(groupId: string | null, correct = false): AnswerEvaluation {
@@ -135,7 +135,7 @@ function entry(evaluation: AnswerEvaluation | null, latex = "x"): MathsExpressio
 describe("summariseMathsExpression", () => {
 	it("lists every group given with a count of zero when nobody has answered", () => {
 		expect(summariseMathsExpression(content, [], [firstGroup, secondGroup])).toEqual({
-			type: "mathsExpression",
+			type: "io.github.m-messer.engageed.maths-expression",
 			groups: [
 				{ id: FIRST_GROUP_ID, latex: "2x+2", count: 0, correct: true },
 				{ id: SECOND_GROUP_ID, latex: "2x+1", count: 0, correct: false },
@@ -148,7 +148,7 @@ describe("summariseMathsExpression", () => {
 
 	it("gives all zeros and no groups when there are neither answers nor groups", () => {
 		expect(summariseMathsExpression(content, [], [])).toEqual({
-			type: "mathsExpression",
+			type: "io.github.m-messer.engageed.maths-expression",
 			groups: [],
 			otherCount: 0,
 			checkingCount: 0,
@@ -159,7 +159,7 @@ describe("summariseMathsExpression", () => {
 	it("counts an answer not checked yet as checking", () => {
 		const summary = summariseMathsExpression(content, [entry(null), entry(null)], [firstGroup]);
 		expect(summary).toEqual({
-			type: "mathsExpression",
+			type: "io.github.m-messer.engageed.maths-expression",
 			groups: [{ id: FIRST_GROUP_ID, latex: "2x+2", count: 0, correct: true }],
 			otherCount: 0,
 			checkingCount: 2,
@@ -175,7 +175,7 @@ describe("summariseMathsExpression", () => {
 		];
 		const summary = summariseMathsExpression(content, failures.map((failure) => entry(failure)), [firstGroup]);
 		expect(summary).toEqual({
-			type: "mathsExpression",
+			type: "io.github.m-messer.engageed.maths-expression",
 			groups: [{ id: FIRST_GROUP_ID, latex: "2x+2", count: 0, correct: true }],
 			otherCount: 0,
 			checkingCount: 0,
@@ -190,7 +190,7 @@ describe("summariseMathsExpression", () => {
 			[firstGroup, secondGroup],
 		);
 		expect(summary).toEqual({
-			type: "mathsExpression",
+			type: "io.github.m-messer.engageed.maths-expression",
 			groups: [
 				{ id: FIRST_GROUP_ID, latex: "2x+2", count: 2, correct: true },
 				{ id: SECOND_GROUP_ID, latex: "2x+1", count: 1, correct: false },
@@ -208,7 +208,7 @@ describe("summariseMathsExpression", () => {
 			[firstGroup],
 		);
 		expect(summary).toEqual({
-			type: "mathsExpression",
+			type: "io.github.m-messer.engageed.maths-expression",
 			groups: [{ id: FIRST_GROUP_ID, latex: "2x+2", count: 1, correct: true }],
 			otherCount: 2,
 			checkingCount: 0,
@@ -218,7 +218,7 @@ describe("summariseMathsExpression", () => {
 
 	it("counts every checked answer as Other when the question has no groups", () => {
 		const summary = summariseMathsExpression(content, [entry(inGroup(FIRST_GROUP_ID, true)), entry(inGroup(null))], []);
-		expect(summary).toEqual({ type: "mathsExpression", groups: [], otherCount: 2, checkingCount: 0, uncheckedCount: 0 });
+		expect(summary).toEqual({ type: "io.github.m-messer.engageed.maths-expression", groups: [], otherCount: 2, checkingCount: 0, uncheckedCount: 0 });
 	});
 
 	it("counts each answer in exactly one place", () => {
@@ -235,7 +235,7 @@ describe("summariseMathsExpression", () => {
 		const inGroups = summary.groups.reduce((total, group) => total + group.count, 0);
 		expect(inGroups + summary.otherCount + summary.checkingCount + summary.uncheckedCount).toBe(entries.length);
 		expect(summary).toEqual({
-			type: "mathsExpression",
+			type: "io.github.m-messer.engageed.maths-expression",
 			groups: [
 				{ id: SECOND_GROUP_ID, latex: "2x+1", count: 2, correct: false },
 				{ id: FIRST_GROUP_ID, latex: "2x+2", count: 1, correct: true },
@@ -286,7 +286,7 @@ describe("feedbackForMathsExpression", () => {
 	const correctCheck = inGroup(FIRST_GROUP_ID, true);
 
 	it("gives unanswered without an answer, even when a check is passed", () => {
-		const unanswered = { type: "mathsExpression", verdict: "unanswered", acceptedAnswers: ["2x+2", "2(x+1)"], checkFailed: false };
+		const unanswered = { type: "io.github.m-messer.engageed.maths-expression", verdict: "unanswered", acceptedAnswers: ["2x+2", "2(x+1)"], checkFailed: false };
 		expect(feedbackForMathsExpression(content, null, null, [])).toEqual(unanswered);
 		expect(feedbackForMathsExpression(content, null, correctCheck, [firstGroup])).toEqual(unanswered);
 		expect(feedbackForMathsExpression(content, null, { status: "failed", reason: "timeout" }, [])).toEqual(unanswered);
@@ -294,7 +294,7 @@ describe("feedbackForMathsExpression", () => {
 
 	it("gives checking for an answer not checked yet", () => {
 		expect(feedbackForMathsExpression(content, answer("2x+2"), null, [firstGroup])).toEqual({
-			type: "mathsExpression",
+			type: "io.github.m-messer.engageed.maths-expression",
 			verdict: "checking",
 			acceptedAnswers: ["2x+2", "2(x+1)"],
 			checkFailed: false,
@@ -304,7 +304,7 @@ describe("feedbackForMathsExpression", () => {
 	it("gives no verdict and says the check failed, for any reason", () => {
 		for (const reason of ["timeout", "unavailable", "rejected"] as const) {
 			expect(feedbackForMathsExpression(content, answer("2x+2"), { status: "failed", reason }, [firstGroup])).toEqual({
-				type: "mathsExpression",
+				type: "io.github.m-messer.engageed.maths-expression",
 				verdict: "ungraded",
 				acceptedAnswers: ["2x+2", "2(x+1)"],
 				checkFailed: true,
@@ -314,13 +314,13 @@ describe("feedbackForMathsExpression", () => {
 
 	it("gives correct or incorrect from the stored check", () => {
 		expect(feedbackForMathsExpression(content, answer("2(1+x)"), correctCheck, [firstGroup])).toEqual({
-			type: "mathsExpression",
+			type: "io.github.m-messer.engageed.maths-expression",
 			verdict: "correct",
 			acceptedAnswers: ["2x+2", "2(x+1)"],
 			checkFailed: false,
 		});
 		expect(feedbackForMathsExpression(content, answer("2x+1"), inGroup(SECOND_GROUP_ID, false), [firstGroup, secondGroup])).toEqual({
-			type: "mathsExpression",
+			type: "io.github.m-messer.engageed.maths-expression",
 			verdict: "incorrect",
 			acceptedAnswers: ["2x+2", "2(x+1)"],
 			checkFailed: false,
@@ -347,7 +347,7 @@ describe("feedbackForMathsExpression", () => {
 	it("gives what the caller completes into a valid feedback payload with the version's explanation", () => {
 		const feedback = { ...feedbackForMathsExpression(content, answer("2x+2"), correctCheck, [firstGroup]), explanation: "Expand it." };
 		expect(mathsExpressionFeedbackSchema.parse(feedback)).toEqual({
-			type: "mathsExpression",
+			type: "io.github.m-messer.engageed.maths-expression",
 			verdict: "correct",
 			explanation: "Expand it.",
 			acceptedAnswers: ["2x+2", "2(x+1)"],

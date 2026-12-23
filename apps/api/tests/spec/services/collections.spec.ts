@@ -126,7 +126,7 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 	async function insertQuestion(collectionId: string, position = 0, prompt = "Q"): Promise<string> {
 		const [row] = await postgres.db
 			.insert(questions)
-			.values({ collectionId, type: "mcq", position, prompt, content: {} })
+			.values({ collectionId, type: "io.github.m-messer.engageed.mcq", position, prompt, content: {} })
 			.returning({ id: questions.id });
 		return row.id;
 	}
@@ -428,7 +428,7 @@ describe.skipIf(!reachable)("createCollectionStore against a live Postgres", () 
 						.select({
 							id: sql<string>`gen_random_uuid()`.as("id"),
 							collectionId: sql<string>`${collectionId}::uuid`.as("collection_id"),
-							type: sql<string>`'mcq'`.as("type"),
+							type: sql<string>`'io.github.m-messer.engageed.mcq'`.as("type"),
 							position: sql<number>`0`.as("position"),
 							prompt: sql<string>`${prompt}`.as("prompt"),
 							content: sql`'{}'::jsonb`.as("content"),

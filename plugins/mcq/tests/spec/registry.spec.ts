@@ -18,7 +18,7 @@ type Entry = { answer: { type: string; optionIds?: string[] }; evaluation: null 
 
 /** The tally the plugin must give: the summariser over the question's own answers, with their count. */
 function summariseResponses(subject: { content: McqContent }, entries: readonly Entry[], _groups: readonly unknown[]) {
-	const own = entries.filter((entry) => entry.answer.type === "mcq") as unknown as Parameters<typeof summariseMcq>[1];
+	const own = entries.filter((entry) => entry.answer.type === "io.github.m-messer.engageed.mcq") as unknown as Parameters<typeof summariseMcq>[1];
 	return { ...summariseMcq(subject.content, own), responseCount: own.length };
 }
 
@@ -38,8 +38,8 @@ const selectAll: McqContent = {
 const single: McqContent = { allowMultiple: false, options: selectAll.options.slice(0, 2) };
 const poll: McqContent = { allowMultiple: false, options: selectAll.options.map((option) => ({ ...option, correct: false })) };
 
-const question = (content: McqContent) => ({ type: "mcq" as const, content });
-const answer = (...optionIds: string[]) => ({ type: "mcq" as const, optionIds });
+const question = (content: McqContent) => ({ type: "io.github.m-messer.engageed.mcq" as const, content });
+const answer = (...optionIds: string[]) => ({ type: "io.github.m-messer.engageed.mcq" as const, optionIds });
 
 function registry() {
 	return createQuestionRegistry([sharedPlugin()]);
@@ -47,7 +47,7 @@ function registry() {
 
 describe("the mcq plugin reads content like the shared schema (F3)", () => {
 	it("reads stored content at version 1 as the stored schema does", () => {
-		const lookup = registry().readContent("mcq", 1, selectAll);
+		const lookup = registry().readContent("io.github.m-messer.engageed.mcq", 1, selectAll);
 
 		expect(lookup).toEqual({ status: "ok", value: selectAll });
 	});
@@ -55,7 +55,7 @@ describe("the mcq plugin reads content like the shared schema (F3)", () => {
 	it("reads content stored before allowMultiple existed as single choice", () => {
 		const { allowMultiple: _left, ...stored } = single;
 
-		const lookup = registry().readContent("mcq", 1, stored);
+		const lookup = registry().readContent("io.github.m-messer.engageed.mcq", 1, stored);
 
 		expect(lookup).toEqual({ status: "ok", value: single });
 	});
@@ -71,25 +71,25 @@ describe("the mcq plugin reads content like the shared schema (F3)", () => {
 			})),
 		};
 
-		expect(registry().readContent("mcq", 1, one).status).toBe("invalid");
-		expect(registry().readContent("mcq", 1, eleven).status).toBe("invalid");
+		expect(registry().readContent("io.github.m-messer.engageed.mcq", 1, one).status).toBe("invalid");
+		expect(registry().readContent("io.github.m-messer.engageed.mcq", 1, eleven).status).toBe("invalid");
 	});
 
 	it("refuses a content version the plugin does not have", () => {
-		expect(registry().readContent("mcq", 2, selectAll).status).toBe("invalid");
-		expect(registry().readContent("mcq", 0, selectAll).status).toBe("invalid");
+		expect(registry().readContent("io.github.m-messer.engageed.mcq", 2, selectAll).status).toBe("invalid");
+		expect(registry().readContent("io.github.m-messer.engageed.mcq", 0, selectAll).status).toBe("invalid");
 	});
 });
 
 describe("the mcq plugin parses input and answers like the shared schemas (F3)", () => {
 	it("keeps an option's id lower-cased and refuses the same id twice", () => {
-		const ok = registry().parseContentInput("mcq", {
+		const ok = registry().parseContentInput("io.github.m-messer.engageed.mcq", {
 			options: [
 				{ id: FIRST.toUpperCase(), text: "A", correct: true },
 				{ text: "B", correct: false },
 			],
 		});
-		const twice = registry().parseContentInput("mcq", {
+		const twice = registry().parseContentInput("io.github.m-messer.engageed.mcq", {
 			options: [
 				{ id: FIRST, text: "A", correct: true },
 				{ id: FIRST, text: "B", correct: false },
@@ -109,13 +109,13 @@ describe("the mcq plugin parses input and answers like the shared schemas (F3)",
 	});
 
 	it("takes the options chosen, lower-cased, and refuses none, a repeat, or a field it does not know", () => {
-		expect(registry().parseAnswer({ type: "mcq", optionIds: [FIRST.toUpperCase()] })).toEqual({
+		expect(registry().parseAnswer({ type: "io.github.m-messer.engageed.mcq", optionIds: [FIRST.toUpperCase()] })).toEqual({
 			status: "ok",
-			value: { type: "mcq", optionIds: [FIRST] },
+			value: { type: "io.github.m-messer.engageed.mcq", optionIds: [FIRST] },
 		});
-		expect(registry().parseAnswer({ type: "mcq", optionIds: [] }).status).toBe("invalid");
-		expect(registry().parseAnswer({ type: "mcq", optionIds: [FIRST, FIRST] }).status).toBe("invalid");
-		expect(registry().parseAnswer({ type: "mcq", optionIds: [FIRST], correct: true }).status).toBe("invalid");
+		expect(registry().parseAnswer({ type: "io.github.m-messer.engageed.mcq", optionIds: [] }).status).toBe("invalid");
+		expect(registry().parseAnswer({ type: "io.github.m-messer.engageed.mcq", optionIds: [FIRST, FIRST] }).status).toBe("invalid");
+		expect(registry().parseAnswer({ type: "io.github.m-messer.engageed.mcq", optionIds: [FIRST], correct: true }).status).toBe("invalid");
 	});
 });
 
@@ -136,7 +136,7 @@ describe("the mcq plugin summarises like summariseResponses (F3)", () => {
 		expect(lookup).toEqual({
 			status: "ok",
 			value: {
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				responseCount: 4,
 				options: [
 					{ optionId: FIRST, count: 3 },
@@ -155,7 +155,7 @@ describe("the mcq plugin summarises like summariseResponses (F3)", () => {
 
 	it("leaves out an answer of another type, from the tally and the count", () => {
 		const subject = question(selectAll);
-		const mixed = [...entries, { answer: { type: "stack", latex: "x" } as unknown as Entry["answer"], evaluation: null }];
+		const mixed = [...entries, { answer: { type: "io.github.m-messer.engageed.stack", latex: "x" } as unknown as Entry["answer"], evaluation: null }];
 
 		const lookup = registry().summarise(subject, mixed, []);
 
@@ -206,7 +206,7 @@ describe("the mcq plugin gives feedback like feedbackFor (F3)", () => {
 	});
 
 	it("counts an answer of another type as none", () => {
-		const other = { type: "stack", latex: "x" };
+		const other = { type: "io.github.m-messer.engageed.stack", latex: "x" };
 
 		const lookup = registry().feedbackFor(question(selectAll), other, null, []);
 

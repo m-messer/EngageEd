@@ -122,8 +122,8 @@ export function recordedFacade(
 	};
 	const facade = createCheckerFacade({
 		checkers: {
-			mathsExpression: refusing(selfCorrect, unreadable),
-			stack: refusing(stackSelfCorrect, unreadable),
+			"io.github.m-messer.engageed.maths-expression": refusing(selfCorrect, unreadable),
+			"io.github.m-messer.engageed.stack": refusing(stackSelfCorrect, unreadable),
 		},
 		timeoutMs,
 		log: () => undefined,
