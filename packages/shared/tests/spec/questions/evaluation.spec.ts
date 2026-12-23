@@ -37,44 +37,19 @@ describe("answerGroupSchema", () => {
 });
 
 /*
- * F14, slice checker-contract (ADR-015, K5): an evaluated answer holds the
- * checker's read-back as `canonical`. A check stored before the rename holds
- * it as `latex`; it is upgraded on read, never rewritten, so it parses with
- * `canonical` set from it and without the old key.
+ * F14, slice checker-contract (ADR-015): an evaluated answer holds the
+ * checker's read-back as `canonical`, and nothing reads another name for it.
  */
-describe("answerEvaluationSchema across the rename of latex to canonical", () => {
-	it("reads a check stored with the old latex key as canonical", () => {
-		const stored = { status: "evaluated", correct: true, groupId: GROUP_ID, latex: "2\\left(x+1\\right)" };
+describe("answerEvaluationSchema's read-back", () => {
+	it("takes canonical, text or null", () => {
+		const check = { status: "evaluated", correct: true, groupId: GROUP_ID };
 
-		expect(answerEvaluationSchema.parse(stored)).toEqual({
-			status: "evaluated",
-			correct: true,
-			groupId: GROUP_ID,
-			canonical: "2\\left(x+1\\right)",
-		});
+		expect(answerEvaluationSchema.parse({ ...check, canonical: "x+1" })).toEqual({ ...check, canonical: "x+1" });
+		expect(answerEvaluationSchema.parse({ ...check, canonical: null })).toEqual({ ...check, canonical: null });
 	});
 
-	it("reads an old check whose latex is null as canonical null", () => {
-		const stored = { status: "evaluated", correct: false, groupId: null, latex: null };
-
-		expect(answerEvaluationSchema.parse(stored)).toEqual({ status: "evaluated", correct: false, groupId: null, canonical: null });
-	});
-
-	it("never gives the old key back, so a check written from what it read has canonical only", () => {
-		const parsed = answerEvaluationSchema.parse({ status: "evaluated", correct: true, groupId: null, latex: "x" });
-
-		expect(parsed).not.toHaveProperty("latex");
-		expect(Object.keys(parsed).sort()).toEqual(["canonical", "correct", "groupId", "status"]);
-	});
-
-	it("keeps canonical when a stored check has both keys", () => {
-		const stored = { status: "evaluated", correct: true, groupId: null, canonical: "x+1", latex: "x + 1" };
-
-		expect(answerEvaluationSchema.parse(stored)).toEqual({ status: "evaluated", correct: true, groupId: null, canonical: "x+1" });
-	});
-
-	it("still refuses an old check whose latex is not text", () => {
-		expect(answerEvaluationSchema.safeParse({ status: "evaluated", correct: true, groupId: null, latex: 42 }).success).toBe(false);
+	it("refuses a check that holds only latex", () => {
+		expect(answerEvaluationSchema.safeParse({ status: "evaluated", correct: true, groupId: null, latex: "x" }).success).toBe(false);
 	});
 
 	it("leaves a failed check as it is", () => {
