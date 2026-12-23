@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { extname, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -37,7 +37,7 @@ const SCANNED_ROOTS = [
 ];
 
 /** Text files only: an image cannot name a type. */
-const TEXT_FILE = /\.(ts|tsx|mts|cts|js|mjs|cjs|vue|json|scss|css|html|md|svg)$/;
+const TEXT_FILE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".vue", ".json", ".scss", ".css", ".html", ".md", ".svg"];
 
 const MANIFEST_MODULE = "packages/plugin-sdk/src/manifest.ts";
 
@@ -96,7 +96,7 @@ function typeNameHits(path: string, source: string): TypeNameHit[] {
 }
 
 function scannedFiles(): string[] {
-	return SCANNED_ROOTS.flatMap(sourceFiles).filter((path) => TEXT_FILE.test(path));
+	return SCANNED_ROOTS.flatMap(sourceFiles).filter((path) => TEXT_FILE_EXTENSIONS.includes(extname(path)));
 }
 
 describe("the type-name scan (M2)", () => {

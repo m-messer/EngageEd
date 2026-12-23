@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 /*
@@ -21,17 +22,27 @@ const pluginFolders = readdirSync(join(repositoryRoot, "plugins"), { withFileTyp
 	.filter((entry) => entry.isDirectory())
 	.map((entry) => `plugins/${entry.name}`);
 
-const ALLOWED = /^(@engageed\/plugin-sdk(\/[\w-]+)?|vue|vuetify(\/[\w./-]+)?|zod|node:[\w/]+|\.{1,2}\/.*)$/;
+const ALLOWED_PACKAGES = ["@engageed/plugin-sdk", "vue", "vuetify", "zod"];
+const ALLOWED_PREFIXES = ["@engageed/plugin-sdk/", "vuetify/", "node:", "./", "../"];
 
-const ALLOWED_IN_TESTS = /^(vitest|@vue\/test-utils)$/;
+function isAllowed(specifier: string): boolean {
+	return ALLOWED_PACKAGES.includes(specifier) || ALLOWED_PREFIXES.some((prefix) => specifier.startsWith(prefix));
+}
+
+/** The specifier of every static and dynamic import and re-export, read by TypeScript's own scanner. */
+function importedSpecifiers(text: string): string[] {
+	return ts.preProcessFile(text, true, true).importedFiles.map((imported) => imported.fileName);
+}
+
+const ALLOWED_IN_TESTS = ["vitest", "@vue/test-utils"];
 
 function importsOutside(folder: string, part: string, allowed: (specifier: string) => boolean): string[] {
 	const found: string[] = [];
 	for (const file of sourceFiles(join(repositoryRoot, folder, part))) {
 		const text = readFileSync(file, "utf8");
-		for (const match of text.matchAll(/(?:from\s+|import\s*\(\s*|import\s+)["']([^"']+)["']/g)) {
-			if (!allowed(match[1])) {
-				found.push(`${file.slice(repositoryRoot.length + 1)}: ${match[1]}`);
+		for (const specifier of importedSpecifiers(text)) {
+			if (!allowed(specifier)) {
+				found.push(`${file.slice(repositoryRoot.length + 1)}: ${specifier}`);
 			}
 		}
 	}
@@ -51,11 +62,11 @@ describe("the bundled plugins' imports", () => {
 	});
 
 	it.each(pluginFolders)("of %s are only the SDK, vue, vuetify, zod, node built-ins and its own files", (folder) => {
-		expect(importsOutside(folder, "src", (specifier) => ALLOWED.test(specifier))).toEqual([]);
+		expect(importsOutside(folder, "src", isAllowed)).toEqual([]);
 	});
 
 	it.each(pluginFolders)("in the tests of %s add only Vitest and Vue Test Utils", (folder) => {
-		expect(importsOutside(folder, "tests", (specifier) => ALLOWED.test(specifier) || ALLOWED_IN_TESTS.test(specifier))).toEqual([]);
+		expect(importsOutside(folder, "tests", (specifier) => isAllowed(specifier) || ALLOWED_IN_TESTS.includes(specifier))).toEqual([]);
 	});
 
 	it.each(pluginFolders)("leave core's packages out of the dependencies and devDependencies of %s", (folder) => {

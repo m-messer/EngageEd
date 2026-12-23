@@ -11,8 +11,16 @@ import type { ContentUpgrade, QuestionPlugin } from "./plugin.js";
  * it has no usable id.
  */
 
-/** A checker part's `envName`: upper-case words of letters and digits, joined by single underscores, starting with a letter. */
-const ENV_NAME_PATTERN = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/;
+const UPPER_CASE_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const ENV_NAME_CHARACTERS = `${UPPER_CASE_LETTERS}0123456789`;
+
+/** Whether a checker part's `envName` is upper-case words of letters and digits, joined by single underscores, starting with a letter. */
+function isEnvName(envName: string): boolean {
+	return (
+		UPPER_CASE_LETTERS.includes(envName.charAt(0)) &&
+		envName.split("_").every((word) => word.length > 0 && [...word].every((character) => ENV_NAME_CHARACTERS.includes(character)))
+	);
+}
 
 /** Whether a value is an object that is not null and not an array. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -214,7 +222,7 @@ function checkCheckerPart(pluginId: string, plugin: Record<string, unknown>): st
 		refuse(pluginId, "its checker part is not an object.");
 	}
 	const envName = ownProperty(checked, "envName");
-	if (typeof envName !== "string" || !ENV_NAME_PATTERN.test(envName)) {
+	if (typeof envName !== "string" || !isEnvName(envName)) {
 		refuse(
 			pluginId,
 			`its checker part's envName, ${JSON.stringify(envName)}, must be upper snake case, such as SHORT_ANSWER.`,
