@@ -1,3 +1,4 @@
+import { parse } from "semver";
 import { z } from "zod";
 
 /**
@@ -21,13 +22,39 @@ export const PLUGIN_ID_MAX_LENGTH = 120;
 export const pluginIdSchema = z
 	.string()
 	.max(PLUGIN_ID_MAX_LENGTH, `A plugin id has at most ${PLUGIN_ID_MAX_LENGTH} characters.`)
-	.regex(
-		/^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*){2,}$/,
+	.refine(
+		isReverseDomainName,
 		"A plugin id is a reverse domain name in lower case with at least three parts, such as uk.ac.kcl.essay.",
 	);
 
-/** A semantic version, `major.minor.patch` with an optional pre-release and build. */
-const semanticVersionPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const LOWER_CASE_LETTERS = "abcdefghijklmnopqrstuvwxyz";
+const LABEL_CHARACTERS = `${LOWER_CASE_LETTERS}0123456789-`;
+
+/** Whether an id is three or more labels joined by dots, each starting with a letter and holding only letters, digits and hyphens. */
+function isReverseDomainName(id: string): boolean {
+	const labels = id.split(".");
+	return (
+		labels.length >= 3 &&
+		labels.every((label) => {
+			const characters = [...label];
+			return (
+				characters.length > 0 &&
+				LOWER_CASE_LETTERS.includes(characters[0]) &&
+				characters.every((character) => LABEL_CHARACTERS.includes(character))
+			);
+		})
+	);
+}
+
+/** Whether a version is exactly `major.minor.patch` with an optional pre-release and build, and no prefix or spaces. */
+function isSemanticVersion(version: string): boolean {
+	const parsed = parse(version);
+	if (parsed === null) {
+		return false;
+	}
+	const build = parsed.build.length > 0 ? `+${parsed.build.join(".")}` : "";
+	return `${parsed.version}${build}` === version;
+}
 
 /**
  * What a plugin says about itself. Core reads it before anything else in the
@@ -40,7 +67,7 @@ export const pluginManifestSchema = z
 		/** The plugin's name for people: "Multiple choice". */
 		name: z.string().trim().min(1, "A plugin needs a name.").max(80, "A plugin's name has at most 80 characters."),
 		/** The plugin's own version, semantic. */
-		version: z.string().regex(semanticVersionPattern, "A plugin's version is a semantic version, such as 1.2.0."),
+		version: z.string().refine(isSemanticVersion, "A plugin's version is a semantic version, such as 1.2.0."),
 		/** The plugin contract versions it works with, as a semantic version range: "^1.0.0". */
 		requires: z.string().trim().min(1, "A plugin must say which plugin contract versions it works with.").max(100),
 		/** Who publishes it: a person, an institution or a company. */
