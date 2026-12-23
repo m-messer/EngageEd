@@ -1,7 +1,7 @@
 import { satisfies, validRange } from "semver";
 import { checkerNamesClash, reservedVariableReadBy } from "./checker-names.js";
 import { PluginRegistryError } from "./errors.js";
-import { FIRST_PARTY_TYPES, PLUGIN_API_VERSION, pluginIdSchema, pluginManifestSchema } from "./manifest.js";
+import { PLUGIN_API_VERSION, pluginIdSchema, pluginManifestSchema } from "./manifest.js";
 import type { ContentUpgrade, QuestionPlugin } from "./plugin.js";
 
 /**
@@ -33,12 +33,6 @@ export function ownProperty(object: unknown, key: string): unknown {
 		return undefined;
 	}
 	return object[key];
-}
-
-/** The type a plugin with this id must have: its first-party type, or else its id. */
-function expectedType(pluginId: string): string {
-	const firstPartyType = ownProperty(FIRST_PARTY_TYPES, pluginId);
-	return typeof firstPartyType === "string" ? firstPartyType : pluginId;
 }
 
 /** Refuses the plugin, naming it by its id. */
@@ -85,11 +79,10 @@ function checkRequires(pluginId: string, requires: string): void {
 	}
 }
 
-/** Refuses a plugin whose type is not the one its id allows. */
+/** Refuses a plugin whose question type is not its id. */
 function checkType(pluginId: string, type: unknown): void {
-	const expected = expectedType(pluginId);
-	if (type !== expected) {
-		refuse(pluginId, `its question type must be "${expected}", not "${String(type)}".`);
+	if (type !== pluginId) {
+		refuse(pluginId, `its question type must be "${pluginId}", not "${String(type)}".`);
 	}
 }
 

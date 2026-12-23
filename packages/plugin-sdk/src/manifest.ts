@@ -16,8 +16,7 @@ export const PLUGIN_ID_MAX_LENGTH = 120;
  * A plugin's id: a reverse domain name its publisher controls, in lower case,
  * with at least three labels, such as `uk.ac.kcl.essay`. Two publishers can
  * then never pick the same id, which a catalogue of plugins needs. A
- * plugin's question type is its id, except for the first-party types named
- * in `FIRST_PARTY_TYPES`.
+ * plugin's question type is its id.
  */
 export const pluginIdSchema = z
 	.string()
@@ -85,15 +84,3 @@ export const pluginManifestSchema = z
 	.strict();
 
 export type PluginManifest = z.infer<typeof pluginManifestSchema>;
-
-/**
- * The first-party question types, by the id of the plugin that provides
- * each. Their questions were stored before plugins existed, under these
- * short types, and a stored version is never rewritten (ADR-010), so these
- * plugins alone keep a type that is not their id.
- */
-export const FIRST_PARTY_TYPES: Readonly<Record<string, string>> = {
-	"io.github.m-messer.engageed.mcq": "mcq",
-	"io.github.m-messer.engageed.maths-expression": "mathsExpression",
-	"io.github.m-messer.engageed.stack": "stack",
-};

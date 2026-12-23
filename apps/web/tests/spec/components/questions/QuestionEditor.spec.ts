@@ -26,7 +26,7 @@ stubVisualViewport();
 const mockedAxios = axios as unknown as MockedAxios;
 
 const COLLECTION_PAGE = `/collections/${week3.id}`;
-const NEW_PAGE = `${COLLECTION_PAGE}/questions/new?type=mcq`;
+const NEW_PAGE = `${COLLECTION_PAGE}/questions/new?type=io.github.m-messer.engageed.mcq`;
 const LIST_URL = `/api/collections/${week3.id}/questions`;
 
 /** What the fake server holds: the collection's questions, also served one by one. */

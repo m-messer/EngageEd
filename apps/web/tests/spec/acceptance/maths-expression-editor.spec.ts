@@ -52,7 +52,7 @@ stubVisualViewport();
 const mockedAxios = axios as unknown as MockedAxios;
 
 const COLLECTION_PAGE = `/collections/${week3.id}`;
-const NEW_PAGE = `${COLLECTION_PAGE}/questions/new?type=mathsExpression`;
+const NEW_PAGE = `${COLLECTION_PAGE}/questions/new?type=io.github.m-messer.engageed.maths-expression`;
 const LIST_URL = `/api/collections/${week3.id}/questions`;
 
 /** The 400 the API sends for an accepted answer its checker cannot read (apps/api's `referenceUnreadable`). */

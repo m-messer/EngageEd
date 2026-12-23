@@ -138,7 +138,7 @@ describe("the request the STACK adapter sends", () => {
 
 		const definition = definitionSent();
 		expect(definition.questionCount).toBe(1);
-		expect(definition.questionType).toBe("io.github.m-messer.engageed.stack");
+		expect(definition.questionType).toBe("stack");
 		expect(definition.inputs).toHaveLength(1);
 		expect(definition.inputs[0]).toMatchObject({ name: "ans1", type: "algebraic", tans: "ta1" });
 	});
@@ -568,7 +568,7 @@ describe("preview", () => {
 		expect(xml).toContain("<name>ans1</name>");
 		const definition = definitionSent();
 		expect(definition.questionCount).toBe(1);
-		expect(definition.questionType).toBe("io.github.m-messer.engageed.stack");
+		expect(definition.questionType).toBe("stack");
 		expect(definition.inputs).toHaveLength(1);
 		expect(definition.inputs[0]?.name).toBe("ans1");
 	});

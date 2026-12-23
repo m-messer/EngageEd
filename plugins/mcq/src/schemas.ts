@@ -11,6 +11,9 @@ import {
 } from "@engageed/plugin-sdk";
 import { z } from "zod";
 
+/** The plugin's id, which is also its question type (ADR-015). */
+export const MCQ_TYPE = "io.github.m-messer.engageed.mcq";
+
 export const MCQ_MIN_OPTIONS = 2;
 export const MCQ_MAX_OPTIONS = 10;
 export const MCQ_OPTION_MAX_LENGTH = 500;
@@ -85,7 +88,7 @@ export type McqContentInput = z.infer<typeof mcqContentInputSchema>;
 /** A stored multiple-choice question. */
 export const mcqQuestionSchema = z.object({
 	...questionBaseShape,
-	type: z.literal("mcq"),
+	type: z.literal(MCQ_TYPE),
 	content: mcqContentSchema,
 });
 
@@ -94,7 +97,7 @@ export type McqQuestion = z.infer<typeof mcqQuestionSchema>;
 /** A multiple-choice question as the instructor sends it, to create or to replace one. */
 export const mcqQuestionInputSchema = z.object({
 	...questionInputBaseShape,
-	type: z.literal("mcq"),
+	type: z.literal(MCQ_TYPE),
 	content: mcqContentInputSchema,
 });
 
@@ -119,7 +122,7 @@ export type McqStudentContent = z.infer<typeof mcqStudentContentSchema>;
 /** A multiple-choice question as a student sees it. */
 export const mcqStudentQuestionSchema = z.object({
 	...studentQuestionBaseShape,
-	type: z.literal("mcq"),
+	type: z.literal(MCQ_TYPE),
 	content: mcqStudentContentSchema,
 });
 
@@ -132,7 +135,7 @@ export type McqStudentQuestion = z.infer<typeof mcqStudentQuestionSchema>;
  */
 export const mcqAnswerSchema = z
 	.object({
-		type: z.literal("mcq"),
+		type: z.literal(MCQ_TYPE),
 		optionIds: z
 			.array(idInputSchema, { error: "You must choose an option." })
 			.min(1, "You must choose an option.")
@@ -154,7 +157,7 @@ export type McqOptionResult = z.infer<typeof mcqOptionResultSchema>;
 /** A multiple-choice question's results: a count for every option, in display order. */
 export const mcqResultsSchema = z.object({
 	...resultsBaseShape,
-	type: z.literal("mcq"),
+	type: z.literal(MCQ_TYPE),
 	options: z.array(mcqOptionResultSchema),
 });
 
@@ -167,7 +170,7 @@ export type McqResults = z.infer<typeof mcqResultsSchema>;
  */
 export const mcqFeedbackSchema = z.object({
 	...feedbackBaseShape,
-	type: z.literal("mcq"),
+	type: z.literal(MCQ_TYPE),
 	correctOptionIds: z.array(z.uuid()),
 });
 
@@ -195,7 +198,7 @@ export function summariseMcq(
 		}
 	}
 	return {
-		type: "mcq",
+		type: MCQ_TYPE,
 		options: content.options.map((option) => ({ optionId: option.id, count: counts.get(option.id) ?? 0 })),
 	};
 }
@@ -209,7 +212,7 @@ export function summariseMcq(
  */
 export function feedbackForMcq(content: McqContent, answer: McqAnswer | null): Omit<McqFeedback, "explanation"> {
 	const correctOptionIds = content.options.filter((option) => option.correct).map((option) => option.id);
-	return { type: "mcq", verdict: mcqVerdict(content.allowMultiple, correctOptionIds, answer), correctOptionIds };
+	return { type: MCQ_TYPE, verdict: mcqVerdict(content.allowMultiple, correctOptionIds, answer), correctOptionIds };
 }
 
 /**

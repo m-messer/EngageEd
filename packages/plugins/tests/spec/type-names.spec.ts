@@ -118,8 +118,6 @@ describe("the type-name scan (M2)", () => {
 		expect(ignored.filter((text) => typeNameHits("sample", text).length > 0)).toEqual([]);
 	});
 
-});
-
 	it("finds no first-party type name anywhere else in core's sources", () => {
 		const hits = scannedFiles().flatMap((path) => {
 			const source = readFileSync(join(repositoryRoot, path), "utf8");

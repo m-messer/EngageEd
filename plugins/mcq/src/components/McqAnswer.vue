@@ -7,6 +7,7 @@
  * input's own label, so the maths' MathML is part of the input's name.
  */
 import type {McqAnswer, McqStudentQuestion} from "../schemas.js";
+import {MCQ_TYPE} from "../schemas.js";
 import {computed} from "vue";
 import {useHostKit} from "../hostKit.js";
 
@@ -26,7 +27,7 @@ const hintId = computed(() => `${props.idPrefix}-select-all`);
 const optionIds = computed({
   get: () => answer.value.optionIds,
   set: (ids: string[]) => {
-    answer.value = { type: "mcq", optionIds: ids };
+    answer.value = { type: MCQ_TYPE, optionIds: ids };
   },
 });
 

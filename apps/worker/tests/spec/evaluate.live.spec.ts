@@ -325,7 +325,7 @@ describe.skipIf(!reachable)("answer checks against a live Postgres", () => {
 			const stack = fake<"io.github.m-messer.engageed.stack">({ mode: "answer", results: { "(x+1)(x-1)": { correct: true } } });
 			const maths = fake<"io.github.m-messer.engageed.maths-expression">({ mode: "answer" });
 
-			await processorWith({ "io.github.m-messer.engageed.maths-expression": maths, stack })(jobFor(seeded), { finalAttempt: false });
+			await processorWith({ "io.github.m-messer.engageed.maths-expression": maths, "io.github.m-messer.engageed.stack": stack })(jobFor(seeded), { finalAttempt: false });
 
 			expect(maths.calls.check).toEqual([]);
 			expect(stack.calls.check).toEqual([

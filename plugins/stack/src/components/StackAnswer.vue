@@ -4,6 +4,7 @@
  * sending LaTeX under this type.
  */
 import type {StackAnswer, StackStudentQuestion} from "../schemas.js";
+import {STACK_TYPE} from "../schemas.js";
 import {useHostKit} from "../hostKit.js";
 
 defineProps<{
@@ -22,7 +23,7 @@ const {MathsAnswer} = useHostKit().components;
 <template>
   <MathsAnswer
     v-model="answer"
-    answer-type="stack"
+    :answer-type="STACK_TYPE"
     :question-id="question.id"
     :id-prefix="idPrefix"
     :disabled="disabled"

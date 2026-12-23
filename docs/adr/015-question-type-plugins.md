@@ -10,12 +10,12 @@ Every question type is a plugin. Until F14 a type's code sat in its own files, b
 
 **The manifest.** Every plugin has one (`pluginManifestSchema`): `id`, `name`, `version`, `requires`, `publisher`, `licence`, optional `homepage` and `support`, and `maturity` (`alpha`, `beta` or `stable`).
 
-- `id` is a reverse domain name its publisher controls, in lower case, with at least three labels (`uk.ac.kcl.essay`). Two publishers then never collide. The first-party plugins use `io.github.m-messer.engageed.<type>`. That namespace is provisional: it must be settled before F15 introduces signed archives and a catalogue, since an id cannot change once installs and the catalogue refer to it.
+- `id` is a reverse domain name its publisher controls, in lower case, with at least three labels (`uk.ac.kcl.essay`). Two publishers then never collide. The first-party plugins use `io.github.m-messer.engageed.<type>`. That namespace is provisional: it must be settled before EngageEd is first deployed or F15 introduces signed archives and a catalogue, since an id is stored with every question and cannot change once installs and the catalogue refer to it.
 - `version` is the plugin's own semantic version.
 - `requires` is a semantic version range of the plugin contract (`^1.0.0`). Core refuses a plugin whose range does not include its `PLUGIN_API_VERSION`.
 - `licence` is an SPDX expression. A plugin's code runs inside EngageEd, in the API's process and on students' phones, so it must be compatible with AGPL-3.0-or-later, as a Moodle plugin must be GPL. A checker's backend runs as a separate program over HTTP (ADR-012) and may be under any licence.
 
-**The question type.** A plugin provides one question type, stored in `questions.type` and `question_versions.type`. The type is the plugin's id. The three first-party types were stored as `mcq`, `mathsExpression` and `stack` before plugins existed, and a stored version is never rewritten (ADR-010), so `FIRST_PARTY_TYPES`, owned by core, lets exactly those plugins keep their short types. No other plugin may use a type that is not its id.
+**The question type.** A plugin provides one question type, stored in `questions.type` and `question_versions.type`. The type is the plugin's id, for the bundled plugins too, and the registry refuses any other. Questions were stored as `mcq`, `mathsExpression` and `stack` before plugins existed; nothing was deployed then, so there is no migration and no short name is read. A development database that holds them is recreated.
 
 **The parts.** A plugin is its manifest, its type and up to four parts. Every part is data and pure functions over data: a plugin gets no database, Valkey, request, socket or configuration access. Ownership, participant tokens, question versions and the session's state stay in core, and a plugin's server code stays small enough to review and, later, to run in a sandbox.
 

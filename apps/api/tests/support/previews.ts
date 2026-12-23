@@ -108,7 +108,10 @@ export function previewSeamProblems(): string[] {
 type MathsSettings = MathsExpressionCheckSettings;
 type StackSettings = StackCheckSettings;
 
-export type PreviewBehaviours = { mathsExpression?: FakeCheckerBehaviour; stack?: FakeCheckerBehaviour };
+export type PreviewBehaviours = {
+	"io.github.m-messer.engageed.maths-expression"?: FakeCheckerBehaviour;
+	"io.github.m-messer.engageed.stack"?: FakeCheckerBehaviour;
+};
 
 export type PreviewFacade = {
 	/** The real facade over the fakes, as the preview route is given it. */
@@ -134,7 +137,7 @@ export function createPreviewFacade(timeoutMs = TEST_CHECKER_TIMEOUT_MS): Previe
 	let maths = createFakeChecker<MathsSettings>({ mode: "answer" });
 	let stack = createFakeChecker<StackSettings>({ mode: "answer" });
 	const build = () =>
-		createCheckerFacade({ checkers: { "io.github.m-messer.engageed.maths-expression": maths, stack }, timeoutMs, log: () => undefined });
+		createCheckerFacade({ checkers: { "io.github.m-messer.engageed.maths-expression": maths, "io.github.m-messer.engageed.stack": stack }, timeoutMs, log: () => undefined });
 	let current = build();
 	return {
 		facade: {

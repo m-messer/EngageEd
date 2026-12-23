@@ -452,7 +452,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 			const responseId = await addAnswer(room, { type: "io.github.m-messer.engageed.stack", latex: "(x+1)(x-1)" });
 			const stack = fake<"io.github.m-messer.engageed.stack">({ "(x+1)(x-1)": { correct: true } }, [["(x-1)(x+1)", "(x+1)(x-1)"]]);
 
-			await processorWith({ stack })(jobFor(room, responseId), firstAttempt);
+			await processorWith({ "io.github.m-messer.engageed.stack": stack })(jobFor(room, responseId), firstAttempt);
 
 			const groups = await groupsOf(room);
 			expect(groups).toEqual([expect.objectContaining({ position: 0, canonical: "(x-1)(x+1)", correct: true })]);
@@ -543,7 +543,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 			const responseId = await addAnswer(room, { type: "io.github.m-messer.engageed.stack", latex: "(x+1)(x-1)" });
 			const stack = fake<"io.github.m-messer.engageed.stack">({ "(x+1)(x-1)": { correct: true } }, [["(x-1)(x+1)", "(x+1)(x-1)"]]);
 
-			await processorWith({ stack })(jobFor(room, responseId), firstAttempt);
+			await processorWith({ "io.github.m-messer.engageed.stack": stack })(jobFor(room, responseId), firstAttempt);
 
 			expect(stack.calls.equivalent[0]).toEqual({ first: "(x+1)(x-1)", second: "(x-1)(x+1)", settings: { answerTest: "FacForm" } });
 			expect((await evaluatedOf(responseId)).groupId).toBe((await groupsOf(room))[0]?.id);

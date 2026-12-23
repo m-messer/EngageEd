@@ -35,7 +35,7 @@ const QUESTIONS = `${COLLECTION}/questions`;
 const ORDER = `${QUESTIONS}/order`;
 const questionUrl = (id: string) => `${QUESTIONS}/${id}`;
 const listPath = `/collections/${week3.id}`;
-const newPath = `${listPath}/questions/new?type=mcq`;
+const newPath = `${listPath}/questions/new?type=io.github.m-messer.engageed.mcq`;
 const editPath = (id: string) => `${listPath}/questions/${id}`;
 
 // The API's 409 messages (apps/api/src/routes/questions.ts). The has-responses ones are gone (ADR-010).

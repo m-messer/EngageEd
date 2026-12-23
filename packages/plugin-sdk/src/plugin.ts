@@ -92,8 +92,7 @@ export interface SharedPart<Types extends PluginTypes = PluginTypes> {
 
 /**
  * A plugin as every runtime sees it: its manifest, its question type and its
- * shared part. `type` is the manifest's id, except for the types in
- * `FIRST_PARTY_TYPES`.
+ * shared part. `type` is the manifest's id.
  */
 export interface QuestionPlugin<Types extends PluginTypes = PluginTypes> {
 	manifest: PluginManifest;

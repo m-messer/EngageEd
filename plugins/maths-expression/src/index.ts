@@ -1,5 +1,6 @@
 import { defineQuestionPlugin, type PluginManifest } from "@engageed/plugin-sdk";
 import {
+	MATHS_EXPRESSION_TYPE,
 	feedbackForMathsExpression,
 	type MathsExpressionAnswer,
 	type MathsExpressionContent,
@@ -29,7 +30,7 @@ export interface MathsExpressionTypes {
 }
 
 export const mathsExpressionManifest: PluginManifest = {
-	id: "io.github.m-messer.engageed.maths-expression",
+	id: MATHS_EXPRESSION_TYPE,
 	name: "Maths expression",
 	version: "1.0.0",
 	requires: "^1.0.0",
@@ -46,8 +47,7 @@ export const mathsExpressionManifest: PluginManifest = {
  */
 export const mathsExpressionPlugin = defineQuestionPlugin<MathsExpressionTypes>({
 	manifest: mathsExpressionManifest,
-	// The first-party type, which is not the plugin's id (ADR-015).
-	type: "mathsExpression",
+	type: MATHS_EXPRESSION_TYPE,
 	shared: {
 		schemas: {
 			content: mathsExpressionContentSchema,
@@ -67,7 +67,7 @@ export const mathsExpressionPlugin = defineQuestionPlugin<MathsExpressionTypes>(
 		summarise(content, entries, groups) {
 			const { type: _type, ...results } = summariseMathsExpression(
 				content,
-				entries.map((entry) => ({ answer: { type: "mathsExpression" as const, ...entry.answer }, evaluation: entry.evaluation })),
+				entries.map((entry) => ({ answer: { type: MATHS_EXPRESSION_TYPE, ...entry.answer }, evaluation: entry.evaluation })),
 				groups,
 			);
 			return results;
@@ -75,7 +75,7 @@ export const mathsExpressionPlugin = defineQuestionPlugin<MathsExpressionTypes>(
 		feedbackFor(content, answer, evaluation, groups) {
 			const { type: _type, verdict, ...feedback } = feedbackForMathsExpression(
 				content,
-				answer === null ? null : { type: "mathsExpression", ...answer },
+				answer === null ? null : { type: MATHS_EXPRESSION_TYPE, ...answer },
 				evaluation,
 				groups,
 			);
