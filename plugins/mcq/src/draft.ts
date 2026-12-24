@@ -68,5 +68,5 @@ export function mcqContentFromDraft(draft: McqDraft): { allowMultiple: boolean, 
  * the shared `multilineText` schemas normalise it. For an option's counter.
  */
 export function normalisedLength(value: unknown): number {
-	return String(value ?? "").split("\r\n").join("\n").split("\r").join("\n").trim().length;
+	return String(value ?? "").replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim().length;
 }
