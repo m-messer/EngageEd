@@ -4,6 +4,8 @@
 	"exclude": ["src/**/__tests__/*"],
 	"compilerOptions": {
 		"composite": true,
+		// The Vue preset stops at ES2020, which has no replaceAll.
+		"lib": ["ES2021", "DOM", "DOM.Iterable"],
 		"tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
 
 		"baseUrl": ".",
