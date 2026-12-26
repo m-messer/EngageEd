@@ -1,4 +1,5 @@
-import type { schema } from "@engageed/db";
+import { plugins, pluginVersions, type schema } from "@engageed/db";
+import { and, asc, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 /** An enabled plugin's active version, as far as it tells whether anything changed. */
@@ -22,6 +23,29 @@ export interface InstalledPluginSource {
 }
 
 /** Reads the installed plugins from Postgres. */
-export function createInstalledPluginSource(_db: NodePgDatabase<typeof schema>): InstalledPluginSource {
-	throw new Error("Reading the installed plugins is not implemented yet.");
+export function createInstalledPluginSource(db: NodePgDatabase<typeof schema>): InstalledPluginSource {
+	return {
+		list: () =>
+			db
+				.select({ id: plugins.id, version: plugins.activeVersion, signedTextSha256: pluginVersions.signedTextSha256 })
+				.from(plugins)
+				.innerJoin(pluginVersions, and(eq(pluginVersions.pluginId, plugins.id), eq(pluginVersions.version, plugins.activeVersion)))
+				.where(eq(plugins.enabled, true))
+				.orderBy(asc(plugins.createdAt), asc(plugins.id)),
+
+		async archive({ id, version, signedTextSha256 }) {
+			const [row] = await db
+				.select({ archive: pluginVersions.archive })
+				.from(pluginVersions)
+				.where(
+					and(
+						eq(pluginVersions.pluginId, id),
+						eq(pluginVersions.version, version),
+						// The plugin may have been removed since it was listed, and the same version installed again from other files.
+						eq(pluginVersions.signedTextSha256, signedTextSha256),
+					),
+				);
+			return row?.archive;
+		},
+	};
 }

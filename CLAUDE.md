@@ -28,6 +28,7 @@ packages/plugin-sdk/ the plugin contract (ADR-015): manifest, plugin parts, regi
 packages/plugin-archive/ packs, reads, signs and verifies the archives plugins are installed from, and builds a plugin's folder into one (./build, loaded only by the `engageed-plugin` command, whose Vite is an optional peer), and runs an archive's server code for the API and the worker (./load: verifies the signature, checks the imports, then imports the code, on every call) (ADR-016) (@engageed/plugin-archive)
 examples/plugins/   a sample plugin, rating, kept outside the workspaces and built and installed as another publisher's would be; its README is the plugin author's guide (ADR-016)
 plugins/<name>/    one question type each, in a folder of its short name (mcq, maths-expression, stack) (@engageed/plugin-<name>): its shared, server, checker and web parts and their tests
+packages/plugin-host/ what the API and the worker hold installed plugins with: reads them from Postgres, loads them, swaps the snapshot of registry and checker facades when they change, and keeps each request or job on one snapshot (ADR-016) (@engageed/plugin-host)
 packages/plugins/  PLUGINS, the one list of installed plugins, and WEB_PLUGINS (./web), their web parts in the same order (@engageed/plugins)
 packages/db/       Drizzle schema and updated_at helpers, src/schema.ts, and its generated migrations in drizzle/ (@engageed/db)
 deploy/compose/    docker-compose.yml: dev stack and single-box install; keycloak/realm.json: the dev identity provider's realm
@@ -40,7 +41,7 @@ e2e/               Playwright end-to-end suite against the running stack (@engag
 Run from the repo root.
 
 - `npm ci` — install every workspace
-- `npm test` — build the packages (`@engageed/shared`, `@engageed/checkers`, `@engageed/plugin-sdk`, `@engageed/plugin-archive`, the plugins, `@engageed/plugins`, `@engageed/db`), then run Vitest in every workspace
+- `npm test` — build the packages (`@engageed/shared`, `@engageed/checkers`, `@engageed/plugin-sdk`, `@engageed/plugin-archive`, the plugins, `@engageed/plugins`, `@engageed/db`, `@engageed/plugin-host`), then run Vitest in every workspace
 - `npm run type-check` — build the packages, then type-check every workspace
 - `npx engageed-plugin keygen --out <folder>` and `npx engageed-plugin build <plugin folder> --out <archive> --key-id <id> --key-file <key>` — make a signing key, and build, sign and check a plugin's archive (ADR-016). `npm test` and `npm run type-check` also run the sample in `examples/plugins/rating`
 - `npm run build` — build every workspace
@@ -57,7 +58,7 @@ Host ports, database credentials and the identity provider are overridable (`WEB
 
 `npm test` needs no services. The migration test in `apps/api/tests/spec/db/` creates and drops throwaway databases, so it only uses `TEST_DATABASE_URL` when that is set, or else `DATABASE_URL` (then the compose default) when that points at localhost, 127.0.0.1 or ::1; with no such server answering it is skipped. The live probe tests in `apps/api/tests/spec/services/` use the same Postgres and `TEST_REDIS_URL` (default `REDIS_URL`, then the compose default). `npm run test:integration` sets `REQUIRE_TEST_SERVICES=1`, which turns every skip into a failure.
 
-The apps import `@engageed/shared`, `@engageed/checkers`, `@engageed/plugin-sdk`, the plugins, `@engageed/plugins` and `@engageed/db` from their `dist/`, so rebuild them (`npm run build:packages`, which builds shared, then checkers, then plugin-sdk, then plugin-archive, then every plugin, then the list, then db) after changing a schema, the plugin contract, a plugin or the checker contract. `npm run lint -w @engageed/web` runs `eslint --fix` and the existing code is not lint-clean, so it rewrites most files. Do not run it as part of a feature.
+The apps import `@engageed/shared`, `@engageed/checkers`, `@engageed/plugin-sdk`, the plugins, `@engageed/plugins`, `@engageed/db` and `@engageed/plugin-host` from their `dist/`, so rebuild them (`npm run build:packages`, which builds shared, then checkers, then plugin-sdk, then plugin-archive, then every plugin, then the list, then db, then plugin-host) after changing a schema, the plugin contract, a plugin or the checker contract. `npm run lint -w @engageed/web` runs `eslint --fix` and the existing code is not lint-clean, so it rewrites most files. Do not run it as part of a feature.
 
 ## Conventions
 

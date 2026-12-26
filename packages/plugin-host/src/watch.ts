@@ -1,3 +1,4 @@
+import { PLUGINS_CHANGED_CHANNEL } from "@engageed/shared";
 import type { PluginHost } from "./host.js";
 
 /** How often a process compares its plugins with the table, since an announcement can be missed. */
@@ -28,6 +29,60 @@ export interface PluginWatch {
  * with the installed plugins. It does not wait for the subscription, which
  * may be long in coming while Valkey is down.
  */
-export async function watchInstalledPlugins(_host: Pick<PluginHost<unknown>, "refresh">, _subscriber: PluginsSubscriber): Promise<PluginWatch> {
-	throw new Error("Watching the installed plugins is not implemented yet.");
+export async function watchInstalledPlugins(
+	host: Pick<PluginHost<unknown>, "refresh">,
+	subscriber: PluginsSubscriber,
+): Promise<PluginWatch> {
+	let stopped = false;
+
+	function refresh(): void {
+		if (!stopped) {
+			void host.refresh();
+		}
+	}
+
+	async function subscribe(): Promise<void> {
+		try {
+			await subscriber.subscribe(PLUGINS_CHANGED_CHANNEL);
+		} catch {
+			// The connection is down. It is tried again when it comes back, and the periodic check goes on meanwhile.
+			return;
+		}
+		refresh();
+	}
+
+	async function unsubscribe(): Promise<void> {
+		try {
+			await subscriber.unsubscribe(PLUGINS_CHANGED_CHANNEL);
+		} catch {
+			// A connection that is down has no subscription to end.
+		}
+	}
+
+	const onReady = (): void => void subscribe();
+	const onMessage = (channel: string): void => {
+		if (channel === PLUGINS_CHANGED_CHANNEL) {
+			refresh();
+		}
+	};
+
+	subscriber.on("ready", onReady);
+	subscriber.on("message", onMessage);
+	const timer = setInterval(refresh, PLUGIN_CHECK_INTERVAL_MS);
+	timer.unref();
+	void subscribe();
+	await host.refresh();
+
+	return {
+		stop() {
+			if (stopped) {
+				return;
+			}
+			stopped = true;
+			clearInterval(timer);
+			subscriber.off("ready", onReady);
+			subscriber.off("message", onMessage);
+			void unsubscribe();
+		},
+	};
 }

@@ -20,7 +20,7 @@
 		"build": "tsc -p tsconfig.build.json",
 		"type-check": "tsc --noEmit",
 		"test": "vitest run",
-		"test:integration": "REQUIRE_TEST_SERVICES=1 vitest run tests/spec/installed-plugins.live.spec.ts tests/spec/watch.live.spec.ts"
+		"test:integration": "REQUIRE_TEST_SERVICES=1 vitest run tests/spec/installed-plugins.live.spec.ts tests/spec/installed-plugins.reinstalled.live.spec.ts tests/spec/watch.live.spec.ts"
 	},
 	"dependencies": {
 		"@engageed/checkers": "*",

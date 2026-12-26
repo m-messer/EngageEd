@@ -3,8 +3,9 @@ import { and, asc, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { satisfies } from "semver";
 import { plugins, pluginVersions, questions, type schema, touchUpdatedAt } from "@engageed/db";
-import { type PluginArchive, PluginArchiveError, readArchive, signedText, verifyArchive } from "@engageed/plugin-archive";
-import { loadServerPlugin, PluginLoadError } from "@engageed/plugin-archive/load";
+import { readArchive, signedText, verifyArchive } from "@engageed/plugin-archive";
+import { loadServerPlugin } from "@engageed/plugin-archive/load";
+import { type ActiveVersion, loadStoredPlugin, type StoredPlugin } from "@engageed/plugin-host";
 import { PLUGIN_API_VERSION, PluginRegistryError } from "@engageed/plugin-sdk";
 import { createServerRegistry, type ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
 import { PLUGINS } from "@engageed/plugins";
@@ -115,11 +116,6 @@ type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 /** The installed plugins are no longer the ones a new version was tried beside. */
 class StaleTrialError extends Error {}
-
-/** One installed plugin's active version, as far as it tells whether anything changed. */
-type ActiveVersion = { id: string; version: string; signedTextSha256: string };
-
-type StoredPlugin = ActiveVersion & { archive: Uint8Array };
 
 /** A new version whose archive has been verified and whose server code has been run. */
 type Candidate = ActiveVersion & { plugin: ServerQuestionPlugin };
@@ -242,26 +238,6 @@ export function createInstalledPluginStore(
 	}
 
 	/**
-	 * Runs an installed plugin's active version, or gives undefined when its
-	 * stored archive is not one that may run: anyone who can write to the
-	 * database can change it, and its key can be taken off the list.
-	 */
-	async function loadStored({ id, version, archive: bytes }: StoredPlugin): Promise<ServerQuestionPlugin | undefined> {
-		try {
-			const archive: PluginArchive = await readArchive(bytes);
-			if (archive.manifest.id !== id || archive.manifest.version !== version) {
-				return undefined;
-			}
-			return await loadServerPlugin(archive, trustedKeys);
-		} catch (error) {
-			if (error instanceof PluginArchiveError || error instanceof PluginLoadError) {
-				return undefined;
-			}
-			throw error;
-		}
-	}
-
-	/**
 	 * Throws unless a new version fits beside the bundled plugins and every
 	 * installed one that would itself run, and can take over from its active
 	 * version. An installed plugin that would not run is left out, as every
@@ -271,7 +247,8 @@ export function createInstalledPluginStore(
 		let beside = bundled;
 		let active: ServerQuestionPlugin | undefined;
 		for (const other of stored) {
-			const loaded = await loadStored(other);
+			const load = await loadStoredPlugin(other, trustedKeys);
+			const loaded = load.status === "loaded" ? load.plugin : undefined;
 			if (other.id === id) {
 				if (loaded === undefined) {
 					throw new PluginInstallError(

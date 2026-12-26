@@ -1,13 +1,14 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
+import { types } from "node:util";
 import type { CheckerFacade } from "@engageed/checkers";
 import type { TrustedKey } from "@engageed/plugin-archive";
-import type { ServerQuestionPlugin, ServerRegistry } from "@engageed/plugin-sdk/server";
-import type { InstalledPluginSource } from "./installed-plugins.js";
+import { createServerRegistry, type ServerQuestionPlugin, type ServerRegistry } from "@engageed/plugin-sdk/server";
+import { delegatingFacade, delegatingRegistry } from "./delegates.js";
+import type { ActiveVersion, InstalledPluginSource } from "./installed-plugins.js";
+import { createPluginLoads, type PluginLoad } from "./loads.js";
 
-/** How long one plugin may take to load before it is left out. Plugins load side by side, so several slow ones cost this once. */
-export const PLUGIN_LOAD_TIMEOUT_MS = 10_000;
-
-/** How long a plugin that failed to load is left alone before it is tried again. */
-export const PLUGIN_LOAD_RETRY_MS = 5 * 60_000;
+export { PLUGIN_LOAD_RETRY_MS, PLUGIN_LOAD_TIMEOUT_MS } from "./loads.js";
 
 /** The plugins a process has at one moment, and what it built from them. Never changed: another takes its place. */
 export interface PluginSnapshot<Parts> {
@@ -61,6 +62,12 @@ export interface PluginHost<Parts> {
 	/**
 	 * Runs work, an HTTP request or a job, on the snapshot that is newest when
 	 * it starts, until it ends. Within another run, the outer one's is kept.
+	 *
+	 * Work that gives a promise ends when that settles, and lets go of its
+	 * snapshot then: whatever it left behind, such as a connection it opened,
+	 * sees the newest from there on. Any other work may only have started
+	 * something, as Express's next does, so what it started keeps the snapshot
+	 * for as long as it lives.
 	 */
 	run<Result>(work: () => Result): Result;
 	/**
@@ -75,10 +82,174 @@ export interface PluginHost<Parts> {
 	facade(select: (parts: Parts) => CheckerFacade): CheckerFacade;
 }
 
+/** One piece of work and the runs within it. It has no snapshot once it has ended. */
+interface Run<Parts> {
+	snapshot: PluginSnapshot<Parts> | undefined;
+}
+
+/** A digest of what the table enables. */
+function digestOf(listed: readonly ActiveVersion[]): string {
+	const versions = listed.map(({ id, version, signedTextSha256 }) => [id, version, signedTextSha256]);
+	return createHash("sha256").update(JSON.stringify(versions)).digest("hex");
+}
+
 /**
  * Makes a host that holds the bundled plugins alone until its first refresh.
  * Throws when they cannot be built, which stops the process.
  */
-export function createPluginHost<Parts>(_options: PluginHostOptions<Parts>): PluginHost<Parts> {
-	throw new Error("The plugin host is not implemented yet.");
+export function createPluginHost<Parts>({
+	bundled,
+	source,
+	trustedKeys,
+	buildParts,
+	log,
+}: PluginHostOptions<Parts>): PluginHost<Parts> {
+	const runs = new AsyncLocalStorage<Run<Parts> | undefined>();
+	const loads = createPluginLoads(source, trustedKeys);
+	const bundledRegistry = createServerRegistry(bundled);
+	const bundledParts = buildParts(bundledRegistry);
+
+	let newest: PluginSnapshot<Parts> = Object.freeze({ registry: bundledRegistry, parts: bundledParts, digest: digestOf([]) });
+	/** The installed plugins the newest snapshot was built from, those that did not fit included. */
+	let builtFrom: readonly ServerQuestionPlugin[] = [];
+	let unreadable = false;
+	/** The refresh that is reading, and the one that follows it, which every call made meanwhile shares. */
+	let running: Promise<void> | undefined;
+	let following: Promise<void> | undefined;
+
+	/** Logs that a plugin is left out, unless that was the last thing said of it. */
+	function leaveOut(load: PluginLoad, reason: string): void {
+		if (load.reported !== reason) {
+			load.reported = reason;
+			// As JSON, so an id somebody wrote into the table cannot break the line.
+			log(`The installed plugin ${JSON.stringify(load.id)} is left out. ${reason}`);
+		}
+	}
+
+	/** Builds a snapshot, trying each plugin beside the bundled ones and those kept before it. */
+	function build(loaded: readonly { load: PluginLoad; plugin: ServerQuestionPlugin }[], digest: string): PluginSnapshot<Parts> {
+		let kept = { registry: bundledRegistry, parts: bundledParts };
+		for (const { load, plugin } of loaded) {
+			// What either step throws may be the plugin's own words, whatever its class, so it goes no further.
+			let registry: ServerRegistry;
+			try {
+				registry = createServerRegistry([...kept.registry.plugins, plugin]);
+			} catch {
+				leaveOut(load, "It is malformed, or clashes with a bundled plugin or one installed before it.");
+				continue;
+			}
+			try {
+				kept = { registry, parts: buildParts(registry) };
+			} catch {
+				leaveOut(load, "Its checker cannot be made with its settings.");
+				continue;
+			}
+			load.reported = undefined;
+		}
+		return Object.freeze({ ...kept, digest });
+	}
+
+	async function update(): Promise<void> {
+		let listed: ActiveVersion[];
+		let current: PluginLoad[];
+		try {
+			listed = await source.list();
+			current = await loads.follow(listed);
+		} catch {
+			if (!unreadable) {
+				unreadable = true;
+				log("The installed plugins cannot be read, so the ones already running stay until they can.");
+			}
+			return;
+		}
+		unreadable = false;
+
+		const loaded: { load: PluginLoad; plugin: ServerQuestionPlugin }[] = [];
+		for (const load of current) {
+			if (load.outcome === undefined) {
+				leaveOut(load, "Its code has not finished loading.");
+			} else if (load.outcome.status === "refused") {
+				leaveOut(load, load.outcome.reason);
+			} else {
+				loaded.push({ load, plugin: load.outcome.plugin });
+			}
+		}
+		const digest = digestOf(listed);
+		const isUnchanged =
+			digest === newest.digest && loaded.length === builtFrom.length && loaded.every(({ plugin }, index) => plugin === builtFrom[index]);
+		if (!isUnchanged) {
+			newest = build(loaded, digest);
+			builtFrom = loaded.map(({ plugin }) => plugin);
+		}
+	}
+
+	/**
+	 * Starts reading at once. It does so outside any run, or whatever outlives
+	 * the refresh, such as a load that hangs or a timer of a plugin's, would
+	 * hold on to the snapshot of the run that happened to ask for it.
+	 */
+	function start(): Promise<void> {
+		const ended = (): void => {
+			if (following === undefined) {
+				running = undefined;
+			}
+		};
+		// An update handles every failure but the log's own, which has nowhere to be reported.
+		running = runs.run(undefined, () => update().then(ended, ended));
+		return running;
+	}
+
+	function refresh(): Promise<void> {
+		if (running === undefined) {
+			return start();
+		}
+		// The one that is running may have read already, so it may miss a change this call must see.
+		following ??= running.then(() => {
+			following = undefined;
+			return start();
+		});
+		return following;
+	}
+
+	/** The run this is called in, unless it has ended: what it left behind is in no run. */
+	function currentRun(): Run<Parts> | undefined {
+		const run = runs.getStore();
+		return run?.snapshot === undefined ? undefined : run;
+	}
+
+	function current(): PluginSnapshot<Parts> {
+		return runs.getStore()?.snapshot ?? newest;
+	}
+
+	function run<Result>(work: () => Result): Result {
+		if (currentRun() !== undefined) {
+			return work();
+		}
+		const started: Run<Parts> = { snapshot: newest };
+		const result = runs.run(started, work);
+		if (!types.isPromise(result)) {
+			return result;
+		}
+		// The caller gets the promise that follows, so a failure nobody handles is still reported as one.
+		return result.finally(() => {
+			started.snapshot = undefined;
+		}) as Result;
+	}
+
+	async function catchUp(): Promise<void> {
+		await refresh();
+		const caughtUp = currentRun();
+		if (caughtUp !== undefined) {
+			caughtUp.snapshot = newest;
+		}
+	}
+
+	return {
+		current,
+		refresh,
+		run,
+		catchUp,
+		registry: delegatingRegistry(() => current().registry),
+		facade: (select) => delegatingFacade(() => select(current().parts)),
+	};
 }

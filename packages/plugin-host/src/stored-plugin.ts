@@ -1,4 +1,5 @@
-import type { TrustedKey } from "@engageed/plugin-archive";
+import { PluginArchiveError, readArchive, type TrustedKey } from "@engageed/plugin-archive";
+import { loadServerPlugin, PluginLoadError } from "@engageed/plugin-archive/load";
 import type { ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
 
 /** One version of an installed plugin as its rows hold it. */
@@ -18,6 +19,24 @@ export type StoredPluginLoad = { status: "loaded"; plugin: ServerQuestionPlugin 
  * its row names is refused before any of its code runs. Rejects only for a
  * failure that is not the archive's, such as a full disk.
  */
-export async function loadStoredPlugin(_stored: StoredPlugin, _trustedKeys: readonly TrustedKey[]): Promise<StoredPluginLoad> {
-	throw new Error("Loading a stored plugin is not implemented yet.");
+export async function loadStoredPlugin(
+	{ id, version, archive: bytes }: StoredPlugin,
+	trustedKeys: readonly TrustedKey[],
+): Promise<StoredPluginLoad> {
+	try {
+		const archive = await readArchive(bytes);
+		if (archive.manifest.id !== id || archive.manifest.version !== version) {
+			return { status: "refused", reason: "Its stored archive is of another plugin or version." };
+		}
+		return { status: "loaded", plugin: await loadServerPlugin(archive, trustedKeys) };
+	} catch (error) {
+		// The errors' own messages may name what is in the archive, so only their codes are repeated.
+		if (error instanceof PluginArchiveError) {
+			return { status: "refused", reason: `Its stored archive cannot be used (${error.code}).` };
+		}
+		if (error instanceof PluginLoadError) {
+			return { status: "refused", reason: `Its code cannot be run (${error.code}).` };
+		}
+		throw error;
+	}
 }
