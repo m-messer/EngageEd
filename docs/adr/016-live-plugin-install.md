@@ -39,6 +39,7 @@ Plugins carry their own zod because sharing it costs every student: exposed as a
 ## Consequences
 
 - Vue, Vuetify and the SDK are now an interface that plugins outside this repository are built against. A major upgrade of Vue or Vuetify, or a component leaving Vuetify, is a major version of the plugin contract.
+- The page carries the whole of what a plugin may import from Vue, Vuetify's own module and the SDK, not only what the app uses, since each is one module the app and its plugins share. With nothing installed the first load grew by about 19 KB compressed, 12 KB of it Vue's; nothing under `/plugin-host/` is fetched until a plugin loads.
 - Installed code runs with the API's privileges and on students' phones, as ADR-015 accepted. The lists of host modules keep a plugin to the contract; they do not confine it.
 - A key taken off the trusted list stops its plugins at each process's next restart.
 - For a moment after an upgrade, replicas differ. Content a new version wrote may reach a replica still on the old one, which answers 409, never 500.
