@@ -63,7 +63,7 @@ describe.skipIf(!reachable)("a check of something that no longer parses, against
 		const [{ id: collectionId }] = await db.insert(collections).values({ ownerId, title: "Calculus" }).returning({ id: collections.id });
 		const [{ id: questionId }] = await db
 			.insert(questions)
-			.values({ collectionId, type: "mathsExpression", position: 0, prompt: "Simplify", content })
+			.values({ collectionId, type: "io.github.m-messer.engageed.maths-expression", position: 0, prompt: "Simplify", content })
 			.returning({ id: questions.id });
 		const [{ id: sessionId }] = await db
 			.insert(sessions)
@@ -89,7 +89,7 @@ describe.skipIf(!reachable)("a check of something that no longer parses, against
 
 	function processor() {
 		const checker = createFakeChecker<Record<never, never>>({ mode: "answer" });
-		const facade = createCheckerFacade({ checkers: { mathsExpression: checker }, timeoutMs: 100, log: () => undefined });
+		const facade = createCheckerFacade({ checkers: { "io.github.m-messer.engageed.maths-expression": checker }, timeoutMs: 100, log: () => undefined });
 		const process = createEvaluateProcessor({
 			database: db,
 			facade,
@@ -113,7 +113,7 @@ describe.skipIf(!reachable)("a check of something that no longer parses, against
 	const unreadableLatex = "x".repeat(501);
 
 	it("stores an answer that no longer parses as failed/rejected without calling the checker, queues one tally and never logs the answer", async () => {
-		const { job, responseId } = await seed(goodContent, { type: "mathsExpression", latex: unreadableLatex });
+		const { job, responseId } = await seed(goodContent, { type: "io.github.m-messer.engageed.maths-expression", latex: unreadableLatex });
 		const { process, checker } = processor();
 
 		await expect(process(job, { finalAttempt: false })).resolves.toBeUndefined();
@@ -125,7 +125,7 @@ describe.skipIf(!reachable)("a check of something that no longer parses, against
 	});
 
 	it("stores an answer to a question whose stored content no longer parses as failed/rejected", async () => {
-		const { job, responseId } = await seed({ acceptedAnswers: [], maxGroups: 10 }, { type: "mathsExpression", latex: "2x+2" });
+		const { job, responseId } = await seed({ acceptedAnswers: [], maxGroups: 10 }, { type: "io.github.m-messer.engageed.maths-expression", latex: "2x+2" });
 		const { process, checker } = processor();
 
 		await process(job, { finalAttempt: false });
@@ -136,7 +136,7 @@ describe.skipIf(!reachable)("a check of something that no longer parses, against
 	});
 
 	it("leaves a newer answer alone: the rejection is conditional on the revision too", async () => {
-		const { job, responseId } = await seed(goodContent, { type: "mathsExpression", latex: unreadableLatex });
+		const { job, responseId } = await seed(goodContent, { type: "io.github.m-messer.engageed.maths-expression", latex: unreadableLatex });
 		await db.update(responses).set({ answerRevision: 2 }).where(eq(responses.id, responseId));
 		const { process } = processor();
 

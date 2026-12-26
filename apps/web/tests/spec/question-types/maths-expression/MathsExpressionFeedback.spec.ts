@@ -17,10 +17,10 @@ const { feedback: MathsExpressionFeedback } = await mathsExpressionWebPlugin.web
 
 const vuetify = createVuetify({ components, directives });
 
-const question: MathsExpressionStudentQuestion = { id: uuid(1), type: "mathsExpression", prompt: "Simplify x plus x.", content: {} };
+const question: MathsExpressionStudentQuestion = { id: uuid(1), type: "io.github.m-messer.engageed.maths-expression", prompt: "Simplify x plus x.", content: {} };
 
 function failedCheck(acceptedAnswers: string[]): Feedback {
-	return { type: "mathsExpression", verdict: "ungraded", explanation: "", acceptedAnswers, checkFailed: true };
+	return { type: "io.github.m-messer.engageed.maths-expression", verdict: "ungraded", explanation: "", acceptedAnswers, checkFailed: true };
 }
 
 let wrapper: { unmount(): void } | undefined;
@@ -33,7 +33,7 @@ afterEach(() => {
 
 function mountFeedback(feedback: Feedback): string {
 	wrapper = mount(MathsExpressionFeedback, {
-		props: { question, answer: { type: "mathsExpression", latex: "x+x" }, feedback, idPrefix: "f" },
+		props: { question, answer: { type: "io.github.m-messer.engageed.maths-expression", latex: "x+x" }, feedback, idPrefix: "f" },
 		global: { plugins: [vuetify] },
 		attachTo: document.body,
 	});

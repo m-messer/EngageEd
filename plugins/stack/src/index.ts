@@ -1,5 +1,6 @@
 import { defineQuestionPlugin, type PluginManifest } from "@engageed/plugin-sdk";
 import {
+	STACK_TYPE,
 	feedbackForStack,
 	type StackAnswer,
 	type StackContent,
@@ -29,7 +30,7 @@ export interface StackTypes {
 }
 
 export const stackManifest: PluginManifest = {
-	id: "io.github.m-messer.engageed.stack",
+	id: STACK_TYPE,
 	name: "STACK",
 	version: "1.0.0",
 	requires: "^1.0.0",
@@ -46,8 +47,7 @@ export const stackManifest: PluginManifest = {
  */
 export const stackPlugin = defineQuestionPlugin<StackTypes>({
 	manifest: stackManifest,
-	// The first-party type, which is not the plugin's id (ADR-015).
-	type: "stack",
+	type: STACK_TYPE,
 	shared: {
 		schemas: {
 			content: stackContentSchema,
@@ -61,7 +61,7 @@ export const stackPlugin = defineQuestionPlugin<StackTypes>({
 		summarise(content, entries, groups) {
 			const { type: _type, ...results } = summariseStack(
 				content,
-				entries.map((entry) => ({ answer: { type: "stack" as const, ...entry.answer }, evaluation: entry.evaluation })),
+				entries.map((entry) => ({ answer: { type: STACK_TYPE, ...entry.answer }, evaluation: entry.evaluation })),
 				groups,
 			);
 			return results;
@@ -69,7 +69,7 @@ export const stackPlugin = defineQuestionPlugin<StackTypes>({
 		feedbackFor(content, answer, evaluation, groups) {
 			const { type: _type, verdict, ...feedback } = feedbackForStack(
 				content,
-				answer === null ? null : { type: "stack", ...answer },
+				answer === null ? null : { type: STACK_TYPE, ...answer },
 				evaluation,
 				groups,
 			);

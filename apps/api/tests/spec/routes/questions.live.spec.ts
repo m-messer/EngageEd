@@ -133,7 +133,7 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 		const second = await createQuestion(app, ada, collection.id, mcqInput("Second?", 3));
 		const third = await createQuestion(app, ada, collection.id, mcqInput("Third?", 4));
 		expect([first.position, second.position, third.position]).toEqual([0, 1, 2]);
-		expect(first).toMatchObject({ collectionId: collection.id, type: "mcq", prompt: "First?", hasResponses: false });
+		expect(first).toMatchObject({ collectionId: collection.id, type: "io.github.m-messer.engageed.mcq", prompt: "First?", hasResponses: false });
 		expect(first.createdAt).toBe(first.updatedAt);
 
 		expect((await list(ada, collection.id)).map(({ id }) => id)).toEqual([first.id, second.id, third.id]);
@@ -154,11 +154,11 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 		const collection = await newCollection(ada);
 		const sent = randomUUID();
 		const question = await createQuestion(app, ada, collection.id, {
-			type: "mcq",
+			type: "io.github.m-messer.engageed.mcq",
 			prompt: "Q",
 			content: { options: [{ id: sent, text: "A", correct: true }, { text: "B", correct: false }] },
 		});
-		const ids = question.type === "mcq" ? mcqContentSchema.parse(question.content).options.map(({ id }) => id) : [];
+		const ids = question.type === "io.github.m-messer.engageed.mcq" ? mcqContentSchema.parse(question.content).options.map(({ id }) => id) : [];
 		expect(ids).toHaveLength(2);
 		expect(ids).not.toContain(sent);
 		expect(new Set(ids).size).toBe(2);
@@ -167,7 +167,7 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 	it("keeps a sent option id the question has, gives new options new ids, and refuses a duplicate", async () => {
 		const collection = await newCollection(ada);
 		const question = await createQuestion(app, ada, collection.id, mcqInput("Q", 3));
-		if (question.type !== "mcq") {
+		if (question.type !== "io.github.m-messer.engageed.mcq") {
 			throw new Error("expected mcq");
 		}
 		const [keep, , dropped] = mcqContentSchema.parse(question.content).options;
@@ -176,7 +176,7 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			.put(`/api/collections/${collection.id}/questions/${question.id}`)
 			.set("Cookie", ada.cookie)
 			.send({
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				prompt: "  Edited  ",
 				content: {
 					options: [
@@ -188,7 +188,7 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			})
 			.expect(200);
 		const updated = questionResponseSchema.parse(res.body).question;
-		if (updated.type !== "mcq") {
+		if (updated.type !== "io.github.m-messer.engageed.mcq") {
 			throw new Error("expected mcq");
 		}
 		const updatedOptions = mcqContentSchema.parse(updated.content).options;
@@ -205,7 +205,7 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			.put(`/api/collections/${collection.id}/questions/${question.id}`)
 			.set("Cookie", ada.cookie)
 			.send({
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				prompt: "Q",
 				content: { options: [{ id: kept.id, text: "A", correct: true }, { id: kept.id.toUpperCase(), text: "B", correct: false }] },
 			})
@@ -418,7 +418,7 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 		await postgres.db.insert(questions).values(
 			Array.from({ length: MAX_QUESTIONS_PER_COLLECTION - 3 }, (_, position) => ({
 				collectionId: collection.id,
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				position,
 				prompt: "Filler",
 				content,
@@ -448,7 +448,7 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 		await postgres.db.insert(questions).values(
 			Array.from({ length: MAX_QUESTIONS_PER_COLLECTION }, (_, index) => ({
 				collectionId: collection.id,
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				position: index + 1,
 				prompt: "Hidden",
 				content,
@@ -589,7 +589,7 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			.insert(questions)
 			.values({
 				collectionId: collection.id,
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				position: 1,
 				prompt: "Corrupt",
 				content: { options: [{ text: "SECRET-CONTENT", correct: "yes" }] },

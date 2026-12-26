@@ -235,7 +235,7 @@ describe("watchSession", () => {
 		watchSession(SESSION_ID, { ...handlers(), onResults });
 		const [socket] = fake.sockets;
 		socket.accept();
-		const results = { sessionId: SESSION_ID, questionId: QUESTION_ID, version: 2, responseCount: 1, type: "mcq", options: [{ optionId: QUESTION_ID, count: 1 }] };
+		const results = { sessionId: SESSION_ID, questionId: QUESTION_ID, version: 2, responseCount: 1, type: "io.github.m-messer.engageed.mcq", options: [{ optionId: QUESTION_ID, count: 1 }] };
 
 		socket.fire("session:results", { ...results, sessionId: OTHER_ID });
 		socket.fire("session:results", { ...results, version: -1 });

@@ -112,7 +112,7 @@ function resultsFor(question: McqFixture) {
 			questionId: question.id,
 			version: 1,
 			responseCount: 0,
-			type: "mcq",
+			type: "io.github.m-messer.engageed.mcq",
 			options: question.content.options.map((option) => ({ optionId: option.id, count: 0 })),
 		},
 		question,

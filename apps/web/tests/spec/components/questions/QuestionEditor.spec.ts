@@ -26,7 +26,7 @@ stubVisualViewport();
 const mockedAxios = axios as unknown as MockedAxios;
 
 const COLLECTION_PAGE = `/collections/${week3.id}`;
-const NEW_PAGE = `${COLLECTION_PAGE}/questions/new?type=mcq`;
+const NEW_PAGE = `${COLLECTION_PAGE}/questions/new?type=io.github.m-messer.engageed.mcq`;
 const LIST_URL = `/api/collections/${week3.id}/questions`;
 
 /** What the fake server holds: the collection's questions, also served one by one. */
@@ -164,7 +164,7 @@ describe("question editor: new multiple-choice question", () => {
 		const [url, body, options] = mockedAxios.post.mock.calls[0];
 		expect(url).toBe(LIST_URL);
 		expect(body).toStrictEqual({
-			type: "mcq",
+			type: "io.github.m-messer.engageed.mcq",
 			prompt: "Capital of France?",
 			explanation: "",
 			revealOnClose: false,
@@ -334,7 +334,7 @@ describe("question editor: editing", () => {
 		expect(mockedAxios.put).toHaveBeenCalledWith(
 			`${LIST_URL}/${q2.id}`,
 			{
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				prompt: "Pick the primes!",
 				explanation: "",
 				revealOnClose: false,

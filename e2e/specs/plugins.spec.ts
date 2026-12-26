@@ -65,7 +65,7 @@ test("a student's page loads every question type's code on joining, and none whi
 	const title = uniqueTitle(testInfo, "Plugins");
 	const collection = await alice.createCollection(title);
 	await alice.createQuestion(collection.id, mcq(MCQ_PROMPT, ["Jupiter", "Mars"]));
-	await alice.createQuestion(collection.id, { type: "mathsExpression", prompt: MATHS_PROMPT, content: { acceptedAnswers: ["2x"] } });
+	await alice.createQuestion(collection.id, { type: "io.github.m-messer.engageed.maths-expression", prompt: MATHS_PROMPT, content: { acceptedAnswers: ["2x"] } });
 	const session = await alice.startSession(collection.id);
 
 	await page.goto(`/sessions/${session.id}`);

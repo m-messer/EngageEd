@@ -232,13 +232,13 @@ describe.skipIf(!reachable)("responses acceptance against live Postgres and Valk
 	/** The body of answering `question` with the options at `indexes`. */
 	const answer = (question: McqQuestion, ...indexes: number[]) => ({
 		questionId: question.id,
-		answer: { type: "mcq" as const, optionIds: indexes.map((index) => question.content.options[index].id) },
+		answer: { type: "io.github.m-messer.engageed.mcq" as const, optionIds: indexes.map((index) => question.content.options[index].id) },
 	});
 
 	/** The student view of a stored MCQ, as the contract defines it. */
 	const studentView = (question: McqQuestion) => ({
 		id: question.id,
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		prompt: question.prompt,
 		content: {
 			allowMultiple: question.content.allowMultiple,
@@ -522,11 +522,11 @@ describe.skipIf(!reachable)("responses acceptance against live Postgres and Valk
 			const q1 = questions[0];
 
 			for (const body of [
-				{ questionId: q1.id, answer: { type: "mcq", optionIds: [randomUUID()] } },
-				{ questionId: q1.id, answer: { type: "mcq", optionIds: [questions[1].content.options[0].id] } },
-				{ questionId: q1.id, answer: { type: "mcq", optionIds: [q1.content.options[0].id, randomUUID()] } },
+				{ questionId: q1.id, answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [randomUUID()] } },
+				{ questionId: q1.id, answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [questions[1].content.options[0].id] } },
+				{ questionId: q1.id, answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [q1.content.options[0].id, randomUUID()] } },
 				answer(q1, 0, 1),
-				{ questionId: q1.id, answer: { type: "mcq", optionIds: [] } },
+				{ questionId: q1.id, answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [] } },
 				{ questionId: q1.id, answer: { type: "text", text: "Option 1" } },
 			]) {
 				expectJsonError(await respond(one, cookie, body), 400);
@@ -678,7 +678,7 @@ describe.skipIf(!reachable)("responses acceptance against live Postgres and Valk
 					results: {
 						sessionId: session.id,
 						questionId: q.id,
-						type: "mcq",
+						type: "io.github.m-messer.engageed.mcq",
 						// Four answers were stored, so the counter, and the version, is at 4.
 						version: 4,
 						responseCount: 3,
@@ -729,7 +729,7 @@ describe.skipIf(!reachable)("responses acceptance against live Postgres and Valk
 				results: {
 					sessionId: session.id,
 					questionId: questions[1].id,
-					type: "mcq",
+					type: "io.github.m-messer.engageed.mcq",
 					version: 0,
 					responseCount: 0,
 					options: questions[1].content.options.map((option) => ({ optionId: option.id, count: 0 })),

@@ -1,4 +1,4 @@
-import { createQuestionRegistry, FIRST_PARTY_TYPES } from "@engageed/plugin-sdk";
+import { createQuestionRegistry } from "@engageed/plugin-sdk";
 import type { ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
 import { describe, expect, it } from "vitest";
 import * as list from "../../src/index.js";
@@ -21,14 +21,14 @@ function plugins(): readonly ServerQuestionPlugin[] {
 }
 
 describe("PLUGINS (F2)", () => {
-	it("lists the first-party types in the order mcq, mathsExpression, stack", () => {
-		expect(plugins().map((plugin) => plugin.type)).toEqual(["mcq", "mathsExpression", "stack"]);
+	it("lists the types in the order multiple choice, maths expression, STACK", () => {
+		expect(plugins().map((plugin) => plugin.type)).toEqual(["io.github.m-messer.engageed.mcq", "io.github.m-messer.engageed.maths-expression", "io.github.m-messer.engageed.stack"]);
 	});
 
-	it("lists the first-party plugins by their ids", () => {
+	it("gives each plugin its id as its type", () => {
 		const ids = plugins().map((plugin) => plugin.manifest.id);
 
-		expect(ids).toEqual(Object.keys(FIRST_PARTY_TYPES));
+		expect(ids).toEqual(plugins().map((plugin) => plugin.type));
 	});
 
 	it("lists server plugins: each has its server part", () => {
@@ -44,7 +44,7 @@ describe("PLUGINS (F2)", () => {
 			.filter((plugin) => plugin.checked !== undefined)
 			.map((plugin) => plugin.type);
 
-		expect(checkedTypes).toEqual(["mathsExpression", "stack"]);
+		expect(checkedTypes).toEqual(["io.github.m-messer.engageed.maths-expression", "io.github.m-messer.engageed.stack"]);
 	});
 });
 
@@ -52,23 +52,23 @@ describe("createQuestionRegistry(PLUGINS) (F2)", () => {
 	it("succeeds, keeping the plugins in order", () => {
 		const registry = createQuestionRegistry(plugins());
 
-		expect(registry.plugins.map((plugin) => plugin.type)).toEqual(["mcq", "mathsExpression", "stack"]);
+		expect(registry.plugins.map((plugin) => plugin.type)).toEqual(["io.github.m-messer.engageed.mcq", "io.github.m-messer.engageed.maths-expression", "io.github.m-messer.engageed.stack"]);
 	});
 
 	it("finds each plugin by its type and no other type", () => {
 		const registry = createQuestionRegistry(plugins());
 
-		expect(registry.plugin("mcq")?.manifest.id).toBe("io.github.m-messer.engageed.mcq");
-		expect(registry.plugin("mathsExpression")?.manifest.id).toBe("io.github.m-messer.engageed.maths-expression");
-		expect(registry.plugin("stack")?.manifest.id).toBe("io.github.m-messer.engageed.stack");
+		expect(registry.plugin("io.github.m-messer.engageed.mcq")?.manifest.id).toBe("io.github.m-messer.engageed.mcq");
+		expect(registry.plugin("io.github.m-messer.engageed.maths-expression")?.manifest.id).toBe("io.github.m-messer.engageed.maths-expression");
+		expect(registry.plugin("io.github.m-messer.engageed.stack")?.manifest.id).toBe("io.github.m-messer.engageed.stack");
 		expect(registry.plugin("hologram")).toBeUndefined();
 	});
 
 	it("knows which types are checked", () => {
 		const registry = createQuestionRegistry(plugins());
 
-		expect(registry.isChecked("mcq")).toBe(false);
-		expect(registry.isChecked("mathsExpression")).toBe(true);
-		expect(registry.isChecked("stack")).toBe(true);
+		expect(registry.isChecked("io.github.m-messer.engageed.mcq")).toBe(false);
+		expect(registry.isChecked("io.github.m-messer.engageed.maths-expression")).toBe(true);
+		expect(registry.isChecked("io.github.m-messer.engageed.stack")).toBe(true);
 	});
 });

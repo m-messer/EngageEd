@@ -27,6 +27,9 @@ import { z } from "zod";
  * type's checker (ADR-012), which runs Lambda Feedback's compareExpressions.
  */
 
+/** The plugin's id, which is also its question type (ADR-015). */
+export const MATHS_EXPRESSION_TYPE = "io.github.m-messer.engageed.maths-expression";
+
 export const MATHS_EXPRESSION_MIN_ACCEPTED_ANSWERS = 1;
 export const MATHS_EXPRESSION_MAX_ACCEPTED_ANSWERS = 5;
 
@@ -68,7 +71,7 @@ export type MathsExpressionContentInput = z.infer<typeof mathsExpressionContentI
 /** A stored maths expression question. */
 export const mathsExpressionQuestionSchema = z.object({
 	...questionBaseShape,
-	type: z.literal("mathsExpression"),
+	type: z.literal(MATHS_EXPRESSION_TYPE),
 	content: mathsExpressionContentSchema,
 });
 
@@ -77,7 +80,7 @@ export type MathsExpressionQuestion = z.infer<typeof mathsExpressionQuestionSche
 /** A maths expression question as the instructor sends it, to create or to replace one. */
 export const mathsExpressionQuestionInputSchema = z.object({
 	...questionInputBaseShape,
-	type: z.literal("mathsExpression"),
+	type: z.literal(MATHS_EXPRESSION_TYPE),
 	content: mathsExpressionContentInputSchema,
 });
 
@@ -95,7 +98,7 @@ export type MathsExpressionStudentContent = z.infer<typeof mathsExpressionStuden
 /** A maths expression question as a student sees it. */
 export const mathsExpressionStudentQuestionSchema = z.object({
 	...studentQuestionBaseShape,
-	type: z.literal("mathsExpression"),
+	type: z.literal(MATHS_EXPRESSION_TYPE),
 	content: mathsExpressionStudentContentSchema,
 });
 
@@ -104,7 +107,7 @@ export type MathsExpressionStudentQuestion = z.infer<typeof mathsExpressionStude
 /** A student's answer: LaTeX from the maths input. */
 export const mathsExpressionAnswerSchema = z
 	.object({
-		type: z.literal("mathsExpression"),
+		type: z.literal(MATHS_EXPRESSION_TYPE),
 		latex: mathsLatexSchema,
 	})
 	.strict();
@@ -114,7 +117,7 @@ export type MathsExpressionAnswer = z.infer<typeof mathsExpressionAnswerSchema>;
 /** A maths expression question's results: its answer groups and the answers in none of them. */
 export const mathsExpressionResultsSchema = z.object({
 	...resultsBaseShape,
-	type: z.literal("mathsExpression"),
+	type: z.literal(MATHS_EXPRESSION_TYPE),
 	...groupedResultsShape,
 });
 
@@ -123,7 +126,7 @@ export type MathsExpressionResults = z.infer<typeof mathsExpressionResultsSchema
 /** A maths expression question's feedback to one student once its answer is revealed. */
 export const mathsExpressionFeedbackSchema = z.object({
 	...feedbackBaseShape,
-	type: z.literal("mathsExpression"),
+	type: z.literal(MATHS_EXPRESSION_TYPE),
 	...groupedFeedbackShape,
 });
 
@@ -148,7 +151,7 @@ export function summariseMathsExpression(
 	entries: readonly MathsExpressionEntry[],
 	groups: readonly AnswerGroup[],
 ): Pick<MathsExpressionResults, "type" | "groups" | "otherCount" | "checkingCount" | "uncheckedCount"> {
-	return { type: "mathsExpression", ...summariseGrouped(entries, groups) };
+	return { type: MATHS_EXPRESSION_TYPE, ...summariseGrouped(entries, groups) };
 }
 
 /**
@@ -168,5 +171,5 @@ export function feedbackForMathsExpression(
 	evaluation: AnswerEvaluation | null,
 	groups: readonly AnswerGroup[],
 ): Omit<MathsExpressionFeedback, "explanation"> {
-	return { type: "mathsExpression", ...groupedVerdict(answer !== null, evaluation), acceptedAnswers: [...content.acceptedAnswers] };
+	return { type: MATHS_EXPRESSION_TYPE, ...groupedVerdict(answer !== null, evaluation), acceptedAnswers: [...content.acceptedAnswers] };
 }

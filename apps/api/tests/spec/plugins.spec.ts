@@ -80,7 +80,7 @@ describe("buildQuestionTypes", () => {
 		const { registry } = buildQuestionTypes(PLUGINS, loadConfig({}), () => undefined);
 
 		expect(registry.plugins.map((plugin) => plugin.type)).toEqual(PLUGINS.map((plugin) => plugin.type));
-		expect(registry.plugin("mcq")).toBe(mcqServerPlugin);
+		expect(registry.plugin("io.github.m-messer.engageed.mcq")).toBe(mcqServerPlugin);
 	});
 
 	it("builds both facades from the checked plugins only", async () => {
@@ -89,9 +89,9 @@ describe("buildQuestionTypes", () => {
 		const { checkers, previewCheckers } = buildQuestionTypes(PLUGINS, loadConfig({}), () => undefined);
 
 		for (const facade of [checkers, previewCheckers]) {
-			expect(facade.has("mathsExpression")).toBe(true);
-			expect(facade.has("stack")).toBe(true);
-			expect(facade.has("mcq")).toBe(false);
+			expect(facade.has("io.github.m-messer.engageed.maths-expression")).toBe(true);
+			expect(facade.has("io.github.m-messer.engageed.stack")).toBe(true);
+			expect(facade.has("io.github.m-messer.engageed.mcq")).toBe(false);
 		}
 	});
 
@@ -104,11 +104,11 @@ describe("buildQuestionTypes", () => {
 			() => undefined,
 		);
 
-		expect(registry.plugins.map((plugin) => plugin.type)).toEqual(["mcq", SHORT_TYPE, SHORT_CHECKED_TYPE]);
+		expect(registry.plugins.map((plugin) => plugin.type)).toEqual(["io.github.m-messer.engageed.mcq", SHORT_TYPE, SHORT_CHECKED_TYPE]);
 		for (const facade of [checkers, previewCheckers]) {
 			expect(facade.has(SHORT_TYPE)).toBe(false);
 			expect(facade.has(SHORT_CHECKED_TYPE)).toBe(true);
-			expect(facade.has("mathsExpression")).toBe(false);
+			expect(facade.has("io.github.m-messer.engageed.maths-expression")).toBe(false);
 		}
 	});
 

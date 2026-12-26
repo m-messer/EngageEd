@@ -35,7 +35,7 @@ const question: Question = {
 	prompt: "Which?",
 	explanation: "",
 	revealOnClose: false,
-	type: "mcq",
+	type: "io.github.m-messer.engageed.mcq",
 	content: { allowMultiple: true, options: [{ id: a, text: "A", correct: true }, { id: b, text: "B", correct: false }] },
 	hasResponses: true,
 	inUse: true,
@@ -61,7 +61,7 @@ function results({ versionFails = false } = {}) {
 		},
 		answers: async () => {
 			reads.push("answers");
-			const answers: Answer[] = [{ type: "mcq", optionIds: [a, b] }, { type: "mcq", optionIds: [b] }];
+			const answers: Answer[] = [{ type: "io.github.m-messer.engageed.mcq", optionIds: [a, b] }, { type: "io.github.m-messer.engageed.mcq", optionIds: [b] }];
 			return { entries: answers.map((answer) => ({ answer, evaluation: null })), groups: [] };
 		},
 	};
@@ -209,7 +209,7 @@ describe("GET /api/sessions/:sessionId/questions/:questionId/results", () => {
 			results: {
 				sessionId: session.id,
 				questionId: question.id,
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				version: 7,
 				responseCount: 2,
 				options: [{ optionId: a, count: 1 }, { optionId: b, count: 2 }],

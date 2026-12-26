@@ -30,7 +30,7 @@ async function setup() {
 const base = (collectionId: string) => `/api/collections/${collectionId}/questions`;
 
 /** A maths expression question as the store takes it. */
-const storedMaths: QuestionInput = { type: "mathsExpression", prompt: "Simplify 2(x+1).", content: { acceptedAnswers: ["2x+2"] } };
+const storedMaths: QuestionInput = { type: "io.github.m-messer.engageed.maths-expression", prompt: "Simplify 2(x+1).", content: { acceptedAnswers: ["2x+2"] } };
 
 describe("a save of a checked type that is refused before the checker", () => {
 	it("gives Bob a 404 for creating in Ada's collection, with no checker call", async () => {

@@ -79,7 +79,7 @@ test("add, reopen, edit and delete a multiple-choice question", async ({ alice }
 	let stored = await storedQuestions(alice.request, collection.id);
 	expect(stored).toHaveLength(1);
 	expect(stored[0]).toMatchObject({
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		prompt: "Which planet is largest?",
 		content: {
 			options: [

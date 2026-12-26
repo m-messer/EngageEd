@@ -16,8 +16,8 @@ const { feedback: StackFeedback } = await stackWebPlugin.web.loadStudentComponen
 
 const vuetify = createVuetify({ components, directives });
 
-const question: StackStudentQuestion = { id: uuid(1), type: "stack", prompt: "Write two x plus one.", content: {} };
-const feedback: Feedback = { type: "stack", verdict: "ungraded", explanation: "", acceptedAnswers: ["2x+1"], checkFailed: true };
+const question: StackStudentQuestion = { id: uuid(1), type: "io.github.m-messer.engageed.stack", prompt: "Write two x plus one.", content: {} };
+const feedback: Feedback = { type: "io.github.m-messer.engageed.stack", verdict: "ungraded", explanation: "", acceptedAnswers: ["2x+1"], checkFailed: true };
 
 let wrapper: { unmount(): void } | undefined;
 
@@ -29,7 +29,7 @@ afterEach(() => {
 
 test("a failed check points to the teacher answer in the singular", () => {
 	wrapper = mount(StackFeedback, {
-		props: { question, answer: { type: "stack", latex: "1+2x" }, feedback, idPrefix: "f" },
+		props: { question, answer: { type: "io.github.m-messer.engageed.stack", latex: "1+2x" }, feedback, idPrefix: "f" },
 		global: { plugins: [vuetify] },
 		attachTo: document.body,
 	});

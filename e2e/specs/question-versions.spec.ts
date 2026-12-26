@@ -287,7 +287,7 @@ test("a session's page shows its results against the question as that session sh
 	// Edit it: a new prompt, and Mars replaced by Saturn.
 	const edit = await request.put(`/api/collections/${collection.id}/questions/${planets.id}`, {
 		data: {
-			type: "mcq",
+			type: "io.github.m-messer.engageed.mcq",
 			prompt: "Which planet is largest of all?",
 			content: { options: [{ id: jupiterId, text: "Jupiter", correct: true }, { text: "Saturn", correct: false }] },
 		},

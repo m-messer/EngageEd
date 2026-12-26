@@ -20,7 +20,7 @@ const Q1 = uuid(1);
 const Q2 = uuid(2);
 
 function results(questionId: string, version: number, responseCount = version, sessionId = SESSION): QuestionResults {
-	return { sessionId, questionId, version, responseCount, type: "mcq", options: [{ optionId: uuid(11), count: responseCount }] };
+	return { sessionId, questionId, version, responseCount, type: "io.github.m-messer.engageed.mcq", options: [{ optionId: uuid(11), count: responseCount }] };
 }
 
 /** A GET results reply: the results with the question as the session showed it, here with this prompt. */

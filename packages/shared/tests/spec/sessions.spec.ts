@@ -24,7 +24,7 @@ describe("questionResultsResponseSchema", () => {
 		questionId: QUESTION_ID,
 		version: 1,
 		responseCount: 0,
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		options: [],
 	};
 	const question = {
@@ -34,7 +34,7 @@ describe("questionResultsResponseSchema", () => {
 		prompt: "Which?",
 		explanation: "",
 		revealOnClose: false,
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		content: {
 			allowMultiple: false,
 			options: [

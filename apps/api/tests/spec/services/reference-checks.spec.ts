@@ -12,16 +12,16 @@ import { checkReferencesOnSave } from "../../../src/services/reference-checks";
 // route: how the facade's answers map to the route's errors, one at a time.
 
 const mathsInput = (acceptedAnswers: string[]) =>
-	({ type: "mathsExpression", prompt: "Simplify", content: { acceptedAnswers } }) as QuestionInputEnvelope;
+	({ type: "io.github.m-messer.engageed.maths-expression", prompt: "Simplify", content: { acceptedAnswers } }) as QuestionInputEnvelope;
 
 const mcqInput = {
-	type: "mcq",
+	type: "io.github.m-messer.engageed.mcq",
 	prompt: "Which?",
 	content: { options: [{ text: "A", correct: true }, { text: "B", correct: false }] },
 } as QuestionInputEnvelope;
 
 function facadeOver(fake: ReturnType<typeof createFakeChecker>) {
-	return createCheckerFacade({ checkers: { mathsExpression: fake }, timeoutMs: 200, log: () => undefined });
+	return createCheckerFacade({ checkers: { "io.github.m-messer.engageed.maths-expression": fake }, timeoutMs: 200, log: () => undefined });
 }
 
 describe("checkReferencesOnSave", () => {

@@ -1,6 +1,6 @@
 import { createFakeChecker } from "@engageed/checkers/testing";
 import { z } from "zod";
-import { FIRST_PARTY_TYPES, type PluginManifest } from "./manifest.js";
+import type { PluginManifest } from "./manifest.js";
 import { type CheckedPart, defineServerPlugin, type ServerQuestionPlugin } from "./server.js";
 
 /**
@@ -215,13 +215,7 @@ export const shortWithBadRequires: ServerQuestionPlugin<ShortTypes> = {
 	manifest: { ...shortManifest, requires: "whenever" },
 };
 
-/** A third-party plugin that claims a first-party type: the first one FIRST_PARTY_TYPES lists. */
-export const shortClaimingFirstPartyType: ServerQuestionPlugin<ShortTypes> = {
-	...shortPlugin,
-	type: Object.values(FIRST_PARTY_TYPES)[0],
-};
-
-/** Its type is neither its id nor a first-party type. */
+/** Its type is not its id. */
 export const shortWithAnotherType: ServerQuestionPlugin<ShortTypes> = {
 	...shortPlugin,
 	type: "org.example.long",

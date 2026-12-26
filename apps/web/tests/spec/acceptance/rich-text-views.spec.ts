@@ -75,7 +75,7 @@ const storedQuestion = mcqQuestion(1, {
 function studentQuestion(prompt = MATHS_PROMPT, allowMultiple = false, id = uuid(1)): McqStudentQuestion {
 	return {
 		id,
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		prompt,
 		content: {
 			allowMultiple,
@@ -286,7 +286,7 @@ describe("the results (QuestionResults and McqResults)", () => {
 		questionId: storedQuestion.id,
 		version: 1,
 		responseCount: 4,
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		options: [
 			{ optionId: uuid(2011), count: 3 },
 			{ optionId: uuid(2012), count: 1 },
@@ -449,7 +449,7 @@ describe("the student's options (McqAnswer)", () => {
 	function mountAnswer(allowMultiple: boolean) {
 		const question = studentQuestion(MATHS_PROMPT, allowMultiple);
 		wrapper = mount(McqAnswer, {
-			props: { question, idPrefix: "q", modelValue: { type: "mcq", optionIds: [] } },
+			props: { question, idPrefix: "q", modelValue: { type: "io.github.m-messer.engageed.mcq", optionIds: [] } },
 			global: { plugins: [vuetify] },
 			attachTo: document.body,
 		});
@@ -502,7 +502,7 @@ describe("the student's options (McqAnswer)", () => {
 				controls[0].labels![0].querySelector<HTMLElement>(".katex")!.click();
 				await settle();
 
-				expect(emitted()).toEqual([{ type: "mcq", optionIds: [uuid(11)] }]);
+				expect(emitted()).toEqual([{ type: "io.github.m-messer.engageed.mcq", optionIds: [uuid(11)] }]);
 			});
 		});
 	}

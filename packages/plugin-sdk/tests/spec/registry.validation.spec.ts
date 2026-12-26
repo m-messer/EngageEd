@@ -4,7 +4,6 @@ import {
 	SHORT_TYPE,
 	shortCheckedPlugin,
 	shortCheckedWithBadEnvName,
-	shortClaimingFirstPartyType,
 	shortManifest,
 	shortPlugin,
 	shortRequiringNextApi,
@@ -37,16 +36,16 @@ function expectNamed(error: PluginRegistryError, pluginId: string): void {
 	expect(error.pluginId).toBe(pluginId);
 }
 
-/** A first-party plugin built from the short answer fixture, which may keep the short type its id maps to. */
-const firstPartyStack: QuestionPlugin = {
+/** A plugin with a bundled plugin's id, built from the short answer fixture. */
+const stackPlugin: QuestionPlugin = {
 	...shortPlugin,
 	manifest: { ...shortManifest, id: "io.github.m-messer.engageed.stack", name: "STACK" },
-	type: "stack",
+	type: "io.github.m-messer.engageed.stack",
 };
 
 describe("createQuestionRegistry: a plugin it accepts (R2)", () => {
-	it("accepts the valid fixtures and a first-party plugin with its first-party type", () => {
-		expect(() => createQuestionRegistry([firstPartyStack, shortPlugin, shortCheckedPlugin])).not.toThrow();
+	it("accepts the valid fixtures, each with its id as its type", () => {
+		expect(() => createQuestionRegistry([stackPlugin, shortPlugin, shortCheckedPlugin])).not.toThrow();
 	});
 
 	it.each(["^1.0.0", "~1.0.0", ">=1.0.0 <2.0.0", "1.x", "*"])("accepts a plugin whose requires is %s", (requires) => {
@@ -103,26 +102,22 @@ describe("createQuestionRegistry: types (R2)", () => {
 		expectNamed(refusal([shortPlugin, shortPlugin]), SHORT_TYPE);
 	});
 
-	it("refuses a first-party plugin installed twice", () => {
-		expectNamed(refusal([firstPartyStack, shortPlugin, firstPartyStack]), "io.github.m-messer.engageed.stack");
+	it("refuses a plugin installed twice", () => {
+		expectNamed(refusal([stackPlugin, shortPlugin, stackPlugin]), "io.github.m-messer.engageed.stack");
 	});
 
-	it("refuses a third-party plugin that claims the first-party type mcq, naming it", () => {
-		expectNamed(refusal([shortClaimingFirstPartyType]), SHORT_TYPE);
-	});
-
-	it("refuses a third-party plugin whose type is not its id, naming it", () => {
+	it("refuses a plugin whose type is not its id, naming it", () => {
 		expectNamed(refusal([shortWithAnotherType]), SHORT_TYPE);
 	});
 
-	it("refuses a first-party plugin whose type is another first-party type, naming it", () => {
-		const stackClaimingMcq: QuestionPlugin = { ...firstPartyStack, type: "mcq" };
+	it("refuses a plugin whose type is another plugin's id, naming it", () => {
+		const stackClaimingMcq: QuestionPlugin = { ...stackPlugin, type: "io.github.m-messer.engageed.mcq" };
 
 		expectNamed(refusal([stackClaimingMcq]), "io.github.m-messer.engageed.stack");
 	});
 
 	it("names the faulty plugin, not the valid ones before it", () => {
-		const error = refusal([firstPartyStack, shortWithAnotherType]);
+		const error = refusal([stackPlugin, shortWithAnotherType]);
 
 		expect(error.pluginId).toBe(SHORT_TYPE);
 	});

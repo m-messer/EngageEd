@@ -7,20 +7,13 @@ import { describe, expect, it } from "vitest";
  * F14, slice retire-unions (M2): core knows no question type by name. Every
  * type reaches the packages and the apps through this list and the plugin
  * registry, so no source file under packages/{shared,checkers,plugin-sdk,db}/src
- * or apps/<app>/src names a first-party type, in code, strings or comments.
+ * or apps/<app>/src names a bundled type, in code, strings or comments.
  *
- * A first-party type name is any spelling of the three first-party types:
+ * A bundled type name is any spelling of the three bundled types:
  * mcq (MCQ, Mcq...), mathsExpression (MathsExpression, maths-expression,
  * MATHS_EXPRESSION, maths expression...) and stack where it means the type
  * (STACK, stackAnswer, StackResults, "stack"), but not the English word
  * stack (the compose stack, an error's stack).
- *
- * The one exception is the declaration of FIRST_PARTY_TYPES in the plugin
- * SDK's manifest module, which maps each first-party id to the short type its
- * questions were stored under (ADR-010, ADR-015). The SDK's testing entry is
- * scanned too: its fixture of a third-party plugin that claims a first-party
- * type, to prove the registry refuses it (R2, R7), takes that type from
- * FIRST_PARTY_TYPES and never spells it.
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -39,8 +32,6 @@ const SCANNED_ROOTS = [
 /** Text files only: an image cannot name a type. */
 const TEXT_FILE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".vue", ".json", ".scss", ".css", ".html", ".md", ".svg"];
 
-const MANIFEST_MODULE = "packages/plugin-sdk/src/manifest.ts";
-
 /** Each rule is one way of spelling a first-party type. */
 const TYPE_NAME_RULES: { name: string; pattern: RegExp }[] = [
 	{ name: "mcq in any letter case", pattern: /mcq/gi },
@@ -48,6 +39,7 @@ const TYPE_NAME_RULES: { name: string; pattern: RegExp }[] = [
 	{ name: "STACK in capitals", pattern: /(?<![A-Za-z])STACK(?![a-z])/g },
 	{ name: "stack starting a camelCase name", pattern: /(?<![A-Za-z])stack(?=[A-Z_])/g },
 	{ name: "Stack inside or starting a PascalCase name", pattern: /(?<=[a-z])Stack|(?<![A-Za-z])Stack(?=[A-Z])/g },
+	{ name: "the STACK plugin's id", pattern: /engageed\.stack/g },
 	{ name: "stack as a quoted string", pattern: /(["'`])stack\1/g },
 ];
 
@@ -76,11 +68,6 @@ function sourceFiles(root: string): string[] {
 	};
 	visit(absolute);
 	return found;
-}
-
-/** The manifest module with the FIRST_PARTY_TYPES declaration blanked out, keeping its line breaks so hits keep their line numbers. */
-function withoutFirstPartyTypes(source: string): string {
-	return source.replace(/export const FIRST_PARTY_TYPES\b[^=]*=\s*\{[^}]*\}/, (declaration) => declaration.replace(/[^\n]/g, " "));
 }
 
 function typeNameHits(path: string, source: string): TypeNameHit[] {
@@ -131,17 +118,10 @@ describe("the type-name scan (M2)", () => {
 		expect(ignored.filter((text) => typeNameHits("sample", text).length > 0)).toEqual([]);
 	});
 
-	it("exempts the FIRST_PARTY_TYPES declaration, which still exists", () => {
-		const manifest = readFileSync(join(repositoryRoot, MANIFEST_MODULE), "utf8");
-
-		expect(manifest).toMatch(/export const FIRST_PARTY_TYPES\b/);
-		expect(typeNameHits(MANIFEST_MODULE, withoutFirstPartyTypes(manifest))).toEqual([]);
-	});
-
 	it("finds no first-party type name anywhere else in core's sources", () => {
 		const hits = scannedFiles().flatMap((path) => {
 			const source = readFileSync(join(repositoryRoot, path), "utf8");
-			return typeNameHits(path, path === MANIFEST_MODULE ? withoutFirstPartyTypes(source) : source);
+			return typeNameHits(path, source);
 		});
 
 		expect(hits.map((hit) => `${hit.path}:${hit.line} (${hit.rule}): ${hit.text}`)).toEqual([]);

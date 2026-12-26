@@ -71,7 +71,7 @@ function contractMessage(body: unknown): string {
 }
 
 /** A STACK request body with `content` in place of its content. */
-const withContent = (content: object) => ({ type: "stack", prompt: "Factorise x^2-1.", content });
+const withContent = (content: object) => ({ type: "io.github.m-messer.engageed.stack", prompt: "Factorise x^2-1.", content });
 
 async function setup(checkers: RecordedFacade = recordedFacade()) {
 	const test = createQuestionsTestApp({ checkers: checkers.facade });
@@ -118,7 +118,7 @@ describe("an instructor creates a STACK question", () => {
 		const { question } = strictQuestionResponse.parse(res.body);
 		expect(question).toMatchObject({
 			collectionId: c.id,
-			type: "stack",
+			type: "io.github.m-messer.engageed.stack",
 			position: 0,
 			prompt: "Factorise $x^2-1$.",
 			content: { teacherAnswer: "(x-1)(x+1)", answerTest: "FacForm", maxGroups: 10 },
@@ -171,9 +171,9 @@ describe("an instructor creates a STACK question", () => {
 		expect(strictQuestionResponse.parse(res.body).question).toEqual(stack);
 		const all = (await listed(ada, c.id)) as { id: string; type: string }[];
 		expect(all.map(({ id, type }) => ({ id, type }))).toEqual([
-			{ id: mcq.id, type: "mcq" },
-			{ id: maths.id, type: "mathsExpression" },
-			{ id: stack.id, type: "stack" },
+			{ id: mcq.id, type: "io.github.m-messer.engageed.mcq" },
+			{ id: maths.id, type: "io.github.m-messer.engageed.maths-expression" },
+			{ id: stack.id, type: "io.github.m-messer.engageed.stack" },
 		]);
 		expect(strictQuestion.parse(all[2])).toEqual(stack);
 	});
@@ -248,7 +248,7 @@ describe("a STACK question is replaced whole, and keeps its type", () => {
 		expect(replaced).toMatchObject({
 			id: question.id,
 			position: question.position,
-			type: "stack",
+			type: "io.github.m-messer.engageed.stack",
 			prompt: "Expand",
 			content: { teacherAnswer: "x^2+2x+1", answerTest: "Expanded", maxGroups: 12 },
 			explanation: "FOIL",

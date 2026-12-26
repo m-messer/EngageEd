@@ -87,11 +87,11 @@ describe("currentQuestionResponseSchema", () => {
 			question: {
 				id: QUESTION_ID,
 				prompt: "Q",
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				content: { allowMultiple: false, options: [{ id: OPTION, text: "A" }] },
 			},
 			phase: "open",
-			answer: { type: "mcq", optionIds: [OPTION] },
+			answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [OPTION] },
 			feedback: null,
 		};
 		expect(currentQuestionResponseSchema.parse(body)).toEqual(body);
@@ -104,21 +104,21 @@ describe("submitResponseRequestSchema", () => {
 
 	it("lower-cases the question id and parses the answer", () => {
 		expect(
-			submitResponseRequestSchema.parse({ questionId: QUESTION_ID.toUpperCase(), answer: { type: "mcq", optionIds: [OPTION] } }),
-		).toEqual({ questionId: QUESTION_ID, answer: { type: "mcq", optionIds: [OPTION] } });
+			submitResponseRequestSchema.parse({ questionId: QUESTION_ID.toUpperCase(), answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [OPTION] } }),
+		).toEqual({ questionId: QUESTION_ID, answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [OPTION] } });
 	});
 
 	// Whether the answer's type is installed is the plugin registry's to say
 	// (ADR-015), so the request schema refuses only an answer with no type.
 	it("refuses extra keys, a missing answer and an answer with no type", () => {
-		const answer = { type: "mcq", optionIds: [OPTION] };
+		const answer = { type: "io.github.m-messer.engageed.mcq", optionIds: [OPTION] };
 		expect(submitResponseRequestSchema.safeParse({ questionId: QUESTION_ID, answer, sessionId: SESSION_ID }).success).toBe(false);
 		expect(submitResponseRequestSchema.safeParse({ questionId: QUESTION_ID }).success).toBe(false);
 		expect(submitResponseRequestSchema.safeParse({ questionId: QUESTION_ID, answer: { optionIds: [OPTION] } }).success).toBe(false);
 	});
 
 	it("is answered with the stored answer and when it was stored", () => {
-		const body = { answer: { type: "mcq", optionIds: [OPTION] }, updatedAt: "2026-11-20T10:00:00.000Z" };
+		const body = { answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [OPTION] }, updatedAt: "2026-11-20T10:00:00.000Z" };
 		expect(submitResponseResponseSchema.parse(body)).toEqual(body);
 	});
 

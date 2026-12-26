@@ -21,7 +21,7 @@ const VERDICTS = ["Correct", "Partly correct", "Incorrect"];
 const UNANSWERED = /You didn[’']t answer/;
 
 const CAPITAL = {
-	type: "mcq" as const,
+	type: "io.github.m-messer.engageed.mcq" as const,
 	prompt: "Which city is the capital of France?",
 	explanation: "The capital is on the **Seine**.",
 	content: {
@@ -34,7 +34,7 @@ const CAPITAL = {
 };
 const CAPITAL_OPTIONS = ["Paris", "Lyon", "Marseille"];
 const PLANETS = {
-	type: "mcq" as const,
+	type: "io.github.m-messer.engageed.mcq" as const,
 	prompt: "Which planet is largest?",
 	content: { options: [{ text: "Jupiter", correct: true }, { text: "Mars", correct: false }] },
 };

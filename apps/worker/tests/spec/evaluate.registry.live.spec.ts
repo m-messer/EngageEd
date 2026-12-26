@@ -98,7 +98,7 @@ describe.skipIf(!reachable)("evaluate through the registry against a live Postgr
 
 	describe("an answer of a type with no installed checker is skipped", () => {
 		it.each([
-			["mcq, an installed type with no checker part", "mcq", { options: mcqOptions }, () => ({ type: "mcq", optionIds: [mcqOptions[0].id] }), undefined],
+			["mcq, an installed type with no checker part", "io.github.m-messer.engageed.mcq", { options: mcqOptions }, () => ({ type: "io.github.m-messer.engageed.mcq", optionIds: [mcqOptions[0].id] }), undefined],
 			["the short type, a third-party type with no checker part", SHORT_TYPE, { answers: ["Paris"] }, () => ({ type: SHORT_TYPE, text: "Paris" }), uncheckedRegistry],
 			["a type no plugin installs", UNINSTALLED_TYPE, { anything: true }, () => ({ type: UNINSTALLED_TYPE }), undefined],
 		] as const)("%s", async (_name, type, content, answer, registry) => {

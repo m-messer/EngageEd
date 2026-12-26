@@ -48,7 +48,7 @@ const STUDENT_NAME = "<b>$x$</b>";
 
 function richQuestion(): CreateQuestionRequest {
 	return {
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		prompt: PROMPT,
 		content: {
 			options: [
@@ -272,7 +272,7 @@ test("typed HTML and javascript: links in question text never run, for the instr
 	const title = uniqueTitle(testInfo, "Rich text XSS");
 	const collection = await alice.createCollection(title);
 	const question = await alice.createQuestion(collection.id, {
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		prompt: XSS_PROMPT,
 		content: { options: [{ text: XSS_OPTION, correct: true }, { text: XSS_LINK_OPTION, correct: false }] },
 	});

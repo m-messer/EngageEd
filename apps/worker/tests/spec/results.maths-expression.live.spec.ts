@@ -89,7 +89,7 @@ describe.skipIf(!reachable)("the results tally of a maths expression question ag
 			.insert(questions)
 			.values({
 				collectionId,
-				type: "mathsExpression",
+				type: "io.github.m-messer.engageed.maths-expression",
 				position: 0,
 				prompt: "Simplify $2(x+1)$.",
 				content: { acceptedAnswers, maxGroups },
@@ -120,7 +120,7 @@ describe.skipIf(!reachable)("the results tally of a maths expression question ag
 			.insert(participants)
 			.values({ sessionId: room.sessionId, displayName: "Student" })
 			.returning({ id: participants.id });
-		const responseId = await insertPinnedResponse(db, { ...room, participantId, answer: { type: "mathsExpression", latex } });
+		const responseId = await insertPinnedResponse(db, { ...room, participantId, answer: { type: "io.github.m-messer.engageed.maths-expression", latex } });
 		await db.update(responses).set({ answerRevision: 1, evaluation }).where(eq(responses.id, responseId));
 	}
 
@@ -195,7 +195,7 @@ describe.skipIf(!reachable)("the results tally of a maths expression question ag
 			sessionId: room.sessionId,
 			questionId: room.questionId,
 			version: 8,
-			type: "mathsExpression",
+			type: "io.github.m-messer.engageed.maths-expression",
 			responseCount: 8,
 			groups: [
 				{ id: wrongId, latex: "2x+1", count: 3, correct: false },
@@ -220,7 +220,7 @@ describe.skipIf(!reachable)("the results tally of a maths expression question ag
 				sessionId: room.sessionId,
 				questionId: room.questionId,
 				version: 2,
-				type: "mathsExpression",
+				type: "io.github.m-messer.engageed.maths-expression",
 				responseCount: 2,
 				groups: [],
 				otherCount: 0,
@@ -262,7 +262,7 @@ describe.skipIf(!reachable)("the results tally of a maths expression question ag
 
 		expect(pushes, "the tally pushes the question's results").toHaveLength(1);
 		expect(pushes[0].results).toMatchObject({
-			type: "mathsExpression",
+			type: "io.github.m-messer.engageed.maths-expression",
 			responseCount: 1,
 			groups: [{ id: groupId, latex: "2x+2", count: 1, correct: true }],
 		});
@@ -276,7 +276,7 @@ describe.skipIf(!reachable)("the results tally of a maths expression question ag
 		const { pushes, logged } = await tally(room, 2);
 
 		expect(pushes, "the tally pushes the question's results").toHaveLength(1);
-		expect(pushes[0].results).toMatchObject({ type: "mathsExpression", responseCount: 2, checkingCount: 1, uncheckedCount: 1 });
+		expect(pushes[0].results).toMatchObject({ type: "io.github.m-messer.engageed.maths-expression", responseCount: 2, checkingCount: 1, uncheckedCount: 1 });
 		expect(JSON.stringify(logged)).not.toContain("hunter2");
 	});
 });

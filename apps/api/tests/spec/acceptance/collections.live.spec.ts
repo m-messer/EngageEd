@@ -119,7 +119,7 @@ describe.skipIf(!reachable)("collections acceptance against live Postgres and Va
 		for (let i = 0; i < n; i++) {
 			await postgres.db
 				.insert(questions)
-				.values({ collectionId, type: "mcq", position: i, prompt: `Question ${i}`, content: { options: [] } });
+				.values({ collectionId, type: "io.github.m-messer.engageed.mcq", position: i, prompt: `Question ${i}`, content: { options: [] } });
 		}
 	};
 	const addSession = async (ownerId: string, collectionId: string, status: "draft" | "live" | "ended" = "ended") => {

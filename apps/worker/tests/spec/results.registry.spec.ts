@@ -88,7 +88,7 @@ describe("the results processor through the registry (W2)", () => {
 
 	it("still tallies a first-party question through the default registry", async () => {
 		const options = [0, 1].map((index) => ({ id: randomUUID(), text: `Option ${index}`, correct: index === 0 }));
-		const { emit, process } = setup({ type: "mcq", contentVersion: 1, content: { options } }, [{ type: "mcq", optionIds: [options[0].id] }], {
+		const { emit, process } = setup({ type: "io.github.m-messer.engageed.mcq", contentVersion: 1, content: { options } }, [{ type: "io.github.m-messer.engageed.mcq", optionIds: [options[0].id] }], {
 			withRegistry: false,
 		});
 
@@ -97,14 +97,14 @@ describe("the results processor through the registry (W2)", () => {
 		expect(emit).toHaveBeenCalledWith(
 			sessionInstructorRoom(sessionId),
 			"session:results",
-			expect.objectContaining({ type: "mcq", responseCount: 1 }),
+			expect.objectContaining({ type: "io.github.m-messer.engageed.mcq", responseCount: 1 }),
 		);
 	});
 
 	it("counts only the answers the plugin reads, and logs how many it left out, never their values", async () => {
 		const { emit, log, process } = setup(
 			{ type: SHORT_TYPE, contentVersion: 2, content: { answers: ["Paris"] } },
-			[shortAnswer("Paris"), shortAnswer(""), { type: "mcq", optionIds: ["hunter2"] }],
+			[shortAnswer("Paris"), shortAnswer(""), { type: "io.github.m-messer.engageed.mcq", optionIds: ["hunter2"] }],
 		);
 
 		await process(job);

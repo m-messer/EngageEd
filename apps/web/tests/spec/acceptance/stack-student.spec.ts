@@ -20,7 +20,7 @@ import { mathsOf, renderedMaths } from "../../renderedMaths";
 // maths-expression-student.spec.ts.
 //
 // - The student answers with a maths input (MathInput) named by the prompt;
-//   Send answer sends { type: "stack", latex }; an empty answer is refused
+//   Send answer sends { type: "io.github.m-messer.engageed.stack", latex }; an empty answer is refused
 //   with the shared schema's message; a closed question shows the answer
 //   read-only.
 // - Once the answer is revealed, the shell shows the verdict from the stored
@@ -48,7 +48,7 @@ const RESPONSE_URL = "/api/participants/me/response";
 const POLL_MS = 2_000;
 
 /** The prompt holds no maths, so every formula on the page comes from the type's components. */
-const question = stackStudentQuestionSchema.parse({ id: uuid(1), type: "stack", prompt: "Write two x plus one.", content: {} });
+const question = stackStudentQuestionSchema.parse({ id: uuid(1), type: "io.github.m-messer.engageed.stack", prompt: "Write two x plus one.", content: {} });
 const TEACHER_ANSWER = "2x+1";
 
 /** The instructor-facing names of the answer tests, and STACK's own, none of which a student sees. */
@@ -59,7 +59,7 @@ function reply(body: CurrentQuestionResponse) {
 	return { status: 200, data: currentQuestionResponseSchema.parse(body) };
 }
 
-const answerOf = (latex: string | null) => (latex === null ? null : { type: "stack" as const, latex });
+const answerOf = (latex: string | null) => (latex === null ? null : { type: "io.github.m-messer.engageed.stack" as const, latex });
 const open = (latex: string | null = null) => reply({ question, phase: "open", answer: answerOf(latex), feedback: null });
 const closed = (latex: string | null) => reply({ question, phase: "closed", answer: answerOf(latex), feedback: null });
 
@@ -68,7 +68,7 @@ function revealed(latex: string | null, verdict: FeedbackVerdict, checkFailed = 
 		question,
 		phase: "closed",
 		answer: answerOf(latex),
-		feedback: { type: "stack", verdict, explanation: "", acceptedAnswers: [TEACHER_ANSWER], checkFailed },
+		feedback: { type: "io.github.m-messer.engageed.stack", verdict, explanation: "", acceptedAnswers: [TEACHER_ANSWER], checkFailed },
 	});
 }
 
@@ -159,7 +159,7 @@ describe("a student answers a STACK question", () => {
 		expect(mockedAxios.put).toHaveBeenCalledTimes(1);
 		const [url, body] = mockedAxios.put.mock.calls[0];
 		expect(url).toBe(RESPONSE_URL);
-		expect(body).toStrictEqual({ questionId: question.id, answer: { type: "stack", latex: "1+2x" } });
+		expect(body).toStrictEqual({ questionId: question.id, answer: { type: "io.github.m-messer.engageed.stack", latex: "1+2x" } });
 		expect(pageText()).toContain("Answer sent.");
 	});
 
@@ -173,7 +173,7 @@ describe("a student answers a STACK question", () => {
 		expect(mockedAxios.put).not.toHaveBeenCalled();
 		// The shared request schema is an envelope (ADR-015), so the message for
 		// the answer's own part comes from the plugin's answer schema.
-		const message = stackAnswerSchema.safeParse({ type: "stack", latex: "" }).error?.issues[0]?.message;
+		const message = stackAnswerSchema.safeParse({ type: "io.github.m-messer.engageed.stack", latex: "" }).error?.issues[0]?.message;
 		expect(message).toBe("You must enter an answer.");
 		expect(pageText()).toContain(message);
 	});
@@ -192,8 +192,8 @@ describe("a student answers a STACK question", () => {
 		await settle();
 
 		expect(mockedAxios.put.mock.calls.map(([, body]) => (body as { answer: unknown }).answer)).toStrictEqual([
-			{ type: "stack", latex: "2x" },
-			{ type: "stack", latex: "2x+1" },
+			{ type: "io.github.m-messer.engageed.stack", latex: "2x" },
+			{ type: "io.github.m-messer.engageed.stack", latex: "2x+1" },
 		]);
 	});
 

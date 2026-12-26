@@ -244,7 +244,7 @@ describe("GET /api/participants/me/question", () => {
 describe("PUT /api/participants/me/response", () => {
 	const questionId = randomUUID();
 	const optionId = randomUUID();
-	const sent = { questionId: questionId.toUpperCase(), answer: { type: "mcq", optionIds: [optionId.toUpperCase()] } };
+	const sent = { questionId: questionId.toUpperCase(), answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [optionId.toUpperCase()] } };
 	const put = (test: ReturnType<typeof app>, body: object = sent, cookie = validCookie()) =>
 		request(test).put("/api/participants/me/response").set("Cookie", cookie).send(body);
 
@@ -255,8 +255,8 @@ describe("PUT /api/participants/me/response", () => {
 		const res = await put(app({ responses, resultsQueue }));
 
 		expect(res.status, res.text).toBe(200);
-		expect(res.body).toEqual({ answer: { type: "mcq", optionIds: [optionId] }, updatedAt: "2026-11-20T20:00:00.000Z" });
-		expect(submitted).toEqual([{ claims: { participantId, sessionId }, questionId, answer: { type: "mcq", optionIds: [optionId] } }]);
+		expect(res.body).toEqual({ answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [optionId] }, updatedAt: "2026-11-20T20:00:00.000Z" });
+		expect(submitted).toEqual([{ claims: { participantId, sessionId }, questionId, answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [optionId] } }]);
 		expect(notified).toEqual([[sessionId, questionId]]);
 		expect(res.headers["cache-control"]).toBe("no-store");
 	});

@@ -1,12 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { FIRST_PARTY_TYPES, pluginManifestSchema } from "../../src/index.js";
+import { pluginManifestSchema } from "../../src/index.js";
 import {
 	SHORT_CHECKED_TYPE,
 	SHORT_TYPE,
 	shortCheckedPlugin,
 	shortCheckedWithBadEnvName,
-	shortClaimingFirstPartyType,
 	shortPlugin,
 	shortRequiringNextApi,
 	shortWithAnotherType,
@@ -30,7 +29,6 @@ describe("the shortPlugin fixture (R7)", () => {
 	it("is a third-party plugin whose type is its id, org.example.short", () => {
 		expect(shortPlugin.type).toBe("org.example.short");
 		expect(shortPlugin.manifest.id).toBe(SHORT_TYPE);
-		expect(FIRST_PARTY_TYPES[SHORT_TYPE]).toBeUndefined();
 		expect(pluginManifestSchema.safeParse(shortPlugin.manifest).success).toBe(true);
 	});
 
@@ -93,7 +91,6 @@ describe("the malformed fixtures (R7)", () => {
 		expect(pluginManifestSchema.safeParse(shortWithBadVersion.manifest).success).toBe(false);
 		expect(shortRequiringNextApi.manifest.requires).toBe("^2.0.0");
 		expect(shortWithBadRequires.manifest.requires).toBe("whenever");
-		expect(shortClaimingFirstPartyType.type).toBe("mcq");
 		expect(shortWithAnotherType.type).not.toBe(shortWithAnotherType.manifest.id);
 		expect(shortWithZeroContentVersion.shared.contentVersion).toBe(0);
 		expect(Number.isInteger(shortWithFractionalContentVersion.shared.contentVersion)).toBe(false);
@@ -107,7 +104,6 @@ describe("the malformed fixtures (R7)", () => {
 		for (const plugin of [
 			shortRequiringNextApi,
 			shortWithBadRequires,
-			shortClaimingFirstPartyType,
 			shortWithAnotherType,
 			shortWithZeroContentVersion,
 			shortWithFractionalContentVersion,

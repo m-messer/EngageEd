@@ -115,7 +115,7 @@ function expectJsonError(res: Response, status: number, message?: string) {
 /** Status, type and body of a response, for proving two 404s are the same. */
 const snapshot = (res: Response) => ({ status: res.status, type: res.type, body: res.text });
 
-const mathsAnswer = (latex: string) => ({ type: "mathsExpression", latex });
+const mathsAnswer = (latex: string) => ({ type: "io.github.m-messer.engageed.maths-expression", latex });
 
 describe.skipIf(!reachable)("maths expression API acceptance against live Postgres and Valkey", () => {
 	const keyPrefix = `engageed:acceptance-maths-expression:${randomBytes(4).toString("hex")}:`;
@@ -365,7 +365,7 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 				.select({ type: questionsTable.type, content: questionsTable.content })
 				.from(questionsTable)
 				.where(eq(questionsTable.id, question.id));
-			expect(row).toEqual({ type: "mathsExpression", content: { acceptedAnswers: ["2x+2", "2(x+1)"], maxGroups: 10 } });
+			expect(row).toEqual({ type: "io.github.m-messer.engageed.maths-expression", content: { acceptedAnswers: ["2x+2", "2(x+1)"], maxGroups: 10 } });
 			const back = await http(api).get(`/api/collections/${collection.id}/questions/${question.id}`).set("Cookie", ada.cookie);
 			expect(strictQuestionResponse.parse(back.body).question).toEqual(question);
 		});
@@ -404,7 +404,7 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 			const { body, text } = await shown(sam.cookie);
 
 			expect(body).toEqual({
-				question: { id: question.id, type: "mathsExpression", prompt: PROMPT, content: {} },
+				question: { id: question.id, type: "io.github.m-messer.engageed.maths-expression", prompt: PROMPT, content: {} },
 				phase: "open",
 				answer: null,
 				feedback: null,
@@ -441,9 +441,9 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 				{ questionId: question.id, answer: mathsAnswer("x\u0007+1") },
 				{ questionId: question.id, answer: mathsAnswer("x‮+1") },
 				{ questionId: question.id, answer: mathsAnswer("   ") },
-				{ questionId: question.id, answer: { type: "mathsExpression" } },
-				{ questionId: question.id, answer: { type: "mathsExpression", latex: 42 } },
-				{ questionId: question.id, answer: { type: "mathsExpression", latex: "x", correct: true } },
+				{ questionId: question.id, answer: { type: "io.github.m-messer.engageed.maths-expression" } },
+				{ questionId: question.id, answer: { type: "io.github.m-messer.engageed.maths-expression", latex: 42 } },
+				{ questionId: question.id, answer: { type: "io.github.m-messer.engageed.maths-expression", latex: "x", correct: true } },
 			];
 
 			for (const body of bodies) {
@@ -470,7 +470,7 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 			const { question, mcq, session } = await started(ada);
 			const sam = await joined(session);
 
-			const toMaths = await respond(sam.cookie, { questionId: question.id, answer: { type: "mcq", optionIds: [randomUUID()] } });
+			const toMaths = await respond(sam.cookie, { questionId: question.id, answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [randomUUID()] } });
 			parsedSession(await setCurrent(ada, session.id, mcq.id));
 			const toMcq = await respond(sam.cookie, { questionId: mcq.id, answer: mathsAnswer("x") });
 
@@ -544,7 +544,7 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 			expect(res.body.results).toMatchObject({
 				sessionId: session.id,
 				questionId: question.id,
-				type: "mathsExpression",
+				type: "io.github.m-messer.engageed.maths-expression",
 				responseCount: 2,
 				groups: [],
 				otherCount: 0,
@@ -622,7 +622,7 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 				sessionId: session.id,
 				questionId: question.id,
 				version: expect.any(Number),
-				type: "mathsExpression",
+				type: "io.github.m-messer.engageed.maths-expression",
 				responseCount: 8,
 				groups: [
 					{ id: wrongId, latex: "2x+1", count: 3, correct: false },
@@ -647,7 +647,7 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 			expect(res.status, res.text).toBe(200);
 			expect(res.body.question).toMatchObject({
 				id: question.id,
-				type: "mathsExpression",
+				type: "io.github.m-messer.engageed.maths-expression",
 				content: { acceptedAnswers: ACCEPTED, maxGroups: 10 },
 			});
 			expect(res.text).not.toContain("changed-head-answer");
@@ -739,7 +739,7 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 				expect(text).not.toContain("changed-head");
 				return body.feedback;
 			};
-			const common = { type: "mathsExpression", explanation: "Expand the bracket.", acceptedAnswers: ACCEPTED };
+			const common = { type: "io.github.m-messer.engageed.maths-expression", explanation: "Expand the bracket.", acceptedAnswers: ACCEPTED };
 
 			expect(await feedback(pending.cookie)).toEqual({ ...common, verdict: "checking", checkFailed: false });
 			expect(await feedback(failed.cookie)).toEqual({ ...common, verdict: "ungraded", checkFailed: true });
@@ -770,7 +770,7 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 			parsedSession(await setRevealed(ada, session.id, question.id));
 
 			expect((await shown(sam.cookie)).body.feedback).toMatchObject({
-				type: "mathsExpression",
+				type: "io.github.m-messer.engageed.maths-expression",
 				verdict: "unanswered",
 				checkFailed: false,
 				acceptedAnswers: ACCEPTED,

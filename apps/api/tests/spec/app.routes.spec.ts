@@ -255,7 +255,7 @@ describe("the /api route audit", () => {
 		const answer = await request(app)
 			.put("/api/participants/me/response")
 			.set("Cookie", "engageed_participant=garbage")
-			.send({ questionId: "00000000-0000-4000-8000-000000000000", answer: { type: "mcq", optionIds: ["00000000-0000-4000-8000-000000000001"] } });
+			.send({ questionId: "00000000-0000-4000-8000-000000000000", answer: { type: "io.github.m-messer.engageed.mcq", optionIds: ["00000000-0000-4000-8000-000000000001"] } });
 		expect(answer.status).toBe(401);
 		expect(answer.body.error).not.toBe("Not signed in.");
 		expect(String(answer.headers["set-cookie"] ?? "")).toMatch(/engageed_participant=;/);

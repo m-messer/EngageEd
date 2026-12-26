@@ -37,7 +37,7 @@ describe("summarise (R5)", () => {
 		const lookup = registry.summarise(
 			question,
 			[
-				{ answer: { type: "mcq", optionIds: ["8a7f3e2c-1b4d-4c5e-9f6a-0b1c2d3e4f5a"] }, evaluation: null },
+				{ answer: { type: "io.github.m-messer.engageed.mcq", optionIds: ["8a7f3e2c-1b4d-4c5e-9f6a-0b1c2d3e4f5a"] }, evaluation: null },
 				{ answer: { type: SHORT_TYPE, text: "Paris" }, evaluation: null },
 				{ answer: { type: "hologram", text: "Paris" }, evaluation: null },
 			],

@@ -37,7 +37,7 @@ import { type StackAnswerTest, stackContentInputSchema } from "@engageed/plugin-
 //   as a description, is left to the implementation. "Equivalent" is chosen
 //   for a new question.
 // - "Groups to show" is a whole number from 1 to 50, 10 for a new question.
-// - Creating sends exactly { type: "stack", prompt, explanation,
+// - Creating sends exactly { type: "io.github.m-messer.engageed.stack", prompt, explanation,
 //   revealOnClose, content: { teacherAnswer, answerTest, maxGroups } };
 //   editing loads the stored teacher answer, answer test and groups.
 // - The API has STACK read the teacher answer on save: its 400 names "the
@@ -58,7 +58,7 @@ stubVisualViewport();
 const mockedAxios = axios as unknown as MockedAxios;
 
 const COLLECTION_PAGE = `/collections/${week3.id}`;
-const NEW_PAGE = `${COLLECTION_PAGE}/questions/new?type=stack`;
+const NEW_PAGE = `${COLLECTION_PAGE}/questions/new?type=io.github.m-messer.engageed.stack`;
 const LIST_URL = `/api/collections/${week3.id}/questions`;
 
 /** Each answer test's label in the editor, in the contract's order. */
@@ -280,7 +280,7 @@ describe("an instructor adds a STACK question", () => {
 		const [url, body] = mockedAxios.post.mock.calls[0];
 		expect(url).toBe(LIST_URL);
 		expect(body).toStrictEqual({
-			type: "stack",
+			type: "io.github.m-messer.engageed.stack",
 			prompt: "Factorise $x^2-1$.",
 			explanation: "Difference of two squares.",
 			revealOnClose: false,
@@ -407,7 +407,7 @@ describe("an instructor edits a STACK question", () => {
 		const [url, body] = mockedAxios.put.mock.calls[0];
 		expect(url).toBe(`${LIST_URL}/${question.id}`);
 		expect(body).toStrictEqual({
-			type: "stack",
+			type: "io.github.m-messer.engageed.stack",
 			prompt: "Expand $(x+1)^2$ fully.",
 			explanation: "",
 			revealOnClose: false,

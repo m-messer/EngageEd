@@ -249,7 +249,7 @@ describe.skipIf(!reachable)("plugin registry API acceptance against a live Postg
 			const listed = await request(app).get(questionsPath(collection.id)).set("Cookie", ada.cookie);
 			expect(listed.status, listed.text).toBe(200);
 			expect(listed.body.questions.map((question: { id: string; type: string }) => [question.id, question.type])).toEqual([
-				[mcq.id, "mcq"],
+				[mcq.id, "io.github.m-messer.engageed.mcq"],
 				[short.id, SHORT_TYPE],
 			]);
 			expect(listed.body.questions[1]).toMatchObject({ content: { answers: ["Paris"] } });
@@ -361,7 +361,7 @@ describe.skipIf(!reachable)("plugin registry API acceptance against a live Postg
 
 			const empty = await answer(sam, short.id, { type: SHORT_TYPE, text: "   " });
 			expectJsonError(empty, 400, "Type an answer.");
-			const otherType = await answer(sam, short.id, { type: "mcq", optionIds: [randomUUID()] });
+			const otherType = await answer(sam, short.id, { type: "io.github.m-messer.engageed.mcq", optionIds: [randomUUID()] });
 			expect(otherType.status, otherType.text).toBe(400);
 			expectJsonError(otherType, 400);
 
@@ -378,12 +378,12 @@ describe.skipIf(!reachable)("plugin registry API acceptance against a live Postg
 			expect((await setCurrent(ada, session.id, mcq.id)).status).toBe(200);
 			const options = (mcq.content as { options: { id: string }[] }).options;
 
-			const sent = await answer(sam, mcq.id, { type: "mcq", optionIds: [options[0].id] });
+			const sent = await answer(sam, mcq.id, { type: "io.github.m-messer.engageed.mcq", optionIds: [options[0].id] });
 
 			expect(sent.status, sent.text).toBe(200);
 			const tally = await results(ada, session.id, mcq.id);
 			expect(tally.status, tally.text).toBe(200);
-			expect(tally.body.results).toMatchObject({ type: "mcq", responseCount: 1 });
+			expect(tally.body.results).toMatchObject({ type: "io.github.m-messer.engageed.mcq", responseCount: 1 });
 		});
 
 		it("gives instructor B the same 404 for A's short answer question as for one that does not exist, changing nothing", async () => {

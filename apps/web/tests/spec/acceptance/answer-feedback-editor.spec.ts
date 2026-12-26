@@ -41,7 +41,7 @@ stubVisualViewport();
 const mockedAxios = axios as unknown as MockedAxios;
 
 const COLLECTION_PAGE = `/collections/${week3.id}`;
-const NEW_PAGE = `${COLLECTION_PAGE}/questions/new?type=mcq`;
+const NEW_PAGE = `${COLLECTION_PAGE}/questions/new?type=io.github.m-messer.engageed.mcq`;
 const LIST_URL = `/api/collections/${week3.id}/questions`;
 
 const EXPLANATION_LABEL = "Explanation (optional)";
@@ -229,7 +229,7 @@ describe("criterion 10: creating sends both fields", () => {
 		const [url, body] = mockedAxios.post.mock.calls[0];
 		expect(url).toBe(LIST_URL);
 		expect(body).toStrictEqual({
-			type: "mcq",
+			type: "io.github.m-messer.engageed.mcq",
 			prompt: "Which planet is largest?",
 			explanation: "",
 			revealOnClose: false,
@@ -331,7 +331,7 @@ describe("criterion 10: editing", () => {
 		const [url, body] = mockedAxios.put.mock.calls[0];
 		expect(url).toBe(`${LIST_URL}/${explained.id}`);
 		expect(body).toStrictEqual({
-			type: "mcq",
+			type: "io.github.m-messer.engageed.mcq",
 			prompt: "Pick the primes!",
 			explanation: "Two is the only **even** prime.",
 			revealOnClose: true,

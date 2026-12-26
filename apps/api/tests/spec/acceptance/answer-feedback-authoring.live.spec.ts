@@ -78,7 +78,7 @@ const mcq = (prompt: string, extra: { explanation?: unknown; revealOnClose?: unk
  * included, with `extra` on top: only what `extra` names changes.
  */
 const sameAs = (question: McqQuestion, extra: { explanation?: unknown; revealOnClose?: unknown } = {}) => ({
-	type: "mcq",
+	type: "io.github.m-messer.engageed.mcq",
 	prompt: question.prompt,
 	content: {
 		allowMultiple: question.content.allowMultiple,
@@ -444,7 +444,7 @@ describe.skipIf(!reachable)("answer feedback authoring acceptance against live P
 			};
 			const [inserted] = await postgres.db
 				.insert(questionsTable)
-				.values({ collectionId: collection.id, type: "mcq", position: 0, prompt: "Stored before feedback", content })
+				.values({ collectionId: collection.id, type: "io.github.m-messer.engageed.mcq", position: 0, prompt: "Stored before feedback", content })
 				.returning({ id: questionsTable.id });
 			const existing = { collectionId: collection.id, id: inserted.id };
 
@@ -580,7 +580,7 @@ describe.skipIf(!reachable)("answer feedback authoring acceptance against live P
 			};
 			const [inserted] = await postgres.db
 				.insert(questionsTable)
-				.values({ collectionId: collection.id, type: "mcq", position: 0, prompt: "Stored before feedback", content })
+				.values({ collectionId: collection.id, type: "io.github.m-messer.engageed.mcq", position: 0, prompt: "Stored before feedback", content })
 				.returning({ id: questionsTable.id });
 			const session = await startSession(ada, collection.id);
 

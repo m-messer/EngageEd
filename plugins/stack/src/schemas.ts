@@ -31,6 +31,9 @@ import { z } from "zod";
  * The STACK answer tests an instructor can choose: algebraic equivalence,
  * equal up to commutativity and associativity, factorised, and expanded.
  */
+/** The plugin's id, which is also its question type (ADR-015). */
+export const STACK_TYPE = "io.github.m-messer.engageed.stack";
+
 export const STACK_ANSWER_TESTS = ["AlgEquiv", "EqualComAss", "FacForm", "Expanded"] as const;
 
 export const stackAnswerTestSchema = z.enum(STACK_ANSWER_TESTS, { error: "You must choose an answer test." });
@@ -70,7 +73,7 @@ export type StackContentInput = z.infer<typeof stackContentInputSchema>;
 /** A stored STACK question. */
 export const stackQuestionSchema = z.object({
 	...questionBaseShape,
-	type: z.literal("stack"),
+	type: z.literal(STACK_TYPE),
 	content: stackContentSchema,
 });
 
@@ -79,7 +82,7 @@ export type StackQuestion = z.infer<typeof stackQuestionSchema>;
 /** A STACK question as the instructor sends it, to create or to replace one. */
 export const stackQuestionInputSchema = z.object({
 	...questionInputBaseShape,
-	type: z.literal("stack"),
+	type: z.literal(STACK_TYPE),
 	content: stackContentInputSchema,
 });
 
@@ -97,7 +100,7 @@ export type StackStudentContent = z.infer<typeof stackStudentContentSchema>;
 /** A STACK question as a student sees it. */
 export const stackStudentQuestionSchema = z.object({
 	...studentQuestionBaseShape,
-	type: z.literal("stack"),
+	type: z.literal(STACK_TYPE),
 	content: stackStudentContentSchema,
 });
 
@@ -106,7 +109,7 @@ export type StackStudentQuestion = z.infer<typeof stackStudentQuestionSchema>;
 /** A student's answer: LaTeX from the maths input. */
 export const stackAnswerSchema = z
 	.object({
-		type: z.literal("stack"),
+		type: z.literal(STACK_TYPE),
 		latex: mathsLatexSchema,
 	})
 	.strict();
@@ -116,7 +119,7 @@ export type StackAnswer = z.infer<typeof stackAnswerSchema>;
 /** A STACK question's results: its answer groups and the answers in none of them. */
 export const stackResultsSchema = z.object({
 	...resultsBaseShape,
-	type: z.literal("stack"),
+	type: z.literal(STACK_TYPE),
 	...groupedResultsShape,
 });
 
@@ -129,7 +132,7 @@ export type StackResults = z.infer<typeof stackResultsSchema>;
  */
 export const stackFeedbackSchema = z.object({
 	...feedbackBaseShape,
-	type: z.literal("stack"),
+	type: z.literal(STACK_TYPE),
 	...groupedFeedbackShape,
 });
 
@@ -151,7 +154,7 @@ export function summariseStack(
 	entries: readonly StackEntry[],
 	groups: readonly AnswerGroup[],
 ): Pick<StackResults, "type" | "groups" | "otherCount" | "checkingCount" | "uncheckedCount"> {
-	return { type: "stack", ...summariseGrouped(entries, groups) };
+	return { type: STACK_TYPE, ...summariseGrouped(entries, groups) };
 }
 
 /**
@@ -168,5 +171,5 @@ export function feedbackForStack(
 	evaluation: AnswerEvaluation | null,
 	groups: readonly AnswerGroup[],
 ): Omit<StackFeedback, "explanation"> {
-	return { type: "stack", ...groupedVerdict(answer !== null, evaluation), acceptedAnswers: [content.teacherAnswer] };
+	return { type: STACK_TYPE, ...groupedVerdict(answer !== null, evaluation), acceptedAnswers: [content.teacherAnswer] };
 }

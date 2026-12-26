@@ -27,11 +27,11 @@ const sessionId = randomUUID();
 const questionId = randomUUID();
 const options = [0, 1, 2].map((i) => ({ id: randomUUID(), text: `Option ${i + 1}`, correct: i === 0 }));
 const stored = (allowMultiple: boolean | undefined = false): StoredQuestion => ({
-	type: "mcq",
+	type: "io.github.m-messer.engageed.mcq",
 	contentVersion: 1,
 	content: allowMultiple === undefined ? { options } : { allowMultiple, options },
 });
-const choose = (...indexes: number[]): Answer => ({ type: "mcq", optionIds: indexes.map((i) => options[i].id) });
+const choose = (...indexes: number[]): Answer => ({ type: "io.github.m-messer.engageed.mcq", optionIds: indexes.map((i) => options[i].id) });
 
 type Call = string;
 
@@ -161,7 +161,7 @@ describe("the results processor", () => {
 				sessionId,
 				questionId,
 				version: 3,
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				options: [
 					{ optionId: options[0].id, count: 2 },
 					{ optionId: options[1].id, count: 1 },
@@ -263,7 +263,7 @@ describe("the results processor", () => {
 				sessionId,
 				questionId,
 				version: 3,
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				options: [
 					{ optionId: options[0].id, count: 1 },
 					{ optionId: options[1].id, count: 3 },
@@ -309,8 +309,8 @@ describe("the results processor", () => {
 			const secret = "hunter2-not-an-option";
 			const answers: unknown[] = [
 				choose(0),
-				{ type: "mcq", optionIds: [secret] },
-				{ type: "mcq", optionIds: [] },
+				{ type: "io.github.m-messer.engageed.mcq", optionIds: [secret] },
+				{ type: "io.github.m-messer.engageed.mcq", optionIds: [] },
 				`${secret} as a bare string`,
 				null,
 				choose(1),

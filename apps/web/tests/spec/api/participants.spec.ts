@@ -61,11 +61,11 @@ describe("participants API client", () => {
 
 	const question = {
 		id: "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		prompt: "Capital of France?",
 		content: { allowMultiple: false, options: [{ id: "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed", text: "Paris" }] },
 	};
-	const answer = { type: "mcq" as const, optionIds: ["1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed"] };
+	const answer = { type: "io.github.m-messer.engageed.mcq" as const, optionIds: ["1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed"] };
 
 	test("currentQuestion reads the open question and this participant's answer", async () => {
 		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question, phase: "open", answer, feedback: null } });

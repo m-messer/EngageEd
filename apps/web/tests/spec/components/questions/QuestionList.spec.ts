@@ -133,7 +133,7 @@ describe("question list: states", () => {
 		expect(add.textContent).toContain("Add a question");
 		// With more than one question type it opens a menu of them, each linking to its editor.
 		await click("add-question-btn");
-		expect(byId("add-question-mcq").getAttribute("href")).toBe(`/collections/${week3.id}/questions/new?type=mcq`);
+		expect(byId("add-question-io.github.m-messer.engageed.mcq").getAttribute("href")).toBe(`/collections/${week3.id}/questions/new?type=io.github.m-messer.engageed.mcq`);
 		expect(document.getElementById("questions-list")).toBeNull();
 	});
 

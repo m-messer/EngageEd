@@ -208,7 +208,7 @@ describe.skipIf(!reachable && !servicesRequired)("createParticipantStore against
 				.where(eq(sessions.id, live.id));
 			const [{ id: questionId }] = await postgres.db
 				.insert(questions)
-				.values({ collectionId, type: "mcq", position: 0, prompt: "Q", content: {} })
+				.values({ collectionId, type: "io.github.m-messer.engageed.mcq", position: 0, prompt: "Q", content: {} })
 				.returning({ id: questions.id });
 
 			expect(joined?.body.session).toMatchObject({ currentQuestionId: null, questionPhase: null, answerRevealed: false });

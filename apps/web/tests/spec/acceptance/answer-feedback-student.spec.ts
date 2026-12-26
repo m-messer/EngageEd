@@ -86,7 +86,7 @@ type State = {
 /** A stored multiple-choice question: what the API holds, with the right options and the explanation. */
 type Stored = {
 	id: string
-	type: "mcq"
+	type: "io.github.m-messer.engageed.mcq"
 	prompt: string
 	explanation: string
 	content: { allowMultiple: boolean, options: { id: string, text: string, correct: boolean }[] }
@@ -95,7 +95,7 @@ type Stored = {
 function stored(n: number, prompt: string, options: [string, boolean][], { allowMultiple = false, explanation = "" } = {}): Stored {
 	return {
 		id: uuid(1000 + n),
-		type: "mcq",
+		type: "io.github.m-messer.engageed.mcq",
 		prompt,
 		explanation,
 		content: { allowMultiple, options: options.map(([text, correct], i) => ({ id: uuid(2000 + n * 10 + i + 1), text, correct })) },
@@ -128,7 +128,7 @@ function optionId(question: Stored, text: string): string {
 	return found.id;
 }
 
-const answerOf = (question: Stored, ...texts: string[]): Answer => ({ type: "mcq", optionIds: texts.map((text) => optionId(question, text)) });
+const answerOf = (question: Stored, ...texts: string[]): Answer => ({ type: "io.github.m-messer.engageed.mcq", optionIds: texts.map((text) => optionId(question, text)) });
 
 type Server = {
 	state: State

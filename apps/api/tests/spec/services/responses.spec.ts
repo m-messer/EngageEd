@@ -37,7 +37,7 @@ import { pinHead } from "../../support/pins";
 const resolved = resolveTestDatabaseUrl();
 const reachable = resolved.url !== undefined && (await postgresAnswers(resolved.url));
 
-const mcq = (...optionIds: string[]): Answer => ({ type: "mcq", optionIds });
+const mcq = (...optionIds: string[]): Answer => ({ type: "io.github.m-messer.engageed.mcq", optionIds });
 
 describe("createResponseStore when Postgres is unreachable", () => {
 	it("throws DependencyUnavailableError from every method", async () => {
@@ -84,7 +84,7 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 		for (const position of [0, 1]) {
 			const [{ id }] = await postgres.db
 				.insert(questions)
-				.values({ collectionId, type: "mcq", position, prompt: "Which?", content: { allowMultiple: false, options } })
+				.values({ collectionId, type: "io.github.m-messer.engageed.mcq", position, prompt: "Which?", content: { allowMultiple: false, options } })
 				.returning({ id: questions.id });
 			questionIds.push(id);
 		}
@@ -203,7 +203,7 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			const { claims, questionIds, optionIds, sessionId } = await live();
 
 			const before = await store.current(claims);
-			expect(before?.question).toMatchObject({ id: questionIds[0], type: "mcq", prompt: "Which?" });
+			expect(before?.question).toMatchObject({ id: questionIds[0], type: "io.github.m-messer.engageed.mcq", prompt: "Which?" });
 			expect(JSON.stringify(before)).not.toMatch(/correct/);
 			expect(before?.answer).toBeNull();
 			await store.submit(claims, questionIds[0], mcq(optionIds[1]));
@@ -223,7 +223,7 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			const closed = await store.current(claims);
 
 			expect(closed).toMatchObject({ phase: "closed", answer: mcq(optionIds[1]), feedback: null });
-			expect(closed?.question).toMatchObject({ id: questionIds[0], type: "mcq", prompt: "Which?" });
+			expect(closed?.question).toMatchObject({ id: questionIds[0], type: "io.github.m-messer.engageed.mcq", prompt: "Which?" });
 			expect(JSON.stringify(closed)).not.toMatch(/correct/);
 		});
 
@@ -242,7 +242,7 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 					questionId: questionIds[0],
 					collectionId: pinned.collectionId,
 					number: 2,
-					type: "mcq",
+					type: "io.github.m-messer.engageed.mcq",
 					prompt: "Which?",
 					content: { allowMultiple: false, options: pinnedOptions },
 					explanation: "Option 2, as the pinned version says.",
@@ -260,13 +260,13 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			const revealed = await store.current(claims);
 			expect(revealed).toMatchObject({ phase: "closed", answer: mcq(optionIds[1]) });
 			expect(revealed?.feedback).toEqual({
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				verdict: "correct",
 				correctOptionIds: [optionIds[1]],
 				explanation: "Option 2, as the pinned version says.",
 			});
 			expect((await store.current(unanswered))?.feedback).toEqual({
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				verdict: "unanswered",
 				correctOptionIds: [optionIds[1]],
 				explanation: "Option 2, as the pinned version says.",
@@ -293,7 +293,7 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			await store.submit(claims, questionIds[0], mcq(optionIds[1]));
 			await store.submit(other.claims, other.questionIds[0], mcq(other.optionIds[0]));
 
-			expect(await store.question(ownerId, sessionId, questionIds[1])).toMatchObject({ id: questionIds[1], type: "mcq" });
+			expect(await store.question(ownerId, sessionId, questionIds[1])).toMatchObject({ id: questionIds[1], type: "io.github.m-messer.engageed.mcq" });
 			expect(await store.answers(ownerId, sessionId, questionIds[0])).toEqual({
 				entries: [{ answer: mcq(optionIds[1]), evaluation: null }],
 				groups: [],

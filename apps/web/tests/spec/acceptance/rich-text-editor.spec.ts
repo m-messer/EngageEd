@@ -47,7 +47,7 @@ stubVisualViewport();
 const mockedAxios = axios as unknown as MockedAxios;
 
 const COLLECTION_PAGE = `/collections/${week3.id}`;
-const NEW_PAGE = `${COLLECTION_PAGE}/questions/new?type=mcq`;
+const NEW_PAGE = `${COLLECTION_PAGE}/questions/new?type=io.github.m-messer.engageed.mcq`;
 const LIST_URL = `/api/collections/${week3.id}/questions`;
 
 const PROMPT_PREVIEW = "Preview of the question";
@@ -560,7 +560,7 @@ describe("the editor keeps its behaviour with previews showing", () => {
 
 		expect(mockedAxios.post).toHaveBeenCalledTimes(1);
 		expect(mockedAxios.post.mock.calls[0][1]).toStrictEqual({
-			type: "mcq",
+			type: "io.github.m-messer.engageed.mcq",
 			prompt: MATHS_PROMPT,
 			explanation: "",
 			revealOnClose: false,

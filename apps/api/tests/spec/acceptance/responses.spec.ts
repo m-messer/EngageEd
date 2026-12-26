@@ -95,7 +95,7 @@ const payload = (overrides: Partial<{ p: string; s: string; e: number }> = {}) =
 /** A validly signed token for a participant that does not exist (nothing answers to look it up). */
 const signedCookie = () => `${PARTICIPANT_COOKIE_NAME}=${mintToken(payload(), TEST_PARTICIPANT_TOKEN.secret)}`;
 
-const VALID_ANSWER = { questionId: randomUUID(), answer: { type: "mcq", optionIds: [randomUUID()] } };
+const VALID_ANSWER = { questionId: randomUUID(), answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [randomUUID()] } };
 
 const question = (app: Parameters<typeof request>[0], cookie?: string) => {
 	const req = request(app).get("/api/participants/me/question");
@@ -194,26 +194,26 @@ describe("criterion 4: PUT /me/response with a body that is not an answer", () =
 	const invalid: [string, unknown][] = [
 		["an answer of a type no question has", { questionId: randomUUID(), answer: { type: "text", text: "a vector" } }],
 		["an answer with no type", { questionId: randomUUID(), answer: { optionIds: [option] } }],
-		["an empty selection", { questionId: randomUUID(), answer: { type: "mcq", optionIds: [] } }],
-		["no selection at all", { questionId: randomUUID(), answer: { type: "mcq" } }],
-		["the same option twice", { questionId: randomUUID(), answer: { type: "mcq", optionIds: [option, option] } }],
+		["an empty selection", { questionId: randomUUID(), answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [] } }],
+		["no selection at all", { questionId: randomUUID(), answer: { type: "io.github.m-messer.engageed.mcq" } }],
+		["the same option twice", { questionId: randomUUID(), answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [option, option] } }],
 		[
 			"the same option twice in another letter case",
-			{ questionId: randomUUID(), answer: { type: "mcq", optionIds: [option, option.toUpperCase()] } },
+			{ questionId: randomUUID(), answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [option, option.toUpperCase()] } },
 		],
 		[
 			"more options than any question has",
 			{
 				questionId: randomUUID(),
-				answer: { type: "mcq", optionIds: Array.from({ length: MCQ_MAX_OPTIONS + 1 }, () => randomUUID()) },
+				answer: { type: "io.github.m-messer.engageed.mcq", optionIds: Array.from({ length: MCQ_MAX_OPTIONS + 1 }, () => randomUUID()) },
 			},
 		],
-		["an option id that is not a UUID", { questionId: randomUUID(), answer: { type: "mcq", optionIds: ["1 or 1=1"] } }],
-		["a selection that is not a list", { questionId: randomUUID(), answer: { type: "mcq", optionIds: option } }],
-		["an unknown field in the answer", { questionId: randomUUID(), answer: { type: "mcq", optionIds: [option], score: 1 } }],
+		["an option id that is not a UUID", { questionId: randomUUID(), answer: { type: "io.github.m-messer.engageed.mcq", optionIds: ["1 or 1=1"] } }],
+		["a selection that is not a list", { questionId: randomUUID(), answer: { type: "io.github.m-messer.engageed.mcq", optionIds: option } }],
+		["an unknown field in the answer", { questionId: randomUUID(), answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [option], score: 1 } }],
 		["no answer", { questionId: randomUUID() }],
-		["no question id", { answer: { type: "mcq", optionIds: [option] } }],
-		["a question id that is not a UUID", { questionId: "abc", answer: { type: "mcq", optionIds: [option] } }],
+		["no question id", { answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [option] } }],
+		["a question id that is not a UUID", { questionId: "abc", answer: { type: "io.github.m-messer.engageed.mcq", optionIds: [option] } }],
 		["an unknown field", { ...VALID_ANSWER, participantId: randomUUID() }],
 	];
 
@@ -230,7 +230,7 @@ describe("criterion 4: PUT /me/response with a body that is not an answer", () =
 			// the MCQ plugin's answer schema refuses, and an answer of a type no
 			// question has is "Unknown answer type.".
 			const envelope = submitResponseRequestSchema.safeParse(body);
-			if (envelope.success && envelope.data.answer.type !== "mcq") {
+			if (envelope.success && envelope.data.answer.type !== "io.github.m-messer.engageed.mcq") {
 				expect(res.body.error).toBe(UNKNOWN_ANSWER_TYPE);
 			} else {
 				const parsed = envelope.success
@@ -246,7 +246,7 @@ describe("criterion 4: PUT /me/response with a body that is not an answer", () =
 	it("answers 400 { error } to a JSON body that is not an object", async () => {
 		const { app } = appOverUnreachablePostgres();
 
-		for (const body of ["[]", "null", '"mcq"', "42"]) {
+		for (const body of ["[]", "null", '"io.github.m-messer.engageed.mcq"', "42"]) {
 			const res = await request(app)
 				.put("/api/participants/me/response")
 				.set("Cookie", signedCookie())

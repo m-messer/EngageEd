@@ -78,7 +78,7 @@ describe.skipIf(!reachable)("the evaluate job's budget against a live Postgres",
 		const [{ id: collectionId }] = await db.insert(collections).values({ ownerId, title: "Calculus" }).returning({ id: collections.id });
 		const [{ id: questionId }] = await db
 			.insert(questions)
-			.values({ collectionId, type: "mathsExpression", position: 0, prompt: "Simplify", content: { acceptedAnswers: ACCEPTED_ANSWERS, maxGroups: 10 } })
+			.values({ collectionId, type: "io.github.m-messer.engageed.maths-expression", position: 0, prompt: "Simplify", content: { acceptedAnswers: ACCEPTED_ANSWERS, maxGroups: 10 } })
 			.returning({ id: questions.id });
 		const [{ id: sessionId }] = await db
 			.insert(sessions)
@@ -101,7 +101,7 @@ describe.skipIf(!reachable)("the evaluate job's budget against a live Postgres",
 			collectionId,
 			questionId,
 			participantId,
-			answer: { type: "mathsExpression", latex },
+			answer: { type: "io.github.m-messer.engageed.maths-expression", latex },
 		});
 		await db.update(responses).set({ answerRevision: 1 }).where(eq(responses.id, responseId));
 		return { sessionId, questionId, responseId, job: { sessionId, questionId, responseId, revision: 1 } };
@@ -124,7 +124,7 @@ describe.skipIf(!reachable)("the evaluate job's budget against a live Postgres",
 	function processorWith(checker: Checker<MathsSettings>, jobBudgetMs: number, tallies: string[]) {
 		return createEvaluateProcessor({
 			database: db,
-			facade: createCheckerFacade({ checkers: { mathsExpression: checker }, timeoutMs: TIMEOUT_MS, log: () => undefined }),
+			facade: createCheckerFacade({ checkers: { "io.github.m-messer.engageed.maths-expression": checker }, timeoutMs: TIMEOUT_MS, log: () => undefined }),
 			notifyResults: async (sessionId, questionId) => {
 				tallies.push(`${sessionId}/${questionId}`);
 			},

@@ -35,7 +35,7 @@ const QUESTIONS = `${COLLECTION}/questions`;
 const ORDER = `${QUESTIONS}/order`;
 const questionUrl = (id: string) => `${QUESTIONS}/${id}`;
 const listPath = `/collections/${week3.id}`;
-const newPath = `${listPath}/questions/new?type=mcq`;
+const newPath = `${listPath}/questions/new?type=io.github.m-messer.engageed.mcq`;
 const editPath = (id: string) => `${listPath}/questions/${id}`;
 
 // The API's 409 messages (apps/api/src/routes/questions.ts). The has-responses ones are gone (ADR-010).
@@ -450,7 +450,7 @@ describe("AC11: adding a multiple-choice question", () => {
 		const [url, body, config] = axios.post.mock.calls[0];
 		expect(url).toBe(QUESTIONS);
 		expect(body).toEqual({
-			type: "mcq",
+			type: "io.github.m-messer.engageed.mcq",
 			prompt: "Which are mammals?",
 			explanation: "",
 			revealOnClose: false,
@@ -601,7 +601,7 @@ describe("AC11: editing a question", () => {
 		const [url, body, config] = axios.put.mock.calls[0];
 		expect(url).toBe(questionUrl(q2.id));
 		expect(body).toEqual({
-			type: "mcq",
+			type: "io.github.m-messer.engageed.mcq",
 			prompt: "Which are prime numbers?",
 			explanation: "",
 			revealOnClose: false,
@@ -875,7 +875,7 @@ describe("F8 AC11: students can choose more than one option", () => {
 		const [url, body] = axios.post.mock.calls[0];
 		expect(url).toBe(QUESTIONS);
 		expect(body).toEqual({
-			type: "mcq",
+			type: "io.github.m-messer.engageed.mcq",
 			prompt: "Select all",
 			explanation: "",
 			revealOnClose: false,

@@ -1,5 +1,6 @@
 import { defineQuestionPlugin, type PluginManifest } from "@engageed/plugin-sdk";
 import {
+	MCQ_TYPE,
 	feedbackForMcq,
 	type McqAnswer,
 	type McqContent,
@@ -29,7 +30,7 @@ export interface McqTypes {
 }
 
 export const mcqManifest: PluginManifest = {
-	id: "io.github.m-messer.engageed.mcq",
+	id: MCQ_TYPE,
 	name: "Multiple choice",
 	version: "1.0.0",
 	requires: "^1.0.0",
@@ -46,8 +47,7 @@ export const mcqManifest: PluginManifest = {
  */
 export const mcqPlugin = defineQuestionPlugin<McqTypes>({
 	manifest: mcqManifest,
-	// The first-party type, which is not the plugin's id (ADR-015).
-	type: "mcq",
+	type: MCQ_TYPE,
 	shared: {
 		schemas: {
 			content: mcqContentSchema,
@@ -61,12 +61,12 @@ export const mcqPlugin = defineQuestionPlugin<McqTypes>({
 		summarise(content, entries) {
 			const { options } = summariseMcq(
 				content,
-				entries.map((entry) => ({ answer: { type: "mcq" as const, ...entry.answer }, evaluation: entry.evaluation })),
+				entries.map((entry) => ({ answer: { type: MCQ_TYPE, ...entry.answer }, evaluation: entry.evaluation })),
 			);
 			return { options };
 		},
 		feedbackFor(content, answer) {
-			const { verdict, correctOptionIds } = feedbackForMcq(content, answer === null ? null : { type: "mcq", ...answer });
+			const { verdict, correctOptionIds } = feedbackForMcq(content, answer === null ? null : { type: MCQ_TYPE, ...answer });
 			return { verdict, feedback: { correctOptionIds } };
 		},
 	},

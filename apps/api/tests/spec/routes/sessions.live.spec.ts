@@ -100,7 +100,7 @@ describe.skipIf(!reachable)("session routes against a live Postgres", () => {
 			const { session, question, participantId } = await liveSession();
 			await setCurrent(session.id, question.id);
 			await responses.submit({ participantId, sessionId: session.id }, question.id, {
-				type: "mcq",
+				type: "io.github.m-messer.engageed.mcq",
 				optionIds: [question.content.options[1].id],
 			});
 
@@ -111,7 +111,7 @@ describe.skipIf(!reachable)("session routes against a live Postgres", () => {
 			await setCurrent(session.id, null);
 			const closed = await results(session.id, question.id);
 			expect(closed.question).toMatchObject({ id: question.id, prompt: "Which is a scalar?", hasResponses: true, inUse: false });
-			expect(closed.question.type === "mcq" && mcqContentSchema.parse(closed.question.content).options.map((option) => option.text)).toEqual(
+			expect(closed.question.type === "io.github.m-messer.engageed.mcq" && mcqContentSchema.parse(closed.question.content).options.map((option) => option.text)).toEqual(
 				question.content.options.map((option) => option.text),
 			);
 		});
@@ -120,7 +120,7 @@ describe.skipIf(!reachable)("session routes against a live Postgres", () => {
 			const { session: first, question, participantId } = await liveSession();
 			await setCurrent(first.id, question.id);
 			const removed = question.content.options[2];
-			await responses.submit({ participantId, sessionId: first.id }, question.id, { type: "mcq", optionIds: [removed.id] });
+			await responses.submit({ participantId, sessionId: first.id }, question.id, { type: "io.github.m-messer.engageed.mcq", optionIds: [removed.id] });
 			await request(app).post(`/api/sessions/${first.id}/end`).set("Cookie", ada.cookie).send({}).expect(200);
 			const beforeEdit = await results(first.id, question.id);
 			// This slice still refuses to edit an answered question, so the head
@@ -143,7 +143,7 @@ describe.skipIf(!reachable)("session routes against a live Postgres", () => {
 			const unopened = await results(second.id, question.id);
 
 			expect(past.question).toMatchObject({ id: question.id, prompt: "Which is a scalar?", content: question.content, hasResponses: true });
-			if (past.results.type !== "mcq") {
+			if (past.results.type !== "io.github.m-messer.engageed.mcq") {
 				throw new Error("an mcq question's results came back as another type");
 			}
 			expect(past.results.options).toContainEqual({ optionId: removed.id, count: 1 });
@@ -173,7 +173,7 @@ describe.skipIf(!reachable)("session routes against a live Postgres", () => {
 			await setCurrent(session.id, first.id);
 			await request(app).post(`/api/sessions/${session.id}/close-question`).set("Cookie", ada.cookie).send({ questionId: first.id }).expect(200);
 			await setCurrent(session.id, second.id);
-			await responses.submit({ participantId, sessionId: session.id }, second.id, { type: "mcq", optionIds: [second.content.options[0].id] });
+			await responses.submit({ participantId, sessionId: session.id }, second.id, { type: "io.github.m-messer.engageed.mcq", optionIds: [second.content.options[0].id] });
 			const closed = await request(app)
 				.post(`/api/sessions/${session.id}/close-question`)
 				.set("Cookie", ada.cookie)

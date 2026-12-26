@@ -90,7 +90,7 @@ function mcqBody(
 	options: McqOptionSpec[],
 	{ allowMultiple = false, explanation = `${EXPLANATION_MARKER}: ${prompt}`, revealOnClose = false } = {},
 ) {
-	return { type: "mcq" as const, prompt, explanation, revealOnClose, content: { allowMultiple, options } };
+	return { type: "io.github.m-messer.engageed.mcq" as const, prompt, explanation, revealOnClose, content: { allowMultiple, options } };
 }
 
 /** Single choice with three options, the first right. */
@@ -139,7 +139,7 @@ function replaceBody(
 	changes: { correctIndexes?: number[]; explanation?: string; revealOnClose?: boolean } = {},
 ) {
 	return {
-		type: "mcq" as const,
+		type: "io.github.m-messer.engageed.mcq" as const,
 		prompt: question.prompt,
 		explanation: changes.explanation ?? question.explanation,
 		revealOnClose: changes.revealOnClose ?? question.revealOnClose,
@@ -157,7 +157,7 @@ function replaceBody(
 /** The student view of a stored MCQ, as the contract defines it. */
 const studentView = (question: McqQuestion) => ({
 	id: question.id,
-	type: "mcq",
+	type: "io.github.m-messer.engageed.mcq",
 	prompt: question.prompt,
 	content: {
 		allowMultiple: question.content.allowMultiple,
@@ -168,7 +168,7 @@ const studentView = (question: McqQuestion) => ({
 /** The body of answering `question` with the options at `indexes`. */
 const answer = (question: Pick<McqQuestion, "id" | "content">, ...indexes: number[]) => ({
 	questionId: question.id,
-	answer: { type: "mcq" as const, optionIds: indexes.map((index) => question.content.options[index].id) },
+	answer: { type: "io.github.m-messer.engageed.mcq" as const, optionIds: indexes.map((index) => question.content.options[index].id) },
 });
 
 /** The ids of a stored MCQ's right options, in display order. */
@@ -176,7 +176,7 @@ const correctIds = (question: McqQuestion) => question.content.options.filter((o
 
 /** The feedback the contract defines for an MCQ, from the version given. */
 const mcqFeedback = (version: McqQuestion, verdict: FeedbackVerdict) => ({
-	type: "mcq",
+	type: "io.github.m-messer.engageed.mcq",
 	verdict,
 	explanation: version.explanation,
 	correctOptionIds: correctIds(version),
@@ -839,8 +839,8 @@ describe.skipIf(!reachable)("answer feedback reveal acceptance against live Post
 			await closed(one, session.id, ada);
 			await revealed(one, session.id, ada, true);
 
-			expect((await shown(one, sam.cookie)).feedback).toEqual({ type: "mcq", verdict: "ungraded", explanation: "", correctOptionIds: [] });
-			expect((await shown(two, kim.cookie)).feedback).toEqual({ type: "mcq", verdict: "unanswered", explanation: "", correctOptionIds: [] });
+			expect((await shown(one, sam.cookie)).feedback).toEqual({ type: "io.github.m-messer.engageed.mcq", verdict: "ungraded", explanation: "", correctOptionIds: [] });
+			expect((await shown(two, kim.cookie)).feedback).toEqual({ type: "io.github.m-messer.engageed.mcq", verdict: "unanswered", explanation: "", correctOptionIds: [] });
 		});
 
 		it("gives a student who joins after the reveal the feedback too, as unanswered", async () => {

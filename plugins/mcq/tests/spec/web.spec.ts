@@ -63,7 +63,7 @@ describe("the mcq plugin's web entry (M1)", () => {
 		const web = await webPlugin();
 
 		expect(web.manifest).toEqual(sharedPlugin().manifest);
-		expect(web.type).toBe("mcq");
+		expect(web.type).toBe("io.github.m-messer.engageed.mcq");
 	});
 
 	it("loads the student's two components: answer and feedback", async () => {

@@ -539,7 +539,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			const sam = await joined(session);
 			await postgres.db
 				.update(questionsTable)
-				.set({ type: "mcq", content: { options: [{ id: randomUUID(), text: "A", correct: true }, { id: randomUUID(), text: "B", correct: false }] } })
+				.set({ type: "io.github.m-messer.engageed.mcq", content: { options: [{ id: randomUUID(), text: "A", correct: true }, { id: randomUUID(), text: "B", correct: false }] } })
 				.where(eq(questionsTable.id, maths.id));
 			const latex = fresh();
 
@@ -556,7 +556,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			parsedSession(await setCurrent(ada, session.id, mcq.id));
 			await postgres.db
 				.update(questionsTable)
-				.set({ type: "mathsExpression", content: { acceptedAnswers: ["x"], maxGroups: 10 } })
+				.set({ type: "io.github.m-messer.engageed.maths-expression", content: { acceptedAnswers: ["x"], maxGroups: 10 } })
 				.where(eq(questionsTable.id, mcq.id));
 
 			const res = await preview(sam.cookie, mcq.id, fresh());
@@ -572,7 +572,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			const { maths, session } = await started(ada);
 			const sam = await joined(session);
 			const latex = fresh("2xy");
-			previewer.use({ mathsExpression: { mode: "answer", previews: { [latex]: "2\\cdot x\\cdot y" } } });
+			previewer.use({ "io.github.m-messer.engageed.maths-expression": { mode: "answer", previews: { [latex]: "2\\cdot x\\cdot y" } } });
 
 			const outcome = await previewed(sam.cookie, maths.id, latex);
 
@@ -586,7 +586,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			const sam = await joined(session);
 			parsedSession(await setCurrent(ada, session.id, stack.id));
 			const latex = fresh("(x-1)(x+1)+");
-			previewer.use({ stack: { mode: "answer", previews: { [latex]: "\\left(x-1\\right)\\cdot \\left(x+1\\right)" } } });
+			previewer.use({ "io.github.m-messer.engageed.stack": { mode: "answer", previews: { [latex]: "\\left(x-1\\right)\\cdot \\left(x+1\\right)" } } });
 
 			const outcome = await previewed(sam.cookie, stack.id, latex);
 
@@ -598,7 +598,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			const ada = await instructor("Ada");
 			const { maths, session } = await started(ada);
 			const sam = await joined(session);
-			previewer.use({ mathsExpression: { mode: "reject" } });
+			previewer.use({ "io.github.m-messer.engageed.maths-expression": { mode: "reject" } });
 
 			const res = await preview(sam.cookie, maths.id, fresh("x^"));
 
@@ -610,7 +610,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			const ada = await instructor("Ada");
 			const { maths, session } = await started(ada);
 			const sam = await joined(session);
-			previewer.use({ mathsExpression: { mode: "hang" } });
+			previewer.use({ "io.github.m-messer.engageed.maths-expression": { mode: "hang" } });
 
 			const res = await preview(sam.cookie, maths.id, fresh());
 
@@ -622,7 +622,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			const ada = await instructor("Ada");
 			const { maths, session } = await started(ada);
 			const sam = await joined(session);
-			previewer.use({ mathsExpression: { mode: "fail" } });
+			previewer.use({ "io.github.m-messer.engageed.maths-expression": { mode: "fail" } });
 
 			const res = await preview(sam.cookie, maths.id, fresh());
 
@@ -634,7 +634,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			const ada = await instructor("Ada");
 			const { maths, session } = await started(ada);
 			const sam = await joined(session);
-			previewer.use({ mathsExpression: { mode: "answer", results: { "2x+2": { correct: true } } } });
+			previewer.use({ "io.github.m-messer.engageed.maths-expression": { mode: "answer", results: { "2x+2": { correct: true } } } });
 
 			const res = await preview(sam.cookie, maths.id, "2x+2");
 
@@ -651,7 +651,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			const { maths, session } = await started(ada);
 			const sam = await joined(session);
 			const latex = fresh();
-			previewer.use({ mathsExpression: { mode: "answer", previews: { [latex]: "x\\cdot 2" } } });
+			previewer.use({ "io.github.m-messer.engageed.maths-expression": { mode: "answer", previews: { [latex]: "x\\cdot 2" } } });
 
 			const first = await previewed(sam.cookie, maths.id, latex);
 			const second = await previewed(sam.cookie, maths.id, latex);
@@ -667,7 +667,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			const sam = await joined(session);
 			const kim = await joined(session, "Kim");
 			const latex = fresh();
-			previewer.use({ mathsExpression: { mode: "answer", previews: { [latex]: "x\\cdot 3" } } });
+			previewer.use({ "io.github.m-messer.engageed.maths-expression": { mode: "answer", previews: { [latex]: "x\\cdot 3" } } });
 
 			const first = await previewed(sam.cookie, maths.id, latex);
 			const second = await previewed(kim.cookie, maths.id, `  ${latex} \n`);
@@ -685,7 +685,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			const sam = await joined(mine.session);
 			const kim = await joined(theirs.session, "Kim");
 			const latex = fresh();
-			previewer.use({ mathsExpression: { mode: "answer", previews: { [latex]: "x\\cdot 3" } } });
+			previewer.use({ "io.github.m-messer.engageed.maths-expression": { mode: "answer", previews: { [latex]: "x\\cdot 3" } } });
 
 			await previewed(sam.cookie, mine.maths.id, latex);
 			const second = await previewed(kim.cookie, theirs.maths.id, latex);
@@ -716,7 +716,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			const { maths, session } = await started(ada);
 			const sam = await joined(session);
 			const latex = fresh("x^");
-			previewer.use({ mathsExpression: { mode: "reject" } });
+			previewer.use({ "io.github.m-messer.engageed.maths-expression": { mode: "reject" } });
 
 			const first = await previewed(sam.cookie, maths.id, latex);
 			const second = await previewed(sam.cookie, maths.id, latex);
@@ -731,12 +731,12 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			const { maths, session } = await started(ada);
 			const sam = await joined(session);
 			const latex = fresh();
-			previewer.use({ mathsExpression: { mode: "fail" } });
+			previewer.use({ "io.github.m-messer.engageed.maths-expression": { mode: "fail" } });
 			const before = await previewKeys();
 
 			const down = await previewed(sam.cookie, maths.id, latex);
 			const keysWhileDown = await previewKeys();
-			previewer.use({ mathsExpression: { mode: "answer", previews: { [latex]: "x\\cdot 4" } } });
+			previewer.use({ "io.github.m-messer.engageed.maths-expression": { mode: "answer", previews: { [latex]: "x\\cdot 4" } } });
 			const back = await previewed(sam.cookie, maths.id, latex);
 
 			expect(down).toEqual({ status: "unchecked" });
@@ -769,7 +769,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			const { maths, session } = await started(ada);
 			const sam = await joined(session);
 			const latex = fresh();
-			previewer.use({ mathsExpression: { mode: "answer", previews: { [latex]: "x\\cdot 5" } } });
+			previewer.use({ "io.github.m-messer.engageed.maths-expression": { mode: "answer", previews: { [latex]: "x\\cdot 5" } } });
 			const before = await previewKeys();
 
 			const first = await previewed(sam.cookie, maths.id, latex, uncached);
@@ -860,7 +860,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			const res = await http(limited)
 				.put("/api/participants/me/response")
 				.set("Cookie", sam.cookie)
-				.send({ questionId: maths.id, answer: { type: "mathsExpression", latex: "x+x" } });
+				.send({ questionId: maths.id, answer: { type: "io.github.m-messer.engageed.maths-expression", latex: "x+x" } });
 
 			expect(res.status, res.text).toBe(200);
 		});
@@ -892,7 +892,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			const sent = await http(api)
 				.put("/api/participants/me/response")
 				.set("Cookie", sam.cookie)
-				.send({ questionId: maths.id, answer: { type: "mathsExpression", latex: "x+x" } });
+				.send({ questionId: maths.id, answer: { type: "io.github.m-messer.engageed.maths-expression", latex: "x+x" } });
 			expect(sent.status, sent.text).toBe(200);
 			const before = await storedResponses(maths.id);
 			enqueued.length = 0;
@@ -923,7 +923,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			const ada = await instructor("Ada");
 			const { maths, session } = await started(ada);
 			const sam = await joined(session);
-			previewer.use({ mathsExpression: { mode: "fail" } });
+			previewer.use({ "io.github.m-messer.engageed.maths-expression": { mode: "fail" } });
 
 			const unchecked = await preview(sam.cookie, maths.id, fresh());
 			const refused = await preview(sam.cookie, randomUUID(), fresh());
@@ -974,7 +974,7 @@ describe.skipIf(!reachable)("parse preview API acceptance against live Postgres 
 			const res = await http(api)
 				.put("/api/participants/me/response")
 				.set("Cookie", sam.cookie)
-				.send({ questionId: maths.id, answer: { type: "mathsExpression", latex: "x+x" } });
+				.send({ questionId: maths.id, answer: { type: "io.github.m-messer.engageed.maths-expression", latex: "x+x" } });
 
 			expect(res.status, res.text).toBe(200);
 			expect(previewer.previewCount()).toBe(0);

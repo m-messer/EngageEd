@@ -20,7 +20,7 @@ import { mathsOf, renderedMaths } from "../../renderedMaths";
 // web type exists.
 //
 // - Criterion 3: the student answers with a maths input (MathInput) named by
-//   the prompt; Send answer sends { type: "mathsExpression", latex }; an empty
+//   the prompt; Send answer sends { type: "io.github.m-messer.engageed.maths-expression", latex }; an empty
 //   answer is refused with the shared schema's message; a closed question
 //   shows the answer read-only.
 // - Criterion 8: once the answer is revealed, the shell shows the verdict
@@ -48,7 +48,7 @@ const RESPONSE_URL = "/api/participants/me/response";
 const POLL_MS = 2_000;
 
 /** The prompt holds no maths, so every formula on the page comes from the type's components. */
-const question = mathsExpressionStudentQuestionSchema.parse({ id: uuid(1), type: "mathsExpression", prompt: "Simplify x plus x.", content: {} });
+const question = mathsExpressionStudentQuestionSchema.parse({ id: uuid(1), type: "io.github.m-messer.engageed.maths-expression", prompt: "Simplify x plus x.", content: {} });
 const ACCEPTED = ["2x", "2\\cdot x"];
 
 /** A reply as the contract has it, so a test cannot hand the page a body the API could never send. */
@@ -56,15 +56,15 @@ function reply(body: CurrentQuestionResponse) {
 	return { status: 200, data: currentQuestionResponseSchema.parse(body) };
 }
 
-const open = (latex: string | null = null) => reply({ question, phase: "open", answer: latex === null ? null : { type: "mathsExpression", latex }, feedback: null });
-const closed = (latex: string | null) => reply({ question, phase: "closed", answer: latex === null ? null : { type: "mathsExpression", latex }, feedback: null });
+const open = (latex: string | null = null) => reply({ question, phase: "open", answer: latex === null ? null : { type: "io.github.m-messer.engageed.maths-expression", latex }, feedback: null });
+const closed = (latex: string | null) => reply({ question, phase: "closed", answer: latex === null ? null : { type: "io.github.m-messer.engageed.maths-expression", latex }, feedback: null });
 
 function revealed(latex: string | null, verdict: FeedbackVerdict, checkFailed = false) {
 	return reply({
 		question,
 		phase: "closed",
-		answer: latex === null ? null : { type: "mathsExpression", latex },
-		feedback: { type: "mathsExpression", verdict, explanation: "", acceptedAnswers: ACCEPTED, checkFailed },
+		answer: latex === null ? null : { type: "io.github.m-messer.engageed.maths-expression", latex },
+		feedback: { type: "io.github.m-messer.engageed.maths-expression", verdict, explanation: "", acceptedAnswers: ACCEPTED, checkFailed },
 	});
 }
 
@@ -141,7 +141,7 @@ describe("criterion 3: a student answers a maths expression question", () => {
 		expect(mockedAxios.put).toHaveBeenCalledTimes(1);
 		const [url, body] = mockedAxios.put.mock.calls[0];
 		expect(url).toBe(RESPONSE_URL);
-		expect(body).toStrictEqual({ questionId: question.id, answer: { type: "mathsExpression", latex: "x+x" } });
+		expect(body).toStrictEqual({ questionId: question.id, answer: { type: "io.github.m-messer.engageed.maths-expression", latex: "x+x" } });
 		expect(pageText()).toContain("Answer sent.");
 	});
 
@@ -155,7 +155,7 @@ describe("criterion 3: a student answers a maths expression question", () => {
 		expect(mockedAxios.put).not.toHaveBeenCalled();
 		// The shared request schema is an envelope (ADR-015), so the message for
 		// the answer's own part comes from the plugin's answer schema.
-		const message = mathsExpressionAnswerSchema.safeParse({ type: "mathsExpression", latex: "" }).error?.issues[0]?.message;
+		const message = mathsExpressionAnswerSchema.safeParse({ type: "io.github.m-messer.engageed.maths-expression", latex: "" }).error?.issues[0]?.message;
 		expect(message).toBe("You must enter an answer.");
 		expect(pageText()).toContain(message);
 	});

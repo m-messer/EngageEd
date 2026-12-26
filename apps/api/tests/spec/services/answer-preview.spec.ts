@@ -7,7 +7,7 @@ import { brokenRedis, createPreviewFacade } from "../../support/previews";
 
 // The cache and the checker call behind a preview, without Postgres: the
 // service's lookup of the question on screen is covered by the acceptance spec.
-const target = { type: "mathsExpression", settings: {} } as Parameters<ReturnType<typeof createPreviewCache>["read"]>[1];
+const target = { type: "io.github.m-messer.engageed.maths-expression", settings: {} } as Parameters<ReturnType<typeof createPreviewCache>["read"]>[1];
 const SESSION = "11111111-1111-4111-8111-111111111111";
 
 /** A Valkey connection that keeps what it is given, as far as the cache uses it. */
@@ -29,7 +29,7 @@ function facadeRejecting(options: { unsupportedForm?: boolean }): CheckerFacade 
 		equivalent: () => Promise.reject(new CheckerRejectedError("no")),
 		preview: () => Promise.reject(new CheckerRejectedError("no", options)),
 	} as unknown as Checker<unknown>;
-	return createCheckerFacade({ checkers: { mathsExpression: checker }, timeoutMs: 1000, log: () => undefined });
+	return createCheckerFacade({ checkers: { "io.github.m-messer.engageed.maths-expression": checker }, timeoutMs: 1000, log: () => undefined });
 }
 
 describe("parseCached", () => {
@@ -53,7 +53,7 @@ describe("the preview cache", () => {
 	it("answers unchecked, and stores nothing, for a read-back longer than the contract allows", async () => {
 		const { redis, store } = memoryRedis();
 		const previews = createPreviewFacade();
-		previews.use({ mathsExpression: { mode: "answer", previews: { x: "y".repeat(PREVIEW_LATEX_MAX_LENGTH + 1) } } });
+		previews.use({ "io.github.m-messer.engageed.maths-expression": { mode: "answer", previews: { x: "y".repeat(PREVIEW_LATEX_MAX_LENGTH + 1) } } });
 		const cache = createPreviewCache({ checkers: previews.facade, redis });
 
 		expect(await cache.read(SESSION, target, "x")).toEqual({ status: "unchecked" });

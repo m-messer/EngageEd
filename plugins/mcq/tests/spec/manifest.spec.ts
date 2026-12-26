@@ -1,20 +1,17 @@
-import { createQuestionRegistry, FIRST_PARTY_TYPES, pluginManifestSchema } from "@engageed/plugin-sdk";
+import { createQuestionRegistry, pluginManifestSchema } from "@engageed/plugin-sdk";
 import { describe, expect, it } from "vitest";
 import { serverPlugin, sharedPlugin } from "../support/plugin.js";
 
 /*
- * F14, slice first-party (F1): the mcq plugin is its own workspace, with the
- * first-party manifest, its question type from FIRST_PARTY_TYPES, and content
- * version 1 (the version every stored first-party question has).
+ * F14 (F1): the plugin is its own workspace, with its manifest, its id as its
+ * question type (ADR-015) and content version 1.
  */
 
 const ID = "io.github.m-messer.engageed.mcq";
-const TYPE = "mcq";
 
 describe("the mcq plugin's manifest (F1)", () => {
-	it("has the first-party id, which FIRST_PARTY_TYPES maps to its type", () => {
+	it("has its reverse domain name id", () => {
 		expect(sharedPlugin().manifest.id).toBe(ID);
-		expect(FIRST_PARTY_TYPES[ID]).toBe(TYPE);
 	});
 
 	it("parses with the manifest schema", () => {
@@ -40,8 +37,8 @@ describe("the mcq plugin's manifest (F1)", () => {
 });
 
 describe("the mcq plugin's type and content version (F1)", () => {
-	it("has the short first-party type, not its id", () => {
-		expect(sharedPlugin().type).toBe(TYPE);
+	it("has its id as its type", () => {
+		expect(sharedPlugin().type).toBe(ID);
 	});
 
 	it("stores content at version 1", () => {
@@ -60,19 +57,19 @@ describe("the mcq plugin's server entry (F1)", () => {
 		const server = serverPlugin();
 
 		expect(server.manifest).toEqual(sharedPlugin().manifest);
-		expect(server.type).toBe(TYPE);
+		expect(server.type).toBe(ID);
 		expect(server.shared.contentVersion).toBe(1);
 	});
 
 	it("installs in a registry on its own", () => {
 		const registry = createQuestionRegistry([serverPlugin()]);
 
-		expect(registry.plugins.map((plugin) => plugin.type)).toEqual([TYPE]);
+		expect(registry.plugins.map((plugin) => plugin.type)).toEqual([ID]);
 	});
 
 	it("is not a checked type", () => {
 		const registry = createQuestionRegistry([serverPlugin()]);
 
-		expect(registry.isChecked(TYPE)).toBe(false);
+		expect(registry.isChecked(ID)).toBe(false);
 	});
 });
