@@ -7,6 +7,13 @@
 	"type": "module",
 	"main": "./dist/index.js",
 	"types": "./dist/index.d.ts",
+	"typesVersions": {
+		"*": {
+			"load": [
+				"dist/load.d.ts"
+			]
+		}
+	},
 	"exports": {
 		".": {
 			"types": "./dist/index.d.ts",
@@ -15,6 +22,10 @@
 		"./build": {
 			"types": "./dist/build.d.ts",
 			"default": "./dist/build.js"
+		},
+		"./load": {
+			"types": "./dist/load.d.ts",
+			"default": "./dist/load.js"
 		}
 	},
 	"files": [

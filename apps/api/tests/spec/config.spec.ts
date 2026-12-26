@@ -1,8 +1,10 @@
+import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { mcqServerPlugin, PLUGINS } from "@engageed/plugins";
+import { generateKeyPair } from "@engageed/plugin-archive";
 import type { CheckerConfigByType, ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
 import { SHORT_CHECKED_TYPE, shortCheckedPlugin } from "@engageed/plugin-sdk/testing";
 import { type Config, ENV_FILE, loadConfig, withEnvFile } from "../../src/config";
@@ -64,6 +66,8 @@ describe("loadConfig", () => {
 			checkerTimeoutMs: 5000,
 			// F14 (ADR-015): each checked plugin's CHECKER_<envName>_* variables, as set; none are.
 			checkerConfigByType: { "io.github.m-messer.engageed.maths-expression": {}, "io.github.m-messer.engageed.stack": {} },
+			// F15 (ADR-016): no publisher is trusted, so nothing can be installed.
+			pluginTrustedKeys: [],
 			oidc: {
 				issuer: "http://localhost:8180/realms/engageed",
 				discoveryUrl: "http://localhost:8180/realms/engageed",
@@ -497,6 +501,117 @@ describe("loadConfig", () => {
 				expect(() => loadConfig({ [name]: value }), `${name}=${value}`).toThrow(`Invalid environment variables: ${name}`);
 			}
 		});
+	});
+});
+
+// F15, slice store (ADR-016): the publishers' keys that may sign installed plugins.
+describe("PLUGIN_TRUSTED_KEYS", () => {
+	const first = generateKeyPair();
+	const second = generateKeyPair();
+
+	/** Checks that the value is refused, repeating none of it, and gives the message. */
+	function refusalOf(value: string): string {
+		const thrown = (() => {
+			try {
+				loadConfig({ PLUGIN_TRUSTED_KEYS: value });
+			} catch (error) {
+				return error;
+			}
+			return undefined;
+		})();
+		expect(thrown).toBeInstanceOf(Error);
+		const { message } = thrown as Error;
+		expect(message).toContain("PLUGIN_TRUSTED_KEYS");
+		// An operator who swaps two fields puts a key where an id goes, so no field is repeated.
+		for (const field of value.split(",").flatMap((entry) => entry.split(":"))) {
+			if (field.trim().length > 3) {
+				expect(message).not.toContain(field.trim());
+			}
+		}
+		return message;
+	}
+
+	it("lists each key as its id, the plugin id prefix it signs for and its public key, as keygen prints it", () => {
+		const { pluginTrustedKeys } = loadConfig({
+			PLUGIN_TRUSTED_KEYS: `kcl-2026:uk.ac.kcl:${first.publicKey},example-2026:org.example.rating:${second.publicKey}`,
+		});
+
+		expect(pluginTrustedKeys).toEqual([
+			{ keyId: "kcl-2026", idPrefix: "uk.ac.kcl", publicKey: first.publicKey },
+			{ keyId: "example-2026", idPrefix: "org.example.rating", publicKey: second.publicKey },
+		]);
+	});
+
+	it("allows spaces around an entry", () => {
+		const { pluginTrustedKeys } = loadConfig({
+			PLUGIN_TRUSTED_KEYS: ` kcl-2026:uk.ac.kcl:${first.publicKey} , example-2026:org.example:${second.publicKey} `,
+		});
+
+		expect(pluginTrustedKeys.map(({ keyId }) => keyId)).toEqual(["kcl-2026", "example-2026"]);
+		expect(pluginTrustedKeys.map(({ publicKey }) => publicKey)).toEqual([first.publicKey, second.publicKey]);
+	});
+
+	it("reads the same from a .env file, where the value needs no quotes", () => {
+		const file = join(mkdtempSync(join(tmpdir(), "engageed-env-")), ".env");
+		writeFileSync(file, `PLUGIN_TRUSTED_KEYS=kcl-2026:uk.ac.kcl:${first.publicKey},example-2026:org.example:${second.publicKey}\n`);
+
+		const { pluginTrustedKeys } = loadConfig(withEnvFile({}, file));
+
+		expect(pluginTrustedKeys.map(({ publicKey }) => publicKey)).toEqual([first.publicKey, second.publicKey]);
+	});
+
+	it("trusts nobody when it is unset or empty, as compose passes it", () => {
+		expect(loadConfig({}).pluginTrustedKeys).toEqual([]);
+		expect(loadConfig({ PLUGIN_TRUSTED_KEYS: "" }).pluginTrustedKeys).toEqual([]);
+	});
+
+	it.each([
+		["too few fields", () => `oxbridge-2026:${first.publicKey}`],
+		["too many fields", () => `oxbridge-2026:org.oxbridge.maths:${first.publicKey}:surplus`],
+		["no key id", () => `:org.oxbridge.maths:${first.publicKey}`],
+		["no key", () => "oxbridge-2026:org.oxbridge.maths:"],
+		["nothing between two commas", () => `,oxbridge-2026:org.oxbridge.maths:${first.publicKey}`],
+	])("refuses an entry with %s, by its place in the list", (_what, value) => {
+		expect(refusalOf(value())).toContain("entry 1");
+	});
+
+	it("counts to the entry at fault", () => {
+		expect(refusalOf(`oxbridge-2026:org.oxbridge.maths:${first.publicKey},example-2026`)).toContain("entry 2");
+	});
+
+	it("refuses an empty prefix, which would let a key sign for every plugin", () => {
+		const message = refusalOf(`oxbridge-2026::${first.publicKey}`);
+
+		expect(message).toContain("entry 1");
+		expect(message).toContain("prefix");
+	});
+
+	// Such a prefix covers no plugin, so without a refusal the operator would only see every archive turned away.
+	it.each(["org.oxbridge.maths.", ".org.oxbridge.maths", "org..oxbridge", "ORG.oxbridge.maths", "org.oxbridge.maths.*"])("refuses the prefix %s, which no plugin's id can start with", (prefix) => {
+		expect(refusalOf(`oxbridge-2026:${prefix}:${first.publicKey}`)).toContain("prefix");
+	});
+
+	it.each([
+		["a private key", () => first.privateKey],
+		["a public key of another kind", () => generateKeyPairSync("x25519").publicKey.export({ format: "der", type: "spki" }).toString("base64")],
+		["an RSA key", () => generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey.export({ format: "der", type: "spki" }).toString("base64")],
+		["half a key", () => first.publicKey.slice(0, 20)],
+		["text that is not base64", () => "not-a-key!"],
+		["a key with more after it", () => `${first.publicKey}and more`],
+	])("refuses %s in place of an Ed25519 public key", (_what, key) => {
+		const message = refusalOf(`example-2026:org.example.ours:${second.publicKey},oxbridge-2026:org.oxbridge.maths:${key()}`);
+
+		expect(message).toContain("entry 2");
+		expect(message).toContain("Ed25519");
+	});
+
+	it("refuses a key id listed twice, even for the same key", () => {
+		for (const key of [first.publicKey, second.publicKey]) {
+			const message = refusalOf(`oxbridge-2026:org.oxbridge.maths:${first.publicKey},example-2026:org.example.ours:${second.publicKey},oxbridge-2026:org.oxbridge.physics:${key}`);
+
+			expect(message).toContain("entry 3");
+			expect(message).toContain("twice");
+		}
 	});
 });
 

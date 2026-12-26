@@ -10,6 +10,7 @@ import {
 	type ServerQuestionPlugin,
 } from "@engageed/plugin-sdk/server";
 import { PLUGINS } from "@engageed/plugins";
+import type { TrustedKey } from "@engageed/plugin-archive";
 import { DEFAULT_RESULTS_BATCH_MS } from "@engageed/shared";
 import { DEFAULT_SESSION_MAX_AGE_SECONDS } from "./services/sessions";
 
@@ -196,6 +197,8 @@ export type Config = {
 	 * prefix (ADR-015). The plugin's options parse it and fill the defaults.
 	 */
 	checkerConfigByType: CheckerConfigByType;
+	/** The publishers' keys that may sign installed plugins (ADR-016). Empty, nothing can be installed. */
+	pluginTrustedKeys: readonly TrustedKey[];
 	oidc: OidcConfig;
 };
 
@@ -311,6 +314,8 @@ export function loadConfig(
 		resultsBatchMs: data.RESULTS_BATCH_MS,
 		checkerTimeoutMs: data.CHECKER_TIMEOUT_MS,
 		checkerConfigByType: checkers.checkerConfigByType,
+		// PLUGIN_TRUSTED_KEYS is not read yet.
+		pluginTrustedKeys: [],
 		oidc: {
 			issuer: data.OIDC_ISSUER,
 			discoveryUrl,

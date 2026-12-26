@@ -5,9 +5,9 @@ import { afterAll, describe, expect, it } from "vitest";
 import { importsIn, removeTemporaryFolders, repositoryRoot, temporaryFolder } from "../support/built.js";
 
 /*
- * The API and the worker read archives with this package's main entry, so
- * neither that entry nor their images may bring in the tools the build entry
- * needs (ADR-016).
+ * The API and the worker read archives with this package's main entry and
+ * run them with its load entry, so neither entry nor their images may bring in
+ * the tools the build entry needs (ADR-016).
  */
 
 const packageRoot = join(repositoryRoot, "packages/plugin-archive");
@@ -69,6 +69,7 @@ describe("the package's entries", () => {
 		expect(reachedFrom("build.js").filter(isBuildTool)).toContain("vite");
 		expect(reachedFrom("index.js")).toContain("tar-stream");
 		expect(reachedFrom("index.js").filter(isBuildTool)).toEqual([]);
+		expect(reachedFrom("load.js").filter(isBuildTool)).toEqual([]);
 	});
 
 	it("leave the build's tools to whoever builds a plugin: none is a dependency", () => {
