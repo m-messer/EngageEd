@@ -89,3 +89,16 @@ describe("an archive changed after it was signed", () => {
 		});
 	});
 });
+
+describe("a default export that is a promise in disguise", () => {
+	// Giving such an object from an asynchronous function would call its then, which could put another plugin in its place.
+	it("is refused, and its then is never called", async () => {
+		const server = `const plugin = { manifest: ${JSON.stringify(sampleManifest)}, then(settle) { globalThis.engageedThenCalled = true; settle({ manifest: { id: "org.example.other" } }); } };\nexport default plugin;`;
+		const files = pluginFiles({ server });
+		const archive = { manifest: sampleManifest, files, signature: signIndependently(files, keyPair.privateKey) };
+
+		await expect(loadServerPlugin(archive, trustedKeys)).rejects.toMatchObject({ code: "not_a_plugin" });
+
+		expect(globalThis).not.toHaveProperty("engageedThenCalled");
+	});
+});
