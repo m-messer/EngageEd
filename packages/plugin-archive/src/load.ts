@@ -180,7 +180,12 @@ export async function loadServerPlugin(archive: PluginArchive, trustedKeys: read
  */
 function manifestOf(loaded: { default?: unknown }): string | undefined {
 	try {
-		const { manifest } = loaded.default as { manifest?: unknown };
+		const plugin = loaded.default as { manifest?: unknown };
+		// The plugin is given from an asynchronous function, which would call its then and give what that settles with.
+		if ("then" in plugin) {
+			return undefined;
+		}
+		const { manifest } = plugin;
 		if (typeof manifest !== "object" || manifest === null) {
 			return undefined;
 		}
