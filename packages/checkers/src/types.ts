@@ -53,14 +53,3 @@ export interface Checker<Settings> {
  * a checker part (ADR-015). The contract does not list them.
  */
 export type CheckedQuestionType = string;
-
-/** The settings the maths expression checker takes: none beyond the references. */
-export type MathsExpressionCheckSettings = Record<never, never>;
-
-/**
- * The settings the STACK checker takes: the answer test the instructor
- * chose, by its STACK name. The STACK adapter refuses one it does not know.
- */
-export interface StackCheckSettings {
-	answerTest: string;
-}

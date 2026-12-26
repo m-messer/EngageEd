@@ -10,8 +10,7 @@
  * (`preloadQuestionTypes`); the instructor's (summary, editor, results) when
  * one first shows in the list, the editor or the results. A student's page
  * never loads the instructor's. The list is `WEB_PLUGINS` from
- * `@engageed/plugins/web`, followed by the maths types, whose web parts are
- * still in this app until they move into their plugins.
+ * `@engageed/plugins/web`, and nothing else.
  */
 
 import type { PluginTypes } from "@engageed/plugin-sdk";
@@ -20,8 +19,6 @@ import { preloadInstructorKitComponents } from "@/components/kitComponents";
 import { preloadHostKit } from "@/content/preload";
 import { WEB_PLUGINS } from "@engageed/plugins/web";
 import { reactive, shallowReactive, watch } from "vue";
-import { mathsExpression } from "./maths-expression";
-import { stack } from "./stack";
 
 /**
  * A plugin's types as the registry sees them: unknown, except that an answer
@@ -35,7 +32,7 @@ export interface RegisteredTypes extends PluginTypes {
 export type RegisteredQuestionType = WebQuestionPlugin<RegisteredTypes>;
 
 /** The installed types, in the order instructors are offered them. */
-const INSTALLED: readonly RegisteredQuestionType[] = [...WEB_PLUGINS, mathsExpression, stack].map(
+const INSTALLED: readonly RegisteredQuestionType[] = WEB_PLUGINS.map(
 	// Each plugin is typed by its own types; the registry only hands a plugin's own values back to it.
 	(plugin) => plugin as unknown as RegisteredQuestionType,
 );

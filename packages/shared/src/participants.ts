@@ -4,13 +4,12 @@ import {
 	answerEnvelopeSchema,
 	answerSchema,
 	idInputSchema,
-	MATHS_LATEX_MAX_LENGTH,
-	mathsLatexSchema,
 	questionFeedbackEnvelopeSchema,
 	questionFeedbackSchema,
 	studentQuestionEnvelopeSchema,
 	studentQuestionSchema,
 } from "./questions/index.js";
+import { MATHS_LATEX_MAX_LENGTH, mathsLatexSchema } from "./questions/legacy-grouped.js";
 import { joinCodeSchema, questionPhaseSchema, sessionSchema, sessionStateSchema, watchSessionAckSchema } from "./sessions.js";
 
 /**

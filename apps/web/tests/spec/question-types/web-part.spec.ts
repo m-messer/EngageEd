@@ -5,12 +5,15 @@ import { describe, expect, test, vi } from "vitest";
 // The web registry is built through the SDK's createWebRegistry, so an
 // installed plugin with no web part stops the app's start, naming the
 // plugin, instead of failing the first view of one of its questions. The
-// STACK entry is replaced here by its plugin without the web part. It runs in
-// Node, where vitest.setup.ts leaves the registry alone, as its import fails.
+// installed list is replaced here by one whose STACK entry is its plugin
+// without the web part. It runs in Node, where vitest.setup.ts leaves the
+// registry alone, as its import fails.
 
-vi.mock("../../../src/question-types/stack", async () => {
+vi.mock("@engageed/plugins/web", async () => {
+	const { mcqWebPlugin } = await import("@engageed/plugin-mcq/web");
+	const { mathsExpressionWebPlugin } = await import("@engageed/plugin-maths-expression/web");
 	const { stackPlugin } = await import("@engageed/plugin-stack");
-	return { stack: { ...stackPlugin } };
+	return { WEB_PLUGINS: [mcqWebPlugin, mathsExpressionWebPlugin, { ...stackPlugin }] };
 });
 
 describe("the web registry", () => {

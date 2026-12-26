@@ -1,4 +1,3 @@
-import { maxGroupsSchema, mathsExpressionContentInputSchema } from "@engageed/shared";
 import type { VueWrapper } from "@vue/test-utils";
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -18,6 +17,8 @@ import {
 	week3,
 } from "../../questions";
 import { httpError, instructor } from "../../utils";
+import { mathsExpressionContentInputSchema } from "@engageed/plugin-maths-expression";
+import { maxGroupsSchema } from "@engageed/plugin-sdk/maths";
 
 // F12 criterion 1, the web side: an instructor authors a "Maths expression"
 // question in the editor. Written from the acceptance criteria and the shared

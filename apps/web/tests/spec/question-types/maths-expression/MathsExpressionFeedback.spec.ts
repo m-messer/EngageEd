@@ -1,17 +1,19 @@
-import type { MathsExpressionFeedback as Feedback, MathsExpressionStudentQuestion } from "@engageed/shared";
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createVuetify } from "vuetify";
 import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
-import MathsExpressionFeedback from "../../../../src/question-types/maths-expression/MathsExpressionFeedback.vue";
+import { mathsExpressionWebPlugin } from "@engageed/plugin-maths-expression/web";
 import { uuid } from "../../../questionFixtures";
+import { type MathsExpressionFeedback as Feedback, type MathsExpressionStudentQuestion } from "@engageed/plugin-maths-expression";
 
 // When a student's answer to a maths expression question could not be
 // checked, the note points to the accepted answers in the same number as
 // their heading: singular for one, plural for several.
 
 vi.mock("@/content/speech", () => ({ speakMathml: vi.fn(async () => null) }));
+
+const { feedback: MathsExpressionFeedback } = await mathsExpressionWebPlugin.web.loadStudentComponents();
 
 const vuetify = createVuetify({ components, directives });
 

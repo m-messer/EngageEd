@@ -18,6 +18,9 @@
 			],
 			"testing": [
 				"dist/testing.d.ts"
+			],
+			"maths": [
+				"dist/maths.d.ts"
 			]
 		}
 	},
@@ -37,6 +40,10 @@
 		"./testing": {
 			"types": "./dist/testing.d.ts",
 			"default": "./dist/testing.js"
+		},
+		"./maths": {
+			"types": "./dist/maths.d.ts",
+			"default": "./dist/maths.js"
 		}
 	},
 	"files": [

@@ -14,8 +14,6 @@ import {
 	QUESTION_CLOSED,
 	type Session,
 	sessionResponseSchema,
-	stackContentSchema,
-	stackQuestionSchema,
 } from "@engageed/shared";
 import {
 	answerGroups,
@@ -24,6 +22,7 @@ import {
 	responses as responsesTable,
 	sessionQuestions,
 } from "@engageed/db";
+import { stackContentSchema, stackQuestionSchema } from "@engageed/plugin-stack";
 import { ANSWER_WRONG_TYPE } from "../../../src/services/responses";
 import { SESSION_NOT_FOUND } from "../../../src/routes/sessions";
 import { createParticipantsRouter } from "../../../src/routes/participants";

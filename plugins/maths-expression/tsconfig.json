@@ -1,13 +1,16 @@
 {
 	"compilerOptions": {
 		"target": "es2022",
-		"module": "nodenext",
-		"moduleResolution": "nodenext",
+		"module": "esnext",
+		"moduleResolution": "bundler",
+		"lib": ["es2022", "dom", "dom.iterable"],
 		"strict": true,
 		"declaration": true,
 		"skipLibCheck": true,
+		"noEmit": true,
+		"verbatimModuleSyntax": true,
 		"forceConsistentCasingInFileNames": true,
 		"outDir": "./dist"
 	},
-	"include": ["src/**/*.ts", "tests/**/*.ts", "vitest.config.ts"]
+	"include": ["src/**/*.ts", "src/**/*.vue", "tests/**/*.ts", "vitest.config.ts", "vite.config.ts"]
 }

@@ -101,8 +101,8 @@ describe("a question type's own files", () => {
 
 	const typeFolders = readdirSync(typesFolder).filter((name) => statSync(join(typesFolder, name)).isDirectory());
 
-	test("there is a folder for each installed type", () => {
-		expect(typeFolders.sort()).toEqual(["maths-expression", "stack"]);
+	test("there is no folder for any installed type: they all live in their plugin packages", () => {
+		expect(typeFolders).toEqual([]);
 	});
 
 	test.each(typeFolders)("%s imports nothing of the app's: what it needs comes from the host kit", (folder) => {

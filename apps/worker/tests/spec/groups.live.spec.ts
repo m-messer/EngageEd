@@ -7,8 +7,6 @@ import {
 	type Checker,
 	createCheckerFacade,
 	type CheckResult,
-	type MathsExpressionCheckSettings,
-	type StackCheckSettings,
 } from "@engageed/checkers";
 import { createFakeChecker, type FakeChecker } from "@engageed/checkers/testing";
 import {
@@ -23,7 +21,10 @@ import {
 	sessions,
 	users,
 } from "@engageed/db";
-import { type AnswerEvaluation, answerEvaluationSchema, type EvaluateJob, summariseGrouped } from "@engageed/shared";
+import { type AnswerEvaluation, answerEvaluationSchema, type EvaluateJob } from "@engageed/shared";
+import type { MathsExpressionCheckSettings } from "@engageed/plugin-maths-expression/server";
+import { summariseGrouped } from "@engageed/plugin-sdk/maths";
+import type { StackCheckSettings } from "@engageed/plugin-stack/server";
 import {
 	createMigratedTestDatabase,
 	postgresAnswers,

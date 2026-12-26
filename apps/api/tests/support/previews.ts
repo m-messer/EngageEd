@@ -5,9 +5,9 @@ import { type schema } from "@engageed/db";
 import {
 	type CheckerFacade,
 	createCheckerFacade,
-	type MathsExpressionCheckSettings,
-	type StackCheckSettings,
 } from "@engageed/checkers";
+import type { MathsExpressionCheckSettings } from "@engageed/plugin-maths-expression/server";
+import type { StackCheckSettings } from "@engageed/plugin-stack/server";
 import { createFakeChecker, type FakeChecker, type FakeCheckerBehaviour } from "@engageed/checkers/testing";
 import type { ParticipantClaims } from "../../src/services/participant-tokens";
 import type { Config } from "../../src/config";

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { type Checker, createCheckerFacade, type MathsExpressionCheckSettings } from "@engageed/checkers";
+import { type Checker, createCheckerFacade } from "@engageed/checkers";
 import { createFakeChecker, type FakeChecker } from "@engageed/checkers/testing";
 import {
 	answerGroups,
@@ -17,6 +17,7 @@ import {
 	sessions,
 	users,
 } from "@engageed/db";
+import type { MathsExpressionCheckSettings } from "@engageed/plugin-maths-expression/server";
 import { createMigratedTestDatabase, postgresAnswers, resolveTestDatabaseUrl, servicesRequired } from "../../../api/tests/support/services";
 import { insertPinnedResponse, pinHead } from "../../../api/tests/support/pins";
 import { createEvaluateProcessor } from "../../src/evaluate";
