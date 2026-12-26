@@ -5,6 +5,7 @@ import type { Redis } from "ioredis";
 import type { Pool } from "pg";
 import type { CheckerFacade } from "@engageed/checkers";
 import { schema } from "@engageed/db";
+import type { PluginHost } from "@engageed/plugin-host";
 import { EVALUATE_QUEUE_NAME, RESULTS_QUEUE_NAME } from "@engageed/shared";
 import { createEvaluateProcessor, createResultsNotifier, type EvaluateAttempt, type ResultsJobQueue } from "./evaluate";
 import type { ServerRegistry } from "./registry";
@@ -133,6 +134,11 @@ export type WorkerDependencies = {
 	createTallyQueue?: TallyQueueFactory;
 	/** The installed plugins the processors dispatch through; the registry of the bundled `PLUGINS` when left out. */
 	registry?: ServerRegistry;
+	/**
+	 * Runs each job on the plugins that are newest when it starts, until it
+	 * ends, and lets it catch up (ADR-016). Left out, the plugins never change.
+	 */
+	pluginHost?: Pick<PluginHost<unknown>, "run" | "catchUp">;
 };
 
 export type Worker = {

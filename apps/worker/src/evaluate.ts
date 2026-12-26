@@ -48,6 +48,12 @@ export type EvaluateProcessorDeps = {
 	jobBudgetMs?: number;
 	/** The installed plugins every type-dependent step goes through; the registry of the bundled `PLUGINS` when left out. */
 	registry?: ServerRegistry;
+	/**
+	 * Reads the installed plugins again (ADR-016). A job that lacks its
+	 * question's plugin, or one that reads its content, does so once before it
+	 * is skipped. Left out, the plugins never change.
+	 */
+	catchUp?: () => Promise<void>;
 };
 
 /** The time one evaluate job may spend on its checker calls unless configured otherwise (ADR-013, "Bounds"). */

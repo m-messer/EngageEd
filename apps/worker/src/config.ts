@@ -9,6 +9,7 @@ import {
 	type ServerQuestionPlugin,
 	type ServerRegistry,
 } from "@engageed/plugin-sdk/server";
+import type { TrustedKey } from "@engageed/plugin-archive";
 import { PLUGINS } from "@engageed/plugins";
 import { DEFAULT_RESULTS_RETENTION } from "./worker";
 
@@ -62,6 +63,13 @@ export type Config = {
 	 * prefix (ADR-015). The plugin's options parse it and fill the defaults.
 	 */
 	checkerConfigByType: CheckerConfigByType;
+	/**
+	 * Every CHECKER_* variable that is set, by its whole name, read once at
+	 * boot: a plugin installed later finds its own among them (ADR-016).
+	 */
+	checkerVariables: Readonly<Record<string, string>>;
+	/** The publishers' keys that may sign installed plugins (ADR-016), the same as the API's. */
+	pluginTrustedKeys: readonly TrustedKey[];
 };
 
 /** The repository root's .env, for running the app outside the compose stack. */
@@ -120,6 +128,13 @@ function readCheckerConfig(
 	return { checkerConfigByType, invalid };
 }
 
+/** Every CHECKER_* variable that is set, by its whole name. */
+function readCheckerVariables(present: Record<string, string | undefined>): Record<string, string> {
+	return Object.fromEntries(
+		Object.entries(present).filter((entry): entry is [string, string] => entry[0].startsWith("CHECKER_") && entry[1] !== undefined),
+	);
+}
+
 export function loadConfig(
 	env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV_FILE),
 	plugins: readonly ServerQuestionPlugin[] = PLUGINS,
@@ -147,5 +162,7 @@ export function loadConfig(
 		checkerTimeoutMs: parsed.data.CHECKER_TIMEOUT_MS,
 		evaluateJobBudgetMs: parsed.data.EVALUATE_JOB_BUDGET_MS,
 		checkerConfigByType: checkers.checkerConfigByType,
+		checkerVariables: readCheckerVariables(env),
+		pluginTrustedKeys: [],
 	};
 }
