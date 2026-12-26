@@ -24,7 +24,7 @@ apps/api/          Express + Socket.IO; the migration runner (src/db/migrate.ts)
 apps/worker/       BullMQ consumers (@engageed/worker)
 packages/shared/   zod schemas and types, the question envelopes (src/questions/envelope.ts) (@engageed/shared)
 packages/checkers/ checker contract, facade, errors and test fakes (./testing) (@engageed/checkers)
-packages/plugin-sdk/ the plugin contract (ADR-015): manifest and FIRST_PARTY_TYPES, plugin parts, registries, host kit, maths kit (./maths), fixtures and core's checker facade for plugins' tests (./testing) (@engageed/plugin-sdk)
+packages/plugin-sdk/ the plugin contract (ADR-015): manifest, plugin parts, registries, host kit, maths kit (./maths), fixtures and core's checker facade for plugins' tests (./testing) (@engageed/plugin-sdk)
 plugins/<name>/    one question type each, in a folder of its short name (mcq, maths-expression, stack) (@engageed/plugin-<name>): its shared, server, checker and web parts and their tests
 packages/plugins/  PLUGINS, the one list of installed plugins, and WEB_PLUGINS (./web), their web parts in the same order (@engageed/plugins)
 packages/db/       Drizzle schema and updated_at helpers, src/schema.ts, and its generated migrations in drizzle/ (@engageed/db)
