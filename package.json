@@ -5,12 +5,13 @@
 	"workspaces": [
 		"packages/shared",
 		"packages/checkers",
+		"packages/plugin-sdk",
 		"packages/db",
 		"apps/*",
 		"e2e"
 	],
 	"scripts": {
-		"build:packages": "npm run build -w @engageed/shared -w @engageed/checkers -w @engageed/db",
+		"build:packages": "npm run build -w @engageed/shared -w @engageed/checkers -w @engageed/plugin-sdk -w @engageed/db",
 		"build": "npm run build --workspaces --if-present",
 		"test": "npm run build:packages && npm run test --workspaces --if-present",
 		"type-check": "npm run build:packages && npm run type-check --workspaces --if-present",

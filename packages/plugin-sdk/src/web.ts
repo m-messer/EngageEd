@@ -1,0 +1,102 @@
+import type { PreviewAnswerResponse } from "@engageed/shared";
+import type { Component, InjectionKey } from "vue";
+import type { PluginTypes, QuestionPlugin } from "./plugin.js";
+
+/**
+ * The components a student's page shows for a question type (ADR-015). A
+ * joined student's page preloads these for every installed type, and only
+ * these. Props are as each documents.
+ */
+export interface StudentComponents {
+	/** The student's answer to an open question. Props: `question`, `modelValue` (v-model), `disabled`; may emit `update:blocked`. */
+	answer: Component;
+	/** One student's feedback once the answer is revealed. Props: `question`, `answer`, `feedback`. */
+	feedback: Component;
+}
+
+/**
+ * The components an instructor's pages show for a question type (ADR-015),
+ * which a student's page never fetches. Props are as each documents.
+ */
+export interface InstructorComponents {
+	/** A stored question's content in the list, below its number and prompt. Props: `question`, `idPrefix`. */
+	summary: Component;
+	/** Edits a draft. Props: `modelValue` (v-model), `idPrefix`, `readonly`. */
+	editor: Component;
+	/** The class's results on the session page. Props: `question`, `results`. */
+	results: Component;
+}
+
+/** The web part of a plugin: what the browser needs beyond the shared part. */
+export interface WebPart<Types extends PluginTypes = PluginTypes, Draft = unknown> {
+	/** A short name beside a question and in the "add" menu: "Multiple choice". */
+	label: string;
+	/** The name in running text, after "New …": "multiple-choice question". */
+	noun: string;
+	/** The draft for a new question: the type's part of the form, as plain data. */
+	emptyDraft(): Draft;
+	/** The draft for a stored question's content. */
+	toDraft(content: Types["Content"]): Draft;
+	/** The content to send for a draft, which the shell checks with the input schema first. */
+	toContent(draft: Draft): unknown;
+	/** The student's answer before they choose anything, when the type has one. */
+	emptyAnswer?(): Types["Answer"];
+	/** What to tell the instructor when saving fails because the type's checker is unavailable. */
+	unavailableMessage?: string;
+	/**
+	 * Loads the student's components. The browser calls it at most once per
+	 * page: ahead of time when a student joins, so nothing is fetched while a
+	 * question opens, or when a question of the type first shows.
+	 */
+	loadStudentComponents(): Promise<StudentComponents>;
+	/**
+	 * Loads the instructor's components. The browser calls it at most once
+	 * per page, when a question of the type first shows in the list, the
+	 * editor or the session's results; a student's page never calls it.
+	 */
+	loadInstructorComponents(): Promise<InstructorComponents>;
+}
+
+/** A plugin as the browser sees it. */
+export interface WebQuestionPlugin<Types extends PluginTypes = PluginTypes, Draft = unknown> extends QuestionPlugin<Types> {
+	web: WebPart<Types, Draft>;
+}
+
+/** Declares a plugin's web entry, typed by its own types. Returns it unchanged. */
+export function defineWebPlugin<Types extends PluginTypes, Draft>(plugin: WebQuestionPlugin<Types, Draft>): WebQuestionPlugin<Types, Draft> {
+	return plugin;
+}
+
+/** A Vuetify field rule: `true` when valid, otherwise the message to show. */
+export type ValidationRule = (value: unknown) => true | string;
+
+/**
+ * What the app gives every plugin's components, so a plugin imports nothing
+ * of the app's. Rendering question text and maths stays in the app's own
+ * components, the only ones allowed `v-html` (ADR-005).
+ */
+export interface HostKit {
+	components: {
+		/** Markdown with KaTeX maths and Shiki code (ADR-005). Props: `source`, `inline`. */
+		RichText: Component;
+		/** A field's live preview through `RichText`. */
+		RichTextPreview: Component;
+		/** Typed maths, as LaTeX. Props: `latex`, `display`. */
+		MathsLatex: Component;
+		/** The maths input. Props: `modelValue` (v-model, LaTeX), `label`, `disabled`. */
+		MathInput: Component;
+		/** A maths answer with its parse preview (ADR-014). */
+		MathsAnswer: Component;
+		/** A maths answer's feedback with the accepted answers. */
+		MathsAnswerFeedback: Component;
+		/** Results grouped by equivalent answer (ADR-013). */
+		GroupedResults: Component;
+	};
+	/** Turns a schema into a field rule, so a form checks exactly what the API checks. */
+	zodRule(schema: { safeParse(value: unknown): unknown }): ValidationRule;
+	/** Asks how the question's checker reads a student's answer (ADR-014). */
+	previewAnswer(request: { questionId: string; latex: string }, signal?: AbortSignal): Promise<PreviewAnswerResponse>;
+}
+
+/** The key the app provides its `HostKit` under. */
+export const HOST_KIT: InjectionKey<HostKit> = Symbol("engageed.hostKit");

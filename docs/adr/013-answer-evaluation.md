@@ -1,6 +1,6 @@
 # ADR-013: Answers are checked by the worker and grouped by equivalence
 
-Status: Accepted (2026-11-27), amended 2026-12-10 (F13)
+Status: Accepted (2026-11-27), amended 2026-12-10 (F13), 2026-12-11 (ADR-015)
 
 ## Decision
 

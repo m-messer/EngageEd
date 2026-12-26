@@ -1,0 +1,100 @@
+# ADR-015: Question types are plugins on a frozen contract
+
+Status: Accepted (2026-12-11)
+
+## Decision
+
+Every question type is a plugin. Until F14 a type's code sat in its own files, but adding one meant editing about a dozen places in five packages: six discriminated unions, the summariser and feedbacker maps in `@engageed/shared`, the API's `questionTypes`, the web app's `BUILT_IN`, the worker's `checkedTypes`, the closed `CheckedQuestionType` with its settings, three hand-built checker facades, per-type configuration and the Containerfiles. F14 freezes version 1 of the plugin contract so that a type is one package and one line in one list, and so that the same package can later be installed into a running EngageEd, as a Moodle site admin installs a plugin, without a restart (F15) and, after that, from a catalogue of plugins.
+
+**The SDK.** `@engageed/plugin-sdk` (`packages/plugin-sdk`) is the only package a plugin imports. It is versioned semantically from `PLUGIN_API_VERSION` 1.0.0: a minor version only adds, a major version may break a plugin. The contract itself has three entry points: `.` for what runs everywhere, with the manifest, the shared part, the registry and the shared helpers a plugin builds its schemas from (the base shapes, the text helpers, the stored checks and answer groups, `MAX_ANSWER_GROUPS` and `PREVIEW_LATEX_MAX_LENGTH`); `./server` for the API and the worker, with the server and checker parts and the checker contract; and `./web` for the browser. Two more belong to the SDK's published surface and are versioned with it: `./maths`, the host's maths kit that the maths types share, and `./testing`, the fixtures a plugin's tests use. Whatever a plugin needs of core comes through these entries, re-exported rather than copied, so a plugin never imports `@engageed/shared` or `@engageed/checkers` itself. That matters most for the checker contract: `./server` re-exports `Checker`, `CheckRequest`, `CheckResult`, `PreviewResult` and the checker errors (`CheckerTimeoutError`, `CheckerUnavailableError`, `CheckerRejectedError`) as core's own, and since the SDK is left out of a plugin's bundle (see The archive), a plugin's `CheckerRejectedError` is the very class the facade, the worker and the API test with `instanceof`.
+
+**The manifest.** Every plugin has one (`pluginManifestSchema`): `id`, `name`, `version`, `requires`, `publisher`, `licence`, optional `homepage` and `support`, and `maturity` (`alpha`, `beta` or `stable`).
+
+- `id` is a reverse domain name its publisher controls, in lower case, with at least three labels (`uk.ac.kcl.essay`). Two publishers then never collide. The first-party plugins use `io.github.m-messer.engageed.<type>`. That namespace is provisional: it must be settled before F15 introduces signed archives and a catalogue, since an id cannot change once installs and the catalogue refer to it.
+- `version` is the plugin's own semantic version.
+- `requires` is a semantic version range of the plugin contract (`^1.0.0`). Core refuses a plugin whose range does not include its `PLUGIN_API_VERSION`.
+- `licence` is an SPDX expression. A plugin's code runs inside EngageEd, in the API's process and on students' phones, so it must be compatible with AGPL-3.0-or-later, as a Moodle plugin must be GPL. A checker's backend runs as a separate program over HTTP (ADR-012) and may be under any licence.
+
+**The question type.** A plugin provides one question type, stored in `questions.type` and `question_versions.type`. The type is the plugin's id. The three first-party types were stored as `mcq`, `mathsExpression` and `stack` before plugins existed, and a stored version is never rewritten (ADR-010), so `FIRST_PARTY_TYPES`, owned by core, lets exactly those plugins keep their short types. No other plugin may use a type that is not its id.
+
+**The parts.** A plugin is its manifest, its type and up to four parts. Every part is data and pure functions over data: a plugin gets no database, Valkey, request, socket or configuration access. Ownership, participant tokens, question versions and the session's state stay in core, and a plugin's server code stays small enough to review and, later, to run in a sandbox.
+
+- **Shared** (`SharedPart`), everywhere:
+  - six zod schemas, each holding only the type's own part: the stored `content`, the `contentInput` an instructor sends, the `studentContent` a student sees, the `answer` without its `type`, the `results` without `type` and the fields every result has, and the `feedback` without `type`, the verdict and the explanation. Core puts each beside the fields it owns, from the envelopes in `@engageed/shared` (`questionEnvelopeSchema` and the others), so the wire stays as it is;
+  - `summarise` and `feedbackFor`, pure, as the summarisers and feedbackers already are (ADR-009, ADR-011, ADR-013);
+  - `contentVersion`, from 1, with `upgrades` from each earlier version to the next.
+- **Server** (`ServerPart`), in the API and the worker: `toStoredContent`, `toStudentContent` and `validateAnswer`, as the API's type modules had them, and an optional `acceptAnswer`, reserved for "accept this answer live" (Stage 5) and never called in version 1.
+- **Checker** (`CheckedPart`), optional: a type with it is a checked type (ADR-012), so the list of checked types is the plugins that have this part. It brings `createChecker`, the adapter behind EngageEd's `Checker` interface, and `referencesToCheck`, `previewSettings` and `toCheckRequest`, which moves in from the worker's `checkedTypes`. Its configuration comes from the environment: core reads every `CHECKER_<envName>_<KEY>` variable once, in the app's `config.ts`, and hands the plugin the keys and values to parse with its own `options` schema. The first-party names keep today's variables (`CHECKER_MATHS_EXPRESSION_URL`, `_TRANSPORT`, `_PREVIEW_URL`, `_PREVIEW_TRANSPORT`, `CHECKER_STACK_URL`). `createChecker` is told whether core wants a checker for checks or for previews (ADR-014), so an install can send previews to a pool of their own.
+- **Web** (`WebPart`), in the browser: the label and noun, the draft functions, the optional empty answer and "checker unavailable" message, and two loaders: `loadStudentComponents()`, which fetches the answer and feedback components a student's page shows (`StudentComponents`), and `loadInstructorComponents()`, which fetches the editor, summary and results components of the instructor's pages (`InstructorComponents`). The browser calls each at most once per page.
+
+**The checker contract, opened.** Version 1 of the checker contract was LaTeX only. A request's references and response, a check's read-back, a preview's read-back and an answer group were all LaTeX by name. In contract version 1 they are the plugin's own: `CheckRequest` carries the type's payload (a string, LaTeX for the maths types), `CheckResult.responseLatex` becomes `canonical`, the answer as the backend read it back in the type's own notation, `PreviewResult.latex` becomes `reading`, and `answer_groups.latex` becomes `canonical`. A stored evaluation written with `latex` reads as `canonical`, upgraded on read. `@engageed/checkers` keeps the facade, the errors and the fakes, and no longer imports any type's schema; each adapter moves into its plugin.
+
+**The registry.** Core builds every per-type lookup from one configured list, `PLUGINS` in `@engageed/plugins` (`packages/plugins`), with `createQuestionRegistry`. That one call checks every plugin and throws `PluginRegistryError`, naming the plugin, when:
+
+- its manifest does not parse;
+- its `requires` does not include `PLUGIN_API_VERSION`;
+- its type is another plugin's, or is not its id and not in `FIRST_PARTY_TYPES`;
+- its `upgrades` miss a step below its `contentVersion`;
+- its parts do not fit, such as a checker part without its configuration.
+
+The API and the worker build their registry in `src/index.ts` before opening any connection, so a malformed plugin stops the process with its name. The registry is an immutable snapshot: everything outside a plugin that depends on a question's type asks it, never a module constant. Installing a plugin later (F15) builds a new snapshot and swaps it in, while requests already running finish on the old one.
+
+**Unavailable types.** A question stored under a type no installed plugin provides is unavailable, not an error. The registry answers `unavailable` for it, never throwing.
+
+- The instructor's list shows it with "This question type isn't installed", read-only.
+- Opening it in a session, its student view and its preview are refused with a 409 and a sentence of our own.
+- The worker skips its jobs with a log line.
+- The student's page says the question cannot be shown.
+
+None of these is a 500.
+
+**Content versions.** `questions` and `question_versions` gain `content_version`, 1 for everything stored before. A write stores the plugin's `contentVersion`. A read runs the plugin's upgrade steps from the stored version to the current one before parsing, and never writes the result back, since a stored version is immutable (ADR-010).
+
+**The browser.** The web registry is built from the same list's web entries. A type's components are fetched by its loaders, so a page carries only the types it shows and only the components its role uses. A joined student's page preloads every installed type's student components, through `loadStudentComponents()`, right after they join, so nothing is fetched while a question opens in a crowded lecture hall, and it never fetches an editor, a summary or a results view. An instructor's pages call `loadInstructorComponents()` when a type first shows. Plugin components import nothing of the app's. What they need comes from the `HostKit` the app provides (`HOST_KIT`): `RichText`, `RichTextPreview`, `MathsLatex`, `MathInput`, `MathsAnswer`, `MathsAnswerFeedback`, `GroupedResults`, `zodRule` and `previewAnswer`. `RichText` and `MathsLatex` stay the only components allowed `v-html` (ADR-005).
+
+**Previews are maths-only in version 1.** The preview request carries the student's answer as `latex` (`previewAnswerRequestSchema`), and the kit's `previewAnswer({ questionId, latex })` takes the same, so only a type whose answers are LaTeX can preview them. A preview for other notations would come as an additive minor version of the contract, beside these fields, not by changing them.
+
+**First-party plugins.** MCQ, maths expression and STACK move into one workspace each under `plugins/` (`plugins/mcq`, `plugins/maths-expression`, `plugins/stack`), bundled into the images at build time. Their tests move with them.
+
+**The archive.** A plugin installed into a running EngageEd (F15) arrives as one gzipped tar archive, built by the SDK, holding:
+
+- `manifest.json`;
+- `server.mjs`, the shared, server and checker parts, which the worker uses too;
+- `web.mjs` and its chunks;
+- `SIGNATURE`.
+
+`vue`, `vuetify` and the SDK are left out of the bundles; a plugin uses the host's copies.
+
+**The signature.** `SIGNATURE` is JSON, `{ "format": 1, "alg": …, "keyId": …, "sig": … }`, a detached signature over the archive's other files in a fixed order. It names its algorithm, so the algorithm can change without changing the format.
+
+- Version 1 accepts `ed25519`, which Node verifies with its own `crypto`.
+- `ml-dsa-65` (FIPS 204) and the hybrid `ed25519+ml-dsa-65` are reserved for when Node supports them natively, so archives can move to signatures that a quantum computer could not forge. Ed25519 is not broken today, and a signature is checked at every install, so there is no record-now, forge-later risk as there is for encryption.
+- A site admin trusts publishers' keys by `keyId` in configuration.
+
+F14 writes no signing or verifying code; F15 does.
+
+**ADR-001, ADR-012, ADR-013 and ADR-014 amended.**
+
+- ADR-001: across plugins, compile-time completeness gives way to the registry's checks (see Consequences).
+- ADR-012: each adapter lives in its plugin's checker part, not in `packages/checkers/src/<type>.ts`; `CheckedQuestionType` is the plugins with a checker part; each checker's configuration is its plugin's `CHECKER_<envName>_*` variables; the contract's payload is the type's own, no longer LaTeX by name.
+- ADR-013: an answer group and a stored check hold the answer as `canonical`, and the worker builds a check with the plugin's `toCheckRequest`.
+- ADR-014: the preview's read-back is `reading`; a type without a checker answers `PREVIEW_NOT_SUPPORTED` (`PreviewNotMathsError` becomes `PreviewNotSupportedError`), and a type that is not installed answers 409 like a closed question.
+
+## Why
+
+The first of EngageEd's two USPs is that every question type is a plugin. While a type meant a dozen hand edits it was a convention, not a contract. Freezing it now, after MCQ and two maths types with checkers have run live, means it has met very different types. Freezing it without compile-time unions keeps the same plugin working when it is bundled and when it is installed live, which the unions could never do: an installed plugin's type is not known when core is compiled.
+
+Pure parts with no I/O keep what is hard to get right (ownership, tokens, versions, concurrency) in core, keep a plugin reviewable, and leave the door open to sandboxing server code (isolated-vm or QuickJS) later. Namespaced ids, the manifest's publisher and licence, the SDK as the only import and fixed archive and signature formats cost little now and would be expensive to change once plugins exist outside this repository.
+
+## Consequences
+
+- ADR-001 valued that a change to a question type shows up as a compile error in all three apps. Inside a plugin that still holds: `defineServerPlugin` and `defineWebPlugin` type every part by the plugin's own types. Across plugins it gives way to checks when the registry is built, which refuse a malformed plugin before the process serves anything, and to the envelopes, which type the wire by what core owns.
+- A plugin's in-process code runs with the API's privileges and on students' phones. Only a site admin installs one, from a signed archive, and installing from a web page will be off by default, as in Moodle. Accessibility and the `v-html` rule cannot be enforced on third-party components; the SDK documents them, and a catalogue would check them before listing.
+- Node cannot unload a module, so a live upgrade (F15) keeps the old version in memory until the next restart.
+
+## Alternatives
+
+- Keeping the unions and generating them from the plugin list at build time. Rejected: it works only for plugins known when the images are built, so live install would need a second contract.
+- Module federation for browser code. Rejected: a static import map for the host's shared modules and same-origin plugin modules is lighter and keeps the Content-Security-Policy at `script-src 'self'`.
+- Plugins with database access, as Moodle's have. Rejected: it would put ownership and versioning in every plugin.
+- minisign or Sigstore as the signature format. minisign is Ed25519 only, so a move to post-quantum signatures would mean a new format. Sigstore's keyless signing needs its transparency log or bundled trust roots, which offline university installs may not have. A small envelope that names its algorithm keeps both doors open.

@@ -1,6 +1,6 @@
 # ADR-014: A student's maths is read back by its checker before it is sent
 
-Status: Accepted (2026-12-10)
+Status: Accepted (2026-12-10), amended 2026-12-11 (ADR-015)
 
 ## Decision
 
