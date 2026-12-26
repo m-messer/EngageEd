@@ -1,0 +1,45 @@
+{
+	"name": "@engageed/plugin-maths-expression",
+	"version": "1.0.0",
+	"private": true,
+	"license": "AGPL-3.0-or-later",
+	"description": "The maths expression question type as a plugin, checked by compareExpressions (ADR-015).",
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"typesVersions": {
+		"*": {
+			"server": [
+				"dist/server.d.ts"
+			]
+		}
+	},
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./server": {
+			"types": "./dist/server.d.ts",
+			"default": "./dist/server.js"
+		}
+	},
+	"files": [
+		"dist"
+	],
+	"scripts": {
+		"build": "tsc -p tsconfig.build.json",
+		"type-check": "tsc --noEmit",
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"@engageed/checkers": "*",
+		"@engageed/plugin-sdk": "*",
+		"@engageed/shared": "*",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"typescript": "^5.9.3",
+		"vitest": "^5.1.0"
+	}
+}

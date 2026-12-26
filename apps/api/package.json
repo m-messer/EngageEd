@@ -16,6 +16,8 @@
 	"dependencies": {
 		"@engageed/checkers": "*",
 		"@engageed/db": "*",
+		"@engageed/plugin-sdk": "^1.0.0",
+		"@engageed/plugins": "^1.0.0",
 		"@engageed/shared": "*",
 		"@socket.io/redis-adapter": "^8.3.0",
 		"bullmq": "^6.7.8",

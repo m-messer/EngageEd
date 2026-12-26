@@ -1,37 +1,27 @@
-import { DEFAULT_MAX_GROUPS } from "@engageed/shared";
+import { mathsExpressionServerPlugin } from "@engageed/plugins";
 import type { QuestionTypeModule } from "./types";
 
+const { server, checked } = mathsExpressionServerPlugin;
+if (checked === undefined) {
+	throw new Error("The plugin has no checker part, but the API's module for its type needs one.");
+}
+
 /**
- * A maths expression question (ADR-013). Whether an answer is right is the
- * checker's business, in the worker after the answer is stored; the API only
- * stores the accepted answers and has the checker read each of them on save.
+ * A maths expression question (ADR-013), as the maths expression plugin has
+ * it (ADR-015). The API keeps its own module shape until the registry
+ * replaces it.
  */
 export const mathsExpressionQuestionType: QuestionTypeModule<"mathsExpression"> = {
 	// Each stored answer queues an evaluate job.
 	checked: true,
-
-	toStoredContent(input) {
-		// The whole content is replaced, so a replace that leaves maxGroups out goes back to the default.
-		return { acceptedAnswers: [...input.acceptedAnswers], maxGroups: input.maxGroups ?? DEFAULT_MAX_GROUPS };
-	},
-
-	toStudentContent() {
-		// Built afresh rather than copied, so no accepted answer can slip through.
-		return {};
-	},
-
-	validateAnswer() {
-		// The shared answer schema has already applied the LaTeX rules, and correctness waits for the checker.
-	},
+	toStoredContent: (input, previous) => server.toStoredContent(input, previous),
+	toStudentContent: (content) => server.toStudentContent(content),
+	validateAnswer: (content, answer) => server.validateAnswer(content, answer),
 
 	referencesToCheck(input) {
-		return {
-			references: input.acceptedAnswers.map((latex, index) => ({ latex, name: `accepted answer ${index + 1}` })),
-			settings: {},
-		};
+		const { references, settings } = checked.referencesToCheck(input);
+		return { references: references.map(({ value, name }) => ({ latex: value, name })), settings };
 	},
 
-	previewSettings() {
-		return {};
-	},
+	previewSettings: (content) => checked.previewSettings(content),
 };

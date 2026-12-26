@@ -7,6 +7,19 @@
 	"type": "module",
 	"main": "./dist/index.js",
 	"types": "./dist/index.d.ts",
+	"typesVersions": {
+		"*": {
+			"server": [
+				"dist/server.d.ts"
+			],
+			"web": [
+				"dist/web.d.ts"
+			],
+			"testing": [
+				"dist/testing.d.ts"
+			]
+		}
+	},
 	"exports": {
 		".": {
 			"types": "./dist/index.d.ts",

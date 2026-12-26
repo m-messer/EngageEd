@@ -1,3 +1,6 @@
+# syntax=docker/dockerfile:1.20.0
+# Pinned: COPY --parents, which copies every plugin workspace by its folder, needs
+# the Dockerfile frontend 1.20.0 or later.
 # Build from the repository root: docker build -f apps/web/Containerfile .
 FROM node:24.22.3-alpine3.24 AS build
 WORKDIR /app
@@ -5,6 +8,8 @@ COPY package.json package-lock.json /app/
 COPY packages/shared/package.json /app/packages/shared/
 COPY packages/checkers/package.json /app/packages/checkers/
 COPY packages/plugin-sdk/package.json /app/packages/plugin-sdk/
+COPY packages/plugins/package.json /app/packages/plugins/
+COPY --parents plugins/*/package.json /app/
 COPY packages/db/package.json /app/packages/db/
 COPY apps/api/package.json /app/apps/api/
 COPY apps/web/package.json /app/apps/web/
