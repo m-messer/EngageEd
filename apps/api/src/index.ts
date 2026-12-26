@@ -1,10 +1,11 @@
 import { createServer } from "node:http";
 import { Queue } from "bullmq";
+import { createInstalledPluginSource, createPluginHost, watchInstalledPlugins } from "@engageed/plugin-host";
 import { PLUGINS } from "@engageed/plugins";
 import { EVALUATE_QUEUE_NAME, type EvaluateJob, RESULTS_QUEUE_NAME, type ResultsJob } from "@engageed/shared";
 import { createApp } from "./app";
 import { loadConfig } from "./config";
-import { buildQuestionTypes } from "./plugins";
+import { buildQuestionCheckers, buildQuestionTypes } from "./plugins";
 import { createRealtime } from "./realtime";
 import { createCollectionsRouter } from "./routes/collections";
 import { createParticipantsRouter } from "./routes/participants";
@@ -21,7 +22,7 @@ import { createParticipantStore } from "./services/participants";
 import { createPostgres } from "./services/postgres";
 import { createQuestionStore } from "./services/questions";
 import { createRedisRateLimiter } from "./services/rate-limit";
-import { createRedisProbe, createRequestRedisConnection } from "./services/redis";
+import { createRedisConnection, createRedisProbe, createRequestRedisConnection } from "./services/redis";
 import { createResponseStore } from "./services/responses";
 import { createResultsQueue } from "./services/results-queue";
 import { createRedisSessionStore } from "./services/sessions";
@@ -30,10 +31,24 @@ import { createUserStore } from "./services/users";
 import { createShutdown } from "./shutdown";
 
 const config = loadConfig();
-// Before any connection opens: a malformed plugin, or a checker whose
-// variables its plugin refuses, stops the process here, naming the plugin (ADR-015).
-const { registry, checkers, previewCheckers } = buildQuestionTypes(PLUGINS, config, console.log);
+// Before any connection opens: a malformed bundled plugin, or a checker whose
+// variables its plugin refuses, stops the process here, naming the plugin
+// (ADR-015). Only a check: what the services use comes from the host below.
+buildQuestionTypes(PLUGINS, config, console.log);
 const postgres = createPostgres(config.databaseUrl);
+// The bundled plugins and those installed while this runs (ADR-016). The
+// registry and the facades ask for the current ones each time, so every
+// service keeps the objects it is given here.
+const pluginHost = createPluginHost({
+	bundled: PLUGINS,
+	source: createInstalledPluginSource(postgres.db),
+	trustedKeys: config.pluginTrustedKeys,
+	buildParts: (candidate) => buildQuestionCheckers(candidate, config, console.log),
+	log: console.error,
+});
+const { registry } = pluginHost;
+const checkers = pluginHost.facade((parts) => parts.checkers);
+const previewCheckers = pluginHost.facade((parts) => parts.previewCheckers);
 const redisProbe = createRedisProbe(config.redisUrl);
 const authRedis = createRequestRedisConnection(config.redisUrl, "auth");
 const cookie = { secure: config.cookieSecure, maxAgeSeconds: config.sessionTtlSeconds };
@@ -129,13 +144,32 @@ const app = createApp({
 		},
 	],
 	trustProxy: config.trustProxy,
+	pluginHost,
 });
 
 const server = createServer(app);
 realtime.attach(server);
-server.listen(config.port, () => {
-	console.log(`Server running at http://localhost:${config.port}`);
+
+// Its own connection, since a subscribed one takes no other commands. Not a
+// request connection: it waits out an outage, however long, and subscribes again.
+const pluginsRedis = createRedisConnection(config.redisUrl, {
+	name: "plugins",
+	connectionName: "engageed:plugins",
+	maxRetriesPerRequest: null,
 });
+// Settles once the installed plugins are loaded or cannot be: Postgres and
+// each plugin have a time limit, so one that does not answer only delays it.
+const watching = watchInstalledPlugins(pluginHost, pluginsRedis);
+
+/** Stops watching, then closes the connection. During boot it waits for the first refresh, for as long as createShutdown allows. */
+async function closePluginWatch(): Promise<void> {
+	(await watching).stop();
+	if (pluginsRedis.status === "ready") {
+		await pluginsRedis.quit();
+	} else {
+		pluginsRedis.disconnect();
+	}
+}
 
 // Socket.IO first (its clients would hold the http server open), then the
 // server and the services: see createShutdown.
@@ -144,6 +178,7 @@ const shutdown = createShutdown({
 	realtime,
 	closeServices: () =>
 		Promise.allSettled([
+			closePluginWatch(),
 			postgres.close(),
 			redisProbe.close(),
 			authRedis.quit(),
@@ -152,5 +187,21 @@ const shutdown = createShutdown({
 		]),
 });
 
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
+let isStopping = false;
+function stop(signal: NodeJS.Signals): void {
+	isStopping = true;
+	shutdown(signal);
+}
+
+process.on("SIGTERM", stop);
+process.on("SIGINT", stop);
+
+// After the signals are handled, so one that arrives while the plugins load
+// still shuts down cleanly, and never starts to listen afterwards.
+void watching.then(() => {
+	if (!isStopping) {
+		server.listen(config.port, () => {
+			console.log(`Server running at http://localhost:${config.port}`);
+		});
+	}
+});

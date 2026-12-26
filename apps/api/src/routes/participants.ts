@@ -198,18 +198,30 @@ export function createParticipantsRouter({
 		res.status(200).json(current satisfies CurrentQuestionResponse);
 	});
 
+	/**
+	 * Why an answer whose type is not installed is refused: the question on
+	 * screen is of a type that no longer is (ADR-016), or else no question has
+	 * the type. Whatever goes wrong while looking, the answer is still refused.
+	 */
+	async function refusalOfUnknownType(claims: ParticipantClaims): Promise<ApiError> {
+		try {
+			await responses.current(claims);
+		} catch (error) {
+			if (error instanceof QuestionTypeUnavailableError) {
+				return new ApiError(409, QUESTION_TYPE_UNAVAILABLE);
+			}
+		}
+		return new ApiError(400, UNKNOWN_ANSWER_TYPE);
+	}
+
 	router.put("/me/response", async (req, res) => {
 		const claims = requireClaims(req, res);
 		const { questionId, answer: sent } = parseBody(submitResponseEnvelopeSchema, req);
 		// Its own fields by its type's plugin, before anything is looked up or counted.
 		const parsed = registry.parseAnswer(sent);
-		if (parsed.status === "unavailable") {
-			throw new ApiError(400, UNKNOWN_ANSWER_TYPE);
-		}
 		if (parsed.status === "invalid") {
 			throw new ApiError(400, parsed.issues[0] ?? UNKNOWN_ANSWER_TYPE);
 		}
-		const answer = parsed.value;
 		const decision = await limiter.attempt(
 			[{ key: `${keyPrefix}respond:participant:${claims.participantId}`, limit: limits.responseMaxPerParticipant }],
 			limits.responseWindowSeconds * 1000,
@@ -217,6 +229,10 @@ export function createParticipantsRouter({
 		if (!decision.allowed) {
 			throw new ApiError(429, TOO_MANY_RESPONSES, { "Retry-After": String(retryAfterSeconds(decision.retryAfterMs)) });
 		}
+		if (parsed.status === "unavailable") {
+			throw await refusalOfUnknownType(claims);
+		}
+		const answer = parsed.value;
 		let stored: StoredAnswer;
 		try {
 			stored = await responses.submit(claims, questionId, answer);

@@ -29,7 +29,8 @@ import { installedRegistry, type ServerRegistry } from "../registry";
 import { ownedCollection } from "./collections";
 import type { ParticipantClaims } from "./participant-tokens";
 import { driverError, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
-import { hasResponses, inUse, QuestionTypeUnavailableError, toQuestion } from "./questions";
+import { callPlugin } from "./plugin-calls";
+import { hasResponses, inUse, QuestionTypeUnavailableError, StoredQuestionNeedsNewerPluginError, toQuestion } from "./questions";
 
 /** The 400 sentence of an answer whose type is not its question's. */
 export const ANSWER_WRONG_TYPE = "That answer does not fit this question.";
@@ -66,7 +67,9 @@ export type StoredAnswers = { entries: ResponseEntry<AnswerEnvelope>[]; groups: 
  * Students' answers (ADR-009). The participant methods trust the claims they
  * are given: the route verifies the participant token first. The instructor
  * methods take the owner's id first and treat another owner's session as one
- * that does not exist.
+ * that does not exist. `current`, `submit` and `question` throw
+ * `StoredQuestionNeedsNewerPluginError` when the version they would show
+ * needs a newer plugin (ADR-016).
  */
 export type ResponseStore = {
 	/**
@@ -224,7 +227,9 @@ export function toStudentQuestion(
 	shown: QuestionEnvelope,
 	log: (message: string) => void,
 ): StudentQuestionEnvelope {
-	const parsed = plugin.shared.schemas.studentContent.safeParse(plugin.server.toStudentContent(shown.content));
+	const parsed = callPlugin(shown.type, "preparing a question for students", () =>
+		plugin.shared.schemas.studentContent.safeParse(plugin.server.toStudentContent(shown.content)),
+	);
 	if (!parsed.success) {
 		log(
 			`${STORE}: the question type plugin ${plugin.manifest.id} gave student content its studentContent schema refuses ` +
@@ -257,7 +262,8 @@ export function createResponseStore(
 				error instanceof QuestionClosedError ||
 				error instanceof ParticipantNotFoundError ||
 				error instanceof AnswerError ||
-				error instanceof QuestionTypeUnavailableError
+				error instanceof QuestionTypeUnavailableError ||
+				error instanceof StoredQuestionNeedsNewerPluginError
 			) {
 				throw error;
 			}
@@ -349,7 +355,7 @@ export function createResponseStore(
 						// From the stored check and the groups, never a checker (ADR-013).
 						const evaluation = answer === null ? null : toEvaluation(row.evaluation);
 						const groups = await pinnedGroups(and(eq(sessions.id, sessionId), eq(answerGroups.questionId, shown.id)));
-						const given = registry.feedbackFor(shown, answer, evaluation, groups);
+						const given = callPlugin(shown.type, "preparing feedback", () => registry.feedbackFor(shown, answer, evaluation, groups));
 						if (given.status !== "ok") {
 							throw new QuestionTypeUnavailableError();
 						}
@@ -423,7 +429,7 @@ export function createResponseStore(
 						if (answer.type !== shown.type) {
 							throw new AnswerError(ANSWER_WRONG_TYPE);
 						}
-						plugin.server.validateAnswer(shown.content, withoutType(answer));
+						callPlugin(shown.type, "checking an answer", () => plugin.server.validateAnswer(shown.content, withoutType(answer)));
 						const [stored] = await tx
 							.insert(responses)
 							.values({
