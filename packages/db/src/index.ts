@@ -2,6 +2,8 @@ import {
 	answerGroups,
 	collections,
 	participants,
+	plugins,
+	pluginVersions,
 	questions,
 	questionVersions,
 	responses,
@@ -25,4 +27,6 @@ export const schema = {
 	participants,
 	responses,
 	answerGroups,
+	plugins,
+	pluginVersions,
 };

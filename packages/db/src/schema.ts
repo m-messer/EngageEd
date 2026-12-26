@@ -3,6 +3,7 @@ import {
 	type AnyPgColumn,
 	boolean,
 	check,
+	customType,
 	foreignKey,
 	index,
 	integer,
@@ -46,6 +47,12 @@ const updatedAt = () =>
 		.notNull()
 		.defaultNow()
 		.$onUpdate(onUpdateUpdatedAt);
+
+/** Bytes, which Drizzle has no column of its own for. */
+const bytes = customType<{ data: Uint8Array; driverData: Buffer }>({
+	dataType: () => "bytea",
+	toDriver: (value) => Buffer.from(value),
+});
 
 /** A check that the column holds between `min` and `max` characters. */
 const lengthBetween = (name: string, column: AnyPgColumn, min: number, max: number) =>
@@ -413,6 +420,54 @@ export const answerGroups = pgTable(
 	],
 );
 
+/**
+ * The plugins installed while EngageEd runs (ADR-016), one row for each. The
+ * bundled plugins are part of the build and never have one.
+ */
+export const plugins = pgTable(
+	"plugins",
+	{
+		// The plugin's id, which is its question type.
+		id: text().primaryKey(),
+		// The version every process runs. Its row is written in the same
+		// transaction; a foreign key each way would let neither be first.
+		activeVersion: text("active_version").notNull(),
+		// Turned off, a plugin keeps its rows and its questions are unavailable.
+		enabled: boolean().notNull().default(true),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(table) => [
+		// PLUGIN_ID_MAX_LENGTH in @engageed/plugin-sdk is 120.
+		lengthBetween("plugins_id_length", table.id, 1, 120),
+	],
+);
+
+/**
+ * Every version of an installed plugin that was ever active, with the archive
+ * it came in. Nothing ever updates a row: a browser that opened a page before
+ * an upgrade still fetches the old version's files.
+ */
+export const pluginVersions = pgTable(
+	"plugin_versions",
+	{
+		pluginId: text("plugin_id")
+			.notNull()
+			.references(() => plugins.id, { onDelete: "cascade" }),
+		version: text().notNull(),
+		archive: bytes().notNull(),
+		// The SHA-256 of the archive's signed text, in lower-case hexadecimal.
+		// Two archives hold the same files when these are equal, however each
+		// was compressed.
+		signedTextSha256: text("signed_text_sha256").notNull(),
+		installedAt: instant("installed_at").notNull().defaultNow(),
+	},
+	(table) => [
+		primaryKey({ name: "plugin_versions_pk", columns: [table.pluginId, table.version] }),
+		lengthBetween("plugin_versions_signed_text_sha256_length", table.signedTextSha256, 64, 64),
+	],
+);
+
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 export type Collection = typeof collections.$inferSelect;
@@ -430,3 +485,7 @@ export type Response = typeof responses.$inferSelect;
 export type NewResponse = typeof responses.$inferInsert;
 export type AnswerGroup = typeof answerGroups.$inferSelect;
 export type NewAnswerGroup = typeof answerGroups.$inferInsert;
+export type Plugin = typeof plugins.$inferSelect;
+export type NewPlugin = typeof plugins.$inferInsert;
+export type PluginVersion = typeof pluginVersions.$inferSelect;
+export type NewPluginVersion = typeof pluginVersions.$inferInsert;
