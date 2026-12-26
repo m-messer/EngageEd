@@ -1,21 +1,14 @@
 import { CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError } from "./errors.js";
-import type {
-	CheckedQuestionType,
-	Checker,
-	CheckerRegistry,
-	CheckerSettingsByType,
-	CheckRequest,
-	CheckResult,
-	PreviewResult,
-} from "./types.js";
+import type { CheckedQuestionType, Checker, CheckRequest, CheckResult, PreviewResult } from "./types.js";
 
 /** How to build a checker facade. */
 export interface CheckerFacadeOptions {
 	/**
-	 * The adapters, by question type. A type may be left out until its adapter
-	 * lands; calling the facade for it then fails as unavailable.
+	 * The adapters, keyed by the question type of each installed plugin with
+	 * a checker part (ADR-015). Calling the facade for a type without one
+	 * fails as unavailable.
 	 */
-	checkers: Partial<CheckerRegistry>;
+	checkers: Readonly<Partial<Record<CheckedQuestionType, Checker<unknown>>>>;
 	/** The time limit for each call, in milliseconds, from the app's configuration. */
 	timeoutMs: number;
 	/** Where to log each call's type, outcome and time taken. Answers are never logged. */
@@ -29,37 +22,29 @@ export interface CheckerFacadeOptions {
  */
 export interface CheckerFacade {
 	/** Checks a response against its references with the type's adapter. */
-	check<Type extends CheckedQuestionType>(
-		type: Type,
-		request: CheckRequest<CheckerSettingsByType[Type]>,
-	): Promise<CheckResult>;
+	check(type: CheckedQuestionType, request: CheckRequest<unknown>): Promise<CheckResult>;
 	/** Asks the type's adapter whether two answers are the same answer. */
-	equivalent<Type extends CheckedQuestionType>(
-		type: Type,
-		first: string,
-		second: string,
-		settings: CheckerSettingsByType[Type],
-	): Promise<boolean>;
+	equivalent(type: CheckedQuestionType, first: string, second: string, settings: unknown): Promise<boolean>;
 	/** Asks the type's adapter how it reads an answer before it is sent (ADR-014). */
-	preview<Type extends CheckedQuestionType>(
-		type: Type,
-		latex: string,
-		settings: CheckerSettingsByType[Type],
-	): Promise<PreviewResult>;
+	preview(type: CheckedQuestionType, response: string, settings: unknown): Promise<PreviewResult>;
 	/** Whether the facade has an adapter for the type. */
 	has(type: CheckedQuestionType): boolean;
 }
 
 /** Builds the checker facade over the given adapters. */
 export function createCheckerFacade(options: CheckerFacadeOptions): CheckerFacade {
-	function checkerFor<Type extends CheckedQuestionType>(type: Type): Checker<CheckerSettingsByType[Type]> | undefined {
-		return options.checkers[type] as Checker<CheckerSettingsByType[Type]> | undefined;
+	/** The type's adapter, from the record's own keys only, so a prototype key such as "constructor" is never a type. */
+	function checkerFor(type: CheckedQuestionType): Checker<unknown> | undefined {
+		if (!Object.hasOwn(options.checkers, type)) {
+			return undefined;
+		}
+		return options.checkers[type];
 	}
 
-	async function run<Answer, Type extends CheckedQuestionType>(
-		type: Type,
+	async function run<Answer>(
+		type: CheckedQuestionType,
 		operation: "check" | "equivalent" | "preview",
-		call: (checker: Checker<CheckerSettingsByType[Type]>, signal: AbortSignal) => Promise<Answer>,
+		call: (checker: Checker<unknown>, signal: AbortSignal) => Promise<Answer>,
 	): Promise<Answer> {
 		const started = performance.now();
 		const checker = checkerFor(type);
@@ -86,12 +71,12 @@ export function createCheckerFacade(options: CheckerFacadeOptions): CheckerFacad
 		equivalent(type, first, second, settings) {
 			return run(type, "equivalent", (checker, signal) => checker.equivalent(first, second, settings, signal));
 		},
-		preview(type, latex, settings) {
+		preview(type, response, settings) {
 			return run(type, "preview", (checker, signal) => {
 				if (checker.preview === undefined) {
 					throw new CheckerUnavailableError(`The checker for ${type} has no preview.`);
 				}
-				return checker.preview(latex, settings, signal);
+				return checker.preview(response, settings, signal);
 			});
 		},
 		has(type) {

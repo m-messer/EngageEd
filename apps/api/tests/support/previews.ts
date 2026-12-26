@@ -2,7 +2,12 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Redis } from "ioredis";
 import type { PreviewAnswerResponse } from "@engageed/shared";
 import { type schema } from "@engageed/db";
-import { type CheckerFacade, type CheckerSettingsByType, createCheckerFacade } from "@engageed/checkers";
+import {
+	type CheckerFacade,
+	createCheckerFacade,
+	type MathsExpressionCheckSettings,
+	type StackCheckSettings,
+} from "@engageed/checkers";
 import { createFakeChecker, type FakeChecker, type FakeCheckerBehaviour } from "@engageed/checkers/testing";
 import type { ParticipantClaims } from "../../src/services/participant-tokens";
 import type { Config } from "../../src/config";
@@ -100,8 +105,8 @@ export function previewSeamProblems(): string[] {
 	return Object.entries(loadErrors).map(([where, why]) => `${where}: ${why}`);
 }
 
-type MathsSettings = CheckerSettingsByType["mathsExpression"];
-type StackSettings = CheckerSettingsByType["stack"];
+type MathsSettings = MathsExpressionCheckSettings;
+type StackSettings = StackCheckSettings;
 
 export type PreviewBehaviours = { mathsExpression?: FakeCheckerBehaviour; stack?: FakeCheckerBehaviour };
 

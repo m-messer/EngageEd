@@ -98,16 +98,16 @@ const UNKNOWN_GROUP_ID = "4d5e6f7a-8b9c-4d0e-9f1a-3b4c5d6e7f8a";
 
 const content: StackContent = { teacherAnswer: "(x+1)^2", answerTest: "FacForm", maxGroups: 10 };
 
-const firstGroup: AnswerGroup = { id: FIRST_GROUP_ID, position: 0, latex: "(x+1)^2", correct: true };
-const secondGroup: AnswerGroup = { id: SECOND_GROUP_ID, position: 1, latex: "x^2+2x+1", correct: false };
-const thirdGroup: AnswerGroup = { id: THIRD_GROUP_ID, position: 2, latex: "(x-1)^2", correct: false };
+const firstGroup: AnswerGroup = { id: FIRST_GROUP_ID, position: 0, canonical: "(x+1)^2", correct: true };
+const secondGroup: AnswerGroup = { id: SECOND_GROUP_ID, position: 1, canonical: "x^2+2x+1", correct: false };
+const thirdGroup: AnswerGroup = { id: THIRD_GROUP_ID, position: 2, canonical: "(x-1)^2", correct: false };
 
 function answer(latex: string): StackAnswer {
 	return { type: "stack", latex };
 }
 
 function inGroup(groupId: string | null, correct = false): AnswerEvaluation {
-	return { status: "evaluated", correct, groupId, latex: null };
+	return { status: "evaluated", correct, groupId, canonical: null };
 }
 
 function entry(evaluation: AnswerEvaluation | null, latex = "x"): StackEntry {
@@ -170,7 +170,7 @@ describe("summariseStack", () => {
 	});
 
 	it("takes each group's maths and correctness from the group, not from the answers' checks", () => {
-		const readBack: AnswerEvaluation = { status: "evaluated", correct: false, groupId: FIRST_GROUP_ID, latex: "\\left(1+x\\right)^2" };
+		const readBack: AnswerEvaluation = { status: "evaluated", correct: false, groupId: FIRST_GROUP_ID, canonical: "\\left(1+x\\right)^2" };
 		const summary = summariseStack(content, [entry(readBack, "(1+x)^2")], [firstGroup]);
 		expect(summary.groups).toEqual([{ id: FIRST_GROUP_ID, latex: "(x+1)^2", count: 1, correct: true }]);
 	});

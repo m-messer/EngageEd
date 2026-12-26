@@ -86,7 +86,7 @@ describe.skipIf(!reachable)("the fast path's choice, against a live Postgres", (
 	const latexOf = (answer: unknown) => (answer as { latex: string }).latex;
 
 	it("prefers an evaluated check to a timed-out one stored earlier", async () => {
-		const evaluated: AnswerEvaluation = { status: "evaluated", correct: true, groupId: null, latex: "2x+2" };
+		const evaluated: AnswerEvaluation = { status: "evaluated", correct: true, groupId: null, canonical: "2x+2" };
 		const answered = await seed([{ status: "failed", reason: "timeout" }, evaluated]);
 
 		expect(await identicalEvaluation(db, answered, "2x+2", latexOf)).toEqual(evaluated);

@@ -4,12 +4,11 @@ import { Pool } from "pg";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import {
-	type CheckedQuestionType,
 	type Checker,
 	createCheckerFacade,
-	type CheckerRegistry,
-	type CheckerSettingsByType,
 	type CheckResult,
+	type MathsExpressionCheckSettings,
+	type StackCheckSettings,
 } from "@engageed/checkers";
 import { createFakeChecker, type FakeChecker } from "@engageed/checkers/testing";
 import {
@@ -133,15 +132,19 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 		await db.delete(users);
 	});
 
-	type MathsSettings = CheckerSettingsByType["mathsExpression"];
-	type StackSettings = CheckerSettingsByType["stack"];
+	type MathsSettings = MathsExpressionCheckSettings;
+	type StackSettings = StackCheckSettings;
+	/** The settings of each checked type these tests use; the checker contract itself no longer lists the types (ADR-015). */
+	type SettingsByType = { mathsExpression: MathsSettings; stack: StackSettings };
+	/** The adapters a test builds the facade from, by type. */
+	type CheckersByType = { [Type in keyof SettingsByType]?: Checker<SettingsByType[Type]> };
 
 	/** The fake checker answering from tables: check results by exact LaTeX, and classes of equivalent answers. */
-	function fake<Type extends CheckedQuestionType>(
+	function fake<Type extends keyof SettingsByType>(
 		results: Record<string, CheckResult> = {},
 		equivalentClasses: string[][] = [],
-	): FakeChecker<CheckerSettingsByType[Type]> {
-		return createFakeChecker<CheckerSettingsByType[Type]>({ mode: "answer", results, equivalentClasses });
+	): FakeChecker<SettingsByType[Type]> {
+		return createFakeChecker<SettingsByType[Type]>({ mode: "answer", results, equivalentClasses });
 	}
 
 	/** A checker whose check is one fake's and whose equivalent is another's, so grouping can fail after a check that worked. */
@@ -170,7 +173,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 	}
 
 	function processorWith(
-		checkers: Partial<CheckerRegistry>,
+		checkers: CheckersByType,
 		options: { maxAnswerGroups?: number; timeoutMs?: number } = {},
 	) {
 		const facade = createCheckerFacade({ checkers, timeoutMs: options.timeoutMs ?? TIMEOUT_MS, log: () => undefined });
@@ -299,7 +302,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 				questionId: table.questionId,
 				questionVersionId: table.questionVersionId,
 				position: table.position,
-				latex: table.latex,
+				canonical: table.canonical,
 				correct: table.correct,
 			})
 			.from(table)
@@ -309,7 +312,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 	}
 
 	/** Writes a group directly, as the worker would; returns its id. */
-	async function insertGroup(room: Room, position: number, latex: string, correct: boolean, versionId = room.versionId) {
+	async function insertGroup(room: Room, position: number, canonical: string, correct: boolean, versionId = room.versionId) {
 		const table = answerGroupsTable();
 		const [row] = await db
 			.insert(table)
@@ -319,7 +322,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 				questionId: room.questionId,
 				questionVersionId: versionId,
 				position,
-				latex,
+				canonical,
 				correct,
 			} as never)
 			.returning({ id: table.id });
@@ -331,7 +334,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 	});
 
 	describe("the answer_groups table", () => {
-		it("has uuid keys, the pinned version, a position, the representative LaTeX and whether it is correct, none of them nullable", async () => {
+		it("has uuid keys, the pinned version, a position, the representative answer as `canonical` (no `latex` column, ADR-015) and whether it is correct, none of them nullable", async () => {
 			answerGroupsTable();
 			const rows = await db
 				.select({ column: catalogColumns.columnName, type: catalogColumns.dataType, nullable: catalogColumns.isNullable })
@@ -340,11 +343,11 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 				.orderBy(asc(catalogColumns.columnName));
 
 			expect(rows).toEqual([
+				{ column: "canonical", type: "text", nullable: "NO" },
 				{ column: "collection_id", type: "uuid", nullable: "NO" },
 				{ column: "correct", type: "boolean", nullable: "NO" },
 				{ column: "created_at", type: "timestamp with time zone", nullable: "NO" },
 				{ column: "id", type: "uuid", nullable: "NO" },
-				{ column: "latex", type: "text", nullable: "NO" },
 				{ column: "position", type: "integer", nullable: "NO" },
 				{ column: "question_id", type: "uuid", nullable: "NO" },
 				{ column: "question_version_id", type: "uuid", nullable: "NO" },
@@ -417,9 +420,9 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 			const groups = await groupsOf(room);
 			expect(groups.slice(0, 3)).toEqual([
-				expect.objectContaining({ position: 0, latex: "2(x+1)", correct: true }),
-				expect.objectContaining({ position: 1, latex: "2x+2", correct: true }),
-				expect.objectContaining({ position: 2, latex: "2+2x", correct: true }),
+				expect.objectContaining({ position: 0, canonical: "2(x+1)", correct: true }),
+				expect.objectContaining({ position: 1, canonical: "2x+2", correct: true }),
+				expect.objectContaining({ position: 2, canonical: "2+2x", correct: true }),
 			]);
 			for (const group of groups) {
 				expect(group).toMatchObject({
@@ -440,7 +443,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 			await processorWith({ mathsExpression: fake<"mathsExpression">() })(jobFor(room, responseIds[0]), firstAttempt);
 
-			expect((await groupsOf(room))[0]).toMatchObject({ position: 0, latex: "2(x+1)", correct: true });
+			expect((await groupsOf(room))[0]).toMatchObject({ position: 0, canonical: "2(x+1)", correct: true });
 		});
 
 		it("seeds a STACK question with its teacher answer alone, at position 0", async () => {
@@ -451,7 +454,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 			await processorWith({ stack })(jobFor(room, responseId), firstAttempt);
 
 			const groups = await groupsOf(room);
-			expect(groups).toEqual([expect.objectContaining({ position: 0, latex: "(x-1)(x+1)", correct: true })]);
+			expect(groups).toEqual([expect.objectContaining({ position: 0, canonical: "(x-1)(x+1)", correct: true })]);
 			expect(await evaluatedOf(responseId)).toMatchObject({ correct: true, groupId: groups[0].id });
 		});
 
@@ -465,9 +468,9 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 				await processor(jobFor(room, responseId), firstAttempt);
 			}
 
-			expect((await groupsOf(room)).map(({ position, latex, correct }) => ({ position, latex, correct }))).toEqual([
-				{ position: 0, latex: "2(x+1)", correct: true },
-				{ position: 1, latex: "2x+2", correct: true },
+			expect((await groupsOf(room)).map(({ position, canonical, correct }) => ({ position, canonical, correct }))).toEqual([
+				{ position: 0, canonical: "2(x+1)", correct: true },
+				{ position: 1, canonical: "2x+2", correct: true },
 			]);
 		});
 
@@ -483,9 +486,9 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 			expect(outcomes.map((outcome) => outcome.status)).toEqual(["fulfilled", "fulfilled"]);
 			const groups = await groupsOf(room);
-			expect(groups.map(({ position, latex }) => ({ position, latex }))).toEqual([
-				{ position: 0, latex: "2(x+1)" },
-				{ position: 1, latex: "2x+2" },
+			expect(groups.map(({ position, canonical }) => ({ position, canonical }))).toEqual([
+				{ position: 0, canonical: "2(x+1)" },
+				{ position: 1, canonical: "2x+2" },
 			]);
 			expect((await evaluatedOf(responseIds[0])).groupId).toBe(groups[0].id);
 			expect((await evaluatedOf(responseIds[1])).groupId).toBe(groups[0].id);
@@ -529,7 +532,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 			const groups = await groupsOf(room);
 			expect(groups).toHaveLength(2);
-			expect(groups[1]).toMatchObject({ position: 1, latex: "x+x+2", correct: false });
+			expect(groups[1]).toMatchObject({ position: 1, canonical: "x+x+2", correct: false });
 			expect(await evaluatedOf(responseIds[0])).toMatchObject({ correct: false, groupId: groups[1].id });
 			expect(checker.calls.equivalent).toEqual([]);
 		});
@@ -555,7 +558,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 			const groups = await groupsOf(room);
 			expect(groups).toHaveLength(3);
-			expect(groups[2]).toMatchObject({ position: 2, latex: "x^2", correct: false, questionVersionId: room.versionId });
+			expect(groups[2]).toMatchObject({ position: 2, canonical: "x^2", correct: false, questionVersionId: room.versionId });
 			expect(await evaluatedOf(responseIds[0])).toMatchObject({ correct: false, groupId: groups[2].id });
 		});
 
@@ -566,7 +569,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 			await processorWith({ mathsExpression: checker })(jobFor(room, responseIds[0]), firstAttempt);
 
 			const groups = await groupsOf(room);
-			expect(groups[1]).toMatchObject({ position: 1, latex: "2\\left(x+1\\right)", correct: true });
+			expect(groups[1]).toMatchObject({ position: 1, canonical: "2\\left(x+1\\right)", correct: true });
 			expect(await evaluatedOf(responseIds[0])).toMatchObject({ correct: true, groupId: groups[1].id });
 		});
 
@@ -591,9 +594,9 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 			await processor(jobFor(room, responseIds[0]), firstAttempt);
 
 			const groups = await groupsOf(room);
-			expect(groups.map(({ position, latex }) => ({ position, latex }))).toEqual([
-				{ position: 0, latex: "2(x+1)" },
-				{ position: 1, latex: "x^2" },
+			expect(groups.map(({ position, canonical }) => ({ position, canonical }))).toEqual([
+				{ position: 0, canonical: "2(x+1)" },
+				{ position: 1, canonical: "x^2" },
 			]);
 			expect((await evaluatedOf(responseIds[0])).groupId).toBe(groups[1].id);
 		});
@@ -610,7 +613,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 			const groups = await groupsOf(room);
 			expect(groups).toHaveLength(2);
 			expect(groups[1]).toMatchObject({ position: 1, correct: false });
-			expect(["x^2", "x \\cdot x"]).toContain(groups[1].latex);
+			expect(["x^2", "x \\cdot x"]).toContain(groups[1].canonical);
 			expect((await evaluatedOf(responseIds[0])).groupId).toBe(groups[1].id);
 			expect((await evaluatedOf(responseIds[1])).groupId).toBe(groups[1].id);
 		});
@@ -623,10 +626,10 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 			const groups = await groupsOf(room);
 			expect(groups.map(({ position }) => position)).toEqual([0, 1, 2]);
-			expect(new Set(groups.slice(1).map(({ latex }) => latex))).toEqual(new Set(["x^2", "x^3"]));
-			const byLatex = new Map(groups.map((group) => [group.latex, group.id]));
-			expect((await evaluatedOf(responseIds[0])).groupId).toBe(byLatex.get("x^2"));
-			expect((await evaluatedOf(responseIds[1])).groupId).toBe(byLatex.get("x^3"));
+			expect(new Set(groups.slice(1).map(({ canonical }) => canonical))).toEqual(new Set(["x^2", "x^3"]));
+			const byCanonical = new Map(groups.map((group) => [group.canonical, group.id]));
+			expect((await evaluatedOf(responseIds[0])).groupId).toBe(byCanonical.get("x^2"));
+			expect((await evaluatedOf(responseIds[1])).groupId).toBe(byCanonical.get("x^3"));
 		});
 	});
 
@@ -634,7 +637,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 		it("copies the group, verdict and LaTeX of an evaluated answer with the same LaTeX, ignoring whitespace, without calling the checker", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)"], "2x+2", "2x + 2");
 			const groupId = await insertGroup(room, 0, "2(x+1)", true);
-			const copied: AnswerEvaluation = { status: "evaluated", correct: true, groupId, latex: "2x+2" };
+			const copied: AnswerEvaluation = { status: "evaluated", correct: true, groupId, canonical: "2x+2" };
 			await db.update(responses).set({ evaluation: copied }).where(eq(responses.id, responseIds[0]));
 			const checker = fake<"mathsExpression">();
 
@@ -682,7 +685,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 			const firstGroup = await insertGroup(first, 0, "2(x+1)", true);
 			await db
 				.update(responses)
-				.set({ evaluation: { status: "evaluated", correct: true, groupId: firstGroup, latex: "x^2" } })
+				.set({ evaluation: { status: "evaluated", correct: true, groupId: firstGroup, canonical: "x^2" } })
 				.where(eq(responses.id, earlier));
 			await endSession(first);
 			const second = await openSession(first);
@@ -693,7 +696,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 
 			expect(checker.calls.check).toHaveLength(1);
 			const groups = await groupsOf(second);
-			expect(groups.map(({ latex }) => latex)).toEqual(["2(x+1)", "x^2"]);
+			expect(groups.map(({ canonical }) => canonical)).toEqual(["2(x+1)", "x^2"]);
 			expect(await evaluatedOf(later)).toMatchObject({ correct: false, groupId: groups[1].id });
 		});
 	});
@@ -701,16 +704,16 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 	describe("the cap on groups, and Other", () => {
 		it("evaluates an answer equivalent to no group once the cap is reached as Other, keeping its verdict and starting no group", async () => {
 			const { room, responseIds } = await seedMaths(["2(x+1)"], "x^2", "2+2x+0");
-			const checker = fake<"mathsExpression">({ "2+2x+0": { correct: true, responseLatex: "2+2x" } });
+			const checker = fake<"mathsExpression">({ "2+2x+0": { correct: true, canonical: "2+2x" } });
 			const processor = processorWith({ mathsExpression: checker }, { maxAnswerGroups: 2 });
 
 			await processor(jobFor(room, responseIds[0]), firstAttempt);
 			await processor(jobFor(room, responseIds[1]), firstAttempt);
 
 			const groups = await groupsOf(room);
-			expect(groups.map(({ latex }) => latex)).toEqual(["2(x+1)", "x^2"]);
+			expect(groups.map(({ canonical }) => canonical)).toEqual(["2(x+1)", "x^2"]);
 			expect((await evaluatedOf(responseIds[0])).groupId).toBe(groups[1].id);
-			expect(await evaluationOf(responseIds[1])).toEqual({ status: "evaluated", correct: true, groupId: null, latex: "2+2x" });
+			expect(await evaluationOf(responseIds[1])).toEqual({ status: "evaluated", correct: true, groupId: null, canonical: "2+2x" });
 		});
 
 		it("still puts an answer equivalent to an existing group in it once the cap is reached", async () => {
@@ -736,7 +739,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 				firstAttempt,
 			);
 
-			expect((await groupsOf(room)).map(({ latex }) => latex)).toEqual(["2(x+1)", "2x+2"]);
+			expect((await groupsOf(room)).map(({ canonical }) => canonical)).toEqual(["2(x+1)", "2x+2"]);
 			expect(await evaluatedOf(responseIds[0])).toMatchObject({ correct: false, groupId: null });
 		});
 
@@ -769,8 +772,8 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 			);
 
 			expect(hangs.calls.equivalent.length).toBeGreaterThan(0);
-			expect((await groupsOf(room)).map(({ latex }) => latex)).toEqual(["2(x+1)"]);
-			expect(await evaluationOf(responseIds[0])).toEqual({ status: "evaluated", correct: true, groupId: null, latex: null });
+			expect((await groupsOf(room)).map(({ canonical }) => canonical)).toEqual(["2(x+1)"]);
+			expect(await evaluationOf(responseIds[0])).toEqual({ status: "evaluated", correct: true, groupId: null, canonical: null });
 		});
 
 		it("keeps the check's verdict and counts the answer as Other when the checker is unavailable for comparing on the last attempt", async () => {
@@ -782,8 +785,8 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 			await processorWith({ stack: split(answers, fails) })(jobFor(room, responseId), { finalAttempt: true });
 
 			expect(fails.calls.equivalent.length).toBeGreaterThan(0);
-			expect((await groupsOf(room)).map(({ latex }) => latex)).toEqual(["(x-1)(x+1)"]);
-			expect(await evaluationOf(responseId)).toEqual({ status: "evaluated", correct: true, groupId: null, latex: null });
+			expect((await groupsOf(room)).map(({ canonical }) => canonical)).toEqual(["(x-1)(x+1)"]);
+			expect(await evaluationOf(responseId)).toEqual({ status: "evaluated", correct: true, groupId: null, canonical: null });
 		});
 	});
 
@@ -807,7 +810,7 @@ describe.skipIf(!reachable)("answer groups against a live Postgres", () => {
 				.where(eq(responses.sessionId, room.sessionId));
 			const summary = summariseGrouped(
 				stored.map((row) => ({ answer: row.answer, evaluation: row.evaluation as AnswerEvaluation | null })),
-				groups.map(({ id, position, latex, correct }) => ({ id, position, latex, correct })),
+				groups.map(({ id, position, canonical, correct }) => ({ id, position, canonical, correct })),
 			);
 
 			expect(summary).toEqual({

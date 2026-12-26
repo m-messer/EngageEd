@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { type Checker, createCheckerFacade, type CheckerSettingsByType } from "@engageed/checkers";
+import { type Checker, createCheckerFacade, type MathsExpressionCheckSettings } from "@engageed/checkers";
 import { createFakeChecker, type FakeChecker } from "@engageed/checkers/testing";
 import {
 	answerGroups,
@@ -43,7 +43,7 @@ const SLOW_CALL_MS = 80;
 /** A budget two slow comparisons spend. */
 const BUDGET_MS = 120;
 
-type MathsSettings = CheckerSettingsByType["mathsExpression"];
+type MathsSettings = MathsExpressionCheckSettings;
 
 const ACCEPTED_ANSWERS = ["2(x+1)", "2x+2", "2+2x", "x+x+2", "x+2+x"];
 
@@ -132,13 +132,13 @@ describe.skipIf(!reachable)("the evaluate job's budget against a live Postgres",
 		});
 	}
 
-	async function groupLatexOf(sessionId: string, questionId: string) {
+	async function groupCanonicalOf(sessionId: string, questionId: string) {
 		const rows = await db
-			.select({ latex: answerGroups.latex })
+			.select({ canonical: answerGroups.canonical })
 			.from(answerGroups)
 			.where(and(eq(answerGroups.sessionId, sessionId), eq(answerGroups.questionId, questionId)))
 			.orderBy(asc(answerGroups.position));
-		return rows.map(({ latex }) => latex);
+		return rows.map(({ canonical }) => canonical);
 	}
 
 	async function evaluationOf(responseId: string) {
@@ -149,15 +149,15 @@ describe.skipIf(!reachable)("the evaluate job's budget against a live Postgres",
 	it("stops comparing once the budget is spent, keeping the check as Other, starting no group and queuing one tally", async () => {
 		// A correct answer, so the comparisons are with the correct seeds.
 		const { sessionId, questionId, responseId, job } = await seedAnswer("2(1+x)");
-		const inner = createFakeChecker<MathsSettings>({ mode: "answer", results: { "2(1+x)": { correct: true, responseLatex: "2(1+x)" } } });
+		const inner = createFakeChecker<MathsSettings>({ mode: "answer", results: { "2(1+x)": { correct: true, canonical: "2(1+x)" } } });
 		const tallies: string[] = [];
 
 		await processorWith(slowed(inner, { equivalentMs: SLOW_CALL_MS }), BUDGET_MS, tallies)(job, { finalAttempt: false });
 
 		expect(inner.calls.equivalent.length).toBeGreaterThan(0);
 		expect(inner.calls.equivalent.length).toBeLessThan(ACCEPTED_ANSWERS.length);
-		expect(await groupLatexOf(sessionId, questionId)).toEqual(ACCEPTED_ANSWERS);
-		expect(await evaluationOf(responseId)).toEqual({ status: "evaluated", correct: true, groupId: null, latex: "2(1+x)" });
+		expect(await groupCanonicalOf(sessionId, questionId)).toEqual(ACCEPTED_ANSWERS);
+		expect(await evaluationOf(responseId)).toEqual({ status: "evaluated", correct: true, groupId: null, canonical: "2(1+x)" });
 		expect(tallies).toEqual([`${sessionId}/${questionId}`]);
 	});
 
@@ -169,7 +169,7 @@ describe.skipIf(!reachable)("the evaluate job's budget against a live Postgres",
 
 		expect(inner.calls.check).toHaveLength(1);
 		expect(inner.calls.equivalent).toEqual([]);
-		expect(await evaluationOf(responseId)).toEqual({ status: "evaluated", correct: true, groupId: null, latex: null });
+		expect(await evaluationOf(responseId)).toEqual({ status: "evaluated", correct: true, groupId: null, canonical: null });
 	});
 
 	it("groups as usual within the budget", async () => {
@@ -179,7 +179,7 @@ describe.skipIf(!reachable)("the evaluate job's budget against a live Postgres",
 		await processorWith(inner, BUDGET_MS * 100, [])(job, { finalAttempt: false });
 
 		expect(inner.calls.equivalent).toHaveLength(ACCEPTED_ANSWERS.length);
-		expect(await groupLatexOf(sessionId, questionId)).toEqual([...ACCEPTED_ANSWERS, "2(1+x)"]);
+		expect(await groupCanonicalOf(sessionId, questionId)).toEqual([...ACCEPTED_ANSWERS, "2(1+x)"]);
 		expect(await evaluationOf(responseId)).toMatchObject({ status: "evaluated", correct: true });
 	});
 });

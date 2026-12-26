@@ -1,4 +1,4 @@
-import type { CheckedQuestionType, CheckerSettingsByType, CheckRequest } from "@engageed/checkers";
+import type { CheckRequest, MathsExpressionCheckSettings, StackCheckSettings } from "@engageed/checkers";
 import { mathsExpressionAnswerSchema, mathsExpressionContentSchema, stackAnswerSchema, stackContentSchema } from "@engageed/shared";
 
 /*
@@ -8,6 +8,19 @@ import { mathsExpressionAnswerSchema, mathsExpressionContentSchema, stackAnswerS
  * type's own schema. The mapped type makes a checked type without an entry
  * a compile error.
  */
+
+/**
+ * The settings each checked type's checker takes, by type. The checker
+ * contract no longer lists the checked types (ADR-015), so the worker does
+ * here until its checked types come from the plugins.
+ */
+type CheckerSettingsByType = {
+	mathsExpression: MathsExpressionCheckSettings;
+	stack: StackCheckSettings;
+};
+
+/** The question types whose answers a checker judges (ADR-012). */
+type CheckedQuestionType = keyof CheckerSettingsByType;
 
 /** The check of a stored answer to a question of the type, or undefined when the content or the answer does not parse. */
 type ToCheckRequest<Type extends CheckedQuestionType> = (

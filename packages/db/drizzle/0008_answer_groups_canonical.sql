@@ -1,0 +1,1 @@
+ALTER TABLE "answer_groups" RENAME COLUMN "latex" TO "canonical";

@@ -67,7 +67,7 @@ describe.skipIf(!reachable)("previews against the live compareExpressions previe
 	it(
 		"reads a fraction back as the LaTeX it was sent",
 		async () => {
-			await expect(previewOf("\\frac{x^2}{2}")).resolves.toEqual({ latex: "\\frac{x^2}{2}" });
+			await expect(previewOf("\\frac{x^2}{2}")).resolves.toEqual({ reading: "\\frac{x^2}{2}" });
 		},
 		LIVE_TIMEOUT_MS,
 	);
@@ -75,7 +75,7 @@ describe.skipIf(!reachable)("previews against the live compareExpressions previe
 	it(
 		"reads a sum with a function back as the LaTeX it was sent",
 		async () => {
-			await expect(previewOf("\\frac{x^2}{2}+\\sin(x)")).resolves.toEqual({ latex: "\\frac{x^2}{2}+\\sin(x)" });
+			await expect(previewOf("\\frac{x^2}{2}+\\sin(x)")).resolves.toEqual({ reading: "\\frac{x^2}{2}+\\sin(x)" });
 		},
 		LIVE_TIMEOUT_MS,
 	);
@@ -97,7 +97,7 @@ describe.skipIf(!reachable)("previews against the live compareExpressions previe
 				const settled = await Promise.allSettled(answers.map((latex) => previewOf(latex)));
 
 				const outcomes = settled.map((outcome) =>
-					outcome.status === "fulfilled" ? outcome.value.latex : (outcome.reason as Error).name,
+					outcome.status === "fulfilled" ? outcome.value.reading : (outcome.reason as Error).name,
 				);
 				expect(outcomes).toEqual(answers);
 			},
@@ -112,7 +112,7 @@ describe.skipIf(!reachable)("previews against the live compareExpressions previe
 				const settled = await Promise.allSettled(mixed.map((latex) => previewOf(latex)));
 
 				const outcomes = settled.map((outcome) =>
-					outcome.status === "fulfilled" ? outcome.value.latex : (outcome.reason as Error).name,
+					outcome.status === "fulfilled" ? outcome.value.reading : (outcome.reason as Error).name,
 				);
 				expect(outcomes).toEqual(["x+1", "CheckerRejectedError", "2xy", "CheckerRejectedError", "x^{2}"]);
 			},

@@ -383,8 +383,8 @@ export const answerGroups = pgTable(
 		questionId: uuid("question_id").notNull(),
 		questionVersionId: uuid("question_version_id").notNull(),
 		position: integer().notNull(),
-		// The representative answer every member was found equivalent to.
-		latex: text().notNull(),
+		// The representative answer every member was found equivalent to, in the type's own notation (ADR-015).
+		canonical: text().notNull(),
 		correct: boolean().notNull(),
 		createdAt: createdAt(),
 	},

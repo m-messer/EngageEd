@@ -290,8 +290,8 @@ describe.skipIf(!reachable)("against the live STACK API", () => {
 			async () => {
 				const result = await previewOf("2xy");
 
-				expect(result.latex).toContain("\\cdot");
-				expect(result.latex).not.toMatch(/[<&]/);
+				expect(result.reading).toContain("\\cdot");
+				expect(result.reading).not.toMatch(/[<&]/);
 			},
 			LIVE_TIMEOUT_MS,
 		);
@@ -301,8 +301,8 @@ describe.skipIf(!reachable)("against the live STACK API", () => {
 			async () => {
 				const result = await previewOf("\\frac{x^{2}}{2}+\\sin(x)");
 
-				expect(result.latex).toContain("\\frac");
-				expect(result.latex).not.toMatch(/[<&]/);
+				expect(result.reading).toContain("\\frac");
+				expect(result.reading).not.toMatch(/[<&]/);
 			},
 			LIVE_TIMEOUT_MS,
 		);

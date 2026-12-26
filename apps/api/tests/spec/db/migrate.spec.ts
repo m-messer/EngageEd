@@ -1,10 +1,14 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Client, Pool } from "pg";
 import { and, asc, eq, getTableName, inArray, like } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
+	answerGroups,
 	collections,
 	databaseNow,
 	MIGRATIONS_FOLDER,
@@ -17,7 +21,7 @@ import {
 	sessions,
 	users,
 } from "@engageed/db";
-import type { PgTable } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, boolean, integer, jsonb, type PgTable, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { runMigrations } from "../../../src/db/migrate";
 import { driverError } from "../../../src/services/pg-errors";
 import { appliedMigrations, catalogColumns, catalogTables } from "../../support/catalog";
@@ -741,5 +745,179 @@ describe.skipIf(!reachable)("migrations", () => {
 			expect(await count(questionVersions)).toBe(1);
 			expect(await count(sessionQuestions)).toBe(1);
 		});
+	});
+});
+
+/*
+ * F14, slice checker-contract (ADR-015, K4): drizzle-kit renames
+ * answer_groups.latex to canonical. A rename keeps every group a running
+ * install already has, where a drop and an add would lose them or refuse to
+ * run. The database is first migrated only as far as the migration that made
+ * answer_groups, and a group is written in that shape, with the tables below
+ * as they were then (only the columns the rows need; Postgres fills the
+ * rest). Then the rest of the migrations run.
+ */
+const asOfAnswerGroups = {
+	users: pgTable("users", {
+		id: uuid().primaryKey().defaultRandom(),
+		oidcIssuer: text("oidc_issuer").notNull(),
+		oidcSubject: text("oidc_subject").notNull(),
+		email: text().notNull(),
+		displayName: text("display_name").notNull(),
+	}),
+	collections: pgTable("collections", {
+		id: uuid().primaryKey().defaultRandom(),
+		ownerId: uuid("owner_id").notNull(),
+		title: text().notNull(),
+	}),
+	questions: pgTable("questions", {
+		id: uuid().primaryKey().defaultRandom(),
+		collectionId: uuid("collection_id").notNull(),
+		type: text().notNull(),
+		position: integer().notNull(),
+		prompt: text().notNull(),
+		content: jsonb().notNull(),
+	}),
+	questionVersions: pgTable("question_versions", {
+		id: uuid().primaryKey().defaultRandom(),
+		questionId: uuid("question_id").notNull(),
+		collectionId: uuid("collection_id").notNull(),
+		number: integer().notNull(),
+		type: text().notNull(),
+		prompt: text().notNull(),
+		content: jsonb().notNull(),
+	}),
+	sessions: pgTable("sessions", {
+		id: uuid().primaryKey().defaultRandom(),
+		ownerId: uuid("owner_id").notNull(),
+		collectionId: uuid("collection_id").notNull(),
+		joinCode: text("join_code").notNull(),
+	}),
+	sessionQuestions: pgTable("session_questions", {
+		sessionId: uuid("session_id").notNull(),
+		collectionId: uuid("collection_id").notNull(),
+		questionId: uuid("question_id").notNull(),
+		questionVersionId: uuid("question_version_id").notNull(),
+	}),
+	answerGroups: pgTable("answer_groups", {
+		id: uuid().primaryKey().defaultRandom(),
+		sessionId: uuid("session_id").notNull(),
+		collectionId: uuid("collection_id").notNull(),
+		questionId: uuid("question_id").notNull(),
+		questionVersionId: uuid("question_version_id").notNull(),
+		position: integer().notNull(),
+		latex: text().notNull(),
+		correct: boolean().notNull(),
+	}),
+};
+
+/** The migration that made answer_groups, with its latex column. */
+const ANSWER_GROUPS_MIGRATION = "0007_answer_groups";
+
+type Journal = { entries: { tag: string }[] } & Record<string, unknown>;
+
+/** A copy of the shipped migrations folder that stops at the given migration, as an install that had not yet upgraded past it. */
+async function migrationsUpTo(lastTag: string): Promise<string> {
+	const folder = await mkdtemp(path.join(tmpdir(), "engageed-migrations-"));
+	await mkdir(path.join(folder, "meta"));
+	const journal = JSON.parse(await readFile(path.join(MIGRATIONS_FOLDER, "meta", "_journal.json"), "utf8")) as Journal;
+	const last = journal.entries.findIndex((entry) => entry.tag === lastTag);
+	expect(last, `the shipped journal lists ${lastTag}`).toBeGreaterThanOrEqual(0);
+	const entries = journal.entries.slice(0, last + 1);
+	for (const entry of entries) {
+		await copyFile(path.join(MIGRATIONS_FOLDER, `${entry.tag}.sql`), path.join(folder, `${entry.tag}.sql`));
+	}
+	await writeFile(path.join(folder, "meta", "_journal.json"), JSON.stringify({ ...journal, entries }));
+	return folder;
+}
+
+describe.skipIf(!reachable)("migrating answer_groups.latex to canonical (ADR-015)", () => {
+	let database: { name: string; url: string };
+	let partialFolder: string;
+	let pool: Pool;
+
+	beforeAll(async () => {
+		database = await createDatabase();
+		partialFolder = await migrationsUpTo(ANSWER_GROUPS_MIGRATION);
+		await runMigrations(database.url, partialFolder);
+		pool = new Pool({ connectionString: database.url });
+	});
+
+	afterAll(async () => {
+		await pool?.end();
+		if (partialFolder) {
+			await rm(partialFolder, { recursive: true, force: true });
+		}
+		if (database) {
+			await dropDatabase(database.name);
+		}
+	});
+
+	/** Writes one live session's group of a pinned question, in the shape answer_groups had before the rename; its id. */
+	async function writeGroupBeforeTheRename(latex: string): Promise<string> {
+		const before = drizzle(pool);
+		const tables = asOfAnswerGroups;
+		const [user] = await before
+			.insert(tables.users)
+			.values({ oidcIssuer: "https://idp.example.test", oidcSubject: randomUUID(), email: "ada@example.org", displayName: "Ada" })
+			.returning({ id: tables.users.id });
+		const [collection] = await before
+			.insert(tables.collections)
+			.values({ ownerId: user.id, title: "Week 1" })
+			.returning({ id: tables.collections.id });
+		const content = { acceptedAnswers: ["2(x+1)"], maxGroups: 10 };
+		const [question] = await before
+			.insert(tables.questions)
+			.values({ collectionId: collection.id, type: "mathsExpression", position: 0, prompt: "Expand", content })
+			.returning({ id: tables.questions.id });
+		const [version] = await before
+			.insert(tables.questionVersions)
+			.values({ questionId: question.id, collectionId: collection.id, number: 1, type: "mathsExpression", prompt: "Expand", content })
+			.returning({ id: tables.questionVersions.id });
+		const [session] = await before
+			.insert(tables.sessions)
+			.values({ ownerId: user.id, collectionId: collection.id, joinCode: "RENAME" })
+			.returning({ id: tables.sessions.id });
+		await before.insert(tables.sessionQuestions).values({
+			sessionId: session.id,
+			collectionId: collection.id,
+			questionId: question.id,
+			questionVersionId: version.id,
+		});
+		const [group] = await before
+			.insert(tables.answerGroups)
+			.values({
+				sessionId: session.id,
+				collectionId: collection.id,
+				questionId: question.id,
+				questionVersionId: version.id,
+				position: 0,
+				latex,
+				correct: true,
+			})
+			.returning({ id: tables.answerGroups.id });
+		return group.id;
+	}
+
+	it("keeps the text of a group written before the rename, now as canonical", async () => {
+		const groupId = await writeGroupBeforeTheRename("2\\left(x+1\\right)");
+
+		await runMigrations(database.url);
+
+		const canonical = (answerGroups as unknown as Record<string, AnyPgColumn | undefined>).canonical;
+		expect(canonical, "Drizzle's answerGroups.canonical").toBeDefined();
+		const after = drizzle(pool, { schema });
+		const rows = await after
+			.select({ id: answerGroups.id, position: answerGroups.position, correct: answerGroups.correct, canonical: canonical as AnyPgColumn })
+			.from(answerGroups);
+		expect(rows).toEqual([{ id: groupId, position: 0, correct: true, canonical: "2\\left(x+1\\right)" }]);
+
+		const columns = await after
+			.select({ column: catalogColumns.columnName })
+			.from(catalogColumns)
+			.where(and(eq(catalogColumns.tableSchema, "public"), eq(catalogColumns.tableName, "answer_groups")));
+		const names = columns.map((row) => row.column);
+		expect(names).toContain("canonical");
+		expect(names).not.toContain("latex");
 	});
 });

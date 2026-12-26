@@ -13,8 +13,8 @@ export type FakeCheckerBehaviour =
 			/** Answer from tables. */
 			mode: "answer";
 			/**
-			 * What `check` answers for each response, by its exact LaTeX. A
-			 * response not in the table is incorrect, with no LaTeX read back.
+			 * What `check` answers for each response, by its exact text. A
+			 * response not in the table is incorrect, with nothing read back.
 			 */
 			results?: Record<string, CheckResult>;
 			/**
@@ -23,8 +23,8 @@ export type FakeCheckerBehaviour =
 			 */
 			equivalentClasses?: string[][];
 			/**
-			 * What `preview` reads each LaTeX back as, by its exact LaTeX. A
-			 * LaTeX not in the table is read back unchanged.
+			 * What `preview` reads each answer back as, by its exact text. An
+			 * answer not in the table is read back unchanged.
 			 */
 			previews?: Record<string, string>;
 	  }
@@ -93,9 +93,9 @@ export function createFakeChecker<Settings = unknown>(behaviour: FakeCheckerBeha
 				return classes.some((answers) => answers.includes(first) && answers.includes(second));
 			});
 		},
-		preview(latex, settings, signal) {
-			calls.preview.push({ latex, settings });
-			return respond(signal, (tables) => ({ latex: tables.previews?.[latex] ?? latex }));
+		preview(response, settings, signal) {
+			calls.preview.push({ latex: response, settings });
+			return respond(signal, (tables) => ({ reading: tables.previews?.[response] ?? response }));
 		},
 	};
 }

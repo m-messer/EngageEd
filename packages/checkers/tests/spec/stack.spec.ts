@@ -357,6 +357,15 @@ describe("failures", () => {
 		expect(api.requests).toHaveLength(0);
 	});
 
+	it("is rejected, without calling STACK, when the settings name an answer test it does not know", async () => {
+		const unknown: StackCheckSettings = { answerTest: "NotATest</answertest><answertest>AlgEquiv" };
+
+		await expect(
+			checker.check({ references: ["2x"], response: "x+x", settings: unknown }, freshSignal()),
+		).rejects.toBeInstanceOf(CheckerRejectedError);
+		expect(api.requests).toHaveLength(0);
+	});
+
 	it("is unavailable when STACK cannot reach Maxima (500)", async () => {
 		api.answerWith(() => processingErrorReply());
 
@@ -571,14 +580,14 @@ describe("preview", () => {
 	});
 
 	it("answers STACK's own reading, the LaTeX between the display maths delimiters", async () => {
-		await expect(previewOf("2xy")).resolves.toEqual({ latex: "2\\cdot x\\cdot y" });
+		await expect(previewOf("2xy")).resolves.toEqual({ reading: "2\\cdot x\\cdot y" });
 	});
 
 	it("answers a reading that has fractions and functions as STACK wrote it", async () => {
 		api.answerWith(() => readableValidationReply("\\frac{x^2}{2}+\\sin \\left( x \\right)"));
 
 		await expect(previewOf("\\frac{x^2}{2}+\\sin(x)")).resolves.toEqual({
-			latex: "\\frac{x^2}{2}+\\sin \\left( x \\right)",
+			reading: "\\frac{x^2}{2}+\\sin \\left( x \\right)",
 		});
 	});
 
@@ -652,7 +661,7 @@ describe("preview", () => {
 		const readBack = "x".repeat(PREVIEW_LATEX_MAX_LENGTH);
 		api.answerWith(() => readableValidationReply(readBack));
 
-		await expect(previewOf("2xy")).resolves.toEqual({ latex: readBack });
+		await expect(previewOf("2xy")).resolves.toEqual({ reading: readBack });
 	});
 
 	it("is unavailable when the reading is longer than PREVIEW_LATEX_MAX_LENGTH", async () => {

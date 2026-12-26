@@ -116,16 +116,16 @@ const UNKNOWN_GROUP_ID = "4d5e6f7a-8b9c-4d0e-9f1a-3b4c5d6e7f8a";
 
 const content: MathsExpressionContent = { acceptedAnswers: ["2x+2", "2(x+1)"], maxGroups: 10 };
 
-const firstGroup: AnswerGroup = { id: FIRST_GROUP_ID, position: 0, latex: "2x+2", correct: true };
-const secondGroup: AnswerGroup = { id: SECOND_GROUP_ID, position: 1, latex: "2x+1", correct: false };
-const thirdGroup: AnswerGroup = { id: THIRD_GROUP_ID, position: 2, latex: "x^2", correct: false };
+const firstGroup: AnswerGroup = { id: FIRST_GROUP_ID, position: 0, canonical: "2x+2", correct: true };
+const secondGroup: AnswerGroup = { id: SECOND_GROUP_ID, position: 1, canonical: "2x+1", correct: false };
+const thirdGroup: AnswerGroup = { id: THIRD_GROUP_ID, position: 2, canonical: "x^2", correct: false };
 
 function answer(latex: string): MathsExpressionAnswer {
 	return { type: "mathsExpression", latex };
 }
 
 function inGroup(groupId: string | null, correct = false): AnswerEvaluation {
-	return { status: "evaluated", correct, groupId, latex: null };
+	return { status: "evaluated", correct, groupId, canonical: null };
 }
 
 function entry(evaluation: AnswerEvaluation | null, latex = "x"): MathsExpressionEntry {
@@ -260,7 +260,7 @@ describe("summariseMathsExpression", () => {
 	});
 
 	it("takes each group's maths and correctness from the group, not from the answers' checks", () => {
-		const readBack: AnswerEvaluation = { status: "evaluated", correct: false, groupId: FIRST_GROUP_ID, latex: "2\\cdot x+2" };
+		const readBack: AnswerEvaluation = { status: "evaluated", correct: false, groupId: FIRST_GROUP_ID, canonical: "2\\cdot x+2" };
 		const summary = summariseMathsExpression(content, [entry(readBack, "2*x+2")], [firstGroup]);
 		expect(summary.groups).toEqual([{ id: FIRST_GROUP_ID, latex: "2x+2", count: 1, correct: true }]);
 	});

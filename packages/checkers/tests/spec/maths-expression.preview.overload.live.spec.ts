@@ -139,7 +139,7 @@ describe.skipIf(!reachable)("a burst of previews against the live compareExpress
 			const answers = ["x+1", "2xy", "\\frac{x^2}{2}", "\\sin(x)"];
 			const followUp = await previewBatch(answers);
 			const followUpOutcomes = followUp.map((outcome) =>
-				outcome.status === "fulfilled" ? outcome.value.latex : (outcome.reason as Error).name,
+				outcome.status === "fulfilled" ? outcome.value.reading : (outcome.reason as Error).name,
 			);
 			expect(followUpOutcomes).toEqual(answers);
 		},

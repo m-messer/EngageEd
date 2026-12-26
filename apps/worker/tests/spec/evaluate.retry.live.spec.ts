@@ -107,7 +107,7 @@ describe.skipIf(!reachable)("a retried check, against a live Postgres", () => {
 	}
 
 	it("keeps a check already stored for the job's revision, without checking again, and queues the tally the earlier attempt missed", async () => {
-		const stored: AnswerEvaluation = { status: "evaluated", correct: true, groupId: null, latex: "2x+2" };
+		const stored: AnswerEvaluation = { status: "evaluated", correct: true, groupId: null, canonical: "2x+2" };
 		const { job, responseId } = await seed(stored);
 		const { process, checker } = processorOverUnavailableChecker();
 

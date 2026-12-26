@@ -322,7 +322,7 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 	}
 
 	/** Inserts the worker's answer groups for the question in the session, at positions 0, 1, ...; their ids. */
-	async function seedGroups(sessionId: string, questionId: string, groups: { latex: string; correct: boolean }[]) {
+	async function seedGroups(sessionId: string, questionId: string, groups: { canonical: string; correct: boolean }[]) {
 		const [pin] = await postgres.db
 			.select({ collectionId: sessionQuestions.collectionId, versionId: sessionQuestions.questionVersionId })
 			.from(sessionQuestions)
@@ -331,13 +331,13 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 		const rows = await postgres.db
 			.insert(answerGroups)
 			.values(
-				groups.map(({ latex, correct }, position) => ({
+				groups.map(({ canonical, correct }, position) => ({
 					sessionId,
 					collectionId: pin.collectionId,
 					questionId,
 					questionVersionId: pin.versionId,
 					position,
-					latex,
+					canonical,
 					correct,
 				})),
 			)
@@ -519,7 +519,7 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 			const { question, session } = await started(ada);
 			const sam = await joined(session);
 			await answered(sam.cookie, question.id, "x+x+2");
-			await storeCheck(sam.participantId, { status: "evaluated", correct: true, groupId: null, latex: "2x+2" });
+			await storeCheck(sam.participantId, { status: "evaluated", correct: true, groupId: null, canonical: "2x+2" });
 
 			await answered(sam.cookie, question.id, "2x+1");
 
@@ -595,15 +595,15 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 				await answered(student.cookie, question.id, answers[index]);
 			}
 			const [correctId, otherCorrectId, wrongId] = await seedGroups(session.id, question.id, [
-				{ latex: "2x+2", correct: true },
-				{ latex: "2(x+1)", correct: true },
-				{ latex: "2x+1", correct: false },
+				{ canonical: "2x+2", correct: true },
+				{ canonical: "2(x+1)", correct: true },
+				{ canonical: "2x+1", correct: false },
 			]);
 			const evaluated = (groupId: string | null, correct: boolean): AnswerEvaluation => ({
 				status: "evaluated",
 				correct,
 				groupId,
-				latex: null,
+				canonical: null,
 			});
 			await storeCheck(students[0].participantId, evaluated(correctId, true));
 			await storeCheck(students[1].participantId, evaluated(correctId, true));
@@ -679,8 +679,8 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 			const { question, session } = await started(ada);
 			const sam = await joined(session);
 			await answered(sam.cookie, question.id, "x+x+2");
-			const [groupId] = await seedGroups(session.id, question.id, [{ latex: "2x+2", correct: true }]);
-			await storeCheck(sam.participantId, { status: "evaluated", correct: true, groupId, latex: "2x+2" });
+			const [groupId] = await seedGroups(session.id, question.id, [{ canonical: "2x+2", correct: true }]);
+			await storeCheck(sam.participantId, { status: "evaluated", correct: true, groupId, canonical: "2x+2" });
 			const down = recordedFacade({ behaviour: { mode: "fail" } });
 			checker.use(down);
 			const callsBefore = working.callCount();
@@ -723,12 +723,12 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 			await answered(right.cookie, question.id, "2x+2");
 			await answered(wrong.cookie, question.id, "2x+1");
 			const [rightGroup, wrongGroup] = await seedGroups(session.id, question.id, [
-				{ latex: "2x+2", correct: true },
-				{ latex: "2x+1", correct: false },
+				{ canonical: "2x+2", correct: true },
+				{ canonical: "2x+1", correct: false },
 			]);
 			await storeCheck(failed.participantId, { status: "failed", reason: "timeout" });
-			await storeCheck(right.participantId, { status: "evaluated", correct: true, groupId: rightGroup, latex: "2x+2" });
-			await storeCheck(wrong.participantId, { status: "evaluated", correct: false, groupId: wrongGroup, latex: "2x+1" });
+			await storeCheck(right.participantId, { status: "evaluated", correct: true, groupId: rightGroup, canonical: "2x+2" });
+			await storeCheck(wrong.participantId, { status: "evaluated", correct: false, groupId: wrongGroup, canonical: "2x+1" });
 			// The head changes after the pin: feedback must come from the version the session showed.
 			await changeHead(question.id, ["changed-head-answer"], "changed-head-explanation");
 			parsedSession(await closeQuestion(ada, session.id, question.id));
@@ -757,7 +757,7 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 			parsedSession(await setRevealed(ada, session.id, question.id));
 			const before = (await shown(sam.cookie)).body.feedback;
 
-			await storeCheck(sam.participantId, { status: "evaluated", correct: true, groupId: null, latex: "2x+2" });
+			await storeCheck(sam.participantId, { status: "evaluated", correct: true, groupId: null, canonical: "2x+2" });
 
 			expect(before).toMatchObject({ verdict: "checking" });
 			expect((await shown(sam.cookie)).body.feedback).toMatchObject({ verdict: "correct", checkFailed: false });
@@ -783,7 +783,7 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 			const { question, session } = await started(ada);
 			const sam = await joined(session);
 			await answered(sam.cookie, question.id, "2x+2");
-			await storeCheck(sam.participantId, { status: "evaluated", correct: true, groupId: null, latex: "2x+2" });
+			await storeCheck(sam.participantId, { status: "evaluated", correct: true, groupId: null, canonical: "2x+2" });
 			parsedSession(await closeQuestion(ada, session.id, question.id));
 
 			const { body, text } = await shown(sam.cookie);
@@ -798,7 +798,7 @@ describe.skipIf(!reachable)("maths expression API acceptance against live Postgr
 			const { question, session } = await started(ada);
 			const sam = await joined(session);
 			await answered(sam.cookie, question.id, "2x+1");
-			await storeCheck(sam.participantId, { status: "evaluated", correct: false, groupId: null, latex: "2x+1" });
+			await storeCheck(sam.participantId, { status: "evaluated", correct: false, groupId: null, canonical: "2x+1" });
 			const socket = await watcher(sockets.url, { cookie: sam.cookie });
 			watchers.push(socket);
 			expect(await socket.studentWatch()).toMatchObject({ ok: true });

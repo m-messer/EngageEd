@@ -321,7 +321,7 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 
 	describe("stored checks and answer groups (ADR-013)", () => {
 		/** Inserts answer groups for the question in the session, on the version it pins, at the positions given. */
-		async function addGroups(sessionId: string, questionId: string, groups: { position: number; latex: string }[]) {
+		async function addGroups(sessionId: string, questionId: string, groups: { position: number; canonical: string }[]) {
 			const [pin] = await postgres.db
 				.select({ collectionId: sessionQuestions.collectionId, versionId: sessionQuestions.questionVersionId })
 				.from(sessionQuestions)
@@ -329,13 +329,13 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			const rows = await postgres.db
 				.insert(answerGroups)
 				.values(
-					groups.map(({ position, latex }) => ({
+					groups.map(({ position, canonical }) => ({
 						sessionId,
 						collectionId: pin.collectionId,
 						questionId,
 						questionVersionId: pin.versionId,
 						position,
-						latex,
+						canonical,
 						correct: position === 0,
 					})),
 				)
@@ -349,18 +349,18 @@ describe.skipIf(!reachable && !servicesRequired)("createResponseStore against a 
 			const other = await live();
 			await store.submit(claims, questionIds[0], mcq(optionIds[1]));
 			const ids = await addGroups(sessionId, questionIds[0], [
-				{ position: 1, latex: "second" },
-				{ position: 0, latex: "first" },
+				{ position: 1, canonical: "second" },
+				{ position: 0, canonical: "first" },
 			]);
-			await addGroups(other.sessionId, other.questionIds[0], [{ position: 0, latex: "theirs" }]);
-			const evaluation = { status: "evaluated", correct: false, groupId: ids.get(1), latex: null };
+			await addGroups(other.sessionId, other.questionIds[0], [{ position: 0, canonical: "theirs" }]);
+			const evaluation = { status: "evaluated", correct: false, groupId: ids.get(1), canonical: null };
 			await postgres.db.update(responses).set({ evaluation }).where(eq(responses.sessionId, sessionId));
 
 			expect(await store.answers(ownerId, sessionId, questionIds[0])).toEqual({
 				entries: [{ answer: mcq(optionIds[1]), evaluation }],
 				groups: [
-					{ id: ids.get(0), position: 0, latex: "first", correct: true },
-					{ id: ids.get(1), position: 1, latex: "second", correct: false },
+					{ id: ids.get(0), position: 0, canonical: "first", correct: true },
+					{ id: ids.get(1), position: 1, canonical: "second", correct: false },
 				],
 			});
 			expect(await store.answers(other.ownerId, sessionId, questionIds[0])).toEqual({ entries: [], groups: [] });

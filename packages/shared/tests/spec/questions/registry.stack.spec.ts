@@ -38,8 +38,8 @@ const content: StackContent = { teacherAnswer: "(x-1)(x+1)", answerTest: "FacFor
 const question = { type: "stack", content } as unknown as Parameters<typeof summariseResponses>[0];
 
 const groups: AnswerGroup[] = [
-	{ id: FIRST_GROUP_ID, position: 0, latex: "(x-1)(x+1)", correct: true },
-	{ id: SECOND_GROUP_ID, position: 1, latex: "x^2-1", correct: false },
+	{ id: FIRST_GROUP_ID, position: 0, canonical: "(x-1)(x+1)", correct: true },
+	{ id: SECOND_GROUP_ID, position: 1, canonical: "x^2-1", correct: false },
 ];
 
 const answer = (latex: string) => ({ type: "stack", latex });
@@ -52,7 +52,7 @@ const inGroup = (groupId: string | null, correct: boolean): AnswerEvaluation => 
 	status: "evaluated",
 	correct,
 	groupId,
-	latex: null,
+	canonical: null,
 });
 
 const storedQuestion = {

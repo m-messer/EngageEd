@@ -1,6 +1,9 @@
 import type { Checker, CheckRequest } from "@engageed/checkers";
 import type { z } from "zod";
+import { PluginRegistryError } from "./errors.js";
 import type { PluginTypes, QuestionPlugin } from "./plugin.js";
+import type { QuestionRegistry } from "./registry.js";
+import { ownProperty } from "./registry-checks.js";
 
 export * from "./errors.js";
 export { RESERVED_CHECKER_VARIABLES } from "./checker-names.js";
@@ -98,4 +101,68 @@ export function defineServerPlugin<Types extends PluginTypes, Settings = never, 
 	plugin: ServerQuestionPlugin<Types, Settings, Options>,
 ): ServerQuestionPlugin<Types, Settings, Options> {
 	return plugin;
+}
+
+/**
+ * Each checked plugin's configuration: for its type, the `<KEY>`s of its
+ * `CHECKER_<envName>_<KEY>` variables and their values, as core read them.
+ */
+export type CheckerConfigByType = Readonly<Record<string, Readonly<Record<string, string>>>>;
+
+/**
+ * The adapters a `CheckerFacade` is built from, one per installed plugin
+ * with a checker part, keyed by its type. Each plugin parses its own
+ * configuration with its `options`, which fill the defaults for keys not
+ * set, and makes its adapter for the purpose given. Every plugin's
+ * configuration is parsed before any adapter is made, so a refusal makes
+ * none. Throws `PluginRegistryError` naming the plugin and its variables
+ * when its options refuse its configuration, never repeating a value, which
+ * may be a secret.
+ */
+export function checkersFor(
+	registry: QuestionRegistry<ServerQuestionPlugin>,
+	configByType: CheckerConfigByType,
+	purpose: CheckerPurpose,
+): Record<string, Checker<unknown>> {
+	const configured = registry.plugins.flatMap((plugin) => {
+		const checked = ownProperty(plugin, "checked") as CheckedPart | undefined;
+		if (checked === undefined) {
+			return [];
+		}
+		const config = ownProperty(configByType, plugin.type) ?? {};
+		return [{ type: plugin.type, checked, options: parseOptions(plugin, checked, config) }];
+	});
+	return Object.fromEntries(
+		configured.map(({ type, checked, options }) => [type, checked.createChecker(options, purpose)]),
+	);
+}
+
+/** A checked plugin's options, parsed from its configuration, or a `PluginRegistryError` naming the variables it refused. */
+function parseOptions(plugin: ServerQuestionPlugin, checked: CheckedPart, config: unknown): unknown {
+	const pluginId = plugin.manifest.id;
+	let parsed: ReturnType<typeof checked.options.safeParse>;
+	try {
+		parsed = checked.options.safeParse(config);
+	} catch {
+		throw new PluginRegistryError(
+			`The question type plugin ${pluginId} cannot be configured: its options failed while reading its CHECKER_${checked.envName}_* variables.`,
+			pluginId,
+		);
+	}
+	if (parsed.success) {
+		return parsed.data;
+	}
+	const variables = [
+		...new Set(
+			parsed.error.issues.map((issue) => {
+				const key = issue.path[0];
+				return typeof key === "string" ? `CHECKER_${checked.envName}_${key}` : `CHECKER_${checked.envName}_*`;
+			}),
+		),
+	];
+	// Only the variables' names: a value, or a message that quotes it, may be a secret.
+	throw new PluginRegistryError(
+		`The question type plugin ${pluginId} cannot be configured: ${variables.join(", ")} ${variables.length === 1 ? "is" : "are"} not valid.`,
+		pluginId,
+	);
 }

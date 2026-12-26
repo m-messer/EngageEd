@@ -124,17 +124,17 @@ describe.skipIf(!reachable)("the results tally of a maths expression question ag
 	}
 
 	/** The evaluate job's groups for the room, at positions 0, 1, ...; their ids in that order. */
-	async function addGroups(room: Room, groups: { latex: string; correct: boolean }[]) {
+	async function addGroups(room: Room, groups: { canonical: string; correct: boolean }[]) {
 		const rows = await db
 			.insert(answerGroups)
 			.values(
-				groups.map(({ latex, correct }, position) => ({
+				groups.map(({ canonical, correct }, position) => ({
 					sessionId: room.sessionId,
 					collectionId: room.collectionId,
 					questionId: room.questionId,
 					questionVersionId: room.versionId,
 					position,
-					latex,
+					canonical,
 					correct,
 				})),
 			)
@@ -166,15 +166,15 @@ describe.skipIf(!reachable)("the results tally of a maths expression question ag
 		status: "evaluated",
 		correct,
 		groupId,
-		latex: null,
+		canonical: null,
 	});
 
 	it("pushes the groups with their counts, the largest first, and the Other, checking and could-not-check counts", async () => {
 		const room = await mathsRoom(["2x+2", "2(x+1)"]);
 		const [correctId, otherCorrectId, wrongId] = await addGroups(room, [
-			{ latex: "2x+2", correct: true },
-			{ latex: "2(x+1)", correct: true },
-			{ latex: "2x+1", correct: false },
+			{ canonical: "2x+2", correct: true },
+			{ canonical: "2(x+1)", correct: true },
+			{ canonical: "2x+1", correct: false },
 		]);
 		await addAnswer(room, "2x+2", evaluated(correctId, true));
 		await addAnswer(room, "2x+1", evaluated(wrongId, false));
@@ -231,7 +231,7 @@ describe.skipIf(!reachable)("the results tally of a maths expression question ag
 
 	it("reads only the groups of this session's question, not another session's", async () => {
 		const room = await mathsRoom(["2x+2"]);
-		const [groupId] = await addGroups(room, [{ latex: "2x+2", correct: true }]);
+		const [groupId] = await addGroups(room, [{ canonical: "2x+2", correct: true }]);
 		await addAnswer(room, "2x+2", evaluated(groupId, true));
 		// The same collection run again: end the first session, then start another with its own group.
 		await db
@@ -255,7 +255,7 @@ describe.skipIf(!reachable)("the results tally of a maths expression question ag
 			.from(sessionQuestions)
 			.where(and(eq(sessionQuestions.sessionId, secondSessionId), eq(sessionQuestions.questionId, room.questionId)));
 		const second: Room = { ...room, sessionId: secondSessionId, versionId: pin.versionId };
-		await addGroups(second, [{ latex: "x+x+2", correct: true }]);
+		await addGroups(second, [{ canonical: "x+x+2", correct: true }]);
 
 		const { pushes } = await tally(room, 1);
 

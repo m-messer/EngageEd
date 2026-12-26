@@ -32,8 +32,8 @@ export const evaluatedAnswerSchema = z.object({
 	correct: z.boolean(),
 	/** The answer group it joined, or null when it counts as "Other" (the cap was reached). */
 	groupId: z.uuid().nullable(),
-	/** The answer as the checker read it back, as LaTeX, or null when the checker gives none. */
-	latex: z.string().nullable(),
+	/** The answer as the checker read it back, in the type's own notation, or null when the checker gives none. */
+	canonical: z.string().nullable(),
 });
 
 export type EvaluatedAnswer = z.infer<typeof evaluatedAnswerSchema>;
@@ -67,8 +67,8 @@ export const answerGroupSchema = z.object({
 		.int()
 		.min(0)
 		.max(MAX_ANSWER_GROUPS - 1),
-	/** The LaTeX of the answer that started the group, shown for the whole group. */
-	latex: z.string(),
+	/** The answer that started the group, in the type's own notation, shown for the whole group. */
+	canonical: z.string(),
 	/** Whether the answers in the group are correct. */
 	correct: z.boolean(),
 });

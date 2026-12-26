@@ -1,4 +1,4 @@
-import { getTableName, is, Table } from "drizzle-orm";
+import { getTableColumns, getTableName, is, Table } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import * as db from "../../src/index.js";
 
@@ -45,5 +45,24 @@ describe("schema", () => {
 		for (const table of Object.values(db.schema)) {
 			expect(is(table, Table)).toBe(true);
 		}
+	});
+});
+
+// ADR-015 opens the checker contract: an answer group holds the answer that
+// started it in the type's own notation, `canonical`, which drizzle-kit
+// renames `latex` to (F14, slice checker-contract, K4).
+describe("answerGroups", () => {
+	it("holds each group's answer as canonical, a text column that is never null", () => {
+		const columns = getTableColumns(db.answerGroups) as Record<string, { name: string; columnType: string; notNull: boolean }>;
+
+		expect(columns.canonical, "answerGroups.canonical").toBeDefined();
+		expect(columns.canonical).toMatchObject({ name: "canonical", columnType: "PgText", notNull: true });
+	});
+
+	it("has no latex column left", () => {
+		const columns = getTableColumns(db.answerGroups) as Record<string, { name: string }>;
+
+		expect(Object.keys(columns)).not.toContain("latex");
+		expect(Object.values(columns).map((column) => column.name)).not.toContain("latex");
 	});
 });

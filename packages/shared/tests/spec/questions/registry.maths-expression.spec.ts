@@ -38,8 +38,8 @@ const content: MathsExpressionContent = { acceptedAnswers: ["2x+2", "2(x+1)"], m
 const question = { type: "mathsExpression", content } as unknown as Parameters<typeof summariseResponses>[0];
 
 const groups: AnswerGroup[] = [
-	{ id: FIRST_GROUP_ID, position: 0, latex: "2x+2", correct: true },
-	{ id: SECOND_GROUP_ID, position: 1, latex: "2x+1", correct: false },
+	{ id: FIRST_GROUP_ID, position: 0, canonical: "2x+2", correct: true },
+	{ id: SECOND_GROUP_ID, position: 1, canonical: "2x+1", correct: false },
 ];
 
 const answer = (latex: string) => ({ type: "mathsExpression", latex });
@@ -52,7 +52,7 @@ const inGroup = (groupId: string | null, correct: boolean): AnswerEvaluation => 
 	status: "evaluated",
 	correct,
 	groupId,
-	latex: null,
+	canonical: null,
 });
 
 const storedQuestion = {

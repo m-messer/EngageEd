@@ -10,7 +10,7 @@ import type { EvaluateProcessorDeps } from "./evaluate";
  *   with the columns named in AnswerGroupColumn below: `id`, `sessionId`,
  *   `collectionId` (the session's), `questionId`, `questionVersionId` (the
  *   version the session pins, with a composite foreign key to
- *   session_questions that cascades), `position` (0 to 49), `latex`,
+ *   session_questions that cascades), `position` (0 to 49), `canonical` (renamed from `latex` by ADR-015),
  *   `correct` and `createdAt`, unique on (session, question, position). It
  *   is also in the `schema` object.
  * - createEvaluateProcessor (src/evaluate.ts) takes one more, optional,
@@ -32,7 +32,7 @@ export type AnswerGroupColumn =
 	| "questionId"
 	| "questionVersionId"
 	| "position"
-	| "latex"
+	| "canonical"
 	| "correct"
 	| "createdAt";
 
@@ -46,7 +46,7 @@ export type StoredAnswerGroup = {
 	questionId: string;
 	questionVersionId: string;
 	position: number;
-	latex: string;
+	canonical: string;
 	correct: boolean;
 };
 
