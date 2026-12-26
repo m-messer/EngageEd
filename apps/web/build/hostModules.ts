@@ -40,6 +40,37 @@ export function hostImportMap(): { imports: Record<string, string> } {
 	};
 }
 
+/** What `firstLoadChunk` reads of the module graph Rollup gives `manualChunks`. */
+interface ModuleGraph {
+	getModuleInfo(id: string): { importedIds: readonly string[] } | null;
+}
+
+/**
+ * A `manualChunks` that keeps every module the page imports statically in its
+ * entry chunk, named `chunkName`. Without it, the host entries would split
+ * the page's first load into a chunk for each set of entries sharing a
+ * module. The page's graph is read once, on the first call, when Rollup has
+ * the whole of it.
+ */
+export function firstLoadChunk(pageEntry: string, chunkName: string): (id: string, graph: ModuleGraph) => string | undefined {
+	let firstLoad: Set<string> | undefined;
+	return (id, graph) => {
+		if (firstLoad === undefined) {
+			firstLoad = new Set([pageEntry]);
+			const waiting = [pageEntry];
+			for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+				for (const imported of graph.getModuleInfo(next)?.importedIds ?? []) {
+					if (!firstLoad.has(imported)) {
+						firstLoad.add(imported);
+						waiting.push(imported);
+					}
+				}
+			}
+		}
+		return firstLoad.has(id) ? chunkName : undefined;
+	};
+}
+
 /** The code of a host file: the entry chunk's exports, re-exported from it by a path relative to HOST_FOLDER. */
 function reExport(chunk: Rollup.OutputChunk): string {
 	const from = posix.relative(HOST_FOLDER, chunk.fileName);
@@ -73,13 +104,14 @@ export function hostModules(): Plugin {
 		apply: "build",
 
 		config(config) {
-			const root = config.root ?? process.cwd();
+			const page = resolve(config.root ?? process.cwd(), "index.html");
 			return {
 				build: {
 					rollupOptions: {
-						input: { index: resolve(root, "index.html"), ...Object.fromEntries(entryFor) },
+						input: { index: page, ...Object.fromEntries(entryFor) },
 						// Keeps every export of a host module, not just those the app uses.
 						preserveEntrySignatures: "exports-only",
+						output: { manualChunks: firstLoadChunk(page, "index") },
 					},
 				},
 			};
