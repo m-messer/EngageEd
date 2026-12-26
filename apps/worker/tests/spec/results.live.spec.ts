@@ -4,21 +4,8 @@ import { Pool } from "pg";
 import { Redis } from "ioredis";
 import { Queue } from "bullmq";
 import { eq } from "drizzle-orm";
-import {
-	collectionResponseSchema,
-	type McqQuestion,
-	participantSessionResponseSchema,
-	type Question,
-	questionResultsSchema,
-	type QuestionResults,
-	RESULTS_KEY_TTL_SECONDS,
-	RESULTS_QUEUE_NAME,
-	type ResultsJob,
-	resultsDoneKey,
-	resultsSeqKey,
-	sessionSchema,
-	type Session,
-} from "@engageed/shared";
+import { collectionResponseSchema, participantSessionResponseSchema, type Question, questionResultsSchema, type QuestionResults, RESULTS_KEY_TTL_SECONDS, RESULTS_QUEUE_NAME, type ResultsJob, resultsDoneKey, resultsSeqKey, sessionSchema, type Session } from "@engageed/shared";
+import { type McqQuestion } from "@engageed/plugin-mcq";
 import { collections, databaseNow, participants, questions, sessions, touchUpdatedAt, users } from "@engageed/db";
 // The API as two replicas run it, from the API's own sources and test support,
 // so the push is proven to reach a real instructor socket through the Redis

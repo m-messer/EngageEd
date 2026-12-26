@@ -8,9 +8,9 @@
  * ("Correct") beside an icon, never by colour alone. A percentage is of the
  * responses, so with several choices allowed they may pass 100% together.
  */
-import type {McqQuestion, McqResults} from "@engageed/shared";
+import type {McqQuestion, McqResults} from "../schemas.js";
 import {computed} from "vue";
-import {useHostKit} from "./hostKit";
+import {useHostKit} from "../hostKit.js";
 
 const props = defineProps<{
   question: McqQuestion

@@ -21,7 +21,7 @@ import {
 	mcqResultsSchema,
 	mcqStudentQuestionSchema,
 	summariseMcq,
-} from "./mcq.js";
+} from "./legacy-mcq-members.js";
 import {
 	feedbackForStack,
 	stackAnswerSchema,
@@ -38,12 +38,11 @@ export * from "./envelope.js";
 export * from "./evaluation.js";
 export * from "./grouped.js";
 export * from "./maths-expression.js";
-export * from "./mcq.js";
 export * from "./stack.js";
 
 /**
  * The question-type registry. A question is a discriminated union on `type`.
- * To add a type, write its module next to mcq.ts (stored, input, student
+ * To add a type, write its module next to maths-expression.ts (stored, input, student
  * question, answer, results and feedback schemas, each with a literal `type`,
  * a summariser and a feedbacker) and add one entry to each list here, to
  * `summarisers` and to `feedbackers`. A type with a checker (ADR-012) also

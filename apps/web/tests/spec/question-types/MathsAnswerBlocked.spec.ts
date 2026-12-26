@@ -6,11 +6,13 @@ import { createVuetify } from "vuetify";
 import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
 import MathInput from "../../../src/components/MathInput.vue";
-import McqAnswer from "../../../src/question-types/mcq/McqAnswer.vue";
+import { mcqWebPlugin } from "@engageed/plugin-mcq/web";
 import MathsExpressionAnswer from "../../../src/question-types/maths-expression/MathsExpressionAnswer.vue";
 import StackAnswer from "../../../src/question-types/stack/StackAnswer.vue";
 import type { MockedAxios } from "../../questionFixtures";
 import { uuid } from "../../questionFixtures";
+
+const { answer: McqAnswer } = await mcqWebPlugin.web.loadStudentComponents();
 
 // ADR-014: both maths types' answer components pass the preview's `blocked`
 // state up to the shell as `update:blocked`, and ask about their own

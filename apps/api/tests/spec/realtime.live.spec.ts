@@ -3,17 +3,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Redis } from "ioredis";
 import { eq } from "drizzle-orm";
 import { participants } from "@engageed/db";
-import {
-	collectionResponseSchema,
-	PARTICIPANT_SOCKET_ERRORS,
-	participantSessionResponseSchema,
-	type McqQuestion,
-	SESSION_SOCKET_ERRORS,
-	sessionResponseSchema,
-	sessionStateSchema,
-	type SessionState,
-	watchSessionAckSchema,
-} from "@engageed/shared";
+import { collectionResponseSchema, PARTICIPANT_SOCKET_ERRORS, participantSessionResponseSchema, SESSION_SOCKET_ERRORS, sessionResponseSchema, sessionStateSchema, type SessionState, watchSessionAckSchema } from "@engageed/shared";
+import { type McqQuestion } from "@engageed/plugin-mcq";
 import type { Realtime as SourceRealtime } from "../../src/realtime";
 import { createPostgres, type Postgres } from "../../src/services/postgres";
 import { createFakeOidc } from "../support/auth";

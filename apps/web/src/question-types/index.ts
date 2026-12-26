@@ -9,17 +9,18 @@
  * the type first shows to a student, or ahead of time when a student joins
  * (`preloadQuestionTypes`); the instructor's (summary, editor, results) when
  * one first shows in the list, the editor or the results. A student's page
- * never loads the instructor's. To add a type: write
- * `./<type>/` with `defineWebPlugin` and add it to `INSTALLED` below.
+ * never loads the instructor's. The list is `WEB_PLUGINS` from
+ * `@engageed/plugins/web`, followed by the maths types, whose web parts are
+ * still in this app until they move into their plugins.
  */
 
 import type { PluginTypes } from "@engageed/plugin-sdk";
 import { createWebRegistry, type InstructorComponents, type StudentComponents, type WebQuestionPlugin } from "@engageed/plugin-sdk/web";
 import { preloadInstructorKitComponents } from "@/components/kitComponents";
 import { preloadHostKit } from "@/content/preload";
+import { WEB_PLUGINS } from "@engageed/plugins/web";
 import { reactive, shallowReactive, watch } from "vue";
 import { mathsExpression } from "./maths-expression";
-import { mcq } from "./mcq";
 import { stack } from "./stack";
 
 /**
@@ -34,11 +35,10 @@ export interface RegisteredTypes extends PluginTypes {
 export type RegisteredQuestionType = WebQuestionPlugin<RegisteredTypes>;
 
 /** The installed types, in the order instructors are offered them. */
-const INSTALLED: readonly RegisteredQuestionType[] = [
-	mcq,
-	mathsExpression,
-	stack,
-];
+const INSTALLED: readonly RegisteredQuestionType[] = [...WEB_PLUGINS, mathsExpression, stack].map(
+	// Each plugin is typed by its own types; the registry only hands a plugin's own values back to it.
+	(plugin) => plugin as unknown as RegisteredQuestionType,
+);
 
 /**
  * Built through the SDK's registry, whose boot checks (manifests, parts,

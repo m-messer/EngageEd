@@ -1,12 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request, { type Response } from "supertest";
-import {
-	errorResponseSchema,
-	MCQ_MAX_OPTIONS,
-	PARTICIPANT_SOCKET_ERRORS,
-	submitResponseRequestSchema,
-} from "@engageed/shared";
+import { errorResponseSchema, PARTICIPANT_SOCKET_ERRORS, submitResponseRequestSchema } from "@engageed/shared";
+import { MCQ_MAX_OPTIONS } from "@engageed/plugin-mcq";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
 import { createMemoryRateLimiter, createTestApp, TEST_COOKIE } from "../../support/auth";
 import {

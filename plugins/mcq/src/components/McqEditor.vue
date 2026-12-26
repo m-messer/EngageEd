@@ -10,10 +10,10 @@
  * to the option that took its place, or the new last one, and says which
  * option was removed in a status region.
  */
-import {MCQ_MAX_OPTIONS, MCQ_MIN_OPTIONS, MCQ_OPTION_MAX_LENGTH, mcqOptionTextSchema} from "@engageed/shared";
+import {MCQ_MAX_OPTIONS, MCQ_MIN_OPTIONS, MCQ_OPTION_MAX_LENGTH, mcqOptionTextSchema} from "../schemas.js";
 import {computed, nextTick, ref} from "vue";
-import {type McqDraft, type McqDraftOption, newMcqOption, normalisedLength} from "./draft";
-import {useHostKit} from "./hostKit";
+import {type McqDraft, type McqDraftOption, newMcqOption, normalisedLength} from "../draft.js";
+import {useHostKit} from "../hostKit.js";
 
 const props = defineProps<{
   idPrefix: string

@@ -12,7 +12,7 @@ import {
 	summariseMcq,
 	type McqAnswer,
 	type McqContent,
-} from "../../../src/questions/mcq.js";
+} from "../../src/schemas.js";
 
 const firstMessage = (result: { success: boolean; error?: { issues: { message: string }[] } }) =>
 	result.error?.issues[0]?.message;

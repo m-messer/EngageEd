@@ -1,11 +1,5 @@
-import {
-	QUESTION_CLOSED,
-	studentQuestionSchema,
-	submitResponseRequestSchema,
-	type McqAnswer,
-	type StudentQuestion,
-	type SubmitResponseRequest,
-} from "@engageed/shared";
+import { QUESTION_CLOSED, studentQuestionSchema, submitResponseRequestSchema, type StudentQuestion, type SubmitResponseRequest } from "@engageed/shared";
+import { type McqAnswer } from "@engageed/plugin-mcq";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { uuid, week3 } from "../../questionFixtures";

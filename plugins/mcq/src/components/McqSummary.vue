@@ -4,9 +4,9 @@
  * inline Markdown. Correct options say so in text ("Correct") beside an icon,
  * never by colour alone.
  */
-import type {McqQuestion} from "@engageed/shared";
+import type {McqQuestion} from "../schemas.js";
 import {computed} from "vue";
-import {useHostKit} from "./hostKit";
+import {useHostKit} from "../hostKit.js";
 
 const props = defineProps<{
   question: McqQuestion

@@ -6,9 +6,9 @@
  * shows above them. Each option's text renders as inline Markdown inside its
  * input's own label, so the maths' MathML is part of the input's name.
  */
-import type {McqAnswer, McqStudentQuestion} from "@engageed/shared";
+import type {McqAnswer, McqStudentQuestion} from "../schemas.js";
 import {computed} from "vue";
-import {useHostKit} from "./hostKit";
+import {useHostKit} from "../hostKit.js";
 
 const props = defineProps<{
   question: McqStudentQuestion

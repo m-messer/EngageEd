@@ -11,6 +11,10 @@
 		".": {
 			"types": "./dist/index.d.ts",
 			"default": "./dist/index.js"
+		},
+		"./web": {
+			"types": "./dist/web.d.ts",
+			"default": "./dist/web.js"
 		}
 	},
 	"files": [
@@ -30,5 +34,12 @@
 	"devDependencies": {
 		"typescript": "^5.9.3",
 		"vitest": "^5.1.0"
+	},
+	"typesVersions": {
+		"*": {
+			"web": [
+				"dist/web.d.ts"
+			]
+		}
 	}
 }

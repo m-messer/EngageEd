@@ -22,6 +22,10 @@ describe("the main entry's shared helpers", () => {
 		expect(sdk.hasVisibleCharacter).toBe(shared.hasVisibleCharacter);
 	});
 
+	it("re-exports the id schema a plugin's input schemas name options and parts by", () => {
+		expect(sdk.idInputSchema).toBe(shared.idInputSchema);
+	});
+
 	it("re-exports the limits a plugin's schemas share with core", () => {
 		expect(sdk.MAX_ANSWER_GROUPS).toBe(shared.MAX_ANSWER_GROUPS);
 		expect(sdk.PREVIEW_LATEX_MAX_LENGTH).toBe(shared.PREVIEW_LATEX_MAX_LENGTH);

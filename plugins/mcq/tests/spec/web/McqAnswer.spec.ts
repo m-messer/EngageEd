@@ -1,11 +1,11 @@
-import type { McqAnswer as Answer, McqStudentQuestion } from "@engageed/shared";
+import type { McqAnswer as Answer, McqStudentQuestion } from "../../../src/index.js";
 import { mount } from "@vue/test-utils";
 import { describe, expect, test } from "vitest";
 import { createVuetify } from "vuetify";
 import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
-import McqAnswer from "../../../../src/question-types/mcq/McqAnswer.vue";
-import { uuid } from "../../../questionFixtures";
+import McqAnswer from "../../../src/components/McqAnswer.vue";
+import { uuid } from "../../support/fixtures.js";
 
 const vuetify = createVuetify({ components, directives });
 

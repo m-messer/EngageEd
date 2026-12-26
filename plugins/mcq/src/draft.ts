@@ -3,7 +3,7 @@
  * shared contract. Kept apart from the components so tests can call them.
  */
 
-import { MCQ_MIN_OPTIONS, type McqOptionInput, type McqQuestion } from "@engageed/shared";
+import { MCQ_MIN_OPTIONS, type McqOptionInput, type McqQuestion } from "./schemas.js";
 
 export interface McqDraftOption {
 	/** Stable for the life of the draft: the `v-for` key and the base of the row's element ids. */

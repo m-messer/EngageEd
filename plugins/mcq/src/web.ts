@@ -1,9 +1,9 @@
-import { mcqPlugin, type McqTypes } from "@engageed/plugin-mcq";
 import { defineWebPlugin } from "@engageed/plugin-sdk/web";
-import { emptyMcqDraft, type McqDraft, mcqContentFromDraft, mcqDraftFromQuestion } from "./draft";
+import { mcqPlugin, type McqTypes } from "./index.js";
+import { emptyMcqDraft, type McqDraft, mcqContentFromDraft, mcqDraftFromQuestion } from "./draft.js";
 
 /** Multiple choice: 2–10 options, any number of them correct (none makes it a poll). */
-export const mcq = defineWebPlugin<McqTypes, McqDraft>({
+export const mcqWebPlugin = defineWebPlugin<McqTypes, McqDraft>({
 	...mcqPlugin,
 	web: {
 		label: "Multiple choice",
@@ -14,18 +14,19 @@ export const mcq = defineWebPlugin<McqTypes, McqDraft>({
 		emptyAnswer: () => ({ optionIds: [] }),
 		async loadStudentComponents() {
 			const [answer, feedback] = await Promise.all([
-				import("./McqAnswer.vue"),
-				import("./McqFeedback.vue"),
+				import("./components/McqAnswer.vue"),
+				import("./components/McqFeedback.vue"),
 			]);
 			return { answer: answer.default, feedback: feedback.default };
 		},
 		async loadInstructorComponents() {
 			const [summary, editor, results] = await Promise.all([
-				import("./McqSummary.vue"),
-				import("./McqEditor.vue"),
-				import("./McqResults.vue"),
+				import("./components/McqSummary.vue"),
+				import("./components/McqEditor.vue"),
+				import("./components/McqResults.vue"),
 			]);
 			return { summary: summary.default, editor: editor.default, results: results.default };
 		},
 	},
 });
+export * from "./draft.js";

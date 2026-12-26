@@ -1,11 +1,11 @@
-import type { McqAnswer, McqFeedback as Feedback, McqStudentQuestion } from "@engageed/shared";
+import type { McqAnswer, McqFeedback as Feedback, McqStudentQuestion } from "../../../src/index.js";
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, test } from "vitest";
 import { createVuetify } from "vuetify";
 import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
-import McqFeedback from "../../../../src/question-types/mcq/McqFeedback.vue";
-import { uuid } from "../../../questionFixtures";
+import McqFeedback from "../../../src/components/McqFeedback.vue";
+import { uuid } from "../../support/fixtures.js";
 
 const vuetify = createVuetify({ components, directives });
 

@@ -5,21 +5,8 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Response } from "supertest";
 import type { Redis } from "ioredis";
-import {
-	collectionResponseSchema,
-	currentQuestionResponseSchema,
-	errorResponseSchema,
-	type McqQuestion,
-	participantSessionResponseSchema,
-	type Question,
-	QUESTION_CLOSED,
-	questionResultsResponseSchema,
-	sessionResponseSchema,
-	sessionStateSchema,
-	type Session,
-	type SessionState,
-	watchSessionAckSchema,
-} from "@engageed/shared";
+import { collectionResponseSchema, currentQuestionResponseSchema, errorResponseSchema, participantSessionResponseSchema, type Question, QUESTION_CLOSED, questionResultsResponseSchema, sessionResponseSchema, sessionStateSchema, type Session, type SessionState, watchSessionAckSchema } from "@engageed/shared";
+import { type McqQuestion } from "@engageed/plugin-mcq";
 import { type NewSession, questionVersions, responses, schema, sessionQuestions, sessions, touchUpdatedAt } from "@engageed/db";
 import { QUESTION_OPEN_NO_DELETE, QUESTION_OPEN_NO_EDIT } from "../../../src/routes/questions";
 import { SESSION_ENDED, SESSION_NOT_FOUND } from "../../../src/routes/sessions";

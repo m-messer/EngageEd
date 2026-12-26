@@ -6,9 +6,9 @@
  * choice" beside the ones they sent, each in words beside an icon, never by
  * colour alone. The shell shows the verdict and the explanation.
  */
-import type {McqAnswer, McqFeedback, McqStudentQuestion} from "@engageed/shared";
+import type {McqAnswer, McqFeedback, McqStudentQuestion} from "../schemas.js";
 import {computed} from "vue";
-import {useHostKit} from "./hostKit";
+import {useHostKit} from "../hostKit.js";
 
 const props = defineProps<{
   question: McqStudentQuestion
