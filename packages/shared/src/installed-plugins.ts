@@ -26,6 +26,12 @@ export const installedPluginSchema = z.object({
 	version: z.string().min(1),
 	/** Whether the plugin has a `web.css` to load before its code. */
 	stylesheet: z.boolean(),
+	/**
+	 * A short hash of the version's signed text. A plugin removed and installed
+	 * again under the same version with other files gets other paths, so a
+	 * browser never uses the files it cached for the earlier ones.
+	 */
+	hash: z.string().min(1),
 });
 
 export type InstalledPlugin = z.infer<typeof installedPluginSchema>;
@@ -49,6 +55,6 @@ export const pluginsChangedMessageSchema = z.object({ pluginId: z.string().min(1
 export type PluginsChangedMessage = z.infer<typeof pluginsChangedMessageSchema>;
 
 /** The path one file of a plugin version is served at. A version's files never change, so it is cached for good. */
-export function pluginFilePath({ id, version }: Pick<InstalledPlugin, "id" | "version">, file: string): string {
-	return [PLUGIN_FILES_PATH, ...[id, version, file].map((segment) => encodeURIComponent(segment))].join("/");
+export function pluginFilePath({ id, version, hash }: Pick<InstalledPlugin, "id" | "version" | "hash">, file: string): string {
+	return [PLUGIN_FILES_PATH, ...[id, version, hash, file].map((segment) => encodeURIComponent(segment))].join("/");
 }
