@@ -8,6 +8,7 @@ import { type PreviewAnswerResponse, previewAnswerResponseSchema, UNREADABLE_ANS
 import { installedRegistry, type ServerRegistry } from "../registry";
 import type { ParticipantClaims } from "./participant-tokens";
 import { queryFailure } from "./pg-errors";
+import { callPlugin } from "./plugin-calls";
 import { QuestionTypeUnavailableError, readStoredContent } from "./questions";
 import { ParticipantNotFoundError, QuestionClosedError } from "./responses";
 
@@ -34,7 +35,8 @@ export type AnswerPreviewService = {
 	/**
 	 * Throws `ParticipantNotFoundError`, `QuestionClosedError` (the question is
 	 * not the open question of the participant's live session),
-	 * `QuestionTypeUnavailableError` or `PreviewNotSupportedError`. Otherwise `read`, `unreadable` or, when the
+	 * `QuestionTypeUnavailableError`, `StoredQuestionNeedsNewerPluginError` or
+	 * `PreviewNotSupportedError`. Otherwise `read`, `unreadable` or, when the
 	 * checker timed out or is unavailable, `unchecked`.
 	 */
 	preview(claims: ParticipantClaims, questionId: string, latex: string): Promise<PreviewAnswerResponse>;
@@ -190,7 +192,9 @@ export function createAnswerPreviewService({
 			contentVersion: row.contentVersion ?? undefined,
 			content: row.content,
 		});
-		return { type: row.type, settings: plugin.checked.previewSettings(content) } satisfies PreviewTarget;
+		const { checked } = plugin;
+		const settings = callPlugin(row.type, "preparing a preview", () => checked.previewSettings(content));
+		return { type: row.type, settings } satisfies PreviewTarget;
 	}
 
 	const cache = createPreviewCache({ checkers, redis, log });

@@ -5,7 +5,7 @@ import { satisfies } from "semver";
 import { plugins, pluginVersions, questions, type schema, touchUpdatedAt } from "@engageed/db";
 import { readArchive, signedText, verifyArchive } from "@engageed/plugin-archive";
 import { loadServerPlugin } from "@engageed/plugin-archive/load";
-import { type ActiveVersion, loadStoredPlugin, type StoredPlugin } from "@engageed/plugin-host";
+import { type ActiveVersion, loadStoredPlugin, PLUGIN_LOAD_TIMEOUT_MS, type StoredPlugin } from "@engageed/plugin-host";
 import { PLUGIN_API_VERSION, PluginRegistryError } from "@engageed/plugin-sdk";
 import { createServerRegistry, type ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
 import { PLUGINS } from "@engageed/plugins";
@@ -23,6 +23,8 @@ export type PluginInstallErrorCode =
 	| "bundled_plugin"
 	/** The manifest's `requires` leaves out the plugin contract version this EngageEd implements. */
 	| "unsupported_contract"
+	/** The version's server code does not finish loading. */
+	| "load_timeout"
 	/** The version is installed already, from other files. */
 	| "different_files"
 	/** The version's `contentVersion` is lower than the active version's. */
@@ -166,6 +168,24 @@ async function readEnabled(transaction: Transaction, id: string): Promise<boolea
 	return row.enabled;
 }
 
+/**
+ * What a plugin's code loads as, or undefined when it has not finished
+ * within the time a running process gives it. The timer also keeps the
+ * command alive meanwhile: code that waits for nothing would otherwise let
+ * it end without a word.
+ */
+async function withinLoadLimit<Loaded>(loading: Promise<Loaded>): Promise<Loaded | undefined> {
+	let timer: NodeJS.Timeout | undefined;
+	const limit = new Promise<undefined>((settle) => {
+		timer = setTimeout(() => settle(undefined), PLUGIN_LOAD_TIMEOUT_MS);
+	});
+	try {
+		return await Promise.race([loading, limit]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 export function createInstalledPluginStore(
 	db: Database,
 	{ config, redis, bundled = PLUGINS }: InstalledPluginStoreOptions,
@@ -232,7 +252,13 @@ export function createInstalledPluginStore(
 				`The plugin ${id} needs plugin contract version "${requires}", but this EngageEd implements version ${PLUGIN_API_VERSION}.`,
 			);
 		}
-		const plugin = await loadServerPlugin(archive, trustedKeys);
+		const plugin = await withinLoadLimit(loadServerPlugin(archive, trustedKeys));
+		if (plugin === undefined) {
+			throw new PluginInstallError(
+				"load_timeout",
+				`The server code of ${id} did not finish loading within ${PLUGIN_LOAD_TIMEOUT_MS / 1000} seconds.`,
+			);
+		}
 		const signedTextSha256 = createHash("sha256").update(signedText(archive.files)).digest("hex");
 		return { id, version, signedTextSha256, plugin };
 	}
@@ -246,9 +272,11 @@ export function createInstalledPluginStore(
 	async function tryBeside(stored: readonly StoredPlugin[], { id, plugin }: Candidate): Promise<void> {
 		let beside = bundled;
 		let active: ServerQuestionPlugin | undefined;
-		for (const other of stored) {
-			const load = await loadStoredPlugin(other, trustedKeys);
-			const loaded = load.status === "loaded" ? load.plugin : undefined;
+		// Side by side, so several that never finish loading cost the time limit once.
+		const loads = await Promise.all(stored.map((other) => withinLoadLimit(loadStoredPlugin(other, trustedKeys))));
+		for (const [index, other] of stored.entries()) {
+			const load = loads[index];
+			const loaded = load?.status === "loaded" ? load.plugin : undefined;
 			if (other.id === id) {
 				if (loaded === undefined) {
 					throw new PluginInstallError(
