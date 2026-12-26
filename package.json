@@ -6,6 +6,7 @@
 		"packages/shared",
 		"packages/checkers",
 		"packages/plugin-sdk",
+		"packages/plugin-archive",
 		"plugins/*",
 		"packages/plugins",
 		"packages/db",
@@ -13,7 +14,7 @@
 		"e2e"
 	],
 	"scripts": {
-		"build:packages": "npm run build -w @engageed/shared -w @engageed/checkers -w @engageed/plugin-sdk -w plugins -w @engageed/plugins -w @engageed/db",
+		"build:packages": "npm run build -w @engageed/shared -w @engageed/checkers -w @engageed/plugin-sdk -w @engageed/plugin-archive -w plugins -w @engageed/plugins -w @engageed/db",
 		"build": "npm run build --workspaces --if-present",
 		"test": "npm run build:packages && npm run test --workspaces --if-present",
 		"type-check": "npm run build:packages && npm run type-check --workspaces --if-present",

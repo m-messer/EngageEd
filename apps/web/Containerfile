@@ -8,6 +8,7 @@ COPY package.json package-lock.json /app/
 COPY packages/shared/package.json /app/packages/shared/
 COPY packages/checkers/package.json /app/packages/checkers/
 COPY packages/plugin-sdk/package.json /app/packages/plugin-sdk/
+COPY packages/plugin-archive/package.json /app/packages/plugin-archive/
 COPY packages/plugins/package.json /app/packages/plugins/
 COPY --parents plugins/*/package.json /app/
 COPY packages/db/package.json /app/packages/db/
