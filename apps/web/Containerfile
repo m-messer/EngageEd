@@ -12,6 +12,7 @@ COPY packages/plugin-archive/package.json /app/packages/plugin-archive/
 COPY packages/plugins/package.json /app/packages/plugins/
 COPY --parents plugins/*/package.json /app/
 COPY packages/db/package.json /app/packages/db/
+COPY packages/plugin-host/package.json /app/packages/plugin-host/
 COPY apps/api/package.json /app/apps/api/
 COPY apps/web/package.json /app/apps/web/
 COPY apps/worker/package.json /app/apps/worker/
