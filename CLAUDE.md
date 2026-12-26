@@ -25,7 +25,8 @@ apps/worker/       BullMQ consumers (@engageed/worker)
 packages/shared/   zod schemas and types, the question envelopes (src/questions/envelope.ts) (@engageed/shared)
 packages/checkers/ checker contract, facade, errors and test fakes (./testing) (@engageed/checkers)
 packages/plugin-sdk/ the plugin contract (ADR-015): manifest, plugin parts, registries, host kit, maths kit (./maths), fixtures and core's checker facade for plugins' tests (./testing) (@engageed/plugin-sdk)
-packages/plugin-archive/ packs, reads, signs and verifies the archives plugins are installed from (ADR-016) (@engageed/plugin-archive)
+packages/plugin-archive/ packs, reads, signs and verifies the archives plugins are installed from, and builds a plugin's folder into one (./build, loaded only by the `engageed-plugin` command, whose Vite is an optional peer) (ADR-016) (@engageed/plugin-archive)
+examples/plugins/   a sample plugin, rating, kept outside the workspaces and built and installed as another publisher's would be; its README is the plugin author's guide (ADR-016)
 plugins/<name>/    one question type each, in a folder of its short name (mcq, maths-expression, stack) (@engageed/plugin-<name>): its shared, server, checker and web parts and their tests
 packages/plugins/  PLUGINS, the one list of installed plugins, and WEB_PLUGINS (./web), their web parts in the same order (@engageed/plugins)
 packages/db/       Drizzle schema and updated_at helpers, src/schema.ts, and its generated migrations in drizzle/ (@engageed/db)
@@ -41,6 +42,7 @@ Run from the repo root.
 - `npm ci` — install every workspace
 - `npm test` — build the packages (`@engageed/shared`, `@engageed/checkers`, `@engageed/plugin-sdk`, `@engageed/plugin-archive`, the plugins, `@engageed/plugins`, `@engageed/db`), then run Vitest in every workspace
 - `npm run type-check` — build the packages, then type-check every workspace
+- `npx engageed-plugin keygen --out <folder>` and `npx engageed-plugin build <plugin folder> --out <archive> --key-id <id> --key-file <key>` — make a signing key, and build, sign and check a plugin's archive (ADR-016). `npm test` and `npm run type-check` also run the sample in `examples/plugins/rating`
 - `npm run build` — build every workspace
 - `npm run <script> -w @engageed/api` (or `@engageed/web`, `@engageed/shared`) — one workspace
 - `docker build -f apps/api/Containerfile .` — images build from the repo root (also `apps/web`, `apps/worker`)

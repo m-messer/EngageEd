@@ -1,17 +1,30 @@
 import { defineQuestionPlugin } from "@engageed/plugin-sdk";
-import { z } from "zod";
+import {
+	answerSchema,
+	feedbackSchema,
+	RATING_TYPE,
+	resultsSchema,
+	scaleSchema,
+	type RatingAnswer,
+	type RatingFeedback,
+	type RatingResults,
+	type RatingScale,
+} from "./schemas.js";
 
-/** The plugin's id, which is also its question type (ADR-015). */
-export const RATING_TYPE = "org.example.rating";
+export { RATING_TYPE };
 
-function notImplemented(): never {
-	throw new Error("The rating plugin is not implemented yet.");
+/** The plugin's types, each without the `type` and the fields core adds beside it. */
+export interface RatingTypes {
+	Content: RatingScale;
+	ContentInput: RatingScale;
+	StudentContent: RatingScale;
+	Answer: RatingAnswer;
+	Results: RatingResults;
+	Feedback: RatingFeedback;
 }
 
-const notImplementedSchema = z.custom<unknown>(notImplemented);
-
 /** A student rates something on a scale of whole numbers. No rating is the right one. */
-export const ratingPlugin = defineQuestionPlugin({
+export const ratingPlugin = defineQuestionPlugin<RatingTypes>({
 	manifest: {
 		id: RATING_TYPE,
 		name: "Rating",
@@ -24,15 +37,37 @@ export const ratingPlugin = defineQuestionPlugin({
 	type: RATING_TYPE,
 	shared: {
 		schemas: {
-			content: notImplementedSchema,
-			contentInput: notImplementedSchema,
-			studentContent: notImplementedSchema,
-			answer: notImplementedSchema,
-			results: notImplementedSchema,
-			feedback: notImplementedSchema,
+			content: scaleSchema,
+			contentInput: scaleSchema,
+			studentContent: scaleSchema,
+			answer: answerSchema,
+			results: resultsSchema,
+			feedback: feedbackSchema,
 		},
 		contentVersion: 1,
-		summarise: notImplemented,
-		feedbackFor: notImplemented,
+		summarise({ minimum, maximum }, entries) {
+			const counts = new Map<number, number>();
+			for (let value = minimum; value <= maximum; value += 1) {
+				counts.set(value, 0);
+			}
+			let total = 0;
+			let answered = 0;
+			for (const { answer } of entries) {
+				const count = counts.get(answer.value);
+				// A rating off the scale, from before the scale was changed, belongs to no value.
+				if (count !== undefined) {
+					counts.set(answer.value, count + 1);
+					total += answer.value;
+					answered += 1;
+				}
+			}
+			return {
+				values: [...counts].map(([value, count]) => ({ value, count })),
+				mean: answered === 0 ? null : total / answered,
+			};
+		},
+		feedbackFor(_content, answer) {
+			return { verdict: answer === null ? "unanswered" : "ungraded", feedback: {} };
+		},
 	},
 });
