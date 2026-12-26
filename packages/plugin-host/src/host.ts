@@ -23,6 +23,11 @@ export interface PluginSnapshot<Parts> {
 	 * make its digest differ from the others'.
 	 */
 	readonly digest: string;
+	/**
+	 * Each enabled installed plugin's active version, in the order the
+	 * registry tries them: what the digest covers, so loaded or not.
+	 */
+	readonly installed: readonly ActiveVersion[];
 }
 
 export interface PluginHostOptions<Parts> {
@@ -109,7 +114,12 @@ export function createPluginHost<Parts>({
 	const bundledRegistry = createServerRegistry(bundled);
 	const bundledParts = buildParts(bundledRegistry);
 
-	let newest: PluginSnapshot<Parts> = Object.freeze({ registry: bundledRegistry, parts: bundledParts, digest: digestOf([]) });
+	let newest: PluginSnapshot<Parts> = Object.freeze({
+		registry: bundledRegistry,
+		parts: bundledParts,
+		digest: digestOf([]),
+		installed: Object.freeze([]),
+	});
 	/** The installed plugins the newest snapshot was built from, those that did not fit included. */
 	let builtFrom: readonly ServerQuestionPlugin[] = [];
 	let unreadable = false;
@@ -127,7 +137,7 @@ export function createPluginHost<Parts>({
 	}
 
 	/** Builds a snapshot, trying each plugin beside the bundled ones and those kept before it. */
-	function build(loaded: readonly { load: PluginLoad; plugin: ServerQuestionPlugin }[], digest: string): PluginSnapshot<Parts> {
+	function build(loaded: readonly { load: PluginLoad; plugin: ServerQuestionPlugin }[], listed: readonly ActiveVersion[]): PluginSnapshot<Parts> {
 		let kept = { registry: bundledRegistry, parts: bundledParts };
 		for (const { load, plugin } of loaded) {
 			// What either step throws may be the plugin's own words, whatever its class, so it goes no further.
@@ -146,7 +156,8 @@ export function createPluginHost<Parts>({
 			}
 			load.reported = undefined;
 		}
-		return Object.freeze({ ...kept, digest });
+		const installed = Object.freeze(listed.map(({ id, version, signedTextSha256 }) => Object.freeze({ id, version, signedTextSha256 })));
+		return Object.freeze({ ...kept, digest: digestOf(listed), installed });
 	}
 
 	async function update(): Promise<void> {
@@ -178,7 +189,7 @@ export function createPluginHost<Parts>({
 		const isUnchanged =
 			digest === newest.digest && loaded.length === builtFrom.length && loaded.every(({ plugin }, index) => plugin === builtFrom[index]);
 		if (!isUnchanged) {
-			newest = build(loaded, digest);
+			newest = build(loaded, listed);
 			builtFrom = loaded.map(({ plugin }) => plugin);
 		}
 	}

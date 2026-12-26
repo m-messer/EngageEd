@@ -295,3 +295,32 @@ describe("a snapshot's digest", () => {
 		expect(new Set(digests).size).toBe(digests.length);
 	});
 });
+
+describe("what a snapshot says is installed", () => {
+	it("is nothing before the first refresh", () => {
+		const { host } = hostOver(new InstalledPlugins());
+
+		expect(host.current().installed).toEqual([]);
+	});
+
+	it("is each enabled plugin's active version, in order, whether or not this process could load it", async () => {
+		const installed = new InstalledPlugins([await pluginArchive(TOCK), await pluginArchive(TICK)]);
+		const { host } = hostOver(installed, { publishers: [] });
+
+		await host.refresh();
+
+		expect(idsIn(host)).toEqual([SHORT_TYPE]);
+		expect(host.current().installed).toEqual(await installed.list());
+	});
+
+	it("follows a change of version", async () => {
+		const installed = new InstalledPlugins([await pluginArchive(TICK)]);
+		const { host } = hostOver(installed);
+		await host.refresh();
+
+		installed.set(await pluginArchive(TICK, {}, "1.1.0"));
+		await host.refresh();
+
+		expect(host.current().installed.map(({ version }) => version)).toEqual(["1.1.0"]);
+	});
+});
