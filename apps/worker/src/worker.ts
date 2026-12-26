@@ -8,6 +8,7 @@ import { schema } from "@engageed/db";
 import type { PluginHost } from "@engageed/plugin-host";
 import { EVALUATE_QUEUE_NAME, RESULTS_QUEUE_NAME } from "@engageed/shared";
 import { createEvaluateProcessor, createResultsNotifier, type EvaluateAttempt, type ResultsJobQueue } from "./evaluate";
+import { failingSafely } from "./job-failures";
 import type { ServerRegistry } from "./registry";
 import { createResultsCounters, createResultsDatabase, createResultsProcessor } from "./results";
 
@@ -62,7 +63,7 @@ const createBullConsumer: ResultsConsumerFactory = ({ connection, concurrency, r
 		removeOnComplete: { count: retention.completedJobs },
 		removeOnFail: { age: retention.failedSeconds },
 	});
-	// The messages name no answer. Without an 'error' listener an error would crash the process.
+	// The messages name no answer (failingSafely). Without an 'error' listener an error would crash the process.
 	consumer.on("error", (error) => log(`results: consumer error: ${error.message}`));
 	consumer.on("failed", (_job, error) => log(`results: job failed: ${error.message}`));
 	return consumer;
@@ -104,7 +105,7 @@ const createBullEvaluateConsumer: EvaluateConsumerFactory = ({ connection, concu
 		removeOnComplete: { count: retention.completedJobs },
 		removeOnFail: { age: retention.failedSeconds },
 	});
-	// The messages name no answer: the facade's errors never carry one.
+	// The messages name no answer (failingSafely).
 	consumer.on("error", (error) => log(`evaluate: consumer error: ${error.message}`));
 	consumer.on("failed", (_job, error) => log(`evaluate: job failed: ${error.message}`));
 	return consumer;
@@ -168,24 +169,31 @@ export function startWorker({
 	createEvaluateConsumer = createBullEvaluateConsumer,
 	createTallyQueue = createBullTallyQueue,
 	registry,
+	pluginHost,
 }: WorkerDependencies): Worker {
+	/** Runs a job on one set of plugins (ADR-016). What it fails with is safe to log and to keep. */
+	const runJob = (work: () => Promise<void>): Promise<void> =>
+		failingSafely(() => (pluginHost === undefined ? work() : pluginHost.run(work)));
+	const catchUp = pluginHost?.catchUp;
 	let stopping: Promise<void> | undefined;
 	let isReady = false;
 
 	let consumer: ResultsConsumer | undefined;
 	if (results) {
 		const emitter = new Emitter(results.redis);
+		const tally = createResultsProcessor({
+			db: createResultsDatabase(results.pool),
+			counters: createResultsCounters(results.redis),
+			emit: (room, event, payload) => emitter.to(room).emit(event, payload),
+			log,
+			registry,
+			catchUp,
+		});
 		consumer = createConsumer({
 			connection: connection as Redis,
 			concurrency: results.concurrency,
 			retention: results.retention ?? DEFAULT_RESULTS_RETENTION,
-			process: createResultsProcessor({
-				db: createResultsDatabase(results.pool),
-				counters: createResultsCounters(results.redis),
-				emit: (room, event, payload) => emitter.to(room).emit(event, payload),
-				log,
-				registry,
-			}),
+			process: (data) => runJob(() => tally(data)),
 			log,
 		});
 	}
@@ -194,18 +202,20 @@ export function startWorker({
 	let tallyQueue: TallyQueue | undefined;
 	if (results && evaluate) {
 		tallyQueue = createTallyQueue(results.redis);
+		const checkAnswer = createEvaluateProcessor({
+			database: drizzle(results.pool, { schema }),
+			facade: evaluate.facade,
+			notifyResults: createResultsNotifier(results.redis, tallyQueue),
+			log,
+			jobBudgetMs: evaluate.jobBudgetMs,
+			registry,
+			catchUp,
+		});
 		evaluateConsumer = createEvaluateConsumer({
 			connection: connection as Redis,
 			concurrency: evaluate.concurrency,
 			retention: evaluate.retention ?? DEFAULT_RESULTS_RETENTION,
-			process: createEvaluateProcessor({
-				database: drizzle(results.pool, { schema }),
-				facade: evaluate.facade,
-				notifyResults: createResultsNotifier(results.redis, tallyQueue),
-				log,
-				jobBudgetMs: evaluate.jobBudgetMs,
-				registry,
-			}),
+			process: (data, attempt) => runJob(() => checkAnswer(data, attempt)),
 			log,
 		});
 	}

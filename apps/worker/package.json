@@ -9,12 +9,14 @@
 		"build": "tsc",
 		"serve": "node dist/index.js",
 		"test": "vitest run",
-		"test:integration": "REQUIRE_TEST_SERVICES=1 vitest run tests/spec/results.live.spec.ts tests/spec/results.reset.live.spec.ts tests/spec/evaluate.live.spec.ts tests/spec/evaluate.unparseable.live.spec.ts tests/spec/groups.live.spec.ts tests/spec/groups.budget.live.spec.ts tests/spec/results.maths-expression.live.spec.ts tests/spec/groups.fastpath.live.spec.ts tests/spec/evaluate.retry.live.spec.ts tests/spec/results.stack.live.spec.ts tests/spec/evaluate.registry.live.spec.ts tests/spec/results.registry.live.spec.ts tests/spec/results.order.live.spec.ts tests/spec/evaluate.catch-up.live.spec.ts tests/spec/worker.plugins.live.spec.ts tests/spec/acceptance",
+		"test:integration": "REQUIRE_TEST_SERVICES=1 vitest run tests/spec/results.live.spec.ts tests/spec/results.reset.live.spec.ts tests/spec/evaluate.live.spec.ts tests/spec/evaluate.unparseable.live.spec.ts tests/spec/groups.live.spec.ts tests/spec/groups.budget.live.spec.ts tests/spec/results.maths-expression.live.spec.ts tests/spec/groups.fastpath.live.spec.ts tests/spec/evaluate.retry.live.spec.ts tests/spec/results.stack.live.spec.ts tests/spec/evaluate.registry.live.spec.ts tests/spec/results.registry.live.spec.ts tests/spec/results.order.live.spec.ts tests/spec/evaluate.catch-up.live.spec.ts tests/spec/worker.plugins.live.spec.ts tests/spec/worker.failures.live.spec.ts tests/spec/acceptance",
 		"type-check": "tsc --noEmit && tsc -p tsconfig.test.json"
 	},
 	"dependencies": {
 		"@engageed/checkers": "*",
 		"@engageed/db": "*",
+		"@engageed/plugin-archive": "*",
+		"@engageed/plugin-host": "*",
 		"@engageed/plugin-sdk": "^1.0.0",
 		"@engageed/plugins": "^1.0.0",
 		"@engageed/shared": "*",

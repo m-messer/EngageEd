@@ -23,8 +23,9 @@ import {
 	type ResultsJobOptions,
 	resultsSeqKey,
 } from "@engageed/shared";
+import { callPlugin, PluginFailedError } from "@engageed/plugin-host";
 import { groupAnswer, type GroupScope, identicalEvaluation } from "./groups";
-import { installedRegistry, type ServerRegistry } from "./registry";
+import { installedRegistry, readsContentOf, type ServerRegistry } from "./registry";
 
 /*
  * Answer checks (ADR-013): checks one stored answer through the checker
@@ -75,8 +76,11 @@ export type EvaluateAttempt = { finalAttempt: boolean };
  * ("Other"), as does a job whose budget, `jobBudgetMs` from the start of the
  * job, is spent before a comparison. A stored question or answer that no
  * longer parses, a timeout or a rejection is stored as a failure at once.
- * An unavailable checker rejects, for BullMQ to retry, except on the last
- * attempt, which stores failed/unavailable. After a write that landed it
+ * An unavailable checker, or a plugin that cannot say what to check, rejects,
+ * for BullMQ to retry, except on the last attempt, which stores
+ * failed/unavailable. With `catchUp`, a job that still lacks a plugin that
+ * checks its question once it has caught up is skipped, and its answer left
+ * unchecked. After a write that landed it
  * queues one tally. Rejects too when the data does not parse or Postgres or
  * Valkey fails; a retry is safe, since the write is conditional on the
  * revision.
@@ -89,6 +93,7 @@ export function createEvaluateProcessor({
 	maxAnswerGroups = MAX_ANSWER_GROUPS,
 	jobBudgetMs = DEFAULT_EVALUATE_JOB_BUDGET_MS,
 	registry = installedRegistry(),
+	catchUp,
 }: EvaluateProcessorDeps) {
 	return async (data: unknown, { finalAttempt }: EvaluateAttempt): Promise<void> => {
 		const budgetEnds = performance.now() + jobBudgetMs;
@@ -119,6 +124,15 @@ export function createEvaluateProcessor({
 			await notifyResults(sessionId, questionId);
 			return;
 		}
+		// An older version of the plugin may have had no checker, and only an answer that has one is queued.
+		const isChecked = () => registry.isChecked(stored.type) && readsContentOf(registry, stored);
+		if (catchUp !== undefined && !isChecked()) {
+			await catchUp();
+			if (!isChecked()) {
+				log(`evaluate: no installed plugin checks this ${stored.type} answer, or reads its question; job skipped`);
+				return;
+			}
+		}
 		const plugin = registry.plugin(stored.type);
 		if (plugin?.checked === undefined) {
 			log(`evaluate: a ${stored.type} answer has no installed checker; job skipped`);
@@ -133,20 +147,32 @@ export function createEvaluateProcessor({
 			}
 			// The plugin's schemas take an answer's own fields, without its type.
 			const { type: _type, ...fields } = parsedAnswer.value;
-			return checked.toCheckRequest(content.value, fields);
+			return callPlugin(stored.type, "preparing an answer check", () => checked.toCheckRequest(content.value, fields));
 		};
-		const request = toRequest(stored.answer);
-		let evaluation: AnswerEvaluation;
-		if (request === undefined) {
-			// Stored as could not check, never left checking; its value is never logged.
-			log(`evaluate: a stored ${stored.type} question or answer does not parse; stored as rejected`);
-			evaluation = { status: "failed", reason: "rejected" };
-		} else {
+		const evaluate = async (): Promise<AnswerEvaluation> => {
+			const request = toRequest(stored.answer);
+			if (request === undefined) {
+				// Stored as could not check, never left checking; its value is never logged.
+				log(`evaluate: a stored ${stored.type} question or answer does not parse; stored as rejected`);
+				return { status: "failed", reason: "rejected" };
+			}
 			const latexOf = (answer: unknown) => toRequest(answer)?.response;
 			const scope = { sessionId, collectionId: stored.collectionId, questionId, questionVersionId: stored.questionVersionId };
-			evaluation =
+			return (
 				(await identicalEvaluation(database, { responseId, sessionId, questionId }, request.response, latexOf)) ??
-				(await checkAndGroup(stored.type, request, scope, { finalAttempt, budgetSpent }));
+				(await checkAndGroup(stored.type, request, scope, { finalAttempt, budgetSpent }))
+			);
+		};
+		let evaluation: AnswerEvaluation;
+		try {
+			evaluation = await evaluate();
+		} catch (error) {
+			if (!(error instanceof PluginFailedError && finalAttempt)) {
+				throw error;
+			}
+			// Never left checking. Not a verdict on the answer, so the same answer sent again is checked again.
+			log(`evaluate: ${error.message}; stored as unavailable`);
+			evaluation = { status: "failed", reason: "unavailable" };
 		}
 		const written = await database
 			.update(responses)

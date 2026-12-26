@@ -2,14 +2,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { z } from "zod";
-import {
-	type CheckedPart,
-	type CheckerConfigByType,
-	createServerRegistry,
-	type ServerQuestionPlugin,
-	type ServerRegistry,
-} from "@engageed/plugin-sdk/server";
-import type { TrustedKey } from "@engageed/plugin-archive";
+import { parseTrustedKeys, type TrustedKey } from "@engageed/plugin-archive";
+import { readCheckerConfig, readCheckerVariables } from "@engageed/plugin-host";
+import { type CheckerConfigByType, createServerRegistry, type ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
 import { PLUGINS } from "@engageed/plugins";
 import { DEFAULT_RESULTS_RETENTION } from "./worker";
 
@@ -93,48 +88,6 @@ export function withEnvFile(env: NodeJS.ProcessEnv, path: string): NodeJS.Proces
 	return { ...parseEnv(text), ...env };
 }
 
-/**
- * Each checked plugin's CHECKER_<envName>_* variables among `present`, by
- * its type, keyed by what follows the prefix, and the names of those its
- * options refuse. Only installed plugins' variables are read.
- */
-function readCheckerConfig(
-	registry: ServerRegistry,
-	present: Record<string, string | undefined>,
-): { checkerConfigByType: Record<string, Record<string, string>>; invalid: string[] } {
-	const checkerConfigByType: Record<string, Record<string, string>> = {};
-	const invalid: string[] = [];
-	for (const plugin of registry.plugins) {
-		const checked: CheckedPart | undefined = plugin.checked;
-		if (checked === undefined) {
-			continue;
-		}
-		const prefix = `CHECKER_${checked.envName}_`;
-		const slice: Record<string, string> = {};
-		for (const [name, value] of Object.entries(present)) {
-			if (name.startsWith(prefix) && name.length > prefix.length && value !== undefined) {
-				slice[name.slice(prefix.length)] = value;
-			}
-		}
-		const parsed = checked.options.safeParse(slice);
-		if (!parsed.success) {
-			for (const issue of parsed.error.issues) {
-				const key = issue.path[0];
-				invalid.push(typeof key === "string" ? `${prefix}${key}` : `${prefix}*`);
-			}
-		}
-		checkerConfigByType[plugin.type] = slice;
-	}
-	return { checkerConfigByType, invalid };
-}
-
-/** Every CHECKER_* variable that is set, by its whole name. */
-function readCheckerVariables(present: Record<string, string | undefined>): Record<string, string> {
-	return Object.fromEntries(
-		Object.entries(present).filter((entry): entry is [string, string] => entry[0].startsWith("CHECKER_") && entry[1] !== undefined),
-	);
-}
-
 export function loadConfig(
 	env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV_FILE),
 	plugins: readonly ServerQuestionPlugin[] = PLUGINS,
@@ -163,6 +116,6 @@ export function loadConfig(
 		evaluateJobBudgetMs: parsed.data.EVALUATE_JOB_BUDGET_MS,
 		checkerConfigByType: checkers.checkerConfigByType,
 		checkerVariables: readCheckerVariables(env),
-		pluginTrustedKeys: [],
+		pluginTrustedKeys: parseTrustedKeys(env.PLUGIN_TRUSTED_KEYS ?? ""),
 	};
 }

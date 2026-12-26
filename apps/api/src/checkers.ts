@@ -1,23 +1,9 @@
 import { type CheckerFacade, createCheckerFacade } from "@engageed/checkers";
 import type { QuestionRegistry } from "@engageed/plugin-sdk";
-import { type CheckerConfigByType, checkersFor, type ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
-import { checkerVariablesOf, type Config } from "./config";
+import { checkersFor, type ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
+import { checkerConfigFor } from "@engageed/plugin-host";
+import type { Config } from "./config";
 import { installedRegistry } from "./registry";
-
-/**
- * Each checked plugin's settings: its own among the variables read at boot,
- * which a plugin installed since was not there to claim (ADR-016), under
- * those configured for its type.
- */
-function checkerConfigFor(registry: QuestionRegistry<ServerQuestionPlugin>, config: Config): CheckerConfigByType {
-	return Object.fromEntries(
-		registry.plugins.flatMap(({ type, checked }) =>
-			checked === undefined
-				? []
-				: [[type, { ...checkerVariablesOf(checked.envName, config.checkerVariables), ...config.checkerConfigByType[type] }]],
-		),
-	);
-}
 
 /**
  * The API's checker facade (ADR-012): an adapter for each checked plugin in
