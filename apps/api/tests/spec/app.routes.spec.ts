@@ -91,6 +91,8 @@ const app = createApp({
 			}),
 		},
 	],
+	// F15: as src/index.ts gives it, so whatever runs a request on one set of plugins is audited too.
+	pluginHost: { run: (work) => work() },
 	errors: { log: () => undefined },
 });
 const stack = (app as unknown as { router: { stack: Layer[] } }).router.stack;

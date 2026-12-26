@@ -197,6 +197,11 @@ export type Config = {
 	 * prefix (ADR-015). The plugin's options parse it and fill the defaults.
 	 */
 	checkerConfigByType: CheckerConfigByType;
+	/**
+	 * Every CHECKER_* variable that is set, by its whole name, read once at
+	 * boot: a plugin installed later finds its own among them (ADR-016).
+	 */
+	checkerVariables: Readonly<Record<string, string>>;
 	/** The publishers' keys that may sign installed plugins (ADR-016). Empty, nothing can be installed. */
 	pluginTrustedKeys: readonly TrustedKey[];
 	oidc: OidcConfig;
@@ -262,6 +267,13 @@ function readCheckerConfig(
 	return { checkerConfigByType, invalid };
 }
 
+/** Every CHECKER_* variable that is set, by its whole name. */
+function readCheckerVariables(present: Record<string, string | undefined>): Record<string, string> {
+	return Object.fromEntries(
+		Object.entries(present).filter((entry): entry is [string, string] => entry[0].startsWith("CHECKER_") && entry[1] !== undefined),
+	);
+}
+
 export function loadConfig(
 	env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV_FILE),
 	plugins: readonly ServerQuestionPlugin[] = PLUGINS,
@@ -314,6 +326,7 @@ export function loadConfig(
 		resultsBatchMs: data.RESULTS_BATCH_MS,
 		checkerTimeoutMs: data.CHECKER_TIMEOUT_MS,
 		checkerConfigByType: checkers.checkerConfigByType,
+		checkerVariables: readCheckerVariables(present),
 		pluginTrustedKeys: parseTrustedKeys(present.PLUGIN_TRUSTED_KEYS ?? ""),
 		oidc: {
 			issuer: data.OIDC_ISSUER,

@@ -68,6 +68,8 @@ describe("loadConfig", () => {
 			checkerConfigByType: { "io.github.m-messer.engageed.maths-expression": {}, "io.github.m-messer.engageed.stack": {} },
 			// F15 (ADR-016): no publisher is trusted, so nothing can be installed.
 			pluginTrustedKeys: [],
+			// F15: every CHECKER_* variable that is set, for the plugins installed later; none is.
+			checkerVariables: {},
 			oidc: {
 				issuer: "http://localhost:8180/realms/engageed",
 				discoveryUrl: "http://localhost:8180/realms/engageed",

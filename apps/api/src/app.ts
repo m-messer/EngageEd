@@ -1,4 +1,5 @@
 import express, { type Request, type Response, type Router } from "express";
+import type { PluginHost } from "@engageed/plugin-host";
 import type { HealthEndpointResponse } from "@engageed/shared";
 import {
 	createApiGuard,
@@ -36,6 +37,11 @@ export type AppDependencies = {
 	 */
 	trustProxy?: number | string | false;
 	errors?: ErrorHandlerOptions;
+	/**
+	 * Runs each request on the plugins that are newest when it starts, until
+	 * its response closes (ADR-016). Left out, the plugins never change.
+	 */
+	pluginHost?: Pick<PluginHost<unknown>, "run">;
 };
 
 function mount(app: express.Express, path: string, router: Router): void {
