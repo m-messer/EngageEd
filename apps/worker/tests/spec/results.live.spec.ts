@@ -534,7 +534,7 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 			const db = seams.createResultsDatabase(pool);
 			const { live, q1, content, wanted } = await seeded();
 
-			expect(await db.question(live, q1)).toEqual({ type: "mcq", content });
+			expect(await db.question(live, q1)).toEqual({ type: "mcq", contentVersion: 1, content });
 			const answers = await db.answers(live, q1);
 			expect([...answers].sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y)))).toEqual(
 				[...wanted].sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y))),
@@ -609,7 +609,7 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 			const { session, questions: [question] } = await started(ada);
 			await moveHead(question);
 
-			expect(await resultsDatabase.question(session.id, question.id)).toEqual({ type: "mcq", content: question.content });
+			expect(await resultsDatabase.question(session.id, question.id)).toEqual({ type: "mcq", contentVersion: 1, content: question.content });
 		});
 	});
 

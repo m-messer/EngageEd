@@ -40,8 +40,8 @@ describe("createResultsProcessor", () => {
 	});
 
 	for (const [name, question] of [
-		["an unknown type", { type: "essay", content: { options } }],
-		["content that does not parse", { type: "mcq", content: { options: "hunter2" } }],
+		["an unknown type", { type: "essay", contentVersion: 1, content: { options } }],
+		["content that does not parse", { type: "mcq", contentVersion: 1, content: { options: "hunter2" } }],
 	] as const) {
 		it(`pushes nothing for a question with ${name}, and logs no content`, async () => {
 			const { counters, emit, log, process } = setup(question);
@@ -55,7 +55,7 @@ describe("createResultsProcessor", () => {
 	}
 
 	it("logs nothing when every stored answer parses", async () => {
-		const { log, process } = setup({ type: "mcq", content: { options } });
+		const { log, process } = setup({ type: "mcq", contentVersion: 1, content: { options } });
 
 		await process({ sessionId, questionId, seq: 2 });
 
@@ -83,7 +83,7 @@ describe("createResultsProcessor after the counters were reset (seq below done)"
 			}),
 		};
 		const db: ResultsDatabase = {
-			question: vi.fn(async () => (calls.push("db"), { type: "mcq", content: { options } })),
+			question: vi.fn(async () => (calls.push("db"), { type: "mcq", contentVersion: 1, content: { options } })),
 			answers: vi.fn(async () => [{ type: "mcq", optionIds: [options[1].id] }]),
 			entries: vi.fn(async () => [{ answer: { type: "mcq", optionIds: [options[1].id] }, evaluation: null }]),
 			groups: vi.fn(async () => []),

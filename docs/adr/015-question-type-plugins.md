@@ -39,7 +39,7 @@ The column's rename is migration 0008, a plain rename with no copy kept under th
 - its `upgrades` miss a step below its `contentVersion`;
 - its parts do not fit, such as a checker part without its configuration.
 
-The API and the worker build their registry in `src/index.ts` before opening any connection, so a malformed plugin stops the process with its name. The registry is an immutable snapshot: everything outside a plugin that depends on a question's type asks it, never a module constant. Installing a plugin later (F15) builds a new snapshot and swaps it in, while requests already running finish on the old one.
+The API and the worker build their registry in `src/index.ts` before opening any connection, so a malformed plugin stops the process with its name. They build it with `createServerRegistry` from `./server`, which also refuses a plugin with no server part of its own: the shared registry cannot know it is on the server. The registry is an immutable snapshot: everything outside a plugin that depends on a question's type asks it, never a module constant. Installing a plugin later (F15) builds a new snapshot and swaps it in, while requests already running finish on the old one.
 
 **Unavailable types.** A question stored under a type no installed plugin provides is unavailable, not an error. The registry answers `unavailable` for it, never throwing.
 

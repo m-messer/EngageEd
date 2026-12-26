@@ -1,26 +1,22 @@
-import {
-	type CheckerFacade,
-	createCheckerFacade,
-	createMathsExpressionChecker,
-	createStackChecker,
-} from "@engageed/checkers";
+import { type CheckerFacade, createCheckerFacade } from "@engageed/checkers";
+import { checkersFor } from "@engageed/plugin-sdk/server";
 import type { Config } from "./config";
+import { installedRegistry, type ServerRegistry } from "./registry";
 
 /**
- * The worker's checker facade (ADR-012): an adapter for each checked type,
- * at the URLs, over the transports and under the time limit of the worker's
- * configuration. A type without one fails as unavailable, and its answers
- * are stored as "could not check".
+ * The worker's checker facade (ADR-012): an adapter for each checked plugin
+ * in the registry (ADR-015), configured by its own variables and under the
+ * time limit of the worker's configuration. A type without one fails as
+ * unavailable, and its answers are stored as "could not check". Throws
+ * `PluginRegistryError` when a plugin's options refuse its configuration.
  */
-export function createWorkerCheckerFacade(config: Config, log?: (message: string) => void): CheckerFacade {
+export function createWorkerCheckerFacade(
+	config: Config,
+	log?: (message: string) => void,
+	registry: ServerRegistry = installedRegistry(),
+): CheckerFacade {
 	return createCheckerFacade({
-		checkers: {
-			mathsExpression: createMathsExpressionChecker({
-				url: config.checkerMathsExpressionUrl,
-				transport: config.checkerMathsExpressionTransport,
-			}),
-			stack: createStackChecker({ url: config.checkerStackUrl }),
-		},
+		checkers: checkersFor(registry, config.checkerConfigByType, "check"),
 		timeoutMs: config.checkerTimeoutMs,
 		log,
 	});

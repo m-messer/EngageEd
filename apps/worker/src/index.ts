@@ -1,10 +1,13 @@
 import { Redis } from "ioredis";
 import { Pool } from "pg";
-import { createWorkerCheckerFacade } from "./checkers";
+import { PLUGINS } from "@engageed/plugins";
 import { loadConfig } from "./config";
+import { buildWorkerQuestionTypes } from "./plugins";
 import { startWorker } from "./worker";
 
 const config = loadConfig();
+// Before any connection opens, so a malformed plugin stops the process first (ADR-015).
+const { registry, checkers } = buildWorkerQuestionTypes(PLUGINS, config, console.log);
 
 /** Logs each distinct failure of a connection once: ioredis emits on every failed reconnect. */
 function logErrors(redis: Redis, name: string): Redis {
@@ -31,6 +34,7 @@ pool.on("error", (error) => console.error("postgres: idle client error:", error.
 
 const worker = startWorker({
 	connection,
+	registry,
 	results: {
 		pool,
 		redis: resultsRedis,
@@ -41,7 +45,7 @@ const worker = startWorker({
 	// after the retries, as "could not check".
 	evaluate: {
 		concurrency: config.evaluateConcurrency,
-		facade: createWorkerCheckerFacade(config, console.log),
+		facade: checkers,
 		jobBudgetMs: config.evaluateJobBudgetMs,
 		retention: { completedJobs: config.resultsKeepCompletedJobs, failedSeconds: config.resultsKeepFailedSeconds },
 	},

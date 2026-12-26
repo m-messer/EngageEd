@@ -16,12 +16,8 @@ const DEFAULTS = {
 	evaluateConcurrency: 2,
 	checkerTimeoutMs: 5000,
 	evaluateJobBudgetMs: 20000,
-	// The maths expression checker's container, as the dev publish on the host reaches it (ADR-012).
-	checkerMathsExpressionUrl: "http://localhost:8090",
-	// The STACK API, as the checkers' test publish on the host reaches it (ADR-012).
-	checkerStackUrl: "http://localhost:8091",
-	// How the adapter reaches it: through the Lambda emulator the bundled container runs (ADR-012).
-	checkerMathsExpressionTransport: "lambda-emulator",
+	// F14 (ADR-015): each checked plugin's CHECKER_<envName>_* variables, as set; none are. The plugin's options fill the defaults (the maths expression checker's container on the dev publish, the STACK API on the test publish, the Lambda emulator transport) when it makes its checker.
+	checkerConfigByType: { mathsExpression: {}, stack: {} },
 };
 
 describe("loadConfig", () => {
@@ -55,9 +51,10 @@ describe("loadConfig", () => {
 			evaluateConcurrency: 3,
 			checkerTimeoutMs: 2500,
 			evaluateJobBudgetMs: 12000,
-			checkerMathsExpressionUrl: "http://checker-maths-expression:8080",
-			checkerStackUrl: "http://checker-stack:80",
-			checkerMathsExpressionTransport: "http",
+			checkerConfigByType: {
+				mathsExpression: { URL: "http://checker-maths-expression:8080", TRANSPORT: "http" },
+				stack: { URL: "http://checker-stack:80" },
+			},
 		});
 	});
 

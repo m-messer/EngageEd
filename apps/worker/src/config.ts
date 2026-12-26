@@ -1,8 +1,15 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
-import { MATHS_EXPRESSION_TRANSPORTS, type MathsExpressionTransport } from "@engageed/checkers";
 import { z } from "zod";
+import {
+	type CheckedPart,
+	type CheckerConfigByType,
+	createServerRegistry,
+	type ServerQuestionPlugin,
+	type ServerRegistry,
+} from "@engageed/plugin-sdk/server";
+import { PLUGINS } from "@engageed/plugins";
 import { DEFAULT_RESULTS_RETENTION } from "./worker";
 
 const positiveInt = z.coerce.number().int().min(1);
@@ -31,16 +38,11 @@ const envSchema = z.object({
 	// The time one answer check may spend on its checker calls, in milliseconds;
 	// grouping stops once it is spent and the answer counts as "Other" (ADR-013).
 	EVALUATE_JOB_BUDGET_MS: positiveInt.default(20000),
-	// The maths expression checker's container (ADR-012). The default is the
-	// opt-in test publish on the host; compose sets the service name.
-	CHECKER_MATHS_EXPRESSION_URL: z.url().default("http://localhost:8090"),
-	// How the worker reaches it: through the Lambda emulator the bundled
-	// container runs, or "http" for µEd posted straight to <url>/evaluate, as a
-	// deployment behind an HTTP gateway takes it (ADR-012).
-	CHECKER_MATHS_EXPRESSION_TRANSPORT: z.enum(MATHS_EXPRESSION_TRANSPORTS).default("lambda-emulator"),
-	// The STACK API's container (ADR-012). The default is the opt-in test
-	// publish on the host; compose sets the service name.
-	CHECKER_STACK_URL: z.url().default("http://localhost:8091"),
+	// Each checked plugin's checker is configured by its own
+	// CHECKER_<envName>_* variables (ADR-015), read below from the installed
+	// plugins rather than listed here: the first-party ones keep today's
+	// CHECKER_MATHS_EXPRESSION_URL, _TRANSPORT and CHECKER_STACK_URL, with
+	// defaults that reach the opt-in test publishes on the host.
 });
 
 export type Config = {
@@ -53,9 +55,12 @@ export type Config = {
 	evaluateConcurrency: number;
 	checkerTimeoutMs: number;
 	evaluateJobBudgetMs: number;
-	checkerMathsExpressionUrl: string;
-	checkerStackUrl: string;
-	checkerMathsExpressionTransport: MathsExpressionTransport;
+	/**
+	 * Each installed checked plugin's configuration, by its type: its
+	 * CHECKER_<envName>_* variables that are set, keyed by what follows the
+	 * prefix (ADR-015). The plugin's options parse it and fill the defaults.
+	 */
+	checkerConfigByType: CheckerConfigByType;
 };
 
 /** The repository root's .env, for running the app outside the compose stack. */
@@ -79,11 +84,55 @@ export function withEnvFile(env: NodeJS.ProcessEnv, path: string): NodeJS.Proces
 	return { ...parseEnv(text), ...env };
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV_FILE)): Config {
+/**
+ * Each checked plugin's CHECKER_<envName>_* variables among `present`, by
+ * its type, keyed by what follows the prefix, and the names of those its
+ * options refuse. Only installed plugins' variables are read.
+ */
+function readCheckerConfig(
+	registry: ServerRegistry,
+	present: Record<string, string | undefined>,
+): { checkerConfigByType: Record<string, Record<string, string>>; invalid: string[] } {
+	const checkerConfigByType: Record<string, Record<string, string>> = {};
+	const invalid: string[] = [];
+	for (const plugin of registry.plugins) {
+		const checked: CheckedPart | undefined = plugin.checked;
+		if (checked === undefined) {
+			continue;
+		}
+		const prefix = `CHECKER_${checked.envName}_`;
+		const slice: Record<string, string> = {};
+		for (const [name, value] of Object.entries(present)) {
+			if (name.startsWith(prefix) && name.length > prefix.length && value !== undefined) {
+				slice[name.slice(prefix.length)] = value;
+			}
+		}
+		const parsed = checked.options.safeParse(slice);
+		if (!parsed.success) {
+			for (const issue of parsed.error.issues) {
+				const key = issue.path[0];
+				invalid.push(typeof key === "string" ? `${prefix}${key}` : `${prefix}*`);
+			}
+		}
+		checkerConfigByType[plugin.type] = slice;
+	}
+	return { checkerConfigByType, invalid };
+}
+
+export function loadConfig(
+	env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV_FILE),
+	plugins: readonly ServerQuestionPlugin[] = PLUGINS,
+): Config {
+	// Before any plugin's variables are read, so a malformed plugin, or one
+	// with no server part, stops the process here too, with the registry's
+	// PluginRegistryError naming it.
+	const registry = createServerRegistry(plugins);
 	const parsed = envSchema.safeParse(env);
-	if (!parsed.success) {
+	const checkers = readCheckerConfig(registry, env);
+	if (!parsed.success || checkers.invalid.length > 0) {
 		// Name the variables only: their values may hold credentials.
-		const names = [...new Set(parsed.error.issues.map((issue) => issue.path.join(".")))];
+		const issues = parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join("."));
+		const names = [...new Set([...issues, ...checkers.invalid])];
 		throw new Error(`Invalid environment variables: ${names.join(", ")}`);
 	}
 	return {
@@ -96,8 +145,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = withEnvFile(process.env, ENV
 		evaluateConcurrency: parsed.data.EVALUATE_CONCURRENCY,
 		checkerTimeoutMs: parsed.data.CHECKER_TIMEOUT_MS,
 		evaluateJobBudgetMs: parsed.data.EVALUATE_JOB_BUDGET_MS,
-		checkerMathsExpressionUrl: parsed.data.CHECKER_MATHS_EXPRESSION_URL,
-		checkerStackUrl: parsed.data.CHECKER_STACK_URL,
-		checkerMathsExpressionTransport: parsed.data.CHECKER_MATHS_EXPRESSION_TRANSPORT,
+		checkerConfigByType: checkers.checkerConfigByType,
 	};
 }

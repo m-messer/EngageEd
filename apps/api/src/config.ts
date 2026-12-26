@@ -3,10 +3,14 @@ import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { z } from "zod";
 import type { QuestionRegistry } from "@engageed/plugin-sdk";
-import type { CheckedPart, CheckerConfigByType, ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
+import {
+	type CheckedPart,
+	type CheckerConfigByType,
+	createServerRegistry,
+	type ServerQuestionPlugin,
+} from "@engageed/plugin-sdk/server";
 import { PLUGINS } from "@engageed/plugins";
 import { DEFAULT_RESULTS_BATCH_MS } from "@engageed/shared";
-import { createServerRegistry } from "./registry";
 import { DEFAULT_SESSION_MAX_AGE_SECONDS } from "./services/sessions";
 
 /** "true"/"false" (or "1"/"0"); z.coerce.boolean would read "false" as true. */

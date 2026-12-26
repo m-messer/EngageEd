@@ -2,7 +2,7 @@ import type { Checker, CheckRequest } from "@engageed/checkers";
 import type { z } from "zod";
 import { PluginRegistryError } from "./errors.js";
 import type { PluginTypes, QuestionPlugin } from "./plugin.js";
-import type { QuestionRegistry } from "./registry.js";
+import { createQuestionRegistry, type QuestionRegistry } from "./registry.js";
 import { ownProperty } from "./registry-checks.js";
 
 export * from "./errors.js";
@@ -101,6 +101,32 @@ export function defineServerPlugin<Types extends PluginTypes, Settings = never, 
 	plugin: ServerQuestionPlugin<Types, Settings, Options>,
 ): ServerQuestionPlugin<Types, Settings, Options> {
 	return plugin;
+}
+
+/** The registry the API and the worker dispatch every type-dependent step through: of server plugins. */
+export type ServerRegistry = QuestionRegistry<ServerQuestionPlugin>;
+
+/**
+ * The registry of `plugins`, with the shared registry's boot checks and one
+ * more for the server: every plugin has a server part of its own. The shared
+ * registry cannot know it is on the server, so a plugin built only for the
+ * web app passes it; here it throws `PluginRegistryError` naming the plugin,
+ * so a missing part stops the API's or the worker's boot instead of failing
+ * the first request or job that needs it.
+ */
+export function createServerRegistry(plugins: readonly ServerQuestionPlugin[]): ServerRegistry {
+	const registry = createQuestionRegistry(plugins);
+	for (const plugin of registry.plugins) {
+		const server: unknown = ownProperty(plugin, "server");
+		if (typeof server !== "object" || server === null) {
+			const pluginId = plugin.manifest.id;
+			throw new PluginRegistryError(
+				`The question type plugin ${pluginId} cannot be installed on the server: it has no server part.`,
+				pluginId,
+			);
+		}
+	}
+	return registry;
 }
 
 /**

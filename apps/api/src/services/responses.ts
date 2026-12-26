@@ -496,7 +496,11 @@ export function createResponseStore(
 						.select({ answer: responses.answer, evaluation: responses.evaluation })
 						.from(responses)
 						.innerJoin(sessions, eq(sessions.id, responses.sessionId))
-						.where(and(ownedSession(ownerId, sessionId), eq(responses.questionId, questionId)));
+						.where(and(ownedSession(ownerId, sessionId), eq(responses.questionId, questionId)))
+						// Oldest first, and by id among answers stored at the same instant, as
+						// the worker's push reads them, so a summariser that keeps the first
+						// spelling of equal answers tallies the read and the push alike.
+						.orderBy(asc(responses.createdAt), asc(responses.id));
 					// The groups after the answers: a check is written after the group it
 					// names, so every group a check read here names is found.
 					const groups = await pinnedGroups(and(ownedSession(ownerId, sessionId), eq(answerGroups.questionId, questionId)));
