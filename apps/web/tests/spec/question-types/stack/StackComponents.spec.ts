@@ -10,7 +10,7 @@ import { stackQuestion, type StackFixture, uuid } from "../../../questionFixture
 import { mathsOf, renderedMaths } from "../../../renderedMaths";
 
 // The STACK type's summary and feedback components, taken from the web
-// registry so these tests leave the type's file layout to the implementation
+// registry's plugin through its loaders (ADR-015) so these tests leave the type's file layout to the implementation
 // (it may share components with the maths expression type).
 //
 // - Summary (the question list): the teacher answer as maths in a list or
@@ -31,11 +31,14 @@ function feedback(checkFailed = false): Feedback {
 	return { type: "stack", verdict: checkFailed ? "ungraded" : "correct", explanation: "", acceptedAnswers: ["2x+1"], checkFailed };
 }
 
-/** The STACK type's component of this kind, from the registry. */
-function stackComponent(kind: "summary" | "feedback"): Component {
-	const definition = questionType("stack");
-	expect(definition, "the web registry has a \"stack\" type").toBeDefined();
-	return definition![kind];
+/** The STACK type's component of this kind, from the registry's plugin as the loader of its role gives it. */
+async function stackComponent(kind: "summary" | "feedback"): Promise<Component> {
+	const plugin = questionType("stack");
+	expect(plugin, "the web registry has a \"stack\" type").toBeDefined();
+	if (kind === "summary") {
+		return (await plugin!.web.loadInstructorComponents()).summary;
+	}
+	return (await plugin!.web.loadStudentComponents()).feedback;
 }
 
 let wrapper: { unmount(): void } | undefined;
@@ -55,8 +58,8 @@ function listNames(): string[] {
 }
 
 describe("STACK feedback", () => {
-	function mountFeedback(value: Feedback) {
-		wrapper = mount(stackComponent("feedback"), {
+	async function mountFeedback(value: Feedback) {
+		wrapper = mount(await stackComponent("feedback"), {
 			props: { question, answer: { type: "stack", latex: "1+2x" }, feedback: value, idPrefix: "f" },
 			global: { plugins: [vuetify] },
 			attachTo: document.body,
@@ -64,15 +67,15 @@ describe("STACK feedback", () => {
 	}
 
 	test("shows the teacher answer as maths in a list named \"Accepted answer\"", async () => {
-		mountFeedback(feedback());
+		await mountFeedback(feedback());
 
 		expect(listNames()).toContain("Accepted answer");
 		await vi.waitFor(() => expect(renderedMaths()).toEqual(mathsOf("2x+1")), { timeout: 5000, interval: 20 });
 		expect(text()).not.toMatch(/couldn't check/i);
 	});
 
-	test("a failed check says so in words, beside an icon hidden from screen readers", () => {
-		mountFeedback(feedback(true));
+	test("a failed check says so in words, beside an icon hidden from screen readers", async () => {
+		await mountFeedback(feedback(true));
 
 		const note = [...document.querySelectorAll("p")].find((paragraph) => /couldn't check your answer/i.test(paragraph.textContent ?? ""));
 		expect(note).toBeDefined();
@@ -84,8 +87,8 @@ describe("STACK feedback", () => {
 });
 
 describe("STACK summary", () => {
-	function mountSummary(content: Partial<StackFixture["content"]>) {
-		wrapper = mount(stackComponent("summary"), {
+	async function mountSummary(content: Partial<StackFixture["content"]>) {
+		wrapper = mount(await stackComponent("summary"), {
 			props: { question: stackQuestion(1, { content }), idPrefix: "s" },
 			global: { plugins: [vuetify] },
 			attachTo: document.body,
@@ -93,7 +96,7 @@ describe("STACK summary", () => {
 	}
 
 	test("shows the teacher answer as maths under \"Teacher answer\", the answer test by its label, and the groups shown at first", async () => {
-		mountSummary({ teacherAnswer: "x^2+2x+1", answerTest: "Expanded", maxGroups: 7 });
+		await mountSummary({ teacherAnswer: "x^2+2x+1", answerTest: "Expanded", maxGroups: 7 });
 
 		expect(text()).toContain("Teacher answer");
 		await vi.waitFor(() => expect(renderedMaths()).toEqual(mathsOf("x^2+2x+1")), { timeout: 5000, interval: 20 });
@@ -101,8 +104,8 @@ describe("STACK summary", () => {
 		expect(text()).toContain("Results show 7 answer groups at first.");
 	});
 
-	test("in the singular for one group, with Equal up to order by its label rather than STACK's name", () => {
-		mountSummary({ answerTest: "EqualComAss", maxGroups: 1 });
+	test("in the singular for one group, with Equal up to order by its label rather than STACK's name", async () => {
+		await mountSummary({ answerTest: "EqualComAss", maxGroups: 1 });
 
 		expect(text()).toContain("Equal up to order");
 		expect(text()).not.toContain("EqualComAss");

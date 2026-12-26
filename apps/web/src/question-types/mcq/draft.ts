@@ -37,8 +37,8 @@ export function emptyMcqDraft(): McqDraft {
 	return { allowMultiple: false, options: Array.from({ length: MCQ_MIN_OPTIONS }, newMcqOption) };
 }
 
-/** A stored question's options, keeping each option's id. */
-export function mcqDraftFromQuestion(question: McqQuestion): McqDraft {
+/** A stored question's options, keeping each option's id. Only its content is read. */
+export function mcqDraftFromQuestion(question: Pick<McqQuestion, "content">): McqDraft {
 	return {
 		allowMultiple: question.content.allowMultiple,
 		options: question.content.options.map((option) => ({
@@ -60,4 +60,13 @@ export function mcqContentFromDraft(draft: McqDraft): { allowMultiple: boolean, 
 		allowMultiple: draft.allowMultiple,
 		options: draft.options.map(({ id, text, correct }) => (id === undefined ? { text, correct } : { id, text, correct })),
 	};
+}
+
+/**
+ * What a multiline rule checks the length of: the text with Windows line
+ * endings counted as one character and surrounding whitespace removed, as
+ * the shared `multilineText` schemas normalise it. For an option's counter.
+ */
+export function normalisedLength(value: unknown): number {
+	return String(value ?? "").replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim().length;
 }

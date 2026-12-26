@@ -8,10 +8,11 @@
  * Live updates come over Socket.IO instead: see `@/realtime/sessionSocket`.
  */
 
-import { type CloseQuestionRequest, type QuestionResultsResponse, questionResultsResponseSchema, type Session, type SessionPin, sessionPinsResponseSchema, sessionResponseSchema, type SetAnswerRevealedRequest, type SetCurrentQuestionRequest } from "@engageed/shared";
+import { type CloseQuestionRequest, type QuestionResultsEnvelopeResponse, questionResultsEnvelopeResponseSchema, type Session, type SessionPin, sessionPinsResponseSchema, sessionResponseSchema, type SetAnswerRevealedRequest, type SetCurrentQuestionRequest } from "@engageed/shared";
 import axios from "axios";
 import { JSON_READ, JSON_REQUEST } from "./client";
 import { collectionUrl } from "./collections";
+import { parseQuestion, parseResults } from "./envelopes";
 
 /** `/api/sessions/:sessionId`. */
 export function sessionUrl(sessionId: string): string {
@@ -78,11 +79,13 @@ export async function endSession(sessionId: string): Promise<Session> {
  * question in the session, open or closed, with the question as that session
  * showed it (ADR-010), which may differ from the question as it is now. Keep
  * whichever of these tallies and the `session:results` pushes has the highest
- * `version`; the pushes carry no question.
+ * `version`; the pushes carry no question. The body is parsed with the
+ * shared envelope response schema, then each part by its installed type.
  */
-export async function getQuestionResults(sessionId: string, questionId: string): Promise<QuestionResultsResponse> {
+export async function getQuestionResults(sessionId: string, questionId: string): Promise<QuestionResultsEnvelopeResponse> {
 	const response = await axios.get(`${sessionUrl(sessionId)}/questions/${encodeURIComponent(questionId)}/results`, JSON_READ);
-	return questionResultsResponseSchema.parse(response.data);
+	const body = questionResultsEnvelopeResponseSchema.parse(response.data);
+	return { results: parseResults(body.results), question: parseQuestion(body.question) };
 }
 
 /**

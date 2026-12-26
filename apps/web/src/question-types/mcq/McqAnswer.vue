@@ -6,15 +6,17 @@
  * shows above them. Each option's text renders as inline Markdown inside its
  * input's own label, so the maths' MathML is part of the input's name.
  */
-import {LazyRichText} from "@/components/LazyRichText";
 import type {McqAnswer, McqStudentQuestion} from "@engageed/shared";
 import {computed} from "vue";
+import {useHostKit} from "./hostKit";
 
 const props = defineProps<{
   question: McqStudentQuestion
   idPrefix: string
   disabled?: boolean
 }>();
+
+const {RichText} = useHostKit().components;
 
 const answer = defineModel<McqAnswer>({ required: true });
 
@@ -54,7 +56,7 @@ const chosen = computed({
       hide-details
     >
       <template #label>
-        <LazyRichText :source="option.text" inline></LazyRichText>
+        <RichText :source="option.text" inline></RichText>
       </template>
     </v-checkbox>
   </fieldset>
@@ -72,7 +74,7 @@ const chosen = computed({
       :value="option.id"
     >
       <template #label>
-        <LazyRichText :source="option.text" inline></LazyRichText>
+        <RichText :source="option.text" inline></RichText>
       </template>
     </v-radio>
   </v-radio-group>

@@ -1,0 +1,117 @@
+/**
+ * api/envelopes.ts
+ *
+ * Parses what the API sends about questions of any type (ADR-015). The
+ * envelope in `@engageed/shared` checks the fields core owns; the rest is
+ * the type's, which its plugin's shared schema checks when this app has the
+ * plugin. A type this app does not have comes back as the envelope gave it,
+ * so a shell can say it isn't installed instead of the whole call failing.
+ */
+
+import type { SharedPart } from "@engageed/plugin-sdk";
+import {
+	type AnswerEnvelope,
+	answerEnvelopeSchema,
+	type QuestionEnvelope,
+	questionEnvelopeSchema,
+	type QuestionFeedbackEnvelope,
+	questionFeedbackEnvelopeSchema,
+	type QuestionResultsEnvelope,
+	questionResultsEnvelopeSchema,
+	type StudentQuestionEnvelope,
+	studentQuestionEnvelopeSchema,
+} from "@engageed/shared";
+import { questionType } from "@/question-types";
+
+type Schemas = SharedPart["schemas"];
+
+/** The installed plugin's schema of a kind for a type, or undefined when the type is not installed. */
+function schemaFor(type: string, kind: keyof Schemas): Schemas[keyof Schemas] | undefined {
+	return questionType(type)?.shared.schemas[kind];
+}
+
+/** A copy of `value` without the keys an envelope owns: what is left is the type's own part. */
+function withoutKeys(value: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+	const own: Record<string, unknown> = { ...value };
+	for (const key of keys) {
+		delete own[key];
+	}
+	return own;
+}
+
+/** A copy of `value` with only the keys an envelope owns. */
+function onlyKeys(value: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+	const kept: Record<string, unknown> = {};
+	for (const key of keys) {
+		if (key in value) {
+			kept[key] = value[key];
+		}
+	}
+	return kept;
+}
+
+/**
+ * Parses a value whose type's own fields sit beside the envelope's: the
+ * envelope's fields with the envelope schema, then the rest with the
+ * installed type's schema of `kind`. Throws when either refuses it.
+ */
+function parseBeside<Envelope extends { type: string } & Record<string, unknown>>(
+	envelopeSchema: { shape: Record<string, unknown>, parse(value: unknown): Envelope },
+	kind: keyof Schemas,
+	value: unknown,
+): Envelope {
+	const envelope = envelopeSchema.parse(value);
+	const schema = schemaFor(envelope.type, kind);
+	if (!schema) {
+		return envelope;
+	}
+	const keys = Object.keys(envelopeSchema.shape);
+	const own = schema.parse(withoutKeys(envelope, keys)) as Record<string, unknown>;
+	// The envelope's own fields last, so a type's schema can never change them.
+	return { ...own, ...onlyKeys(envelope, keys) } as Envelope;
+}
+
+/** Parses a value whose type's own part is its `content`. Throws when either schema refuses it. */
+function parseContent<Envelope extends { type: string, content: unknown }>(
+	envelopeSchema: { parse(value: unknown): Envelope },
+	kind: "content" | "studentContent",
+	value: unknown,
+): Envelope {
+	const envelope = envelopeSchema.parse(value);
+	const schema = schemaFor(envelope.type, kind);
+	return schema ? { ...envelope, content: schema.parse(envelope.content) } : envelope;
+}
+
+/** A stored question, as the instructor's calls return it. */
+export function parseQuestion(value: unknown): QuestionEnvelope {
+	return parseContent(questionEnvelopeSchema, "content", value);
+}
+
+/** A question as a student sees it. */
+export function parseStudentQuestion(value: unknown): StudentQuestionEnvelope {
+	return parseContent(studentQuestionEnvelopeSchema, "studentContent", value);
+}
+
+/** A student's answer. */
+export function parseAnswer(value: unknown): AnswerEnvelope {
+	return parseBeside(answerEnvelopeSchema, "answer", value);
+}
+
+/** A question's results. */
+export function parseResults(value: unknown): QuestionResultsEnvelope {
+	return parseBeside(questionResultsEnvelopeSchema, "results", value);
+}
+
+/** One student's feedback. */
+export function parseFeedback(value: unknown): QuestionFeedbackEnvelope {
+	return parseBeside(questionFeedbackEnvelopeSchema, "feedback", value);
+}
+
+/** Whether a value parses with `parse`, without throwing. */
+export function safely<Parsed>(parse: (value: unknown) => Parsed, value: unknown): { success: true, data: Parsed } | { success: false } {
+	try {
+		return { success: true, data: parse(value) };
+	} catch {
+		return { success: false };
+	}
+}

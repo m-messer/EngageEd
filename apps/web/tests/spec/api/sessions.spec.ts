@@ -100,6 +100,18 @@ describe("sessions API client", () => {
 		await expect(getQuestionResults(session.id, uuid(1))).rejects.toThrow();
 	});
 
+	test("getQuestionResults parses envelopes, so the results and question of a type this app does not have come back as they are (B7, ADR-015)", async () => {
+		const question = { ...mcqQuestion(1), type: "org.example.hologram", content: { beams: 3 } };
+		const results = { sessionId: session.id, questionId: question.id, version: 3, responseCount: 2, type: "org.example.hologram", beams: [1, 1] };
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { results, question } });
+
+		await expect(getQuestionResults(session.id, question.id)).resolves.toEqual({ results, question });
+
+		// The fields every result has are still checked.
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { results: { ...results, responseCount: -1 }, question } });
+		await expect(getQuestionResults(session.id, question.id)).rejects.toThrow();
+	});
+
 	test("getSessionPins reads the session's pins and returns them parsed", async () => {
 		const pins = [{ questionId: uuid(1), editedSincePinned: true, answeredInSession: false }];
 		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { pins } });

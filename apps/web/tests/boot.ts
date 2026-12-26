@@ -87,10 +87,18 @@ export async function bootApp(path: string, server: FakeServer) {
 	const router = (await import("../src/router")).default;
 	const store = await import("../src/stores/auth");
 	const App = (await import("../src/App.vue")).default;
+	// The fresh modules have a registry and a host kit of their own: provide
+	// that kit, and load the types' components, as vitest.setup.ts does for
+	// the modules it saw.
+	const { HOST_KIT } = await import("@engageed/plugin-sdk/web");
+	const { hostKit } = await import("../src/plugins");
+	const registry = await import("../src/question-types");
+	await registry.preloadQuestionTypes?.();
+	await registry.preloadInstructorComponents?.();
 
 	await router.push(path);
 	const wrapper: VueWrapper = mount(App, {
-		global: { plugins: [createVuetify({ components, directives }), router] },
+		global: { plugins: [createVuetify({ components, directives }), router], provide: { [HOST_KIT]: hostKit } },
 		attachTo: document.body,
 	});
 	await router.isReady();

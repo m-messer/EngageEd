@@ -5,7 +5,9 @@
  * with Move up / Move down buttons.
  *
  * It knows nothing about any question type. Each question's content is shown
- * by its type's summary component from the registry.
+ * by its type's summary component from the registry, once the type's
+ * components have loaded (ADR-015). A question of a type this app does not
+ * have is listed as one that isn't installed, and cannot be edited.
  *
  * Stale responses: every load bumps `latestLoad` (as does unmounting), and a
  * response is applied only if no newer load has started, so one collection's
@@ -22,10 +24,10 @@ import {deleteQuestion, listQuestions, reorderQuestions} from "@/api/questions";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import AddQuestionButton from "@/components/questions/AddQuestionButton.vue";
 import RichText from "@/components/RichText.vue";
-import {questionType} from "@/question-types";
+import {questionType, useInstructorComponents} from "@/question-types";
 import {editQuestionPath} from "@/router/questionPaths";
 import {type QuestionFocusTarget, takeQuestionFlash} from "@/stores/questionFlash";
-import {MAX_QUESTIONS_PER_COLLECTION, type Question} from "@engageed/shared";
+import {MAX_QUESTIONS_PER_COLLECTION, type QuestionEnvelope as Question} from "@engageed/shared";
 import {computed, nextTick, onBeforeUnmount, reactive, ref, watch} from "vue";
 
 const props = defineProps<{
@@ -38,6 +40,8 @@ const emit = defineEmits<{
 }>();
 
 const questions = ref<Question[]>([]);
+
+const {componentsOf, failedToLoad} = useInstructorComponents(() => questions.value.map((question) => question.type));
 const loading = ref(true);
 const loadError = ref("");
 /** Announced politely: what just happened (moved, deleted, saved). */
@@ -121,6 +125,22 @@ function moveId(question: Question, direction: "up" | "down") {
 
 function lockedNoteId(question: Question) {
   return `question-locked-${question.id}`;
+}
+
+function notInstalledNoteId(question: Question) {
+  return `question-not-installed-${question.id}`;
+}
+
+/** The ids of the notes that say why a question's Edit button is disabled, if any. */
+function editDescribedBy(question: Question): string | undefined {
+  const notes: string[] = [];
+  if (!questionType(question.type)) {
+    notes.push(notInstalledNoteId(question));
+  }
+  if (question.inUse) {
+    notes.push(lockedNoteId(question));
+  }
+  return notes.length > 0 ? notes.join(" ") : undefined;
 }
 
 function focusLost(): boolean {
@@ -364,6 +384,9 @@ async function confirmDelete() {
   }
 }
 
+/** Some question's type is installed but its components failed to load: said once for the list, in an alert. */
+const detailsFailed = computed(() => questions.value.some((question) => questionType(question.type) !== undefined && failedToLoad(question.type)));
+
 const isEmpty = computed(() => !loading.value && !loadError.value && questions.value.length === 0);
 const isPopulated = computed(() => !loading.value && !loadError.value && questions.value.length > 0);
 const atCapacity = computed(() => questions.value.length >= MAX_QUESTIONS_PER_COLLECTION);
@@ -396,6 +419,9 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
     <v-progress-linear v-if="loading" indeterminate class="mb-4" aria-hidden="true"></v-progress-linear>
 
     <v-alert v-if="actionError" id="questions-action-error" type="error" class="mb-4">{{ actionError }}</v-alert>
+    <v-alert v-if="isPopulated && detailsFailed" id="questions-details-error" type="error" class="mb-4">
+      The details of some questions could not be loaded. Reload the page to try again.
+    </v-alert>
 
     <div v-if="loadError" id="questions-load-error">
       <v-alert type="error" class="mb-4">{{ loadError }}</v-alert>
@@ -418,16 +444,17 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
           <h3 :id="headingId(question)" tabindex="-1" class="text-subtitle-1 font-weight-bold">
             Question {{ index + 1 }}
           </h3>
-          <p class="text-body-2 text-medium-emphasis mb-2">{{ questionType(question.type)?.label ?? "Unknown question type" }}</p>
+          <p class="text-body-2 text-medium-emphasis mb-2">{{ questionType(question.type)?.web.label ?? "Unknown question type" }}</p>
           <RichText :source="question.prompt" class="question-prompt text-break text-body-1 mb-3"></RichText>
 
+          <p v-if="!questionType(question.type)" :id="notInstalledNoteId(question)" class="text-body-2">This question type isn’t installed.</p>
           <component
-            :is="questionType(question.type)?.summary"
-            v-if="questionType(question.type)"
+            :is="componentsOf(question.type)?.summary"
+            v-else-if="componentsOf(question.type)"
             :question="question"
             :id-prefix="`question-${question.id}`"
           ></component>
-          <p v-else class="text-body-2">This app cannot show this type of question.</p>
+          <p v-else-if="failedToLoad(question.type)" class="text-body-2">This question’s details could not be loaded. Reload the page to try again.</p>
 
           <p v-if="question.inUse" :id="lockedNoteId(question)" class="text-body-2 text-break mt-3">
             <v-icon icon="mdi-lock" size="small" class="me-1" aria-hidden="true"></v-icon>
@@ -458,7 +485,7 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
               prepend-icon="mdi-pencil"
               :to="question.inUse || !questionType(question.type) ? undefined : editQuestionPath(collectionId, question.id)"
               :aria-label="`Edit question ${index + 1}`"
-              :aria-describedby="question.inUse ? lockedNoteId(question) : undefined"
+              :aria-describedby="editDescribedBy(question)"
               :disabled="question.inUse || !questionType(question.type) || busyIds.has(question.id)"
             >Edit</v-btn>
             <v-btn

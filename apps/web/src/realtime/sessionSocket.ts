@@ -23,8 +23,7 @@
 
 import {
 	SESSION_SOCKET_ERRORS,
-	type QuestionResults,
-	questionResultsSchema,
+	type QuestionResultsEnvelope,
 	type SessionClientToServerEvents,
 	type SessionServerToClientEvents,
 	type SessionState,
@@ -32,6 +31,7 @@ import {
 	watchSessionAckSchema,
 } from "@engageed/shared";
 import { fetchCurrentUser } from "@/api/auth";
+import { parseResults, safely } from "@/api/envelopes";
 import { isNewer } from "@/api/sessions";
 import { io, type Socket } from "socket.io-client";
 
@@ -78,7 +78,7 @@ export interface SessionWatchHandlers {
 	 */
 	onWatched?: () => void
 	/** A question's results, pushed to the instructor room (in any order: compare `version`). */
-	onResults?: (results: QuestionResults) => void
+	onResults?: (results: QuestionResultsEnvelope) => void
 }
 
 /** Watches the session until the returned function is called. */
@@ -249,7 +249,7 @@ export function followSession(
 	});
 
 	socket.on("session:results", (pushed) => {
-		const parsed = questionResultsSchema.safeParse(pushed);
+		const parsed = safely(parseResults, pushed);
 		if (parsed.success && parsed.data.sessionId === sessionId) {
 			handlers.onResults?.(parsed.data);
 		}

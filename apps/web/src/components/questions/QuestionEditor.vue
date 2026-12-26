@@ -6,12 +6,14 @@
  * It owns what every type shares (the prompt, the explanation students read
  * once the answer is revealed, whether closing reveals it, saving, errors,
  * unsaved changes, focus) and renders the type's own editor from the registry for
- * the rest. It names no question type.
+ * the rest, once the type's components have loaded (ADR-015). It names no
+ * question type.
  *
  * - Validation: the prompt and the type's fields carry rules from the shared
- *   schemas; on submit the whole input is then parsed with the type's shared
- *   input schema, the one the API uses, so the form and the API agree. With
- *   errors, focus moves to the first invalid field and nothing is sent.
+ *   schemas; on submit the input is then parsed with the shared envelope and
+ *   its content with the type's plugin's input schema, the ones the API uses,
+ *   so the form and the API agree. With errors, focus moves to the first
+ *   invalid field and nothing is sent.
  * - Server errors (400, 404, 409, 503, network) are shown above the buttons,
  *   with focus moved to the message, and the typed content stays as it was.
  *   A 503 shows the type's own `unavailableMessage` when it has one (a type
@@ -28,14 +30,15 @@ import {getCollection} from "@/api/collections";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import InstructorLayout from "@/components/InstructorLayout.vue";
 import RichTextPreview from "@/components/RichTextPreview.vue";
-import {type AnyQuestionTypeDefinition, questionType, questionTypes} from "@/question-types";
+import {questionType, questionTypes, useInstructorComponents} from "@/question-types";
+import type {WebQuestionPlugin} from "@engageed/plugin-sdk/web";
 import router from "@/router";
 import {DEFAULT_RETURN_TO as INSTRUCTOR_HOME_PATH} from "@engageed/shared";
 import {setPageTitle} from "@/router/navigation";
 import {collectionPath} from "@/router/questionPaths";
 import {setQuestionFlash} from "@/stores/questionFlash";
 import {normalisedLength, questionExplanationRule, questionPromptRule} from "@/validators/QuestionValidator";
-import {type Collection, type CreateQuestionRequest, type Question, QUESTION_EXPLANATION_MAX_LENGTH, QUESTION_PROMPT_MAX_LENGTH} from "@engageed/shared";
+import {type Collection, type QuestionEnvelope, QUESTION_EXPLANATION_MAX_LENGTH, QUESTION_PROMPT_MAX_LENGTH, questionInputEnvelopeSchema} from "@engageed/shared";
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch} from "vue";
 import {onBeforeRouteLeave, onBeforeRouteUpdate} from "vue-router";
 
@@ -52,8 +55,12 @@ const EXPLANATION_ID = "question-explanation";
 const FORM_ID = "question-editor-form";
 
 const collection = ref<Collection | null>(null);
-const stored = ref<Question | null>(null);
-const entry = shallowRef<AnyQuestionTypeDefinition | null>(null);
+const stored = ref<QuestionEnvelope | null>(null);
+const entry = shallowRef<WebQuestionPlugin | null>(null);
+const {componentsOf, failedToLoad} = useInstructorComponents(() => (entry.value ? [entry.value.type] : []));
+/** The type's editor, once its components have loaded. */
+const editorComponent = computed(() => (entry.value ? componentsOf(entry.value.type)?.editor : undefined));
+const editorFailed = computed(() => entry.value !== null && failedToLoad(entry.value.type));
 
 const loading = ref(true);
 const loadError = ref("");
@@ -90,7 +97,7 @@ function serialise(): string {
     prompt: prompt.value,
     explanation: explanation.value,
     revealOnClose: revealOnClose.value,
-    content: entry.value.toContent(draft.value),
+    content: entry.value.web.toContent(draft.value),
   });
 }
 
@@ -99,7 +106,7 @@ const dirty = computed(() => canEdit.value && !saved.value && serialise() !== sn
 let latestLoad = 0;
 
 /** The type a new question gets: the `type` query, or the only registered type when there is just one. */
-function typeForNew(): AnyQuestionTypeDefinition | undefined {
+function typeForNew(): WebQuestionPlugin | undefined {
   if (props.type !== undefined) {
     return questionType(props.type);
   }
@@ -149,9 +156,9 @@ async function load() {
     // A type the shared contract does not know yet may come without them.
     explanation.value = question?.explanation ?? "";
     revealOnClose.value = question?.revealOnClose ?? false;
-    draft.value = question ? definition.toDraft(question) : definition.emptyDraft();
+    draft.value = question ? definition.web.toDraft(question.content) : definition.web.emptyDraft();
     snapshot = serialise();
-    setPageTitle(question ? `Edit question ${question.position + 1}` : `New ${definition.noun}`);
+    setPageTitle(question ? `Edit question ${question.position + 1}` : `New ${definition.web.noun}`);
   } catch (wrapped) {
     if (thisLoad !== latestLoad) {
       return;
@@ -187,7 +194,7 @@ const heading = computed(() => {
     return `Edit question ${stored.value.position + 1}`;
   }
   if (entry.value) {
-    return `New ${entry.value.noun}`;
+    return `New ${entry.value.web.noun}`;
   }
   return isEditing.value ? "Edit question" : "New question";
 });
@@ -216,7 +223,7 @@ const form = ref<FormRef | null>(null);
 
 async function save() {
   const definition = entry.value;
-  if (saving.value || !definition || !canEdit.value) {
+  if (saving.value || !definition || !canEdit.value || !editorComponent.value) {
     return;
   }
   serverError.value = "";
@@ -227,21 +234,22 @@ async function save() {
     focusFirstInvalid();
     return;
   }
-  const parsed = definition.inputSchema.safeParse({
+  const input = questionInputEnvelopeSchema.safeParse({
     type: definition.type,
     prompt: prompt.value,
     explanation: explanation.value,
     revealOnClose: revealOnClose.value,
-    content: definition.toContent(draft.value),
   });
-  if (!parsed.success) {
+  const content = definition.shared.schemas.contentInput.safeParse(definition.web.toContent(draft.value));
+  if (!input.success || !content.success) {
     // Every field passed its own rule, so this is about the question as a whole.
-    formError.value = parsed.error.issues[0]?.message ?? "This question is not valid.";
+    const issues = !input.success ? input.error.issues : content.error?.issues;
+    formError.value = issues?.[0]?.message ?? "This question is not valid.";
     await nextTick();
     document.getElementById("question-form-error")?.focus();
     return;
   }
-  const body = parsed.data as CreateQuestionRequest;
+  const body = { ...input.data, content: content.data };
   const { collectionId, questionId } = props;
   saving.value = true;
   try {
@@ -256,8 +264,8 @@ async function save() {
     });
     await router.push(collectionPath(collectionId));
   } catch (error) {
-    serverError.value = errorStatus(error) === 503 && definition.unavailableMessage
-      ? definition.unavailableMessage
+    serverError.value = errorStatus(error) === 503 && definition.web.unavailableMessage
+      ? definition.web.unavailableMessage
       : toErrorMessage(error);
   } finally {
     saving.value = false;
@@ -411,7 +419,12 @@ const explanationRules = [questionExplanationRule];
       ></v-textarea>
       <RichTextPreview :source="prompt" label="Preview of the question"></RichTextPreview>
 
-      <component :is="entry.editor" v-model="draft" class="mt-4" id-prefix="question" :readonly="saving"></component>
+      <component :is="editorComponent" v-if="editorComponent" v-model="draft" class="mt-4" id-prefix="question" :readonly="saving"></component>
+      <p v-else-if="editorFailed" role="alert" class="text-body-1 mt-4">The editor for this question type could not be loaded. Reload the page to try again.</p>
+      <div v-else id="question-type-editor-loading" class="mt-4" role="status">
+        <p class="d-sr-only">Loading the editor…</p>
+        <v-progress-linear indeterminate aria-hidden="true"></v-progress-linear>
+      </div>
 
       <v-textarea
         :id="EXPLANATION_ID"

@@ -45,7 +45,7 @@ import {useSessionPins} from "@/realtime/sessionPins";
 import {type LiveUpdatesStop, watchSession} from "@/realtime/sessionSocket";
 import {setPageTitle} from "@/router/navigation";
 import {collectionPath} from "@/router/questionPaths";
-import {DEFAULT_RETURN_TO as INSTRUCTOR_HOME_PATH, joinPath, type Question, type Session, type SessionState} from "@engageed/shared";
+import {DEFAULT_RETURN_TO as INSTRUCTOR_HOME_PATH, joinPath, type QuestionEnvelope as Question, type Session, type SessionState} from "@engageed/shared";
 import QRCode from "qrcode";
 import {computed, nextTick, onBeforeUnmount, ref, watch} from "vue";
 import {useRoute} from "vue-router";

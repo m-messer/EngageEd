@@ -3,8 +3,8 @@
  * A student's answer to a STACK question: the core maths answer,
  * sending LaTeX under this type.
  */
-import MathsAnswer from "@/components/MathsAnswer.vue";
 import type {StackAnswer, StackStudentQuestion} from "@engageed/shared";
+import {useHostKit} from "./hostKit";
 
 defineProps<{
   question: StackStudentQuestion
@@ -15,6 +15,8 @@ defineProps<{
 defineEmits<{ "update:blocked": [blocked: boolean] }>();
 
 const answer = defineModel<StackAnswer>({ required: true });
+
+const {MathsAnswer} = useHostKit().components;
 </script>
 
 <template>

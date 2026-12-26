@@ -13,11 +13,10 @@
  * answer that took its place, or the new last one, and says which answer was
  * removed in a status region.
  */
-import MathInput from "@/components/MathInput.vue";
-import {zodRule} from "@/validators/zodRule";
 import {MATHS_EXPRESSION_MAX_ACCEPTED_ANSWERS, MATHS_EXPRESSION_MIN_ACCEPTED_ANSWERS, MAX_ANSWER_GROUPS, maxGroupsSchema} from "@engageed/shared";
 import {computed, nextTick, ref} from "vue";
 import {type MathsExpressionDraft, type MathsExpressionDraftAnswer, newAcceptedAnswer} from "./draft";
+import {useHostKit} from "./hostKit";
 
 const props = defineProps<{
   idPrefix: string
@@ -26,7 +25,10 @@ const props = defineProps<{
 
 const draft = defineModel<MathsExpressionDraft>({ required: true });
 
-const maxGroupsRule = zodRule(maxGroupsSchema);
+const kit = useHostKit();
+const {MathInput} = kit.components;
+
+const maxGroupsRule = kit.zodRule(maxGroupsSchema);
 /** The field holds text; the rule checks the number it stands for, and an empty field as no number at all. */
 const groupsRules = [(value: unknown) => maxGroupsRule(value === "" || value === null || value === undefined ? undefined : Number(value))];
 

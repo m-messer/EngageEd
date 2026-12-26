@@ -3,7 +3,7 @@
  * contract. Kept apart from the components so tests can call them.
  */
 
-import { DEFAULT_MAX_GROUPS, type StackAnswerTest, type StackContentInput, type StackQuestion } from "@engageed/shared";
+import { DEFAULT_MAX_GROUPS, type StackAnswerTest, type StackContent, type StackContentInput } from "@engageed/shared";
 
 export interface StackDraft {
 	/** LaTeX from the maths input. */
@@ -19,11 +19,11 @@ export function emptyStackDraft(): StackDraft {
 }
 
 /** A stored question's teacher answer, answer test and groups to show. */
-export function stackDraftFromQuestion(question: StackQuestion): StackDraft {
+export function stackDraftFromContent(content: StackContent): StackDraft {
 	return {
-		teacherAnswer: question.content.teacherAnswer,
-		answerTest: question.content.answerTest,
-		maxGroups: question.content.maxGroups,
+		teacherAnswer: content.teacherAnswer,
+		answerTest: content.answerTest,
+		maxGroups: content.maxGroups,
 	};
 }
 

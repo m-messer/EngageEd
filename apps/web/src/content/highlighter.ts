@@ -63,6 +63,19 @@ function loadHighlighter(): Promise<HighlighterCore> {
 	return loading;
 }
 
+/**
+ * Loads the highlighter's core and themes ahead of time, so the first code
+ * block fetches only its language. Resolves either way; a failure is
+ * forgotten, so the first block tries again.
+ */
+export async function preloadHighlighter(): Promise<void> {
+	try {
+		await loadHighlighter();
+	} catch {
+		// The first block that needs it loads it again.
+	}
+}
+
 /** Loads a language once, however many blocks ask for it at the same time, and again after a failure. */
 function loadLanguage(core: HighlighterCore, language: string, loader: () => LanguageInput): Promise<void> {
 	let loading = loadedLanguages.get(language);

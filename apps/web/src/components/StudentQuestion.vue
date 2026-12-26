@@ -18,7 +18,10 @@
  * type's feedback component and the explanation, until it is hidden again.
  * When `openQuestionId` goes back to null the question also stays, closed, with
  * Send answer disabled. Errors, the API's or the contract's, are shown in an
- * alert. It never names a type.
+ * alert. It never names a type: the type's components come from the registry
+ * once they have loaded, which the join page starts as soon as the student
+ * joins (ADR-015). A question of a type this app does not have says so in the
+ * status region instead.
  *
  * A revealed answer whose check is not stored yet has the verdict "checking"
  * (ADR-013). Correctness never comes on a socket, so while the verdict is
@@ -27,15 +30,15 @@
  * starts a fresh load, which ends the polling.
  */
 import {errorMessage} from "@/api/client";
-import {currentQuestion, submitResponse} from "@/api/participants";
 import {LazyRichText} from "@/components/LazyRichText";
-import {questionType} from "@/question-types";
+import {currentQuestion, submitResponse} from "@/api/participants";
+import {questionType, useStudentComponents} from "@/question-types";
 import {
-  type CurrentQuestionResponse,
+  type CurrentQuestionEnvelopeResponse,
   type FeedbackVerdict,
   QUESTION_CLOSED,
   type QuestionPhase,
-  submitResponseRequestSchema,
+  submitResponseEnvelopeSchema,
 } from "@engageed/shared";
 import {computed, nextTick, onBeforeUnmount, ref, watch} from "vue";
 
@@ -65,6 +68,8 @@ const SENT = "Answer sent. You can change it until the question closes.";
 const CLOSED = `${QUESTION_CLOSED} Please wait for the next one.`;
 const REVEALED = `${QUESTION_CLOSED} The answer is revealed below.`;
 const NEW_QUESTION = "A new question is open.";
+const CANNOT_SHOW = "This question can’t be shown here.";
+const NOT_LOADED = "This question could not be shown. Reload the page to try again.";
 /** How often to ask again while the answer is being checked, and for how long at most. */
 const CHECKING_POLL_MS = 2_000;
 const CHECKING_POLL_LIMIT_MS = 30_000;
@@ -78,7 +83,7 @@ const VERDICTS: Record<Exclude<FeedbackVerdict, "ungraded">, { words: string, ic
   checking: { words: "Checking your answer", icon: "mdi-timer-sand" },
 };
 
-const loaded = ref<CurrentQuestionResponse | null>(null);
+const loaded = ref<CurrentQuestionEnvelopeResponse | null>(null);
 const loading = ref(false);
 const loadFailed = ref(false);
 /** The answer being chosen, in the question type's own shape; the type's component edits it. */
@@ -103,6 +108,12 @@ let focusPending = props.focusPrompt === true;
 
 const question = computed(() => loaded.value?.question ?? null);
 const definition = computed(() => (question.value ? questionType(question.value.type) : undefined));
+/** A question of a type this app does not have (ADR-015). */
+const unavailable = computed(() => question.value !== null && definition.value === undefined);
+const {componentsOf, failedToLoad} = useStudentComponents(() => (question.value ? [question.value.type] : []));
+/** The type's components, once they have loaded. */
+const components = computed(() => (question.value ? componentsOf(question.value.type) : undefined));
+const componentsFailed = computed(() => question.value !== null && failedToLoad(question.value.type));
 const idPrefix = computed(() => `student-question-${question.value?.id}`);
 /** The question on screen is closed, by the session's state or by the API's answer: it takes no answers. */
 const closedOnScreen = computed(() => props.openQuestionId !== null && (props.phase === "closed" || loaded.value?.phase === "closed"));
@@ -118,7 +129,13 @@ const feedback = computed(() => (props.phase === "closed" && props.answerReveale
 const verdict = computed(() => (feedback.value && feedback.value.verdict !== "ungraded" ? VERDICTS[feedback.value.verdict] : null));
 
 const statusText = computed(() => {
+  if (unavailable.value) {
+    return CANNOT_SHOW;
+  }
   if (loading.value && !closedOnScreen.value && props.openQuestionId !== null) {
+    return "Loading the question…";
+  }
+  if (definition.value && !components.value && !componentsFailed.value) {
     return "Loading the question…";
   }
   if (closed.value) {
@@ -186,6 +203,12 @@ function focusIsNowhere(): boolean {
   return active === null || active === document.body || !active.isConnected;
 }
 
+/** The answer a student starts from, with the type the shell adds, or null for a type with none or not installed. */
+function startingAnswer(type: string): unknown {
+  const empty = questionType(type)?.web.emptyAnswer?.();
+  return empty === undefined ? null : { ...empty, type };
+}
+
 async function load() {
   const thisLoad = ++latestLoad;
   stopPolling();
@@ -207,7 +230,7 @@ async function load() {
     loaded.value = current;
     fetchedForCurrentState.value = true;
     const loadedQuestion = current.question;
-    draft.value = current.answer ?? (loadedQuestion ? questionType(loadedQuestion.type)?.emptyAnswer(loadedQuestion) : null);
+    draft.value = current.answer ?? (loadedQuestion ? startingAnswer(loadedQuestion.type) : null);
     fresh.value = loadedQuestion !== null && current.phase === "open";
     pollWhileChecking(thisLoad);
     const takeFocus = focusPending;
@@ -265,9 +288,17 @@ async function send() {
     return;
   }
   fresh.value = false;
-  const request = submitResponseRequestSchema.safeParse({ questionId: answeredQuestion.id, answer: draft.value });
+  const request = submitResponseEnvelopeSchema.safeParse({ questionId: answeredQuestion.id, answer: draft.value });
   if (!request.success) {
     error.value = request.error.issues[0]?.message ?? "";
+    return;
+  }
+  // The envelope checks the answer's type; the type's plugin checks the rest, with its own messages.
+  const ownAnswer: Record<string, unknown> = { ...request.data.answer };
+  delete ownAnswer.type;
+  const own = definition.value?.shared.schemas.answer.safeParse(ownAnswer);
+  if (own && !own.success) {
+    error.value = own.error.issues[0]?.message ?? "";
     return;
   }
   sending.value = true;
@@ -296,9 +327,10 @@ async function send() {
     <div :id="`${idPrefix}-prompt`" ref="promptElement" class="student-question-prompt text-body-1 text-break mb-4" tabindex="-1">
       <LazyRichText :source="question.prompt"></LazyRichText>
     </div>
-    <form novalidate @submit.prevent="send">
+    <p v-if="componentsFailed" role="alert" class="text-body-1">{{ NOT_LOADED }}</p>
+    <form v-if="components" novalidate @submit.prevent="send">
       <component
-        :is="definition.answer"
+        :is="components.answer"
         :key="question.id"
         :model-value="draft"
         :question="question"
@@ -319,13 +351,13 @@ async function send() {
         :loading="sending"
       >Send answer</v-btn>
     </form>
-    <div v-if="feedback" class="mt-6">
+    <div v-if="feedback && components" class="mt-6">
       <p v-if="verdict" class="d-flex align-center ga-2 text-h6 mb-4">
         <v-icon :icon="verdict.icon" aria-hidden="true"></v-icon>
         <span>{{ verdict.words }}</span>
       </p>
       <component
-        :is="definition.feedback"
+        :is="components.feedback"
         :question="question"
         :answer="loaded?.answer ?? null"
         :feedback="feedback"

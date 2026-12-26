@@ -17,7 +17,7 @@
  * none is held.
  */
 
-import type { Question, QuestionResults } from "@engageed/shared";
+import type { QuestionEnvelope as Question, QuestionResultsEnvelope as QuestionResults } from "@engageed/shared";
 import { ref } from "vue";
 import { errorMessage } from "@/api/client";
 import { getQuestionResults } from "@/api/sessions";

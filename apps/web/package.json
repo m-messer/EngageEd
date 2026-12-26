@@ -13,6 +13,10 @@
 		"test": "vitest run"
 	},
 	"dependencies": {
+		"@engageed/plugin-maths-expression": "^1.0.0",
+		"@engageed/plugin-mcq": "^1.0.0",
+		"@engageed/plugin-sdk": "^1.0.0",
+		"@engageed/plugin-stack": "^1.0.0",
 		"@engageed/shared": "*",
 		"@fontsource/roboto": "5.2.5",
 		"@mdi/font": "7.4.47",

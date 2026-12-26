@@ -1,46 +1,78 @@
-import { answerSchema, mathsExpressionQuestionInputSchema, mcqQuestionInputSchema, QUESTION_TYPES, stackQuestionInputSchema, studentQuestionSchema } from "@engageed/shared";
+import { answerSchema, mathsExpressionQuestionInputSchema, mcqQuestionInputSchema, stackQuestionInputSchema } from "@engageed/shared";
+import { pluginManifestSchema } from "@engageed/plugin-sdk";
 import { describe, expect, test } from "vitest";
 import { questionType, questionTypes, registerQuestionType } from "../../../src/question-types";
 import { emptyMcqDraft, mcqContentFromDraft, mcqDraftFromQuestion, newMcqOption } from "../../../src/question-types/mcq/draft";
 import { mathsExpressionQuestion, mcqQuestion, stackQuestion } from "../../questionFixtures";
 
+// The web registry is built from the installed plugins' web entries
+// (ADR-015): each is a `WebQuestionPlugin`, its manifest and shared part with
+// a web part beside them, and every component of a type comes from one of
+// its web part's two loaders: the student's or the instructor's.
+
+/** The installed types, in the order instructors are offered them. */
+const INSTALLED = ["mcq", "mathsExpression", "stack"] as const;
+
+/** The component kinds every type's student loader gives. */
+const STUDENT_KINDS = ["answer", "feedback"] as const;
+
+/** The component kinds every type's instructor loader gives. */
+const INSTRUCTOR_KINDS = ["summary", "editor", "results"] as const;
+
+/** The answer a student starts from, with its type, as the student's page sends it. */
+function startingAnswer(type: string) {
+	return { ...questionType(type)?.web.emptyAnswer?.(), type };
+}
+
 describe("question-type registry", () => {
-	test("has an entry for every type in the shared contract", () => {
-		for (const type of QUESTION_TYPES) {
-			const entry = questionType(type);
-			expect(entry, `no web entry for "${type}"`).toBeDefined();
-			expect(entry?.label).toBeTruthy();
-			expect(entry?.summary).toBeTruthy();
-			expect(entry?.editor).toBeTruthy();
-			expect(entry?.answer).toBeTruthy();
-			expect(entry?.results).toBeTruthy();
+	test("has a web plugin for every installed type, in the configured order", () => {
+		expect(questionTypes().map((plugin) => plugin.type)).toEqual([...INSTALLED]);
+		for (const type of INSTALLED) {
+			const plugin = questionType(type);
+			expect(plugin, `no web plugin for "${type}"`).toBeDefined();
+			expect(pluginManifestSchema.safeParse(plugin?.manifest).success, `the manifest of "${type}"`).toBe(true);
+			expect(plugin?.shared.schemas.contentInput, `the shared part of "${type}"`).toBeTruthy();
+			expect(plugin?.web.label).toBeTruthy();
+			expect(plugin?.web.noun).toBeTruthy();
+			expect(typeof plugin?.web.loadStudentComponents).toBe("function");
+			expect(typeof plugin?.web.loadInstructorComponents).toBe("function");
 		}
-		expect(questionTypes().map((t) => t.type)).toEqual([...QUESTION_TYPES]);
 	});
 
-	test("every type has a student feedback component, imported eagerly so it shows the moment an answer is revealed (ADR-011)", () => {
-		for (const type of QUESTION_TYPES) {
-			const feedback = (questionType(type) as { feedback?: object } | undefined)?.feedback;
-			expect(feedback, `no feedback component for "${type}"`).toBeTruthy();
-			expect(feedback && "__asyncLoader" in feedback, `the feedback component of "${type}" is not lazy`).toBe(false);
+	test("every component of a type comes from its web part's loaders, never from the entry itself", async () => {
+		for (const type of INSTALLED) {
+			const plugin = questionType(type)!;
+			for (const kind of [...STUDENT_KINDS, ...INSTRUCTOR_KINDS]) {
+				expect(kind in plugin, `"${type}" carries its ${kind} component outside its loaders`).toBe(false);
+				expect(kind in plugin.web, `"${type}" carries its ${kind} component outside its loaders`).toBe(false);
+			}
+			const student = await plugin.web.loadStudentComponents();
+			for (const kind of STUDENT_KINDS) {
+				expect(student[kind], `no ${kind} component for "${type}"`).toBeTruthy();
+			}
+			const instructor = await plugin.web.loadInstructorComponents();
+			for (const kind of INSTRUCTOR_KINDS) {
+				expect(instructor[kind], `no ${kind} component for "${type}"`).toBeTruthy();
+			}
 		}
 	});
 
 	test("unknown types are undefined, and a registered type can be removed again", () => {
-		expect(questionType("essay")).toBeUndefined();
-		const fake = { ...questionType("mcq")!, type: "essay", label: "Essay" };
+		expect(questionType("org.example.essay")).toBeUndefined();
+		const mcq = questionType("mcq")!;
+		const fake = { ...mcq, type: "org.example.essay", web: { ...mcq.web, label: "Essay" } };
 		const unregister = registerQuestionType(fake);
-		expect(questionType("essay")).toBe(fake);
-		expect(questionTypes().map((t) => t.type)).toContain("essay");
+		expect(questionType("org.example.essay")).toBe(fake);
+		expect(questionTypes().map((plugin) => plugin.type)).toEqual([...INSTALLED, "org.example.essay"]);
 		unregister();
-		expect(questionType("essay")).toBeUndefined();
+		expect(questionType("org.example.essay")).toBeUndefined();
+		expect(questionTypes().map((plugin) => plugin.type)).toEqual([...INSTALLED]);
 	});
 });
 
 describe("multiple-choice answer", () => {
 	test("starts with no option chosen, which the shared contract refuses with its own message", () => {
-		const question = studentQuestionSchema.parse(mcqQuestion(1));
-		const empty = questionType("mcq")!.emptyAnswer(question);
+		const empty = startingAnswer("mcq");
 
 		expect(empty).toEqual({ type: "mcq", optionIds: [] });
 		const parsed = answerSchema.safeParse(empty);
@@ -91,23 +123,18 @@ describe("multiple-choice draft", () => {
 });
 
 describe("maths expression type (F12)", () => {
-	const maths = () => questionType("mathsExpression");
+	const maths = () => questionType("mathsExpression")?.web;
 
 	test("is offered as \"Maths expression\", a \"maths expression question\"", () => {
 		expect(maths()?.label).toBe("Maths expression");
 		expect(maths()?.noun).toBe("maths expression question");
 	});
 
-	test("its editor is loaded only when an editor opens", () => {
-		const editor = maths()?.editor as object | undefined;
-		expect(editor && "__asyncLoader" in editor, "the maths expression editor is lazy").toBe(true);
-	});
-
 	test("a stored question's draft gives back its accepted answers and groups to show, in order", () => {
 		const question = mathsExpressionQuestion(1, { content: { acceptedAnswers: ["2x+2", "2\\left(x+1\\right)", "x+x+2"], maxGroups: 4 } });
 		const definition = maths()!;
 
-		expect(definition.toContent(definition.toDraft(question))).toStrictEqual({ acceptedAnswers: ["2x+2", "2\\left(x+1\\right)", "x+x+2"], maxGroups: 4 });
+		expect(definition.toContent(definition.toDraft(question.content))).toStrictEqual({ acceptedAnswers: ["2x+2", "2\\left(x+1\\right)", "x+x+2"], maxGroups: 4 });
 	});
 
 	test("a new draft has one empty accepted answer, which the shared contract refuses, and 10 groups to show", () => {
@@ -122,8 +149,7 @@ describe("maths expression type (F12)", () => {
 	});
 
 	test("starts a student's answer empty, which the shared contract refuses with its own message", () => {
-		const question = studentQuestionSchema.parse({ id: mcqQuestion(1).id, type: "mathsExpression", prompt: "Simplify.", content: {} });
-		const empty = maths()?.emptyAnswer(question);
+		const empty = startingAnswer("mathsExpression");
 
 		const parsed = answerSchema.safeParse(empty);
 		expect(parsed.success).toBe(false);
@@ -132,9 +158,9 @@ describe("maths expression type (F12)", () => {
 });
 
 describe("STACK type (F12)", () => {
-	const stack = () => questionType("stack");
+	const stack = () => questionType("stack")?.web;
 
-	/** The STACK definition, failing the test by name when the registry has none. */
+	/** The STACK web part, failing the test by name when the registry has none. */
 	function stackDefinition() {
 		const definition = stack();
 		expect(definition, "the web registry has a \"stack\" type").toBeDefined();
@@ -146,18 +172,13 @@ describe("STACK type (F12)", () => {
 		expect(stack()?.noun).toBe("STACK question");
 	});
 
-	test("its editor is loaded only when an editor opens", () => {
-		const editor = stack()?.editor as object | undefined;
-		expect(editor && "__asyncLoader" in editor, "the STACK editor is lazy").toBe(true);
-	});
-
 	test.each(["AlgEquiv", "EqualComAss", "FacForm", "Expanded"] as const)(
 		"a stored question's draft gives back its teacher answer, the answer test %s and its groups to show",
 		(answerTest) => {
 			const question = stackQuestion(1, { content: { teacherAnswer: "\\left(x+1\\right)^2", answerTest, maxGroups: 4 } });
 			const definition = stackDefinition();
 
-			expect(definition.toContent(definition.toDraft(question))).toStrictEqual({ teacherAnswer: "\\left(x+1\\right)^2", answerTest, maxGroups: 4 });
+			expect(definition.toContent(definition.toDraft(question.content))).toStrictEqual({ teacherAnswer: "\\left(x+1\\right)^2", answerTest, maxGroups: 4 });
 		},
 	);
 
@@ -179,8 +200,7 @@ describe("STACK type (F12)", () => {
 	});
 
 	test("starts a student's answer empty, which the shared contract refuses with its own message", () => {
-		const question = studentQuestionSchema.parse({ id: mcqQuestion(1).id, type: "stack", prompt: "Expand.", content: {} });
-		const empty = stack()?.emptyAnswer(question);
+		const empty = startingAnswer("stack");
 
 		expect(empty).toEqual({ type: "stack", latex: "" });
 		const parsed = answerSchema.safeParse(empty);

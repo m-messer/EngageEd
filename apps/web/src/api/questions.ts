@@ -3,22 +3,38 @@
  *
  * The questions of one of the instructor's collections. Like the collections
  * calls, each needs the session cookie, sends JSON and parses the response
- * with the shared schemas, so a body that is not the contract's shape rejects
- * instead of reaching a page. Failures reject with the axios error; use
+ * with the shared envelopes and each installed type's own schema (ADR-015),
+ * so a body that is not the contract's shape rejects instead of reaching a
+ * page, while a question of a type this app does not have comes back as it
+ * is. Failures reject with the axios error; use
  * `errorStatus` and `errorMessage` from `./client` to read them.
  */
 
 import {
-	type CreateQuestionRequest,
-	type Question,
-	questionListResponseSchema,
-	questionResponseSchema,
+	type QuestionEnvelopeResponse,
+	questionEnvelopeResponseSchema,
+	type QuestionInputEnvelope,
+	type QuestionListEnvelopeResponse,
+	questionListEnvelopeResponseSchema,
 	type ReorderQuestionsRequest,
-	type UpdateQuestionRequest,
 } from "@engageed/shared";
 import axios from "axios";
 import { JSON_READ, JSON_REQUEST } from "./client";
 import { collectionUrl } from "./collections";
+import { parseQuestion } from "./envelopes";
+
+type Question = QuestionEnvelopeResponse["question"];
+type QuestionList = QuestionListEnvelopeResponse["questions"];
+
+/** Every question in a list, parsed with the shared envelope response schema and then each by its type. */
+function parseQuestionList(data: unknown): QuestionList {
+	return questionListEnvelopeResponseSchema.parse(data).questions.map(parseQuestion);
+}
+
+/** One question, parsed with the shared envelope response schema and then by its type. */
+function parseQuestionBody(data: unknown): Question {
+	return parseQuestion(questionEnvelopeResponseSchema.parse(data).question);
+}
 
 /** `/api/collections/:collectionId/questions`. */
 export function questionsUrl(collectionId: string): string {
@@ -31,30 +47,30 @@ export function questionUrl(collectionId: string, questionId: string): string {
 }
 
 /** `GET …/questions`: every question in the collection, in position order. 404 when the collection is not the instructor's. */
-export async function listQuestions(collectionId: string): Promise<Question[]> {
+export async function listQuestions(collectionId: string): Promise<QuestionList> {
 	const response = await axios.get(questionsUrl(collectionId), JSON_READ);
-	return questionListResponseSchema.parse(response.data).questions;
+	return parseQuestionList(response.data);
 }
 
 /** `POST …/questions`: the new question goes last. 409 when the collection is full. */
-export async function createQuestion(collectionId: string, body: CreateQuestionRequest): Promise<Question> {
+export async function createQuestion(collectionId: string, body: QuestionInputEnvelope): Promise<Question> {
 	const response = await axios.post(questionsUrl(collectionId), body, JSON_REQUEST);
-	return questionResponseSchema.parse(response.data).question;
+	return parseQuestionBody(response.data);
 }
 
 /** `GET …/questions/:questionId`. */
 export async function getQuestion(collectionId: string, questionId: string): Promise<Question> {
 	const response = await axios.get(questionUrl(collectionId, questionId), JSON_READ);
-	return questionResponseSchema.parse(response.data).question;
+	return parseQuestionBody(response.data);
 }
 
 /**
  * `PUT …/questions/:questionId`: replaces the whole question. Options kept
  * from the stored question carry their `id`. 409 while it is open in a live session.
  */
-export async function updateQuestion(collectionId: string, questionId: string, body: UpdateQuestionRequest): Promise<Question> {
+export async function updateQuestion(collectionId: string, questionId: string, body: QuestionInputEnvelope): Promise<Question> {
 	const response = await axios.put(questionUrl(collectionId, questionId), body, JSON_REQUEST);
-	return questionResponseSchema.parse(response.data).question;
+	return parseQuestionBody(response.data);
 }
 
 /**
@@ -71,8 +87,8 @@ export async function deleteQuestion(collectionId: string, questionId: string): 
  * Resolves with the questions in that order. 409 when the collection's
  * questions changed since the list was loaded.
  */
-export async function reorderQuestions(collectionId: string, questionIds: ReorderQuestionsRequest["questionIds"]): Promise<Question[]> {
+export async function reorderQuestions(collectionId: string, questionIds: ReorderQuestionsRequest["questionIds"]): Promise<QuestionList> {
 	const body: ReorderQuestionsRequest = { questionIds: [...questionIds] };
 	const response = await axios.put(`${questionsUrl(collectionId)}/order`, body, JSON_REQUEST);
-	return questionListResponseSchema.parse(response.data).questions;
+	return parseQuestionList(response.data);
 }

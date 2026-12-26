@@ -9,20 +9,21 @@
  */
 
 import {
-	type CurrentQuestionResponse,
-	currentQuestionResponseSchema,
+	type CurrentQuestionEnvelopeResponse,
+	currentQuestionEnvelopeResponseSchema,
 	type JoinSessionRequest,
 	type ParticipantSessionResponse,
 	participantSessionResponseSchema,
 	type PreviewAnswerRequest,
 	type PreviewAnswerResponse,
 	previewAnswerResponseSchema,
-	type SubmitResponseRequest,
-	type SubmitResponseResponse,
-	submitResponseResponseSchema,
+	type SubmitResponseEnvelope,
+	type SubmitResponseEnvelopeResponse,
+	submitResponseEnvelopeResponseSchema,
 } from "@engageed/shared";
 import axios from "axios";
 import { errorStatus, JSON_READ, JSON_REQUEST } from "./client";
+import { parseAnswer, parseFeedback, parseStudentQuestion } from "./envelopes";
 
 export const PARTICIPANTS_URL = "/api/participants";
 export const PARTICIPANT_ME_URL = `${PARTICIPANTS_URL}/me`;
@@ -56,24 +57,41 @@ export async function fetchParticipant(): Promise<ParticipantSessionResponse | n
 	}
 }
 
+/** Parses a value that may be null with `parse`. */
+function nullable<Parsed>(parse: (value: unknown) => Parsed, value: unknown): Parsed | null {
+	return value === null ? null : parse(value);
+}
+
 /**
  * `GET /api/participants/me/question`: the session's open question as a
  * student sees it, and the answer this participant already sent to it. Both
- * are null between questions and once the session has ended.
+ * are null between questions and once the session has ended. A question of
+ * a type this app does not have comes back as its envelope. The body is
+ * parsed with the shared envelope response schema, then each part by its
+ * installed type's schema (ADR-015).
  */
-export async function currentQuestion(): Promise<CurrentQuestionResponse> {
+export async function currentQuestion(): Promise<CurrentQuestionEnvelopeResponse> {
 	const response = await axios.get(PARTICIPANT_QUESTION_URL, JSON_READ);
-	return currentQuestionResponseSchema.parse(response.data);
+	const body = currentQuestionEnvelopeResponseSchema.parse(response.data);
+	return {
+		question: nullable(parseStudentQuestion, body.question),
+		phase: body.phase,
+		answer: nullable(parseAnswer, body.answer),
+		feedback: nullable(parseFeedback, body.feedback),
+	};
 }
 
 /**
  * `PUT /api/participants/me/response`: answers the open question, replacing
  * any earlier answer. 409 `QUESTION_CLOSED` once it is not open, 400 for an
- * answer it cannot take, 429 for answering too quickly.
+ * answer it cannot take, 429 for answering too quickly. Resolves with the
+ * answer as stored, and when, parsed with the shared envelope response
+ * schema and then by the answer's installed type.
  */
-export async function submitResponse(request: SubmitResponseRequest): Promise<SubmitResponseResponse> {
+export async function submitResponse(request: SubmitResponseEnvelope): Promise<SubmitResponseEnvelopeResponse> {
 	const response = await axios.put(PARTICIPANT_RESPONSE_URL, request, JSON_REQUEST);
-	return submitResponseResponseSchema.parse(response.data);
+	const body = submitResponseEnvelopeResponseSchema.parse(response.data);
+	return { answer: parseAnswer(body.answer), updatedAt: body.updatedAt };
 }
 
 /**

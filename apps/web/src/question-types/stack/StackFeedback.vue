@@ -4,8 +4,8 @@
  * revealed: its accepted answers as maths, and a note when their answer could
  * not be checked.
  */
-import MathsAnswerFeedback from "@/components/MathsAnswerFeedback.vue";
 import type {StackAnswer, StackFeedback, StackStudentQuestion} from "@engageed/shared";
+import {useHostKit} from "./hostKit";
 
 defineProps<{
   question: StackStudentQuestion
@@ -13,6 +13,8 @@ defineProps<{
   feedback: StackFeedback
   idPrefix: string
 }>();
+
+const {MathsAnswerFeedback} = useHostKit().components;
 </script>
 
 <template>
