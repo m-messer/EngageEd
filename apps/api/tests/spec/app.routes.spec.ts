@@ -28,6 +28,8 @@ const ALLOWED_PUBLIC = [
 	"PUT /api/participants/me/response",
 	// F13: ... and ask how the open question's checker reads the maths they are typing (ADR-014).
 	"POST /api/participants/me/preview",
+	// F15: anyone's browser lists the installed plugins, as students never sign in and a plugin's browser code holds no secret (ADR-016).
+	"GET /api/plugins",
 ];
 
 type Layer = {
@@ -238,6 +240,15 @@ describe("the /api route audit", () => {
 		await request(app).get("/api/participants/me/preview").expect(401);
 		await request(app).put("/api/participants/me/preview").send({}).expect(401);
 		await request(app).post("/api/participants/preview").send({}).expect(401);
+	});
+
+	it("matches the installed plugins' list exactly too, so other spellings and methods need a session", async () => {
+		for (const path of ["/api/plugins/", "/API/PLUGINS", "/api/Plugins", "/api/plugins/x", "/api/plugins/x/1.0.0"]) {
+			await request(app).get(path).expect(401);
+		}
+		for (const method of ["post", "put", "patch", "delete"] as const) {
+			await request(app)[method]("/api/plugins").send({}).expect(401);
+		}
 	});
 
 	it("lets the participant routes through the guard without a session", async () => {
