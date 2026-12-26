@@ -117,6 +117,9 @@ services:
       # worker's checks; the STACK API above serves them side by side.
       CHECKER_MATHS_EXPRESSION_PREVIEW_URL: ${CHECKER_MATHS_EXPRESSION_PREVIEW_URL:-http://checker-maths-expression-preview-proxy:8080}
       CHECKER_MATHS_EXPRESSION_PREVIEW_TRANSPORT: ${CHECKER_MATHS_EXPRESSION_PREVIEW_TRANSPORT:-lambda-emulator}
+      # The publishers' keys that may sign installed plugins (ADR-016). Empty,
+      # none can be installed; see .env.example.
+      PLUGIN_TRUSTED_KEYS: ${PLUGIN_TRUSTED_KEYS:-}
       # Single sign-on. The defaults use the dev `idp` service below (profile
       # dev-idp): browsers reach it at localhost:IDP_PORT, which is also the
       # issuer in its tokens, while the API fetches its metadata over the
@@ -198,6 +201,8 @@ services:
       CHECKER_MATHS_EXPRESSION_TRANSPORT: ${CHECKER_MATHS_EXPRESSION_TRANSPORT:-lambda-emulator}
       # Directly: the STACK API serves overlapping calls.
       CHECKER_STACK_URL: http://checker-stack:80
+      # The same keys as the API's: the worker runs the same plugins.
+      PLUGIN_TRUSTED_KEYS: ${PLUGIN_TRUSTED_KEYS:-}
     # The checkers network reaches the checker backends (ADR-012).
     networks:
       - default
