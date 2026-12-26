@@ -14,7 +14,7 @@ import {
 	sessions,
 	users,
 } from "@engageed/db";
-import { AnswerError } from "../../../src/question-types";
+import { AnswerError } from "@engageed/plugin-sdk";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
 import {

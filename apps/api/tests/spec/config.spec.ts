@@ -2,12 +2,39 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ENV_FILE, loadConfig, withEnvFile } from "../../src/config";
+import { mcqServerPlugin, PLUGINS } from "@engageed/plugins";
+import type { CheckerConfigByType, ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
+import { SHORT_CHECKED_TYPE, shortCheckedPlugin } from "@engageed/plugin-sdk/testing";
+import { type Config, ENV_FILE, loadConfig, withEnvFile } from "../../src/config";
 
 /** PARTICIPANT_TOKEN_SECRET's default: fine for the compose stack and tests, refused with COOKIE_SECURE. */
 const DEV_PARTICIPANT_TOKEN_SECRET = "dev-only-participant-token-secret-not-for-production";
 /** As `openssl rand -base64 48` would make one. */
 const REAL_SECRET = "q3V0YW5vdGhlci1yZWFsLXNlY3JldC1mb3ItdGVzdHMtb25seS0xMjM0NTY3OA==";
+
+/**
+ * The checked plugins' variables as loadConfig hands them over (F14, ADR-015,
+ * criterion A1): for each checked plugin's type, its CHECKER_<envName>_*
+ * variables that are set, keyed by what follows the prefix. Read through a
+ * cast, so the spec compiles before Config declares it; a config without it
+ * fails here.
+ */
+function checkerConfigOf(config: Config): CheckerConfigByType {
+	const byType = (config as unknown as { checkerConfigByType?: CheckerConfigByType }).checkerConfigByType;
+	if (byType === undefined) {
+		throw new Error("loadConfig gave no checkerConfigByType");
+	}
+	return byType;
+}
+
+/** A first-party checked plugin's options, parsed by the plugin from the variables loadConfig handed it. */
+function checkerOptions(config: Config, type: string): unknown {
+	const checked = PLUGINS.find((plugin) => plugin.type === type)?.checked;
+	if (checked === undefined) {
+		throw new Error(`no installed plugin of type ${type} has a checker part`);
+	}
+	return checked.options.parse(checkerConfigOf(config)[type] ?? {});
+}
 
 describe("loadConfig", () => {
 	it("defaults to the compose stack as seen from the host", () => {
@@ -35,11 +62,8 @@ describe("loadConfig", () => {
 			},
 			resultsBatchMs: 150,
 			checkerTimeoutMs: 5000,
-			checkerMathsExpressionUrl: "http://localhost:8090",
-			checkerMathsExpressionTransport: "lambda-emulator",
-			checkerMathsExpressionPreviewUrl: "http://localhost:8092",
-			checkerMathsExpressionPreviewTransport: "lambda-emulator",
-			checkerStackUrl: "http://localhost:8091",
+			// F14 (ADR-015): each checked plugin's CHECKER_<envName>_* variables, as set; none are.
+			checkerConfigByType: { mathsExpression: {}, stack: {} },
 			oidc: {
 				issuer: "http://localhost:8180/realms/engageed",
 				discoveryUrl: "http://localhost:8180/realms/engageed",
@@ -285,12 +309,18 @@ describe("loadConfig", () => {
 	describe("checkers (F12)", () => {
 		// The API checks accepted answers through the checker facade when an
 		// instructor saves a maths question (ADR-012, ADR-013), with the same
-		// variables, defaults and rules as the worker.
+		// variables, defaults and rules as the worker. Since F14 (ADR-015,
+		// criterion A1) the variables are each checked plugin's own: loadConfig
+		// hands a plugin the CHECKER_<envName>_* variables that are set, keyed
+		// by what follows the prefix, and the plugin's options fill in the
+		// defaults. The variables' names, defaults and refusals are today's.
 		it("defaults to a 5 second limit per call and the maths expression checker's test publish on the host", () => {
-			expect(loadConfig({})).toMatchObject({
-				checkerTimeoutMs: 5000,
-				checkerMathsExpressionUrl: "http://localhost:8090",
-				checkerMathsExpressionTransport: "lambda-emulator",
+			const config = loadConfig({});
+
+			expect(config.checkerTimeoutMs).toBe(5000);
+			expect(checkerOptions(config, "mathsExpression")).toMatchObject({
+				URL: "http://localhost:8090",
+				TRANSPORT: "lambda-emulator",
 			});
 		});
 
@@ -301,10 +331,14 @@ describe("loadConfig", () => {
 				CHECKER_MATHS_EXPRESSION_TRANSPORT: "http",
 			});
 
-			expect(config).toMatchObject({
-				checkerTimeoutMs: 2500,
-				checkerMathsExpressionUrl: "http://checker-maths-expression:8080",
-				checkerMathsExpressionTransport: "http",
+			expect(config.checkerTimeoutMs).toBe(2500);
+			expect(checkerConfigOf(config).mathsExpression).toEqual({
+				URL: "http://checker-maths-expression:8080",
+				TRANSPORT: "http",
+			});
+			expect(checkerOptions(config, "mathsExpression")).toMatchObject({
+				URL: "http://checker-maths-expression:8080",
+				TRANSPORT: "http",
 			});
 		});
 
@@ -325,21 +359,22 @@ describe("loadConfig", () => {
 		});
 
 		it("defaults the STACK checker to its test publish on the host, as the worker does (slice 10)", () => {
-			expect(loadConfig({})).toMatchObject({ checkerStackUrl: "http://localhost:8091" });
+			expect(checkerOptions(loadConfig({}), "stack")).toMatchObject({ URL: "http://localhost:8091" });
 		});
 
 		it("reads CHECKER_STACK_URL from the environment", () => {
-			expect(loadConfig({ CHECKER_STACK_URL: "http://checker-stack:80" })).toMatchObject({
-				checkerStackUrl: "http://checker-stack:80",
-			});
+			const config = loadConfig({ CHECKER_STACK_URL: "http://checker-stack:80" });
+
+			expect(checkerConfigOf(config).stack).toEqual({ URL: "http://checker-stack:80" });
+			expect(checkerOptions(config, "stack")).toMatchObject({ URL: "http://checker-stack:80" });
 		});
 
 		// F13 "parse preview" (ADR-014): the preview route's maths expression
 		// checker is a pool of its own, reached with its own URL and transport.
 		it("defaults the maths expression preview checker to its test publish on the host, through the Lambda emulator", () => {
-			expect(loadConfig({})).toMatchObject({
-				checkerMathsExpressionPreviewUrl: "http://localhost:8092",
-				checkerMathsExpressionPreviewTransport: "lambda-emulator",
+			expect(checkerOptions(loadConfig({}), "mathsExpression")).toMatchObject({
+				PREVIEW_URL: "http://localhost:8092",
+				PREVIEW_TRANSPORT: "lambda-emulator",
 			});
 		});
 
@@ -350,11 +385,11 @@ describe("loadConfig", () => {
 				CHECKER_MATHS_EXPRESSION_PREVIEW_TRANSPORT: "http",
 			});
 
-			expect(config).toMatchObject({
-				checkerMathsExpressionUrl: "http://checker-maths-expression-proxy:8080",
-				checkerMathsExpressionTransport: "lambda-emulator",
-				checkerMathsExpressionPreviewUrl: "http://checker-maths-expression-preview-proxy:8080",
-				checkerMathsExpressionPreviewTransport: "http",
+			expect(checkerOptions(config, "mathsExpression")).toEqual({
+				URL: "http://checker-maths-expression-proxy:8080",
+				TRANSPORT: "lambda-emulator",
+				PREVIEW_URL: "http://checker-maths-expression-preview-proxy:8080",
+				PREVIEW_TRANSPORT: "http",
 			});
 		});
 
@@ -372,6 +407,51 @@ describe("loadConfig", () => {
 
 		it("refuses a CHECKER_STACK_URL that is not a URL", () => {
 			expect(() => loadConfig({ CHECKER_STACK_URL: "checker-stack" })).toThrow("Invalid environment variables: CHECKER_STACK_URL");
+		});
+	});
+
+	// F14 (ADR-015, criterion A1): the variables come from the installed
+	// plugins, so a plugin core has never heard of is configured the same way.
+	// loadConfig takes the plugin list as its second argument, PLUGINS when
+	// left out.
+	describe("checked plugins' variables (F14)", () => {
+		const loadWith = loadConfig as (env: NodeJS.ProcessEnv, plugins: readonly ServerQuestionPlugin[]) => Config;
+
+		it("gives every installed checked plugin of PLUGINS a slice, and a plugin without a checker none", () => {
+			expect(Object.keys(checkerConfigOf(loadConfig({}))).sort()).toEqual(["mathsExpression", "stack"]);
+		});
+
+		it("hands a plugin core has never heard of its own CHECKER_<envName>_* variables, keyed by what follows the prefix", () => {
+			const config = loadWith(
+				{ CHECKER_SHORT_URL: "http://checker-short:9000", CHECKER_SHORT_POOL: "big", CHECKER_STACK_URL: "http://checker-stack:80" },
+				[mcqServerPlugin, shortCheckedPlugin],
+			);
+
+			expect(checkerConfigOf(config)).toEqual({
+				[SHORT_CHECKED_TYPE]: { URL: "http://checker-short:9000", POOL: "big" },
+			});
+		});
+
+		it("refuses a variable the plugin's options refuse, naming only the variable", () => {
+			expect(() => loadWith({ CHECKER_SHORT_URL: "short-checker" }, [mcqServerPlugin, shortCheckedPlugin])).toThrow(
+				"Invalid environment variables: CHECKER_SHORT_URL",
+			);
+			expect(() => loadWith({ CHECKER_SHORT_URL: "short-checker" }, [mcqServerPlugin, shortCheckedPlugin])).not.toThrow(
+				/short-checker/,
+			);
+		});
+
+		it("does not read the variables of a plugin that is not installed", () => {
+			const config = loadWith({ CHECKER_MATHS_EXPRESSION_URL: "checker" }, [mcqServerPlugin, shortCheckedPlugin]);
+
+			expect(checkerConfigOf(config)).toEqual({ [SHORT_CHECKED_TYPE]: {} });
+		});
+
+		it("leaves CHECKER_TIMEOUT_MS to core: it is no plugin's", () => {
+			const config = loadWith({ CHECKER_TIMEOUT_MS: "2500" }, [mcqServerPlugin, shortCheckedPlugin]);
+
+			expect(config.checkerTimeoutMs).toBe(2500);
+			expect(checkerConfigOf(config)).toEqual({ [SHORT_CHECKED_TYPE]: {} });
 		});
 	});
 

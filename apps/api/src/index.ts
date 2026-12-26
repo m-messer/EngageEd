@@ -1,9 +1,10 @@
 import { createServer } from "node:http";
 import { Queue } from "bullmq";
+import { PLUGINS } from "@engageed/plugins";
 import { EVALUATE_QUEUE_NAME, type EvaluateJob, RESULTS_QUEUE_NAME, type ResultsJob } from "@engageed/shared";
 import { createApp } from "./app";
-import { createApiCheckerFacade, createApiPreviewCheckerFacade } from "./checkers";
 import { loadConfig } from "./config";
+import { buildQuestionTypes } from "./plugins";
 import { createRealtime } from "./realtime";
 import { createCollectionsRouter } from "./routes/collections";
 import { createParticipantsRouter } from "./routes/participants";
@@ -29,6 +30,9 @@ import { createUserStore } from "./services/users";
 import { createShutdown } from "./shutdown";
 
 const config = loadConfig();
+// Before any connection opens: a malformed plugin, or a checker whose
+// variables its plugin refuses, stops the process here, naming the plugin (ADR-015).
+const { registry, checkers, previewCheckers } = buildQuestionTypes(PLUGINS, config, console.log);
 const postgres = createPostgres(config.databaseUrl);
 const redisProbe = createRedisProbe(config.redisUrl);
 const authRedis = createRequestRedisConnection(config.redisUrl, "auth");
@@ -50,9 +54,10 @@ const auth = createAuthService({
 	// only after start-up, once `realtime` below exists.
 	onSessionEnded: (sessionId) => realtime.sessionEnded(sessionId),
 });
-const liveSessions = createLiveSessionStore(postgres.db);
+const liveSessions = createLiveSessionStore(postgres.db, { registry });
 const participants = createParticipantStore(postgres.db);
-const responses = createResponseStore(postgres.db);
+// A plugin's refused student content is logged by plugin and path, never the content.
+const responses = createResponseStore(postgres.db, { registry, log: console.error });
 // Live results (ADR-009): the seq counters and the BullMQ queue the worker
 // consumes share one request connection, so an outage answers 503 quickly.
 // BullMQ does not close a connection it was given; createShutdown does.
@@ -87,15 +92,16 @@ const app = createApp({
 		{
 			path: "/api/collections/:collectionId/questions",
 			router: createQuestionsRouter({
-				questions: createQuestionStore(postgres.db),
-				checkers: createApiCheckerFacade(config, console.log),
+				questions: createQuestionStore(postgres.db, { registry }),
+				registry,
+				checkers,
 			}),
 		},
 		{
 			path: "/api/collections/:collectionId/sessions",
 			router: createCollectionSessionsRouter({ sessions: liveSessions }),
 		},
-		{ path: "/api/sessions", router: createSessionsRouter({ sessions: liveSessions, events: realtime, responses, resultsQueue }) },
+		{ path: "/api/sessions", router: createSessionsRouter({ sessions: liveSessions, events: realtime, responses, resultsQueue, registry }) },
 		{
 			path: "/api/participants",
 			router: createParticipantsRouter({
@@ -109,13 +115,15 @@ const app = createApp({
 				responses,
 				resultsQueue,
 				evaluateQueue,
+				registry,
 				// Previews and their cache use the results' request connection, and
 				// their own facade, which reaches the preview pool (ADR-014).
 				answerPreviews: createAnswerPreviewService({
 					db: postgres.db,
-					checkers: createApiPreviewCheckerFacade(config, console.log),
+					checkers: previewCheckers,
 					redis: resultsRedis,
 					log: console.log,
+					registry,
 				}),
 			}),
 		},

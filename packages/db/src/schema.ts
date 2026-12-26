@@ -118,6 +118,9 @@ export const questions = pgTable(
 		position: integer().notNull(),
 		prompt: text().notNull(),
 		content: jsonb().notNull(),
+		// The type's plugin's content version the content was stored at (ADR-015).
+		// A read upgrades it to the plugin's current version and never writes it back.
+		contentVersion: integer("content_version").notNull().default(1),
 		// Shown to students once the answer is revealed; "" for none (ADR-011).
 		explanation: text().notNull().default(""),
 		// Whether closing the question reveals its answer. Not versioned (ADR-011).
@@ -153,6 +156,8 @@ export const questionVersions = pgTable(
 		type: text().notNull(),
 		prompt: text().notNull(),
 		content: jsonb().notNull(),
+		// Copied from the head when the version is made (ADR-015).
+		contentVersion: integer("content_version").notNull().default(1),
 		explanation: text().notNull().default(""),
 		createdAt: createdAt(),
 	},

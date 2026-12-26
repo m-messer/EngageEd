@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createQuestionRegistry } from "@engageed/plugin-sdk";
+import { SHORT_TYPE, shortPlugin } from "@engageed/plugin-sdk/testing";
 import type { QuestionInput } from "@engageed/shared";
 import { createCollectionStore, CollectionNotFoundError } from "../../../src/services/collections";
 import { DependencyUnavailableError } from "../../../src/services/errors";
@@ -57,7 +59,31 @@ describe("toQuestion", () => {
 		expect(attempt).toThrow(StoredQuestionInvalidError);
 		expect(attempt).toThrow(row.id);
 		expect(attempt).not.toThrow(/TOP-SECRET/);
-		expect(() => toQuestion({ ...row, type: "hologram", content: {} })).toThrow(StoredQuestionInvalidError);
+	});
+
+	// ADR-015: the content is read through the registry, upgraded from the
+	// version it was stored at, and a type no installed plugin has is given
+	// back as it was stored.
+	it("reads the content through the given registry, upgraded from the content version it was stored at", () => {
+		const registry = createQuestionRegistry([shortPlugin]);
+
+		const question = toQuestion({ ...row, type: SHORT_TYPE, contentVersion: 1, content: { answer: "Rome" } }, registry);
+
+		expect(question).toMatchObject({ type: SHORT_TYPE, content: { answers: ["Rome"] } });
+	});
+
+	it("gives a question whose type is not installed with its stored content", () => {
+		const question = toQuestion({ ...row, type: "hologram", content: { beams: 3 } });
+
+		expect(question).toMatchObject({ type: "hologram", content: { beams: 3 } });
+	});
+
+	it("throws StoredQuestionInvalidError for content stored at a version above its plugin's, without its content", () => {
+		const registry = createQuestionRegistry([shortPlugin]);
+		const attempt = () => toQuestion({ ...row, type: SHORT_TYPE, contentVersion: 3, content: { answers: ["TOP-SECRET"] } }, registry);
+
+		expect(attempt).toThrow(StoredQuestionInvalidError);
+		expect(attempt).not.toThrow(/TOP-SECRET/);
 	});
 });
 

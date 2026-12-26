@@ -24,7 +24,7 @@ import {
 	responses as responsesTable,
 	sessionQuestions,
 } from "@engageed/db";
-import { ANSWER_WRONG_TYPE } from "../../../src/question-types";
+import { ANSWER_WRONG_TYPE } from "../../../src/services/responses";
 import { SESSION_NOT_FOUND } from "../../../src/routes/sessions";
 import { createParticipantsRouter } from "../../../src/routes/participants";
 import { DependencyUnavailableError } from "../../../src/services/errors";

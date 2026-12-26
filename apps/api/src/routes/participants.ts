@@ -1,23 +1,26 @@
 import { Router, type Request, type RequestHandler, type Response } from "express";
+import { AnswerError } from "@engageed/plugin-sdk";
 import {
-	type CurrentQuestionResponse,
+	type CurrentQuestionEnvelopeResponse,
 	joinSessionRequestSchema,
 	PARTICIPANT_SOCKET_ERRORS,
 	type ParticipantSessionResponse,
-	PREVIEW_NOT_MATHS,
+	PREVIEW_NOT_SUPPORTED,
 	previewAnswerRequestSchema,
 	type PreviewAnswerResponse,
 	QUESTION_CLOSED,
-	submitResponseRequestSchema,
-	type SubmitResponseResponse,
+	QUESTION_TYPE_UNAVAILABLE,
+	type SubmitResponseEnvelopeResponse,
+	submitResponseEnvelopeSchema,
 	TOO_MANY_PREVIEWS,
 	TOO_MANY_RESPONSES,
+	UNKNOWN_ANSWER_TYPE,
 } from "@engageed/shared";
 import { baseCookieOptions, readCookie } from "../middleware/auth";
 import { ApiError } from "../middleware/errors";
 import { parseBody } from "../middleware/validation";
-import { AnswerError, questionTypes } from "../question-types";
-import { type AnswerPreviewService, PreviewNotMathsError } from "../services/answer-preview";
+import { installedRegistry, type ServerRegistry } from "../registry";
+import { type AnswerPreviewService, PreviewNotSupportedError } from "../services/answer-preview";
 import { rateLimitAddress, retryAfterSeconds } from "../services/auth";
 import {
 	signParticipantToken,
@@ -28,7 +31,8 @@ import {
 import type { EvaluateQueue } from "../services/evaluate-queue";
 import type { ParticipantStore } from "../services/participants";
 import type { RateLimiter } from "../services/rate-limit";
-import { ParticipantNotFoundError, QuestionClosedError, type ResponseStore } from "../services/responses";
+import { QuestionTypeUnavailableError } from "../services/questions";
+import { ParticipantNotFoundError, QuestionClosedError, type ResponseStore, type StoredAnswer } from "../services/responses";
 import type { ResultsQueue } from "../services/results-queue";
 
 export const PARTICIPANT_COOKIE_NAME = "engageed_participant";
@@ -81,6 +85,8 @@ export type ParticipantsRouterOptions = {
 	 * leave it out, and a preview without it is a 500.
 	 */
 	answerPreviews?: AnswerPreviewService;
+	/** The installed plugins; the registry of the bundled `PLUGINS` when left out. */
+	registry?: ServerRegistry;
 };
 
 /** Answers name one participant; no shared cache may keep them. */
@@ -107,6 +113,7 @@ export function createParticipantsRouter({
 	resultsQueue,
 	evaluateQueue,
 	answerPreviews,
+	registry = installedRegistry(),
 }: ParticipantsRouterOptions): Router {
 	const router = Router();
 	router.use(noStore);
@@ -176,16 +183,33 @@ export function createParticipantsRouter({
 	});
 
 	router.get("/me/question", async (req, res) => {
-		const current = await responses.current(requireClaims(req, res));
+		let current;
+		try {
+			current = await responses.current(requireClaims(req, res));
+		} catch (error) {
+			if (error instanceof QuestionTypeUnavailableError) {
+				throw new ApiError(409, QUESTION_TYPE_UNAVAILABLE);
+			}
+			throw error;
+		}
 		if (!current) {
 			throw notJoined(res);
 		}
-		res.status(200).json(current satisfies CurrentQuestionResponse);
+		res.status(200).json(current satisfies CurrentQuestionEnvelopeResponse);
 	});
 
 	router.put("/me/response", async (req, res) => {
 		const claims = requireClaims(req, res);
-		const { questionId, answer } = parseBody(submitResponseRequestSchema, req);
+		const { questionId, answer: sent } = parseBody(submitResponseEnvelopeSchema, req);
+		// Its own fields by its type's plugin, before anything is looked up or counted.
+		const parsed = registry.parseAnswer(sent);
+		if (parsed.status === "unavailable") {
+			throw new ApiError(400, UNKNOWN_ANSWER_TYPE);
+		}
+		if (parsed.status === "invalid") {
+			throw new ApiError(400, parsed.issues[0] ?? UNKNOWN_ANSWER_TYPE);
+		}
+		const answer = parsed.value;
 		const decision = await limiter.attempt(
 			[{ key: `${keyPrefix}respond:participant:${claims.participantId}`, limit: limits.responseMaxPerParticipant }],
 			limits.responseWindowSeconds * 1000,
@@ -193,7 +217,7 @@ export function createParticipantsRouter({
 		if (!decision.allowed) {
 			throw new ApiError(429, TOO_MANY_RESPONSES, { "Retry-After": String(retryAfterSeconds(decision.retryAfterMs)) });
 		}
-		let stored;
+		let stored: StoredAnswer;
 		try {
 			stored = await responses.submit(claims, questionId, answer);
 		} catch (error) {
@@ -202,6 +226,9 @@ export function createParticipantsRouter({
 			}
 			if (error instanceof QuestionClosedError) {
 				throw new ApiError(409, QUESTION_CLOSED);
+			}
+			if (error instanceof QuestionTypeUnavailableError) {
+				throw new ApiError(409, QUESTION_TYPE_UNAVAILABLE);
 			}
 			if (error instanceof AnswerError) {
 				throw new ApiError(400, error.message);
@@ -213,7 +240,7 @@ export function createParticipantsRouter({
 		await resultsQueue.notify(claims.sessionId, questionId);
 		// Then its check (ADR-013): the answer already counts, as checking. The
 		// answer's type is its question's, which the store has checked.
-		if (questionTypes[answer.type].checked) {
+		if (registry.isChecked(stored.answer.type)) {
 			if (evaluateQueue === undefined) {
 				throw new Error("participants: a checked answer was stored with no evaluate queue to check it");
 			}
@@ -222,8 +249,7 @@ export function createParticipantsRouter({
 			}
 			await evaluateQueue.enqueue({ sessionId: claims.sessionId, questionId, responseId: stored.responseId, revision: stored.revision });
 		}
-		const body: SubmitResponseResponse = { answer: stored.answer, updatedAt: stored.updatedAt };
-		res.status(200).json(body);
+		res.status(200).json({ answer: stored.answer, updatedAt: stored.updatedAt } satisfies SubmitResponseEnvelopeResponse);
 	});
 
 	router.post("/me/preview", async (req, res) => {
@@ -249,12 +275,15 @@ export function createParticipantsRouter({
 			if (error instanceof QuestionClosedError) {
 				throw new ApiError(409, QUESTION_CLOSED);
 			}
-			if (error instanceof PreviewNotMathsError) {
-				throw new ApiError(400, PREVIEW_NOT_MATHS);
+			if (error instanceof QuestionTypeUnavailableError) {
+				throw new ApiError(409, QUESTION_TYPE_UNAVAILABLE);
+			}
+			if (error instanceof PreviewNotSupportedError) {
+				throw new ApiError(400, PREVIEW_NOT_SUPPORTED);
 			}
 			throw error;
 		}
-		res.status(200).json(outcome);
+		res.status(200).json(outcome satisfies PreviewAnswerResponse);
 	});
 
 	return router;

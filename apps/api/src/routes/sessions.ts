@@ -2,7 +2,6 @@ import { Router, type RequestHandler } from "express";
 import {
 	closeQuestionRequestSchema,
 	endSessionRequestSchema,
-	type QuestionResultsResponse,
 	SESSION_SOCKET_ERRORS,
 	setAnswerRevealedRequestSchema,
 	setCurrentQuestionRequestSchema,
@@ -10,11 +9,13 @@ import {
 	type SessionPinsResponse,
 	type SessionResponse,
 	type SessionState,
-	summariseResponses,
+	QUESTION_TYPE_UNAVAILABLE,
+	type QuestionResultsEnvelopeResponse,
 } from "@engageed/shared";
 import { instructorHandler } from "../middleware/auth";
 import { ApiError } from "../middleware/errors";
 import { parseBody } from "../middleware/validation";
+import { installedRegistry, type ServerRegistry } from "../registry";
 import {
 	CollectionHasNoQuestionsError,
 	NoClosedQuestionError,
@@ -25,6 +26,7 @@ import {
 	toSessionState,
 	type LiveSessionStore,
 } from "../services/live-sessions";
+import { QuestionTypeUnavailableError } from "../services/questions";
 import type { ResponseStore } from "../services/responses";
 import type { ResultsQueue } from "../services/results-queue";
 import { collectionIdParam, toCollectionApiError } from "./collections";
@@ -76,6 +78,9 @@ function toSessionApiError(error: unknown): unknown {
 	if (error instanceof CollectionHasNoQuestionsError) {
 		return new ApiError(409, COLLECTION_HAS_NO_QUESTIONS);
 	}
+	if (error instanceof QuestionTypeUnavailableError) {
+		return new ApiError(409, QUESTION_TYPE_UNAVAILABLE);
+	}
 	return toCollectionApiError(error);
 }
 
@@ -119,6 +124,8 @@ export type SessionsRouterOptions = {
 	responses: ResponseStore;
 	/** The results' version (ADR-009). */
 	resultsQueue: ResultsQueue;
+	/** The installed plugins; the registry of the bundled `PLUGINS` when left out. */
+	registry?: ServerRegistry;
 };
 
 /**
@@ -127,7 +134,13 @@ export type SessionsRouterOptions = {
  * pins. After each change it tells `events`, which tells everyone watching
  * (from whichever replica).
  */
-export function createSessionsRouter({ sessions, events, responses, resultsQueue }: SessionsRouterOptions): Router {
+export function createSessionsRouter({
+	sessions,
+	events,
+	responses,
+	resultsQueue,
+	registry = installedRegistry(),
+}: SessionsRouterOptions): Router {
 	const router = Router();
 	router.use(noStore);
 
@@ -154,12 +167,20 @@ export function createSessionsRouter({ sessions, events, responses, resultsQueue
 				const owned = await sessions.get(req.instructor.id, sessionId);
 				throw owned ? new ApiError(404, QUESTION_NOT_FOUND) : sessionNotFound();
 			}
+			// Tallied by its type's plugin (ADR-015), so a type that is not installed has none.
+			if (registry.plugin(question.type) === undefined) {
+				throw new ApiError(409, QUESTION_TYPE_UNAVAILABLE);
+			}
 			// The version before the answers: the tally then covers every answer up to it (ADR-009).
 			const version = await resultsQueue.version(sessionId, questionId);
 			// The stored checks and groups, never a checker (ADR-013).
 			const { entries, groups } = await responses.answers(req.instructor.id, sessionId, questionId);
-			const results = { sessionId, questionId, version, ...summariseResponses(question, entries, groups) };
-			res.status(200).json({ results, question } satisfies QuestionResultsResponse);
+			const summary = registry.summarise(question, entries, groups);
+			if (summary.status !== "ok") {
+				throw new ApiError(409, QUESTION_TYPE_UNAVAILABLE);
+			}
+			const results = { ...summary.value, sessionId, questionId, version };
+			res.status(200).json({ results, question } satisfies QuestionResultsEnvelopeResponse);
 		}),
 	);
 

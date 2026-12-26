@@ -1,16 +1,18 @@
 import { and, asc, eq, getTableColumns, inArray, ne, type SQL, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { AnswerError } from "@engageed/plugin-sdk";
+import type { ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
 import {
-	type Answer,
+	type AnswerEnvelope,
 	type AnswerEvaluation,
 	answerEvaluationSchema,
 	type AnswerGroup,
-	answerSchema,
-	type CurrentQuestionResponse,
-	feedbackFor,
-	type Question,
+	type CurrentQuestionEnvelopeResponse,
+	type QuestionEnvelope,
+	type QuestionFeedbackEnvelope,
 	type ResponseEntry,
+	type StudentQuestionEnvelope,
 } from "@engageed/shared";
 import {
 	answerGroups,
@@ -23,11 +25,14 @@ import {
 	sessions,
 	touchUpdatedAt,
 } from "@engageed/db";
-import { AnswerError, toStudentQuestion, validateAnswer } from "../question-types";
+import { installedRegistry, type ServerRegistry } from "../registry";
 import { ownedCollection } from "./collections";
 import type { ParticipantClaims } from "./participant-tokens";
 import { driverError, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
-import { hasResponses, inUse, toQuestion } from "./questions";
+import { hasResponses, inUse, QuestionTypeUnavailableError, toQuestion } from "./questions";
+
+/** The 400 sentence of an answer whose type is not its question's. */
+export const ANSWER_WRONG_TYPE = "That answer does not fit this question.";
 
 /** The question is not the open question of the participant's live session (ADR-009); nothing was stored. */
 export class QuestionClosedError extends Error {
@@ -49,13 +54,13 @@ export class ParticipantNotFoundError extends Error {
  * What `submit` stored. `responseId` and `revision` name the stored answer
  * for its check (ADR-013); they stay on the server.
  */
-export type StoredAnswer = { answer: Answer; updatedAt: string; responseId?: string; revision?: number };
+export type StoredAnswer = { answer: AnswerEnvelope; updatedAt: string; responseId?: string; revision?: number };
 
 /**
  * What a question's results are tallied from (ADR-013): each stored answer
  * with its stored check, and the question's answer groups in the session.
  */
-export type StoredAnswers = { entries: ResponseEntry<Answer>[]; groups: AnswerGroup[] };
+export type StoredAnswers = { entries: ResponseEntry<AnswerEnvelope>[]; groups: AnswerGroup[] };
 
 /**
  * Students' answers (ADR-009). The participant methods trust the claims they
@@ -70,16 +75,18 @@ export type ResponseStore = {
 	 * closed and its answer revealed, their feedback from that version
 	 * (ADR-011); undefined if the participant is gone.
 	 */
-	current(claims: ParticipantClaims): Promise<CurrentQuestionResponse | undefined>;
+	current(claims: ParticipantClaims): Promise<CurrentQuestionEnvelopeResponse | undefined>;
 	/**
 	 * Stores the participant's answer to `questionId`, checked against and
 	 * recorded on the version the session pins, replacing any earlier one, in
 	 * one transaction that holds the session row FOR SHARE, so a close
 	 * racing it either waits for the commit or makes it throw. Throws
-	 * `ParticipantNotFoundError`, `QuestionClosedError` or the type's
-	 * `AnswerError`, storing nothing.
+	 * `ParticipantNotFoundError`, `QuestionClosedError`,
+	 * `QuestionTypeUnavailableError` or `AnswerError` (of another type, or
+	 * the plugin's own), storing nothing. `answer` has been parsed by its
+	 * type's answer schema when that type is installed.
 	 */
-	submit(claims: ParticipantClaims, questionId: string, answer: Answer): Promise<StoredAnswer>;
+	submit(claims: ParticipantClaims, questionId: string, answer: AnswerEnvelope): Promise<StoredAnswer>;
 	/**
 	 * A question of the owner's session's collection, open or not, as the
 	 * version the session pins (its head if it pins none); undefined otherwise.
@@ -87,7 +94,7 @@ export type ResponseStore = {
 	 * `hasResponses` and `inUse` describe the question now: its place, whether
 	 * it has been answered in any session and whether it is on screen.
 	 */
-	question(ownerId: string, sessionId: string, questionId: string): Promise<Question | undefined>;
+	question(ownerId: string, sessionId: string, questionId: string): Promise<QuestionEnvelope | undefined>;
 	/**
 	 * The stored answers to that question in the owner's session, each with
 	 * its stored check, and the question's answer groups on the version the
@@ -113,10 +120,11 @@ const versionColumns = {
 	type: questionVersions.type,
 	prompt: questionVersions.prompt,
 	content: questionVersions.content,
+	contentVersion: questionVersions.contentVersion,
 	explanation: questionVersions.explanation,
 };
 
-type VersionRow = { type: string; prompt: string; content: unknown; explanation: string };
+type VersionRow = { type: string; prompt: string; content: unknown; contentVersion: number; explanation: string };
 
 /**
  * The version as the results show it: when it was made stands in for the
@@ -126,23 +134,35 @@ type VersionRow = { type: string; prompt: string; content: unknown; explanation:
 const shownVersionColumns = { ...versionColumns, updatedAt: questionVersions.createdAt };
 
 /**
- * Checked with the shared stored schema, so unvalidated content never reaches
- * a student or a tally. With a version, its type, prompt, content and
+ * Read by its type's plugin, so unvalidated content never reaches a student
+ * or a tally. With a version, its type, prompt, content, content version and
  * explanation stand in for the head's; the id stays the head's.
  */
-function toStoredQuestion(row: typeof questions.$inferSelect, version?: VersionRow | null): Question {
+function toStoredQuestion(
+	registry: ServerRegistry,
+	row: typeof questions.$inferSelect,
+	version?: VersionRow | null,
+): QuestionEnvelope {
 	// Placeholders: neither the student view nor the answer check reads hasResponses or inUse.
-	return toQuestion({ ...row, ...version, hasResponses: false, inUse: false });
+	return toQuestion({ ...row, ...version, hasResponses: false, inUse: false }, registry);
+}
+
+/** A type's own fields of an answer, without its `type`, as a plugin's functions take them. */
+function withoutType({ type: _type, ...fields }: AnswerEnvelope): Record<string, unknown> {
+	return fields;
 }
 
 /** The pin of the session's question: joins session_questions and its version to a question in the query. */
 const pinOf = (sessionId: AnyPgColumn | string) =>
 	and(eq(sessionQuestions.sessionId, sessionId), eq(sessionQuestions.questionId, questions.id));
 
-/** A stored answer, or undefined when it no longer parses (its value is never logged). */
-function toAnswer(value: unknown): Answer | undefined {
-	const parsed = answerSchema.safeParse(value);
-	return parsed.success ? parsed.data : undefined;
+/**
+ * A stored answer, parsed by its type's plugin, or undefined when it no
+ * longer parses or its type is not installed (its value is never logged).
+ */
+function toAnswer(registry: ServerRegistry, value: unknown): AnswerEnvelope | undefined {
+	const parsed = registry.parseAnswer(value);
+	return parsed.status === "ok" ? parsed.value : undefined;
 }
 
 /** What a stored check that no longer parses counts as: one that could not give a verdict (ADR-013). */
@@ -178,13 +198,67 @@ const groupOnPin = and(
 
 const isMalformedId = (error: unknown) => driverError(error).code === INVALID_TEXT_REPRESENTATION;
 
-export function createResponseStore(db: Db): ResponseStore {
+export type ResponseStoreOptions = {
+	/** The installed plugins; the registry of the bundled `PLUGINS` when left out. */
+	registry?: ServerRegistry;
+	/** Receives a line for the server log when a plugin's student content is refused; standard error when left out. */
+	log?: (message: string) => void;
+};
+
+/** Where in a value its schema went wrong, by path only: a message may quote the value. */
+function issuePaths(issues: readonly { path: readonly PropertyKey[] }[]): string {
+	const paths = issues.map((issue) => (issue.path.length === 0 ? "(the content itself)" : issue.path.map(String).join(".")));
+	return [...new Set(paths)].join(", ");
+}
+
+/**
+ * The question on screen as a student sees it: its plugin's student
+ * content, parsed with the plugin's own `studentContent` schema, so what
+ * reaches the student is only what that schema lists (ADR-011, ADR-015).
+ * When the schema refuses it, `log` gets a line naming the plugin and where
+ * the content went wrong, never the content, and the question is treated as
+ * one whose type is not installed: `QuestionTypeUnavailableError`.
+ */
+export function toStudentQuestion(
+	plugin: ServerQuestionPlugin,
+	shown: QuestionEnvelope,
+	log: (message: string) => void,
+): StudentQuestionEnvelope {
+	const parsed = plugin.shared.schemas.studentContent.safeParse(plugin.server.toStudentContent(shown.content));
+	if (!parsed.success) {
+		log(
+			`${STORE}: the question type plugin ${plugin.manifest.id} gave student content its studentContent schema refuses ` +
+				`(at ${issuePaths(parsed.error.issues)}); the question was not sent`,
+		);
+		throw new QuestionTypeUnavailableError();
+	}
+	return { id: shown.id, type: shown.type, prompt: shown.prompt, content: parsed.data };
+}
+
+export function createResponseStore(
+	db: Db,
+	{ registry = installedRegistry(), log = (message) => console.error(message) }: ResponseStoreOptions = {},
+): ResponseStore {
+	/** The plugin of the question's type, or `QuestionTypeUnavailableError` (ADR-015). */
+	function pluginOf(question: QuestionEnvelope) {
+		const plugin = registry.plugin(question.type);
+		if (plugin === undefined) {
+			throw new QuestionTypeUnavailableError();
+		}
+		return plugin;
+	}
+
 	/** `run`, with a malformed id as `onMalformed` and every unexpected failure safe to log (or a 503). */
 	async function attempt<T>(operation: string, run: () => Promise<T>, onMalformed: () => T): Promise<T> {
 		try {
 			return await run();
 		} catch (error) {
-			if (error instanceof QuestionClosedError || error instanceof ParticipantNotFoundError || error instanceof AnswerError) {
+			if (
+				error instanceof QuestionClosedError ||
+				error instanceof ParticipantNotFoundError ||
+				error instanceof AnswerError ||
+				error instanceof QuestionTypeUnavailableError
+			) {
 				throw error;
 			}
 			if (isMalformedId(error)) {
@@ -264,20 +338,27 @@ export function createResponseStore(db: Db): ResponseStore {
 					if (row.question === null || row.version === null) {
 						return { question: null, phase: null, answer: null, feedback: null };
 					}
-					const shown = toStoredQuestion(row.question, row.version);
-					const answer = row.answer === null ? null : (toAnswer(row.answer) ?? null);
+					const shown = toStoredQuestion(registry, row.question, row.version);
+					const plugin = pluginOf(shown);
+					const answer = row.answer === null ? null : (toAnswer(registry, row.answer) ?? null);
 					// Still shown once closed (ADR-011); feedback only while its answer is
 					// revealed, from the pinned version, explanation included.
 					const revealed = row.questionClosed && row.answerRevealed;
-					let feedback = null;
+					let feedback: QuestionFeedbackEnvelope | null = null;
 					if (revealed) {
 						// From the stored check and the groups, never a checker (ADR-013).
 						const evaluation = answer === null ? null : toEvaluation(row.evaluation);
 						const groups = await pinnedGroups(and(eq(sessions.id, sessionId), eq(answerGroups.questionId, shown.id)));
-						feedback = { ...feedbackFor(shown, answer, evaluation, groups), explanation: shown.explanation };
+						const given = registry.feedbackFor(shown, answer, evaluation, groups);
+						if (given.status !== "ok") {
+							throw new QuestionTypeUnavailableError();
+						}
+						feedback = { ...given.value, explanation: shown.explanation };
 					}
+					// Never anything that says which answer is correct.
+					const question = toStudentQuestion(plugin, shown, log);
 					return {
-						question: toStudentQuestion(shown),
+						question,
 						phase: row.questionClosed ? "closed" : "open",
 						answer,
 						feedback,
@@ -337,7 +418,12 @@ export function createResponseStore(db: Db): ResponseStore {
 							throw new QuestionClosedError();
 						}
 						const { question, questionVersionId } = pinned;
-						validateAnswer(toStoredQuestion(question, pinned.version), answer);
+						const shown = toStoredQuestion(registry, question, pinned.version);
+						const plugin = pluginOf(shown);
+						if (answer.type !== shown.type) {
+							throw new AnswerError(ANSWER_WRONG_TYPE);
+						}
+						plugin.server.validateAnswer(shown.content, withoutType(answer));
 						const [stored] = await tx
 							.insert(responses)
 							.values({
@@ -366,8 +452,12 @@ export function createResponseStore(db: Db): ResponseStore {
 								answerRevision: responses.answerRevision,
 								updatedAt: responses.updatedAt,
 							});
+						const storedAnswer = toAnswer(registry, stored.answer);
+						if (storedAnswer === undefined) {
+							throw new Error(`${STORE}: an answer just stored does not read back`);
+						}
 						return {
-							answer: answerSchema.parse(stored.answer),
+							answer: storedAnswer,
 							updatedAt: stored.updatedAt.toISOString(),
 							responseId: stored.id,
 							revision: stored.answerRevision,
@@ -392,7 +482,7 @@ export function createResponseStore(db: Db): ResponseStore {
 						return undefined;
 					}
 					// A question the session has not opened has no answers; its head stands in.
-					return toQuestion({ ...row.question, ...row.version, hasResponses: row.hasResponses, inUse: row.inUse });
+					return toQuestion({ ...row.question, ...row.version, hasResponses: row.hasResponses, inUse: row.inUse }, registry);
 				},
 				() => undefined,
 			);
@@ -410,9 +500,9 @@ export function createResponseStore(db: Db): ResponseStore {
 					// The groups after the answers: a check is written after the group it
 					// names, so every group a check read here names is found.
 					const groups = await pinnedGroups(and(ownedSession(ownerId, sessionId), eq(answerGroups.questionId, questionId)));
-					const entries: ResponseEntry<Answer>[] = [];
+					const entries: ResponseEntry<AnswerEnvelope>[] = [];
 					for (const row of rows) {
-						const answer = toAnswer(row.answer);
+						const answer = toAnswer(registry, row.answer);
 						if (answer !== undefined) {
 							entries.push({ answer, evaluation: toEvaluation(row.evaluation) });
 						}

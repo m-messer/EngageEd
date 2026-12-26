@@ -594,15 +594,10 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			})
 			.returning({ id: questions.id });
 		const corruptId = corrupt.id;
-		const [future] = await postgres.db
-			.insert(questions)
-			.values({ collectionId: collection.id, type: "hologram", position: 2, prompt: "Future", content: {} })
-			.returning({ id: questions.id });
 		logged.length = 0;
 
 		for (const path of [
 			`/api/collections/${collection.id}/questions/${corruptId}`,
-			`/api/collections/${collection.id}/questions/${future.id}`,
 			`/api/collections/${collection.id}/questions`,
 		]) {
 			const res = await request(app).get(path).set("Cookie", ada.cookie);
@@ -616,11 +611,32 @@ describe.skipIf(!reachable)("question routes against a live Postgres", () => {
 			.send(mcqInput());
 		expect(edit.status).toBe(500);
 
-		expect(logged.length).toBeGreaterThanOrEqual(4);
+		expect(logged.length).toBeGreaterThanOrEqual(3);
 		expect(logged.join("\n")).toContain(corruptId);
 		expect(logged.join("\n")).toContain("StoredQuestionInvalidError");
 		expect(logged.join("\n")).not.toContain("SECRET-CONTENT");
 		// The good question is still readable on its own.
 		await request(app).get(`/api/collections/${collection.id}/questions/${good.id}`).set("Cookie", ada.cookie).expect(200);
+	});
+
+	// ADR-015: a question whose type no installed plugin has is listed and
+	// read with its stored content, so its instructor can still see it; it is
+	// never a 500 (F14, criterion A5).
+	it("lists and reads a stored question whose type is not installed, with its stored content", async () => {
+		const collection = await newCollection(ada);
+		const good = await createQuestion(app, ada, collection.id);
+		const [future] = await postgres.db
+			.insert(questions)
+			.values({ collectionId: collection.id, type: "hologram", position: 1, prompt: "Future", content: { beams: 3 } })
+			.returning({ id: questions.id });
+
+		const listed = await request(app).get(`/api/collections/${collection.id}/questions`).set("Cookie", ada.cookie);
+		expect(listed.status, listed.text).toBe(200);
+		expect(listed.body.questions.map((question: { id: string }) => question.id)).toEqual([good.id, future.id]);
+		expect(listed.body.questions[1]).toMatchObject({ id: future.id, type: "hologram", prompt: "Future", content: { beams: 3 } });
+
+		const read = await request(app).get(`/api/collections/${collection.id}/questions/${future.id}`).set("Cookie", ada.cookie);
+		expect(read.status, read.text).toBe(200);
+		expect(read.body.question).toMatchObject({ id: future.id, type: "hologram", prompt: "Future", content: { beams: 3 } });
 	});
 });

@@ -1,11 +1,14 @@
 import { z } from "zod";
 import { displayNameSchema } from "./auth.js";
 import {
+	answerEnvelopeSchema,
 	answerSchema,
 	idInputSchema,
 	MATHS_LATEX_MAX_LENGTH,
 	mathsLatexSchema,
+	questionFeedbackEnvelopeSchema,
 	questionFeedbackSchema,
+	studentQuestionEnvelopeSchema,
 	studentQuestionSchema,
 } from "./questions/index.js";
 import { joinCodeSchema, questionPhaseSchema, sessionSchema, sessionStateSchema, watchSessionAckSchema } from "./sessions.js";
@@ -104,6 +107,20 @@ export const currentQuestionResponseSchema = z.object({
 export type CurrentQuestionResponse = z.infer<typeof currentQuestionResponseSchema>;
 
 /**
+ * The body of `currentQuestionResponseSchema` for a question of any
+ * installed type (ADR-015): the question, the answer and the feedback are
+ * envelopes, whose own fields the type's plugin parses. What the API sends.
+ */
+export const currentQuestionEnvelopeResponseSchema = z.object({
+	question: studentQuestionEnvelopeSchema.nullable(),
+	phase: questionPhaseSchema.nullable(),
+	answer: answerEnvelopeSchema.nullable(),
+	feedback: questionFeedbackEnvelopeSchema.nullable(),
+});
+
+export type CurrentQuestionEnvelopeResponse = z.infer<typeof currentQuestionEnvelopeResponseSchema>;
+
+/**
  * `PUT /api/participants/me/response` request body: an answer to the
  * session's open question, replacing any this participant sent before (one
  * answer per participant per question, last write wins). A question that is
@@ -131,8 +148,22 @@ export const submitResponseResponseSchema = z.object({
 
 export type SubmitResponseResponse = z.infer<typeof submitResponseResponseSchema>;
 
+/** The body of `submitResponseResponseSchema` for an answer of any installed type (ADR-015). What the API sends. */
+export const submitResponseEnvelopeResponseSchema = z.object({
+	answer: answerEnvelopeSchema,
+	updatedAt: z.iso.datetime(),
+});
+
+export type SubmitResponseEnvelopeResponse = z.infer<typeof submitResponseEnvelopeResponseSchema>;
+
 /** The 409 sentence of answering a question that is not open, or whose session has ended. */
 export const QUESTION_CLOSED = "This question is closed.";
+
+/**
+ * The 409 sentence of opening, showing, answering, previewing or tallying a
+ * question whose type no installed plugin provides (ADR-015).
+ */
+export const QUESTION_TYPE_UNAVAILABLE = "This question's type isn't installed.";
 
 /** The 429 sentence of sending answers faster than the per-participant limit. */
 export const TOO_MANY_RESPONSES = "You are sending answers too quickly. Wait a moment and try again.";
@@ -143,7 +174,8 @@ export const TOO_MANY_RESPONSES = "You are sending answers too quickly. Wait a m
  * it. It stores nothing and never says whether the answer is right. A
  * question that is not the session's open question, or an ended session's,
  * answers 409 `QUESTION_CLOSED`; an open question whose type has no checker
- * answers 400 `PREVIEW_NOT_MATHS`. Too many previews from one participant
+ * answers 400 `PREVIEW_NOT_SUPPORTED`, and one whose type is not installed
+ * 409 `QUESTION_TYPE_UNAVAILABLE` (ADR-015). Too many previews from one participant
  * answer 429 `TOO_MANY_PREVIEWS` with Retry-After, and a Valkey outage 503;
  * the student's page treats both as `unchecked`.
  */
@@ -188,7 +220,10 @@ export const UNREADABLE_ANSWER = "We can't read this as maths yet. Check for a m
  */
 export const UNSUPPORTED_ANSWER = "We can't check maths written this way. Try writing it another way.";
 
-/** The 400 sentence of previewing an answer to a question whose type has no checker. */
+/** The 400 sentence of previewing an answer to a question whose type has no checker (ADR-015). */
+export const PREVIEW_NOT_SUPPORTED = "Answers to this question can't be previewed.";
+
+/** Before ADR-015, the 400 sentence of previewing an answer to a question whose type has no checker. */
 export const PREVIEW_NOT_MATHS = "This question does not take a maths answer.";
 
 /** The 429 sentence of asking for previews faster than the per-participant limit. */

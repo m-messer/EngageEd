@@ -16,8 +16,10 @@ import {
 	SESSIONS_CURRENT_QUESTION_FK,
 	touchUpdatedAt,
 } from "@engageed/db";
+import { installedRegistry, type ServerRegistry } from "../registry";
 import { CollectionNotFoundError, ownedCollection } from "./collections";
 import { driverError, FOREIGN_KEY_VIOLATION, INVALID_TEXT_REPRESENTATION, queryFailure, UNIQUE_VIOLATION } from "./pg-errors";
+import { QuestionTypeUnavailableError } from "./questions";
 
 /** The unique index that keeps join codes apart among sessions that have not ended. */
 export const SESSIONS_JOIN_CODE_INDEX = "sessions_join_code_not_ended_unique";
@@ -96,7 +98,9 @@ export type LiveSessionStore = {
 	/**
 	 * Puts `questionId` on screen open and not revealed (in place of whichever
 	 * was there), or clears the screen with null. Throws `SessionNotFoundError`,
-	 * `SessionEndedError` or `QuestionNotFoundError`, changing nothing.
+	 * `SessionEndedError`, `QuestionNotFoundError` or, for a question whose
+	 * type no installed plugin provides, `QuestionTypeUnavailableError`
+	 * (ADR-015), changing and pinning nothing.
 	 */
 	setCurrentQuestion(ownerId: string, sessionId: string, questionId: string | null): Promise<Session>;
 	/**
@@ -130,6 +134,8 @@ export type LiveSessionStore = {
 export type LiveSessionStoreOptions = {
 	/** Draws a join code; defaults to `newJoinCode`. */
 	newJoinCode?: () => string;
+	/** The installed plugins; the registry of the bundled `PLUGINS` when left out. */
+	registry?: ServerRegistry;
 };
 
 /** JOIN_CODE_LENGTH characters of JOIN_CODE_ALPHABET, from the crypto random source. */
@@ -252,8 +258,9 @@ type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /**
  * True when the version (a select joined to its question) has the head's
- * text: the same type, prompt, content and explanation, the content compared
- * as jsonb so key order does not matter (ADR-010). Not `reveal_on_close`,
+ * text: the same type, prompt, content, content version (ADR-015) and
+ * explanation, the content compared as jsonb so key order does not matter
+ * (ADR-010). Not `reveal_on_close`,
  * which is never versioned (ADR-011). Not `updated_at`, which reordering and
  * deleting another question also move.
  */
@@ -261,6 +268,7 @@ export const versionMatchesHead = and(
 	eq(questionVersions.type, questions.type),
 	eq(questionVersions.prompt, questions.prompt),
 	eq(questionVersions.content, questions.content),
+	eq(questionVersions.contentVersion, questions.contentVersion),
 	eq(questionVersions.explanation, questions.explanation),
 ) as SQL;
 
@@ -272,11 +280,25 @@ export const versionMatchesHead = and(
  * pins the latest version, or a new one when the head's text differs from
  * it. A reopen moves the pin, when the head differs from the pinned version,
  * only while nobody in the session has answered the question; answers hold
- * the session row FOR SHARE (ADR-009), so none can arrive meanwhile.
+ * the session row FOR SHARE (ADR-009), so none can arrive meanwhile. A
+ * question whose type no installed plugin provides throws
+ * `QuestionTypeUnavailableError`, which rolls the open back (ADR-015).
  */
-async function pinVersion(tx: Transaction, ownerId: string, session: Row, questionId: string): Promise<void> {
+async function pinVersion(
+	tx: Transaction,
+	registry: ServerRegistry,
+	ownerId: string,
+	session: Row,
+	questionId: string,
+): Promise<void> {
 	const [head] = await tx
-		.select({ type: questions.type, prompt: questions.prompt, content: questions.content, explanation: questions.explanation })
+		.select({
+			type: questions.type,
+			prompt: questions.prompt,
+			content: questions.content,
+			contentVersion: questions.contentVersion,
+			explanation: questions.explanation,
+		})
 		.from(questions)
 		.where(
 			and(
@@ -290,6 +312,9 @@ async function pinVersion(tx: Transaction, ownerId: string, session: Row, questi
 		.for("no key update");
 	if (!head) {
 		throw new QuestionNotFoundError();
+	}
+	if (registry.plugin(head.type) === undefined) {
+		throw new QuestionTypeUnavailableError();
 	}
 	const ofThisSession = and(eq(sessionQuestions.sessionId, session.id), eq(sessionQuestions.questionId, questionId));
 	const answered = exists(
@@ -335,6 +360,7 @@ async function pinVersion(tx: Transaction, ownerId: string, session: Row, questi
 
 export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions = {}): LiveSessionStore {
 	const drawJoinCode = options.newJoinCode ?? newJoinCode;
+	const registry = options.registry ?? installedRegistry();
 
 	/** `run`, with a malformed id as `onMalformed` and every unexpected failure safe to log (or a 503). */
 	async function attempt<T>(operation: string, run: () => Promise<T>, onMalformed: () => T): Promise<T> {
@@ -348,7 +374,8 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 				error instanceof NoClosedQuestionError ||
 				error instanceof QuestionNotFoundError ||
 				error instanceof CollectionNotFoundError ||
-				error instanceof CollectionHasNoQuestionsError
+				error instanceof CollectionHasNoQuestionsError ||
+				error instanceof QuestionTypeUnavailableError
 			) {
 				throw error;
 			}
@@ -518,7 +545,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 							throw error;
 						}
 						if (updated && questionId !== null) {
-							await pinVersion(tx, ownerId, updated, questionId);
+							await pinVersion(tx, registry, ownerId, updated, questionId);
 						}
 						return updated;
 					});

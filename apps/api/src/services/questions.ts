@@ -1,7 +1,14 @@
 import { and, asc, count, eq, exists, gt, isNull, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { MAX_QUESTIONS_PER_COLLECTION, questionSchema, type Question, type QuestionInput } from "@engageed/shared";
+import { QuestionContentError } from "@engageed/plugin-sdk";
+import {
+	MAX_QUESTIONS_PER_COLLECTION,
+	questionEnvelopeSchema,
+	type QuestionEnvelope,
+	type QuestionInputEnvelope,
+	UNKNOWN_QUESTION_TYPE,
+} from "@engageed/shared";
 import {
 	collections,
 	databaseNow,
@@ -12,7 +19,7 @@ import {
 	sessions,
 	touchUpdatedAt,
 } from "@engageed/db";
-import { QuestionContentError, toStoredContent } from "../question-types";
+import { installedRegistry, type ServerRegistry } from "../registry";
 import { CollectionNotFoundError, ownedCollection } from "./collections";
 import { driverError, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
 
@@ -43,6 +50,18 @@ export class QuestionTypeChangeError extends QuestionStoreError {
 	}
 }
 
+/**
+ * The question's type is not one an installed plugin provides (ADR-015), so
+ * it cannot be opened, shown to a student, answered, previewed or tallied.
+ * A 409, never a 500.
+ */
+export class QuestionTypeUnavailableError extends Error {
+	constructor() {
+		super("question type is not installed");
+		this.name = "QuestionTypeUnavailableError";
+	}
+}
+
 /** A reorder whose ids are not exactly the collection's current questions. */
 export class QuestionsChangedError extends QuestionStoreError {
 	constructor() {
@@ -52,8 +71,9 @@ export class QuestionsChangedError extends QuestionStoreError {
 }
 
 /**
- * A stored question that does not parse with the shared schema: corrupt
- * content, or a type this server does not know. A 500. The message names the
+ * A stored question that does not parse: corrupt fields, or content its
+ * type's plugin refuses (ADR-015). A 500. A type no installed plugin has is
+ * not one: it reads back with its stored content. The message names the
  * question's id and the failing paths and issue codes, never the content.
  */
 export class StoredQuestionInvalidError extends Error {
@@ -75,6 +95,8 @@ export type QuestionRow = {
 	position: number;
 	prompt: string;
 	content: unknown;
+	/** The plugin content version `content` was stored at (ADR-015); 1 when left out, as for every row stored before them. */
+	contentVersion?: number;
 	explanation: string;
 	revealOnClose: boolean;
 	hasResponses: boolean;
@@ -84,17 +106,40 @@ export type QuestionRow = {
 };
 
 /**
- * The API shape of a stored row, validated with the shared stored schema, so
- * unvalidated JSON never reaches a client. Throws `StoredQuestionInvalidError`.
+ * A stored question's content as its type's plugin reads it: upgraded from
+ * the content version it was stored at, then parsed (ADR-015). Nothing is
+ * written back. A type no installed plugin has gives the content as stored,
+ * so its instructor can still see it. Throws `StoredQuestionInvalidError`
+ * when the plugin refuses the content.
  */
-export function toQuestion(row: QuestionRow): Question {
-	const parsed = questionSchema.safeParse({
+export function readStoredContent(
+	registry: ServerRegistry,
+	{ id, type, contentVersion = 1, content }: Pick<QuestionRow, "id" | "type" | "contentVersion" | "content">,
+): unknown {
+	const read = registry.readContent(type, contentVersion, content);
+	if (read.status === "ok") {
+		return read.value;
+	}
+	if (read.status === "unavailable") {
+		return content;
+	}
+	// The plugin's issues may quote the content, so only where and why.
+	throw new StoredQuestionInvalidError(id, [{ path: ["content"], code: "refused_by_plugin" }]);
+}
+
+/**
+ * The API shape of a stored row, its content read by its type's plugin and
+ * the rest validated with the shared envelope, so unvalidated JSON never
+ * reaches a client. Throws `StoredQuestionInvalidError`.
+ */
+export function toQuestion(row: QuestionRow, registry: ServerRegistry = installedRegistry()): QuestionEnvelope {
+	const parsed = questionEnvelopeSchema.safeParse({
 		id: row.id,
 		collectionId: row.collectionId,
 		type: row.type,
 		position: row.position,
 		prompt: row.prompt,
-		content: row.content,
+		content: readStoredContent(registry, row),
 		explanation: row.explanation,
 		revealOnClose: row.revealOnClose,
 		hasResponses: row.hasResponses,
@@ -113,19 +158,20 @@ export function toQuestion(row: QuestionRow): Question {
  * owner's id and the collection id from the URL, and a question is reachable
  * only through the collection it belongs to and only when that collection is
  * the owner's: anything else behaves exactly as an unknown id. `input` has
- * been parsed with the shared input schema. Nothing here is type-specific;
- * see question-types/.
+ * been parsed with the shared input envelope and its content with its type's
+ * input schema (`parseQuestionInput`). Nothing here names a type: each step
+ * that depends on one asks the registry (ADR-015).
  */
 export type QuestionStore = {
 	/** In position order. Throws `CollectionNotFoundError`. */
-	list(ownerId: string, collectionId: string): Promise<Question[]>;
+	list(ownerId: string, collectionId: string): Promise<QuestionEnvelope[]>;
 	/**
 	 * Appends a question. Throws `CollectionNotFoundError` or
 	 * `QuestionLimitError`.
 	 */
-	create(ownerId: string, collectionId: string, input: QuestionInput): Promise<Question>;
+	create(ownerId: string, collectionId: string, input: QuestionInputEnvelope): Promise<QuestionEnvelope>;
 	/** Undefined if there is no such question in that collection of this owner. */
-	get(ownerId: string, collectionId: string, questionId: string): Promise<Question | undefined>;
+	get(ownerId: string, collectionId: string, questionId: string): Promise<QuestionEnvelope | undefined>;
 	/**
 	 * Replaces the whole question: prompt, content, explanation and
 	 * revealOnClose, the last two "" and false when `input` leaves them out.
@@ -133,7 +179,7 @@ export type QuestionStore = {
 	 * found. Throws `QuestionTypeChangeError`, `QuestionContentError` or
 	 * `QuestionOpenInSessionError`.
 	 */
-	update(ownerId: string, collectionId: string, questionId: string, input: QuestionInput): Promise<Question | undefined>;
+	update(ownerId: string, collectionId: string, questionId: string, input: QuestionInputEnvelope): Promise<QuestionEnvelope | undefined>;
 	/**
 	 * Deletes the question, or hides it when a session has pinned it
 	 * (ADR-010), and closes the gap in positions. False if not found. Throws
@@ -145,7 +191,7 @@ export type QuestionStore = {
 	 * or `QuestionsChangedError` unless `questionIds` is exactly the
 	 * collection's current questions.
 	 */
-	reorder(ownerId: string, collectionId: string, questionIds: readonly string[]): Promise<Question[]>;
+	reorder(ownerId: string, collectionId: string, questionIds: readonly string[]): Promise<QuestionEnvelope[]>;
 };
 
 const STORE = "questions";
@@ -174,6 +220,7 @@ const columns = {
 	position: questions.position,
 	prompt: questions.prompt,
 	content: questions.content,
+	contentVersion: questions.contentVersion,
 	explanation: questions.explanation,
 	revealOnClose: questions.revealOnClose,
 	hasResponses,
@@ -279,7 +326,48 @@ const collectionNotFound = (): never => {
 	throw new CollectionNotFoundError();
 };
 
-export function createQuestionStore(db: Db): QuestionStore {
+/**
+ * What an instructor sent as a question, the envelope and then its content
+ * parsed by its type's plugin. Throws `QuestionContentError`: "Unknown
+ * question type." for a type no installed plugin has, else the plugin's own
+ * first message.
+ */
+export function parseQuestionInput(registry: ServerRegistry, input: QuestionInputEnvelope): QuestionInputEnvelope {
+	const content = registry.parseContentInput(input.type, input.content);
+	if (content.status === "unavailable") {
+		throw new QuestionContentError(UNKNOWN_QUESTION_TYPE);
+	}
+	if (content.status === "invalid") {
+		throw new QuestionContentError(content.issues[0] ?? UNKNOWN_QUESTION_TYPE);
+	}
+	return { ...input, content: content.value };
+}
+
+/**
+ * The content to store for `input`, from its type's plugin, and the plugin's
+ * content version to store beside it (ADR-015). `previous` is the stored
+ * question being replaced, of the same type, as read back.
+ */
+function toStoredContent(
+	registry: ServerRegistry,
+	input: QuestionInputEnvelope,
+	previous: QuestionEnvelope | undefined,
+): { content: unknown; contentVersion: number } {
+	const plugin = registry.plugin(input.type);
+	if (plugin === undefined) {
+		throw new QuestionContentError(UNKNOWN_QUESTION_TYPE);
+	}
+	return { content: plugin.server.toStoredContent(input.content, previous?.content), contentVersion: plugin.shared.contentVersion };
+}
+
+export type QuestionStoreOptions = {
+	/** The installed plugins; the registry of the bundled `PLUGINS` when left out. */
+	registry?: ServerRegistry;
+};
+
+export function createQuestionStore(db: Db, { registry = installedRegistry() }: QuestionStoreOptions = {}): QuestionStore {
+	const read = (row: QuestionRow) => toQuestion(row, registry);
+
 	async function selectOne(tx: Tx | Db, ownerId: string, collectionId: string, questionId: string) {
 		const [row] = await tx.select(columns).from(questions).where(questionIn(ownerId, collectionId, questionId)).limit(1);
 		return row;
@@ -311,7 +399,7 @@ export function createQuestionStore(db: Db): QuestionStore {
 							throw new CollectionNotFoundError();
 						}
 					}
-					return rows.map(toQuestion);
+					return rows.map(read);
 				},
 				collectionNotFound,
 			);
@@ -344,14 +432,14 @@ export function createQuestionStore(db: Db): QuestionStore {
 								type: input.type,
 								position,
 								prompt: input.prompt,
-								content: toStoredContent(input, undefined),
+								...toStoredContent(registry, input, undefined),
 								explanation: input.explanation ?? "",
 								revealOnClose: input.revealOnClose ?? false,
 							})
 							.returning({ id: questions.id });
 						const row = await selectOne(tx, ownerId, collectionId, id);
 						// Parsed inside the transaction: content that would not read back is never committed.
-						return toQuestion(row);
+						return read(row);
 					}),
 				collectionNotFound,
 			);
@@ -363,7 +451,7 @@ export function createQuestionStore(db: Db): QuestionStore {
 				"lookup",
 				async () => {
 					const row = await selectOne(db, ownerId, collectionId, questionId);
-					return row && toQuestion(row);
+					return row && read(row);
 				},
 				() => undefined,
 			);
@@ -390,7 +478,7 @@ export function createQuestionStore(db: Db): QuestionStore {
 						if (!locked) {
 							throw new RollbackNotFound();
 						}
-						const previous = toQuestion(locked);
+						const previous = read(locked);
 						if (previous.type !== input.type) {
 							throw new QuestionTypeChangeError();
 						}
@@ -399,13 +487,13 @@ export function createQuestionStore(db: Db): QuestionStore {
 							.update(questions)
 							.set({
 								prompt: input.prompt,
-								content: toStoredContent(input, previous),
+								...toStoredContent(registry, input, previous),
 								explanation: input.explanation ?? "",
 								revealOnClose: input.revealOnClose ?? false,
 								updatedAt: touchUpdatedAt(questions),
 							})
 							.where(questionIn(ownerId, collectionId, questionId));
-						return toQuestion(await selectOne(tx, ownerId, collectionId, questionId));
+						return read(await selectOne(tx, ownerId, collectionId, questionId));
 					}),
 				() => undefined,
 			);
@@ -487,7 +575,7 @@ export function createQuestionStore(db: Db): QuestionStore {
 									.where(and(eq(questions.id, id), questionsOf(ownerId, collectionId)));
 							}
 						}
-						return (await selectAll(tx, ownerId, collectionId)).map(toQuestion);
+						return (await selectAll(tx, ownerId, collectionId)).map(read);
 					}),
 				collectionNotFound,
 			);
