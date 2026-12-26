@@ -35,7 +35,7 @@ The column's rename is migration 0008, a plain rename with no copy kept under th
 
 - its manifest does not parse;
 - its `requires` does not include `PLUGIN_API_VERSION`;
-- its type is another plugin's, or is not its id and not in `FIRST_PARTY_TYPES`;
+- its type is another plugin's, or is not its id;
 - its `upgrades` miss a step below its `contentVersion`;
 - its parts do not fit, such as a checker part without its configuration.
 
