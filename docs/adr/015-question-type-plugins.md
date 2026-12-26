@@ -1,6 +1,6 @@
 # ADR-015: Question types are plugins on a frozen contract
 
-Status: Accepted (2026-12-11)
+Status: Accepted (2026-12-11). Amended by ADR-016 (2026-12-26), which installs plugins live.
 
 ## Decision
 
