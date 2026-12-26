@@ -10,7 +10,7 @@ import {
 	type ServerQuestionPlugin,
 } from "@engageed/plugin-sdk/server";
 import { PLUGINS } from "@engageed/plugins";
-import type { TrustedKey } from "@engageed/plugin-archive";
+import { parseTrustedKeys, type TrustedKey } from "@engageed/plugin-archive";
 import { DEFAULT_RESULTS_BATCH_MS } from "@engageed/shared";
 import { DEFAULT_SESSION_MAX_AGE_SECONDS } from "./services/sessions";
 
@@ -314,8 +314,7 @@ export function loadConfig(
 		resultsBatchMs: data.RESULTS_BATCH_MS,
 		checkerTimeoutMs: data.CHECKER_TIMEOUT_MS,
 		checkerConfigByType: checkers.checkerConfigByType,
-		// PLUGIN_TRUSTED_KEYS is not read yet.
-		pluginTrustedKeys: [],
+		pluginTrustedKeys: parseTrustedKeys(present.PLUGIN_TRUSTED_KEYS ?? ""),
 		oidc: {
 			issuer: data.OIDC_ISSUER,
 			discoveryUrl,
