@@ -5,9 +5,7 @@ import { feedbackBaseShape, idInputSchema, questionBaseShape, questionInputBaseS
  * The question-carrying schemas of the plugin contract (ADR-015), for any
  * installed type. Each holds the fields core owns and leaves the type's own
  * part to the type's plugin: core parses the envelope first, then hands the
- * rest to the plugin registry, so no schema here lists the types. F14 moves
- * the API, the worker and the web app onto these and then retires the
- * discriminated unions beside them.
+ * rest to the plugin registry, so no schema here lists the types.
  */
 
 /** The longest question type: a plugin's id (see `PLUGIN_ID_MAX_LENGTH` in `@engageed/plugin-sdk`). */
@@ -71,8 +69,8 @@ export type AnswerEnvelope = z.infer<typeof answerEnvelopeSchema>;
 
 /**
  * `PUT /api/participants/me/response` request body for an answer of any
- * type: the answer's own fields are parsed next by its type's plugin, so the
- * wire is `submitResponseRequestSchema`'s.
+ * type: the answer's own fields are parsed next by its type's plugin.
+ * `submitResponseRequestSchema` is this schema.
  */
 export const submitResponseEnvelopeSchema = z
 	.object({

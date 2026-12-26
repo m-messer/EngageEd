@@ -1,28 +1,28 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
+import * as shared from "../../../src/index.js";
 import {
-	type CurrentQuestionEnvelopeResponse,
+	type AnswerEnvelope,
 	type CurrentQuestionResponse,
-	currentQuestionEnvelopeResponseSchema,
-	type QuestionEnvelopeResponse,
-	questionEnvelopeResponseSchema,
-	type QuestionListEnvelopeResponse,
-	questionListEnvelopeResponseSchema,
+	currentQuestionResponseSchema,
+	type QuestionEnvelope,
+	type QuestionFeedbackEnvelope,
 	type QuestionListResponse,
+	questionListResponseSchema,
 	type QuestionResponse,
-	type QuestionResultsEnvelopeResponse,
-	questionResultsEnvelopeResponseSchema,
+	questionResponseSchema,
+	type QuestionResultsEnvelope,
 	type QuestionResultsResponse,
-	type SubmitResponseEnvelopeResponse,
-	submitResponseEnvelopeResponseSchema,
+	questionResultsResponseSchema,
+	type StudentQuestionEnvelope,
 	type SubmitResponseResponse,
+	submitResponseResponseSchema,
 } from "../../../src/index.js";
 
 /*
  * The response bodies over the envelopes (ADR-015): what the API sends for
- * a question of any installed type. Each is the body its union-based
- * namesake describes for the first-party types, so every body that fits the
- * union fits the envelope, and the web app can parse either until the
- * unions retire.
+ * a question of any installed type, whose own fields its plugin parses. With
+ * the unions gone the plain names are these bodies, and the envelope
+ * duplicates that stood beside them while the unions lasted are gone too.
  */
 
 const QUESTION_ID = "6f1c1c3e-2b7a-4d0a-9d3e-0c9a4b0e5f11";
@@ -44,18 +44,32 @@ const storedQuestion = {
 	updatedAt: NOW,
 };
 
-describe("the envelope response bodies", () => {
-	it("hold every union-based body they stand beside", () => {
-		expectTypeOf<QuestionResponse>().toExtend<QuestionEnvelopeResponse>();
-		expectTypeOf<QuestionListResponse>().toExtend<QuestionListEnvelopeResponse>();
-		expectTypeOf<CurrentQuestionResponse>().toExtend<CurrentQuestionEnvelopeResponse>();
-		expectTypeOf<SubmitResponseResponse>().toExtend<SubmitResponseEnvelopeResponse>();
-		expectTypeOf<QuestionResultsResponse>().toExtend<QuestionResultsEnvelopeResponse>();
+const DUPLICATE_NAMES = [
+	"currentQuestionEnvelopeResponseSchema",
+	"submitResponseEnvelopeResponseSchema",
+	"questionEnvelopeResponseSchema",
+	"questionListEnvelopeResponseSchema",
+	"questionResultsEnvelopeResponseSchema",
+];
+
+describe("the response bodies over the envelopes", () => {
+	it("carry envelopes under the plain names", () => {
+		expectTypeOf<QuestionResponse>().toEqualTypeOf<{ question: QuestionEnvelope }>();
+		expectTypeOf<QuestionListResponse>().toEqualTypeOf<{ questions: QuestionEnvelope[] }>();
+		expectTypeOf<CurrentQuestionResponse["question"]>().toEqualTypeOf<StudentQuestionEnvelope | null>();
+		expectTypeOf<CurrentQuestionResponse["answer"]>().toEqualTypeOf<AnswerEnvelope | null>();
+		expectTypeOf<CurrentQuestionResponse["feedback"]>().toEqualTypeOf<QuestionFeedbackEnvelope | null>();
+		expectTypeOf<SubmitResponseResponse["answer"]>().toEqualTypeOf<AnswerEnvelope>();
+		expectTypeOf<QuestionResultsResponse>().toEqualTypeOf<{ results: QuestionResultsEnvelope; question: QuestionEnvelope }>();
+	});
+
+	it.each(DUPLICATE_NAMES)("export no %s beside its plain namesake", (name) => {
+		expect((shared as unknown as Record<string, unknown>)[name]).toBeUndefined();
 	});
 
 	it("parse a question of a type core has never heard of", () => {
-		expect(questionEnvelopeResponseSchema.parse({ question: storedQuestion })).toEqual({ question: storedQuestion });
-		expect(questionListEnvelopeResponseSchema.parse({ questions: [storedQuestion] })).toEqual({ questions: [storedQuestion] });
+		expect(questionResponseSchema.parse({ question: storedQuestion })).toEqual({ question: storedQuestion });
+		expect(questionListResponseSchema.parse({ questions: [storedQuestion] })).toEqual({ questions: [storedQuestion] });
 	});
 
 	it("parse the student's current question, and all four nulls between questions", () => {
@@ -66,8 +80,8 @@ describe("the envelope response bodies", () => {
 			feedback: null,
 		};
 
-		expect(currentQuestionEnvelopeResponseSchema.parse(current)).toEqual(current);
-		expect(currentQuestionEnvelopeResponseSchema.parse({ question: null, phase: null, answer: null, feedback: null })).toEqual({
+		expect(currentQuestionResponseSchema.parse(current)).toEqual(current);
+		expect(currentQuestionResponseSchema.parse({ question: null, phase: null, answer: null, feedback: null })).toEqual({
 			question: null,
 			phase: null,
 			answer: null,
@@ -78,8 +92,8 @@ describe("the envelope response bodies", () => {
 	it("parse the stored answer and when", () => {
 		const stored = { answer: { type: "org.example.short", text: "Paris" }, updatedAt: NOW };
 
-		expect(submitResponseEnvelopeResponseSchema.parse(stored)).toEqual(stored);
-		expect(submitResponseEnvelopeResponseSchema.safeParse({ answer: stored.answer }).success).toBe(false);
+		expect(submitResponseResponseSchema.parse(stored)).toEqual(stored);
+		expect(submitResponseResponseSchema.safeParse({ answer: stored.answer }).success).toBe(false);
 	});
 
 	it("parse a question's results beside the question as the session showed it", () => {
@@ -95,7 +109,7 @@ describe("the envelope response bodies", () => {
 			question: storedQuestion,
 		};
 
-		expect(questionResultsEnvelopeResponseSchema.safeParse(body).success).toBe(true);
-		expect(questionResultsEnvelopeResponseSchema.safeParse({ results: body.results }).success).toBe(false);
+		expect(questionResultsResponseSchema.safeParse(body).success).toBe(true);
+		expect(questionResultsResponseSchema.safeParse({ results: body.results }).success).toBe(false);
 	});
 });

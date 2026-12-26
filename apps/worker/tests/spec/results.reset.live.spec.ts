@@ -3,8 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { Redis } from "ioredis";
 import { Queue } from "bullmq";
-import { collectionResponseSchema, type Question, type QuestionResults, RESULTS_KEY_TTL_SECONDS, RESULTS_QUEUE_NAME, type ResultsJob, resultsDoneKey, resultsSeqKey, sessionSchema, type Session } from "@engageed/shared";
-import { type McqQuestion } from "@engageed/plugin-mcq";
+import { collectionResponseSchema, type QuestionEnvelope as Question, type QuestionResultsEnvelope as QuestionResults, RESULTS_KEY_TTL_SECONDS, RESULTS_QUEUE_NAME, type ResultsJob, resultsDoneKey, resultsSeqKey, sessionSchema, type Session } from "@engageed/shared";
+import { type McqQuestion, type McqResults } from "@engageed/plugin-mcq";
 import { createRealtime } from "../../../api/src/realtime";
 import { createParticipantsRouter } from "../../../api/src/routes/participants";
 import { createCollectionSessionsRouter, createSessionsRouter } from "../../../api/src/routes/sessions";
@@ -227,7 +227,7 @@ describe.skipIf(!reachable)("the results worker after the counters were reset", 
 			"no push counted the answer given after the reset",
 		);
 		expect(afterReset).toMatchObject({ version: 1, responseCount: 3 });
-		expect(afterReset?.type === "mcq" && afterReset.options.map((option) => option.count)).toEqual([1, 1, 1]);
+		expect(afterReset?.type === "mcq" && (afterReset as McqResults).options.map((option) => option.count)).toEqual([1, 1, 1]);
 		await eventually(() => redis.get(doneKey), (done) => done === "1", "done was not set down to the new seq");
 
 		// With done back in step, the next answer takes the normal path.

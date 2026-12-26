@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type AnswerGroup, MAX_ANSWER_GROUPS } from "@engageed/shared";
+import { type AnswerGroup, MAX_ANSWER_GROUPS, previewAnswerRequestSchema } from "@engageed/shared";
 import {
 	DEFAULT_MAX_GROUPS,
 	MATHS_LATEX_MAX_LENGTH,
@@ -33,6 +33,22 @@ describe("mathsLatexSchema", () => {
 		expect(mathsLatexSchema.safeParse("x\u0000").success).toBe(false);
 		expect(mathsLatexSchema.safeParse("x‮1").success).toBe(false);
 		expect(mathsLatexSchema.safeParse("x⁦").success).toBe(false);
+	});
+
+	// Core checks the LaTeX of a preview request by its own copy of this rule,
+	// since the shared package cannot import the kit; the two must agree.
+	it("takes and refuses the same LaTeX as a student's preview request, in the same words", () => {
+		const previewLatex = previewAnswerRequestSchema.shape.latex;
+		const samples: unknown[] = ["  \\frac{1}{2}x ", "", "   ", "\u200b", 42, "x".repeat(500), "x".repeat(501), "x\n+1", "x\u0000", "x\u202e1"];
+
+		for (const sample of samples) {
+			const kit = mathsLatexSchema.safeParse(sample);
+			const preview = previewLatex.safeParse(sample);
+
+			expect(preview.success, JSON.stringify(sample)).toBe(kit.success);
+			expect(preview.data, JSON.stringify(sample)).toBe(kit.data);
+			expect(preview.error?.issues[0]?.message, JSON.stringify(sample)).toBe(kit.error?.issues[0]?.message);
+		}
 	});
 });
 

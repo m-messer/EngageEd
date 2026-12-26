@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { type Answer, type Question, type Session, sessionPinsResponseSchema, sessionResponseSchema, type SessionState } from "@engageed/shared";
+import { type AnswerEnvelope as Answer, type QuestionEnvelope as Question, type Session, sessionPinsResponseSchema, sessionResponseSchema, type SessionState } from "@engageed/shared";
 import { createCollectionSessionsRouter, createSessionsRouter, SESSION_NOT_FOUND } from "../../../src/routes/sessions";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { SessionNotFoundError, type LiveSessionStore } from "../../../src/services/live-sessions";

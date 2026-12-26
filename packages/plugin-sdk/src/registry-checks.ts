@@ -225,7 +225,7 @@ function checkCheckerPart(pluginId: string, plugin: Record<string, unknown>): st
 	if (typeof envName !== "string" || !isEnvName(envName)) {
 		refuse(
 			pluginId,
-			`its checker part's envName, ${JSON.stringify(envName)}, must be upper snake case, such as MATHS_EXPRESSION.`,
+			`its checker part's envName, ${JSON.stringify(envName)}, must be upper snake case, such as SHORT_ANSWER.`,
 		);
 	}
 	const reservedVariable = reservedVariableReadBy(envName);

@@ -1,7 +1,7 @@
 import { Router, type Request, type RequestHandler, type Response } from "express";
 import { AnswerError } from "@engageed/plugin-sdk";
 import {
-	type CurrentQuestionEnvelopeResponse,
+	type CurrentQuestionResponse,
 	joinSessionRequestSchema,
 	PARTICIPANT_SOCKET_ERRORS,
 	type ParticipantSessionResponse,
@@ -10,7 +10,7 @@ import {
 	type PreviewAnswerResponse,
 	QUESTION_CLOSED,
 	QUESTION_TYPE_UNAVAILABLE,
-	type SubmitResponseEnvelopeResponse,
+	type SubmitResponseResponse,
 	submitResponseEnvelopeSchema,
 	TOO_MANY_PREVIEWS,
 	TOO_MANY_RESPONSES,
@@ -195,7 +195,7 @@ export function createParticipantsRouter({
 		if (!current) {
 			throw notJoined(res);
 		}
-		res.status(200).json(current satisfies CurrentQuestionEnvelopeResponse);
+		res.status(200).json(current satisfies CurrentQuestionResponse);
 	});
 
 	router.put("/me/response", async (req, res) => {
@@ -249,7 +249,7 @@ export function createParticipantsRouter({
 			}
 			await evaluateQueue.enqueue({ sessionId: claims.sessionId, questionId, responseId: stored.responseId, revision: stored.revision });
 		}
-		res.status(200).json({ answer: stored.answer, updatedAt: stored.updatedAt } satisfies SubmitResponseEnvelopeResponse);
+		res.status(200).json({ answer: stored.answer, updatedAt: stored.updatedAt } satisfies SubmitResponseResponse);
 	});
 
 	router.post("/me/preview", async (req, res) => {

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createQuestionRegistry } from "@engageed/plugin-sdk";
 import { SHORT_TYPE, shortPlugin } from "@engageed/plugin-sdk/testing";
-import type { QuestionInput } from "@engageed/shared";
+import type { QuestionInputEnvelope as QuestionInput } from "@engageed/shared";
 import { createCollectionStore, CollectionNotFoundError } from "../../../src/services/collections";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";

@@ -1,13 +1,32 @@
 import { type AnswerEvaluation, type AnswerGroup, createQuestionRegistry } from "@engageed/plugin-sdk";
-import { feedbackFor, summariseResponses } from "@engageed/shared";
 import { describe, expect, it } from "vitest";
+import { feedbackForMathsExpression, summariseMathsExpression, type MathsExpressionAnswer, type MathsExpressionContent } from "../../src/schemas.js";
 import { sharedPlugin } from "../support/plugin.js";
 
 /*
  * F14, slice first-party (F3): through a registry built from the mathsExpression
- * plugin alone, reading content, summarising and feedback agree with
- * today's code in @engageed/shared, on fixtures like the shared specs'.
+ * plugin alone, reading content, summarising and feedback agree with the
+ * plugin's own summariser and feedbacker, which @engageed/shared's unions
+ * dispatched to before they retired, on fixtures like the shared specs'.
  */
+
+type Entry = { answer: { type: string }; evaluation: AnswerEvaluation | null };
+
+/** The tally the plugin must give: the summariser over the question's own answers, with their count. */
+function summariseResponses(subject: { content: MathsExpressionContent }, entries: readonly Entry[], groups: readonly AnswerGroup[]) {
+	const own = entries.filter((entry) => entry.answer.type === "mathsExpression") as unknown as Parameters<typeof summariseMathsExpression>[1];
+	return { ...summariseMathsExpression(subject.content, own, groups), responseCount: own.length };
+}
+
+/** The feedback the plugin must give: the feedbacker over the answer when it is the question's own. */
+function feedbackFor(
+	subject: { content: MathsExpressionContent },
+	given: MathsExpressionAnswer | null,
+	evaluation: AnswerEvaluation | null,
+	groups: readonly AnswerGroup[],
+) {
+	return feedbackForMathsExpression(subject.content, given, evaluation, groups);
+}
 
 const FIRST_GROUP = "6f1c8d3a-1b2c-4d5e-8f90-1234567890ab";
 const SECOND_GROUP = "7a2d9e4b-2c3d-4e6f-9a01-234567890abc";

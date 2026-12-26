@@ -4,7 +4,7 @@ import type { Response } from "supertest";
 import type { Redis } from "ioredis";
 import { z } from "zod";
 import { asc, eq } from "drizzle-orm";
-import { collectionResponseSchema, errorResponseSchema, type Question, QUESTION_EXPLANATION_MAX_LENGTH, questionListResponseSchema, questionResponseSchema, questionResultsResponseSchema, sessionPinSchema, type SessionPin, sessionSchema, type Session } from "@engageed/shared";
+import { collectionResponseSchema, errorResponseSchema, type QuestionEnvelope as Question, QUESTION_EXPLANATION_MAX_LENGTH, questionListResponseSchema, questionResponseSchema, questionResultsResponseSchema, sessionPinSchema, type SessionPin, sessionSchema, type Session } from "@engageed/shared";
 import { type McqQuestion } from "@engageed/plugin-mcq";
 import { questions as questionsTable, questionVersions, sessionQuestions } from "@engageed/db";
 import { COLLECTION_NOT_FOUND } from "../../../src/routes/collections";

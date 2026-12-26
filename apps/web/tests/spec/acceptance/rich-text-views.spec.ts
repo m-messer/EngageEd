@@ -1,4 +1,4 @@
-import type { StudentQuestion as Question } from "@engageed/shared";
+import type { StudentQuestionEnvelope as Question } from "@engageed/shared";
 import type { McqResults as Results, McqStudentQuestion } from "@engageed/plugin-mcq";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import axios from "axios";

@@ -15,7 +15,8 @@ import {
 	sessions,
 	users,
 } from "@engageed/db";
-import { type AnswerEvaluation, type QuestionResults, questionResultsSchema, sessionInstructorRoom } from "@engageed/shared";
+import { mathsExpressionResultsSchema } from "@engageed/plugin-maths-expression";
+import { type AnswerEvaluation, type QuestionResultsEnvelope as QuestionResults, sessionInstructorRoom } from "@engageed/shared";
 import {
 	createMigratedTestDatabase,
 	postgresAnswers,
@@ -190,7 +191,7 @@ describe.skipIf(!reachable)("the results tally of a maths expression question ag
 		expect(pushes).toHaveLength(1);
 		expect(pushes[0].room).toBe(sessionInstructorRoom(room.sessionId));
 		expect(pushes[0].event).toBe("session:results");
-		expect(questionResultsSchema.parse(pushes[0].results)).toEqual({
+		expect(mathsExpressionResultsSchema.parse(pushes[0].results)).toEqual({
 			sessionId: room.sessionId,
 			questionId: room.questionId,
 			version: 8,

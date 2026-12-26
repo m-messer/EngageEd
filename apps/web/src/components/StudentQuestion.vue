@@ -34,7 +34,7 @@ import {LazyRichText} from "@/components/LazyRichText";
 import {currentQuestion, submitResponse} from "@/api/participants";
 import {questionType, useStudentComponents} from "@/question-types";
 import {
-  type CurrentQuestionEnvelopeResponse,
+  type CurrentQuestionResponse,
   type FeedbackVerdict,
   QUESTION_CLOSED,
   type QuestionPhase,
@@ -83,7 +83,7 @@ const VERDICTS: Record<Exclude<FeedbackVerdict, "ungraded">, { words: string, ic
   checking: { words: "Checking your answer", icon: "mdi-timer-sand" },
 };
 
-const loaded = ref<CurrentQuestionEnvelopeResponse | null>(null);
+const loaded = ref<CurrentQuestionResponse | null>(null);
 const loading = ref(false);
 const loadFailed = ref(false);
 /** The answer being chosen, in the question type's own shape; the type's component edits it. */

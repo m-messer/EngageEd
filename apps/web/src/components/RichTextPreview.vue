@@ -15,7 +15,7 @@ const props = withDefaults(defineProps<{
   source: string
   /** The group's accessible name, such as "Preview of option 2". */
   label: string
-  /** Inline Markdown only, as an MCQ option renders. */
+  /** Inline Markdown only, as a choice's option renders. */
   inline?: boolean
 }>(), { inline: false });
 

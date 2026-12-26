@@ -6,7 +6,7 @@ import {
 	SHORT_TYPE,
 	shortCheckedPlugin,
 	shortCheckedWithBadEnvName,
-	shortClaimingMcq,
+	shortClaimingFirstPartyType,
 	shortPlugin,
 	shortRequiringNextApi,
 	shortWithAnotherType,
@@ -93,7 +93,7 @@ describe("the malformed fixtures (R7)", () => {
 		expect(pluginManifestSchema.safeParse(shortWithBadVersion.manifest).success).toBe(false);
 		expect(shortRequiringNextApi.manifest.requires).toBe("^2.0.0");
 		expect(shortWithBadRequires.manifest.requires).toBe("whenever");
-		expect(shortClaimingMcq.type).toBe("mcq");
+		expect(shortClaimingFirstPartyType.type).toBe("mcq");
 		expect(shortWithAnotherType.type).not.toBe(shortWithAnotherType.manifest.id);
 		expect(shortWithZeroContentVersion.shared.contentVersion).toBe(0);
 		expect(Number.isInteger(shortWithFractionalContentVersion.shared.contentVersion)).toBe(false);
@@ -107,7 +107,7 @@ describe("the malformed fixtures (R7)", () => {
 		for (const plugin of [
 			shortRequiringNextApi,
 			shortWithBadRequires,
-			shortClaimingMcq,
+			shortClaimingFirstPartyType,
 			shortWithAnotherType,
 			shortWithZeroContentVersion,
 			shortWithFractionalContentVersion,

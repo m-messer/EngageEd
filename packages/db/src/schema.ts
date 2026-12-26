@@ -102,10 +102,10 @@ export const collections = pgTable(
 );
 
 /**
- * `type` is the discriminator of the question union in @engageed/shared and
- * `content` holds whatever that type needs (for MCQ: the options and which
- * are correct). The shared zod schema validates the pair, so a new question
- * type needs no table change.
+ * `type` names the question type's plugin (ADR-015) and `content` holds
+ * whatever that type needs (for a choice type: the options and which are
+ * correct). The type's plugin validates the content, so a new question type
+ * needs no table change.
  */
 export const questions = pgTable(
 	"questions",

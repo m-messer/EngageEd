@@ -17,7 +17,7 @@
  * none is held.
  */
 
-import type { QuestionEnvelope as Question, QuestionResultsEnvelope as QuestionResults } from "@engageed/shared";
+import type { QuestionEnvelope, QuestionResultsEnvelope } from "@engageed/shared";
 import { ref } from "vue";
 import { errorMessage } from "@/api/client";
 import { getQuestionResults } from "@/api/sessions";
@@ -26,9 +26,9 @@ import { getQuestionResults } from "@/api/sessions";
 export function useLiveResults(sessionId: () => string | null) {
 	/** The question whose results are shown, or null before any. */
 	const questionId = ref<string | null>(null);
-	const results = ref<QuestionResults | null>(null);
+	const results = ref<QuestionResultsEnvelope | null>(null);
 	/** The question shown as this session showed it, from the latest results reply; null before any. */
-	const question = ref<Question | null>(null);
+	const question = ref<QuestionEnvelope | null>(null);
 	/** A fetch is in flight. */
 	const loading = ref(false);
 	/** Why the latest fetch failed, as a sentence safe to show; "" when it did not. */
@@ -37,7 +37,7 @@ export function useLiveResults(sessionId: () => string | null) {
 	let latestFetch = 0;
 
 	/** Takes results from a push or a reply if they are for the question shown and newer than those held. */
-	function take(incoming: QuestionResults) {
+	function take(incoming: QuestionResultsEnvelope) {
 		if (incoming.questionId !== questionId.value) {
 			return;
 		}

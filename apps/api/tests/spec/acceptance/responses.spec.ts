@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request, { type Response } from "supertest";
-import { errorResponseSchema, PARTICIPANT_SOCKET_ERRORS, submitResponseRequestSchema } from "@engageed/shared";
-import { MCQ_MAX_OPTIONS } from "@engageed/plugin-mcq";
+import { z } from "zod";
+import { errorResponseSchema, PARTICIPANT_SOCKET_ERRORS, submitResponseRequestSchema, UNKNOWN_ANSWER_TYPE } from "@engageed/shared";
+import { MCQ_MAX_OPTIONS, mcqAnswerSchema } from "@engageed/plugin-mcq";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
 import { createMemoryRateLimiter, createTestApp, TEST_COOKIE } from "../../support/auth";
 import {
@@ -225,9 +226,19 @@ describe("criterion 4: PUT /me/response with a body that is not an answer", () =
 			const res = await respond(app, body, signedCookie());
 
 			expectJsonError(res, 400);
-			const parsed = submitResponseRequestSchema.safeParse(body);
-			expect(parsed.success).toBe(false);
-			expect(parsed.error?.issues.map((issue) => issue.message)).toContain(res.body.error);
+			// The shared request schema is an envelope (ADR-015): what it accepts,
+			// the MCQ plugin's answer schema refuses, and an answer of a type no
+			// question has is "Unknown answer type.".
+			const envelope = submitResponseRequestSchema.safeParse(body);
+			if (envelope.success && envelope.data.answer.type !== "mcq") {
+				expect(res.body.error).toBe(UNKNOWN_ANSWER_TYPE);
+			} else {
+				const parsed = envelope.success
+					? z.object({ questionId: z.string(), answer: mcqAnswerSchema }).strict().safeParse(body)
+					: envelope;
+				expect(parsed.success).toBe(false);
+				expect(parsed.error?.issues.map((issue) => issue.message)).toContain(res.body.error);
+			}
 			expect(resultsQueue.notified).toEqual([]);
 		},
 	);

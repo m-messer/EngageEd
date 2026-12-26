@@ -1,4 +1,4 @@
-import { QUESTION_CLOSED, studentQuestionSchema, submitResponseRequestSchema, type StudentQuestion, type SubmitResponseRequest } from "@engageed/shared";
+import { QUESTION_CLOSED, studentQuestionEnvelopeSchema, submitResponseRequestSchema, type StudentQuestionEnvelope as StudentQuestion, type SubmitResponseRequest } from "@engageed/shared";
 import { type McqAnswer } from "@engageed/plugin-mcq";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -291,9 +291,9 @@ const WAITING = /wait/i;
 /** As the API does on every change: moves updatedAt forward. */
 const later = (iso: string, ms = 1000) => new Date(Date.parse(iso) + ms).toISOString();
 
-/** A multiple-choice question as a student sees it (`studentQuestionSchema`), checked against the contract. */
+/** A multiple-choice question as a student sees it (`studentQuestionEnvelopeSchema`), checked against the contract. */
 function studentMcq(n: number, texts: string[], allowMultiple = false): StudentQuestion {
-	return studentQuestionSchema.parse({
+	return studentQuestionEnvelopeSchema.parse({
 		id: uuid(1000 + n),
 		type: "mcq",
 		prompt: `Student question ${n}`,

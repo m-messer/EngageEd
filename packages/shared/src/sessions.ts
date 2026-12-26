@@ -1,12 +1,5 @@
 import { z } from "zod";
-import {
-	idInputSchema,
-	questionEnvelopeSchema,
-	questionResultsEnvelopeSchema,
-	questionResultsSchema,
-	questionSchema,
-	type QuestionResults,
-} from "./questions/index.js";
+import { idInputSchema, questionEnvelopeSchema, questionResultsEnvelopeSchema, type QuestionResultsEnvelope } from "./questions/index.js";
 
 /**
  * Live sessions: an instructor runs one of their collections, opening one
@@ -176,30 +169,17 @@ export type SessionState = z.infer<typeof sessionStateSchema>;
  * Another instructor's session, or a question not in its collection, answers 404.
  */
 export const questionResultsResponseSchema = z.object({
-	results: questionResultsSchema,
+	results: questionResultsEnvelopeSchema,
 	/**
 	 * The question as this session showed it, so its results are drawn against
 	 * the prompt and options students answered, not the question as it is now
 	 * (ADR-010). `id` is the question's own id, as in `results.questionId`;
 	 * `position`, `hasResponses` and `inUse` describe the question as it is now.
 	 */
-	question: questionSchema,
-});
-
-export type QuestionResultsResponse = z.infer<typeof questionResultsResponseSchema>;
-
-/**
- * The body of `questionResultsResponseSchema` for a question of any
- * installed type (ADR-015): its results and the question as the session
- * showed it are envelopes, whose own fields the type's plugin parses. What
- * the API sends.
- */
-export const questionResultsEnvelopeResponseSchema = z.object({
-	results: questionResultsEnvelopeSchema,
 	question: questionEnvelopeSchema,
 });
 
-export type QuestionResultsEnvelopeResponse = z.infer<typeof questionResultsEnvelopeResponseSchema>;
+export type QuestionResultsResponse = z.infer<typeof questionResultsResponseSchema>;
 
 /**
  * One question a session has pinned a version of (ADR-010), as its
@@ -285,7 +265,7 @@ export const SESSION_SOCKET_ERRORS = {
  */
 export interface SessionServerToClientEvents {
 	"session:state": (state: SessionState) => void;
-	"session:results": (results: QuestionResults) => void;
+	"session:results": (results: QuestionResultsEnvelope) => void;
 }
 
 /**

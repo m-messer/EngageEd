@@ -5,7 +5,7 @@ import type { Express } from "express";
 import type { Redis } from "ioredis";
 import { asc, count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { collectionSchema, errorResponseSchema, MAX_QUESTIONS_PER_COLLECTION, type Question } from "@engageed/shared";
+import { collectionSchema, errorResponseSchema, MAX_QUESTIONS_PER_COLLECTION, type QuestionEnvelope as Question } from "@engageed/shared";
 import { mcqContentSchema, mcqOptionSchema, mcqQuestionSchema, type McqQuestion } from "@engageed/plugin-mcq";
 import { createApp } from "../../../src/app";
 import { collections, participants, questions, sessions } from "@engageed/db";

@@ -4,7 +4,7 @@ import {
 	SHORT_TYPE,
 	shortCheckedPlugin,
 	shortCheckedWithBadEnvName,
-	shortClaimingMcq,
+	shortClaimingFirstPartyType,
 	shortManifest,
 	shortPlugin,
 	shortRequiringNextApi,
@@ -108,7 +108,7 @@ describe("createQuestionRegistry: types (R2)", () => {
 	});
 
 	it("refuses a third-party plugin that claims the first-party type mcq, naming it", () => {
-		expectNamed(refusal([shortClaimingMcq]), SHORT_TYPE);
+		expectNamed(refusal([shortClaimingFirstPartyType]), SHORT_TYPE);
 	});
 
 	it("refuses a third-party plugin whose type is not its id, naming it", () => {

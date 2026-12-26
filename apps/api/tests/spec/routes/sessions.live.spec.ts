@@ -4,7 +4,7 @@ import request from "supertest";
 import type { Express } from "express";
 import { eq } from "drizzle-orm";
 import { collectionResponseSchema, questionResultsResponseSchema, sessionResponseSchema } from "@engageed/shared";
-import { type McqQuestion } from "@engageed/plugin-mcq";
+import { mcqContentSchema, type McqQuestion } from "@engageed/plugin-mcq";
 import { participants, questions, touchUpdatedAt } from "@engageed/db";
 import { createCollectionsRouter } from "../../../src/routes/collections";
 import { createQuestionsRouter } from "../../../src/routes/questions";
@@ -111,7 +111,7 @@ describe.skipIf(!reachable)("session routes against a live Postgres", () => {
 			await setCurrent(session.id, null);
 			const closed = await results(session.id, question.id);
 			expect(closed.question).toMatchObject({ id: question.id, prompt: "Which is a scalar?", hasResponses: true, inUse: false });
-			expect(closed.question.type === "mcq" && closed.question.content.options.map((option) => option.text)).toEqual(
+			expect(closed.question.type === "mcq" && mcqContentSchema.parse(closed.question.content).options.map((option) => option.text)).toEqual(
 				question.content.options.map((option) => option.text),
 			);
 		});

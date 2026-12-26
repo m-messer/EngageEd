@@ -3,7 +3,7 @@ import {
 	type Collection,
 	collectionResponseSchema,
 	type CreateQuestionRequest,
-	type Question,
+	type QuestionEnvelope as Question,
 	questionResponseSchema,
 	type Session,
 	sessionResponseSchema,

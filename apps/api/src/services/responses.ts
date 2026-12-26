@@ -8,7 +8,7 @@ import {
 	type AnswerEvaluation,
 	answerEvaluationSchema,
 	type AnswerGroup,
-	type CurrentQuestionEnvelopeResponse,
+	type CurrentQuestionResponse,
 	type QuestionEnvelope,
 	type QuestionFeedbackEnvelope,
 	type ResponseEntry,
@@ -75,7 +75,7 @@ export type ResponseStore = {
 	 * closed and its answer revealed, their feedback from that version
 	 * (ADR-011); undefined if the participant is gone.
 	 */
-	current(claims: ParticipantClaims): Promise<CurrentQuestionEnvelopeResponse | undefined>;
+	current(claims: ParticipantClaims): Promise<CurrentQuestionResponse | undefined>;
 	/**
 	 * Stores the participant's answer to `questionId`, checked against and
 	 * recorded on the version the session pins, replacing any earlier one, in

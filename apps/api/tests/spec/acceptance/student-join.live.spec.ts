@@ -14,7 +14,7 @@ import {
 	participantSchema,
 	participantSessionSchema,
 	type ParticipantSessionResponse,
-	type Question,
+	type QuestionEnvelope as Question,
 	sessionSchema,
 	type Session,
 } from "@engageed/shared";

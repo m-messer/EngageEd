@@ -1,9 +1,9 @@
+import { stackAnswerSchema, stackStudentQuestionSchema } from "@engageed/plugin-stack";
 import {
 	type CurrentQuestionResponse,
 	currentQuestionResponseSchema,
 	type FeedbackVerdict,
 	type QuestionPhase,
-	studentQuestionSchema,
 	submitResponseRequestSchema,
 } from "@engageed/shared";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
@@ -48,7 +48,7 @@ const RESPONSE_URL = "/api/participants/me/response";
 const POLL_MS = 2_000;
 
 /** The prompt holds no maths, so every formula on the page comes from the type's components. */
-const question = studentQuestionSchema.parse({ id: uuid(1), type: "stack", prompt: "Write two x plus one.", content: {} });
+const question = stackStudentQuestionSchema.parse({ id: uuid(1), type: "stack", prompt: "Write two x plus one.", content: {} });
 const TEACHER_ANSWER = "2x+1";
 
 /** The instructor-facing names of the answer tests, and STACK's own, none of which a student sees. */
@@ -171,7 +171,9 @@ describe("a student answers a STACK question", () => {
 		await settle();
 
 		expect(mockedAxios.put).not.toHaveBeenCalled();
-		const message = submitResponseRequestSchema.safeParse({ questionId: question.id, answer: { type: "stack", latex: "" } }).error?.issues[0]?.message;
+		// The shared request schema is an envelope (ADR-015), so the message for
+		// the answer's own part comes from the plugin's answer schema.
+		const message = stackAnswerSchema.safeParse({ type: "stack", latex: "" }).error?.issues[0]?.message;
 		expect(message).toBe("You must enter an answer.");
 		expect(pageText()).toContain(message);
 	});

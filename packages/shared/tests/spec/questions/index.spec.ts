@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
 	createQuestionRequestSchema,
 	MAX_QUESTIONS_PER_COLLECTION,
+	feedbackVerdictSchema,
 	QUESTION_EXPLANATION_MAX_LENGTH,
-	QUESTION_TYPES,
 	questionExplanationSchema,
-	questionSchema,
+	questionEnvelopeSchema,
+	questionListResponseSchema,
+	questionResponseSchema,
 	reorderQuestionsRequestSchema,
+	updateQuestionRequestSchema,
 } from "../../../src/questions/index.js";
 
 const firstMessage = (result: { success: boolean; error?: { issues: { message: string }[] } }) =>
@@ -19,49 +22,11 @@ const options = (count: number) =>
 	Array.from({ length: count }, (_, index) => ({ text: `Option ${index + 1}`, correct: index === 0 }));
 
 describe("createQuestionRequestSchema", () => {
-	it("knows the mcq, maths expression and STACK types", () => {
-		expect(QUESTION_TYPES).toEqual(["mcq", "mathsExpression", "stack"]);
-	});
-
-	it("refuses an unknown type", () => {
-		const result = createQuestionRequestSchema.safeParse({ type: "essay", prompt: "Q", content: {} });
-		expect(firstMessage(result)).toBe("Unknown question type.");
-	});
-
-	it("accepts 2 and 10 options and refuses 1 and 11", () => {
-		for (const count of [2, 10]) {
-			expect(createQuestionRequestSchema.safeParse({ type: "mcq", prompt: "Q", content: { options: options(count) } }).success).toBe(true);
-		}
-		expect(
-			firstMessage(createQuestionRequestSchema.safeParse({ type: "mcq", prompt: "Q", content: { options: options(1) } })),
-		).toBe("A multiple-choice question needs at least 2 options.");
-		expect(
-			firstMessage(createQuestionRequestSchema.safeParse({ type: "mcq", prompt: "Q", content: { options: options(11) } })),
-		).toBe("A multiple-choice question can have at most 10 options.");
-	});
-
-	it("lower-cases option ids and treats two spellings of one id as a duplicate", () => {
-		const ok = createQuestionRequestSchema.parse({
-			type: "mcq",
-			prompt: "Q",
-			content: { options: [{ id: ID.toUpperCase(), text: "A", correct: true }, { text: "B", correct: false }] },
-		});
-		if (ok.type !== "mcq") {
-			throw new Error("an mcq body parsed as another type");
-		}
-		expect(ok.content.options[0].id).toBe(ID);
-
-		const duplicate = createQuestionRequestSchema.safeParse({
-			type: "mcq",
-			prompt: "Q",
-			content: {
-				options: [
-					{ id: ID, text: "A", correct: true },
-					{ id: ID.toUpperCase(), text: "B", correct: false },
-				],
-			},
-		});
-		expect(firstMessage(duplicate)).toBe("Each option can appear only once.");
+	// Whether a type is installed is the plugin registry's to say (ADR-015),
+	// so the request schema refuses only a missing or blank type.
+	it("refuses a missing or blank type", () => {
+		expect(firstMessage(createQuestionRequestSchema.safeParse({ prompt: "Q", content: {} }))).toBe("Unknown question type.");
+		expect(firstMessage(createQuestionRequestSchema.safeParse({ type: "", prompt: "Q", content: {} }))).toBe("Unknown question type.");
 	});
 });
 
@@ -93,18 +58,7 @@ describe("reorderQuestionsRequestSchema", () => {
 	});
 });
 
-describe("an option id", () => {
-	it("is refused in its own words when it is not a UUID", () => {
-		const result = createQuestionRequestSchema.safeParse({
-			type: "mcq",
-			prompt: "Q",
-			content: { options: [{ id: "nope", text: "A", correct: true }, { text: "B", correct: false }] },
-		});
-		expect(firstMessage(result)).toBe("Each id must be a valid UUID.");
-	});
-});
-
-describe("questionSchema", () => {
+describe("questionEnvelopeSchema", () => {
 	const stored = {
 		id: ID,
 		collectionId: OTHER,
@@ -120,12 +74,12 @@ describe("questionSchema", () => {
 	};
 
 	it("says whether the question is on screen in a live session", () => {
-		expect(questionSchema.parse({ ...stored, inUse: true }).inUse).toBe(true);
-		expect(questionSchema.parse({ ...stored, inUse: false }).inUse).toBe(false);
+		expect(questionEnvelopeSchema.parse({ ...stored, inUse: true }).inUse).toBe(true);
+		expect(questionEnvelopeSchema.parse({ ...stored, inUse: false }).inUse).toBe(false);
 	});
 
 	it("refuses a stored question that does not say whether it is in use", () => {
-		expect(questionSchema.safeParse(stored).success).toBe(false);
+		expect(questionEnvelopeSchema.safeParse(stored).success).toBe(false);
 	});
 });
 
@@ -163,5 +117,72 @@ describe("questionExplanationSchema", () => {
 		expect(createQuestionRequestSchema.parse({ ...body, revealOnClose: true })).toMatchObject({ revealOnClose: true });
 		expect(createQuestionRequestSchema.safeParse({ ...body, explanation: "x".repeat(2001) }).success).toBe(false);
 		expect(createQuestionRequestSchema.safeParse({ ...body, revealOnClose: "yes" }).success).toBe(false);
+	});
+});
+
+describe("feedbackVerdictSchema", () => {
+	it("is the verdict every question type shares", () => {
+		expect(feedbackVerdictSchema.options).toEqual(["correct", "partlyCorrect", "incorrect", "unanswered", "ungraded", "checking"]);
+		expect(feedbackVerdictSchema.safeParse("wrong").success).toBe(false);
+	});
+});
+
+/*
+ * F14, slice retire-unions (M2): the question routes' bodies are envelopes
+ * (ADR-015). Core owns the prompt, the explanation, reveal-on-close and the
+ * stored fields; a type's content is its plugin's to parse, so these schemas
+ * take and give a type no union lists, here one no plugin provides, with its
+ * content as sent or as stored.
+ */
+describe("the question routes' bodies, for any type (M2)", () => {
+	const TYPE = "org.example.hologram";
+	const content = { frames: 3, axis: "z" };
+	const stored = {
+		id: ID,
+		collectionId: OTHER,
+		position: 0,
+		prompt: "Which way does it face?",
+		explanation: "",
+		revealOnClose: false,
+		hasResponses: false,
+		inUse: false,
+		createdAt: "2026-12-21T10:00:00.000Z",
+		updatedAt: "2026-12-21T10:00:00.000Z",
+		type: TYPE,
+		content,
+	};
+
+	it.each([
+		["createQuestionRequestSchema", createQuestionRequestSchema],
+		["updateQuestionRequestSchema", updateQuestionRequestSchema],
+	])("%s takes a question of any type and leaves its content to the plugin", (_name, schema) => {
+		expect(schema.parse({ type: TYPE, prompt: "  Which way does it face? ", explanation: "North.", revealOnClose: true, content })).toEqual({
+			type: TYPE,
+			prompt: "Which way does it face?",
+			explanation: "North.",
+			revealOnClose: true,
+			content,
+		});
+	});
+
+	it.each([
+		["createQuestionRequestSchema", createQuestionRequestSchema],
+		["updateQuestionRequestSchema", updateQuestionRequestSchema],
+	])("%s still checks what core owns of any type: the type's length and the prompt", (_name, schema) => {
+		expect(firstMessage(schema.safeParse({ type: "x".repeat(121), prompt: "Q", content }))).toBe("Unknown question type.");
+		expect(schema.safeParse({ type: TYPE, prompt: " ", content }).success).toBe(false);
+		expect(schema.safeParse({ type: TYPE, prompt: "Q", explanation: "x".repeat(2001), content }).success).toBe(false);
+	});
+
+	it("gives a stored question of any type with its content as stored, alone and in a list", () => {
+		expect(questionResponseSchema.parse({ question: stored })).toEqual({ question: stored });
+		expect(questionListResponseSchema.parse({ questions: [stored] })).toEqual({ questions: [stored] });
+	});
+
+	it("still refuses a stored question that does not say whether it is in use, of any type", () => {
+		const { inUse: _, ...withoutInUse } = stored;
+
+		expect(questionResponseSchema.safeParse({ question: withoutInUse }).success).toBe(false);
+		expect(questionListResponseSchema.safeParse({ questions: [withoutInUse] }).success).toBe(false);
 	});
 });

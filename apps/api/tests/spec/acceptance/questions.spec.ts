@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import request, { type Response } from "supertest";
 import type { Express } from "express";
 import { z } from "zod";
-import { collectionSchema, createQuestionRequestSchema, errorResponseSchema, MAX_QUESTIONS_PER_COLLECTION, questionSchema, reorderQuestionsRequestSchema, type Question } from "@engageed/shared";
-import { mcqContentSchema, mcqOptionSchema, mcqQuestionSchema } from "@engageed/plugin-mcq";
+import { collectionSchema, createQuestionRequestSchema, errorResponseSchema, MAX_QUESTIONS_PER_COLLECTION, questionEnvelopeSchema, reorderQuestionsRequestSchema, type QuestionEnvelope as Question } from "@engageed/shared";
+import { mcqContentSchema, mcqOptionSchema, mcqQuestionInputSchema, mcqQuestionSchema } from "@engageed/plugin-mcq";
 import { COLLECTION_NOT_FOUND } from "../../../src/routes/collections";
 import {
 	QUESTION_LIMIT_REACHED,
@@ -64,9 +64,22 @@ function expectJsonError(res: Response, status: number, message?: string) {
 	}
 }
 
-/** The first message the shared contract gives for `body`: what the API must answer with. */
+/**
+ * The first message the contract gives for `body`: what the API must answer
+ * with. The shared request schema is an envelope (ADR-015), so it gives the
+ * message only for what core owns; an envelope of a type no installed plugin
+ * provides is "Unknown question type.", and an MCQ's own part is the MCQ
+ * plugin's schema to refuse.
+ */
 function contractMessage(body: unknown): string {
-	const parsed = createQuestionRequestSchema.safeParse(body);
+	const envelope = createQuestionRequestSchema.safeParse(body);
+	if (!envelope.success) {
+		return envelope.error.issues[0]?.message ?? "";
+	}
+	if (envelope.data.type !== "mcq") {
+		return "Unknown question type.";
+	}
+	const parsed = mcqQuestionInputSchema.safeParse(body);
 	expect(parsed.success, "the case is invalid by the contract").toBe(false);
 	return parsed.error?.issues[0]?.message ?? "";
 }
@@ -103,13 +116,13 @@ async function setup(options: Parameters<typeof createQuestionsTestApp>[0] = {})
 const isUuid = (value: string) => z.uuid().safeParse(value).success;
 
 describe("AC1: an instructor creates an MCQ in their own collection", () => {
-	it("answers 201 { question } valid against questionSchema, with server-assigned option ids, appended last", async () => {
+	it("answers 201 { question } valid against questionEnvelopeSchema, with server-assigned option ids, appended last", async () => {
 		const { app, ada, collection, made, listed } = await setup();
 		const c = await collection(ada);
 
 		const res = await create(app, c.id, mcq("Which of these is a vector?", opts(3)), ada.cookie);
 		expect(res.status).toBe(201);
-		expect(questionSchema.safeParse(res.body.question).success).toBe(true);
+		expect(questionEnvelopeSchema.safeParse(res.body.question).success).toBe(true);
 		const first = strictQuestionResponse.parse(res.body).question;
 		expect(first).toMatchObject({ type: "mcq", collectionId: c.id, position: 0, prompt: "Which of these is a vector?", hasResponses: false });
 		expect(isUuid(first.id)).toBe(true);

@@ -151,10 +151,10 @@ export const resultsBaseShape = {
 /**
  * How a student's answer to a closed, revealed question did (ADR-011), the
  * same for every type so the student's page can say it without knowing the
- * type. `partlyCorrect` is for a type that gives part marks (an MCQ that
- * allows several options). A student who sent nothing gets `unanswered`,
+ * type. `partlyCorrect` is for a type that gives part marks (a choice of
+ * several right options, say). A student who sent nothing gets `unanswered`,
  * whatever the question; an answer to a question that has no correct answer
- * (an MCQ poll) gets `ungraded`. An answer to a type with a checker gets
+ * (a poll) gets `ungraded`. An answer to a type with a checker gets
  * `checking` until its check is stored, and `ungraded` when the check failed
  * (ADR-013).
  */

@@ -15,7 +15,7 @@ import { speakMathml } from "@/content/speech";
 
 const props = withDefaults(defineProps<{
   source: string
-  /** Inline Markdown only, for an MCQ option's label. */
+  /** Inline Markdown only, for a label such as a choice's option. */
   inline?: boolean
   /** The element to render into: a div, or a span when inline. */
   tag?: string

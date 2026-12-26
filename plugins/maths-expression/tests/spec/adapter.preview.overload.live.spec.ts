@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError } from "@engageed/plugin-sdk/server";
-import { createCheckerFacade } from "@engageed/checkers";
+import { createCheckerFacade } from "@engageed/plugin-sdk/testing";
 import { describe, expect, it } from "vitest";
 import { createMathsExpressionChecker, type MathsExpressionCheckSettings } from "../../src/checker.js";
 import { INVOCATIONS_PATH, MUED_VERSION } from "../support/lambda-emulator.js";

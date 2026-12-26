@@ -1,4 +1,4 @@
-import { joinSessionRequestSchema, studentQuestionSchema, type StudentQuestion } from "@engageed/shared";
+import { joinSessionRequestSchema, studentQuestionEnvelopeSchema, type StudentQuestionEnvelope as StudentQuestion } from "@engageed/shared";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { uuid, week3 } from "../../questionFixtures";
@@ -275,7 +275,7 @@ const NOT_JOINED = "You have not joined a session.";
 const STARTED = "2026-11-19T10:00:00.000Z";
 const YOURE_IN = (name: string) => new RegExp(`You[’']re in as ${name}`);
 
-const question: StudentQuestion = studentQuestionSchema.parse({
+const question: StudentQuestion = studentQuestionEnvelopeSchema.parse({
 	id: uuid(1001),
 	type: "mcq",
 	prompt: "Student question 1",

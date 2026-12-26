@@ -53,6 +53,53 @@ describe("allowMultiple", () => {
 	});
 });
 
+// Moved from the shared package's question request spec when its request
+// schema became an envelope (ADR-015): the options are the plugin's to check.
+describe("mcqContentInputSchema", () => {
+	const inputOptions = (count: number) =>
+		Array.from({ length: count }, (_, index) => ({ text: `Option ${index + 1}`, correct: index === 0 }));
+
+	it("accepts 2 and 10 options and refuses 1 and 11", () => {
+		for (const count of [2, 10]) {
+			expect(mcqContentInputSchema.safeParse({ options: inputOptions(count) }).success).toBe(true);
+		}
+		expect(firstMessage(mcqContentInputSchema.safeParse({ options: inputOptions(1) }))).toBe(
+			"A multiple-choice question needs at least 2 options.",
+		);
+		expect(firstMessage(mcqContentInputSchema.safeParse({ options: inputOptions(11) }))).toBe(
+			"A multiple-choice question can have at most 10 options.",
+		);
+	});
+
+	it("lower-cases option ids and treats two spellings of one id as a duplicate", () => {
+		const parsed = mcqContentInputSchema.parse({
+			options: [
+				{ id: A.toUpperCase(), text: "A", correct: true },
+				{ text: "B", correct: false },
+			],
+		});
+		expect(parsed.options[0].id).toBe(A);
+
+		const duplicate = mcqContentInputSchema.safeParse({
+			options: [
+				{ id: A, text: "A", correct: true },
+				{ id: A.toUpperCase(), text: "B", correct: false },
+			],
+		});
+		expect(firstMessage(duplicate)).toBe("Each option can appear only once.");
+	});
+
+	it("refuses an option id that is not a UUID, in its own words", () => {
+		const result = mcqContentInputSchema.safeParse({
+			options: [
+				{ id: "nope", text: "A", correct: true },
+				{ text: "B", correct: false },
+			],
+		});
+		expect(firstMessage(result)).toBe("Each id must be a valid UUID.");
+	});
+});
+
 describe("mcqStudentContentSchema", () => {
 	it("never carries which options are correct", () => {
 		const parsed = mcqStudentContentSchema.parse(content);
