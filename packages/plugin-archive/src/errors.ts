@@ -2,7 +2,7 @@
 export type PluginArchiveErrorCode =
 	/** The bytes are not a whole gzipped tar: another format, damaged or cut short. */
 	| "unreadable"
-	/** Unpacked, the archive is over the size limit. */
+	/** Unpacked, the archive is over the size limit, or it holds too many files. */
 	| "too_large"
 	/** An entry is a link, a folder or anything else that is not a plain file. */
 	| "not_a_file"
