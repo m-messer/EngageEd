@@ -22,6 +22,8 @@ const DEFAULTS = {
 	// F15 (ADR-016): the keys installed plugins may be signed with, and every CHECKER_* variable that is set, for those installed later.
 	pluginTrustedKeys: [],
 	checkerVariables: {},
+	// F15: no host is allowed in an installed plugin's checker settings.
+	pluginCheckerHosts: [],
 };
 
 describe("loadConfig", () => {
@@ -60,6 +62,7 @@ describe("loadConfig", () => {
 				"io.github.m-messer.engageed.stack": { URL: "http://checker-stack:80" },
 			},
 			pluginTrustedKeys: [],
+			pluginCheckerHosts: [],
 			checkerVariables: {
 				CHECKER_TIMEOUT_MS: "2500",
 				CHECKER_MATHS_EXPRESSION_URL: "http://checker-maths-expression:8080",
@@ -162,6 +165,29 @@ describe("PLUGIN_TRUSTED_KEYS", () => {
 
 		expect(attempt).toThrow("Invalid environment variables: PLUGIN_TRUSTED_KEYS");
 		expect(attempt).not.toThrow(publicKey);
+	});
+});
+
+// F15, slice checker-settings (ADR-016): the worker builds installed
+// plugins' checkers too, so it reads the hosts their settings may name.
+describe("PLUGIN_CHECKER_HOSTS", () => {
+	it("lists the hosts, as the API reads them", () => {
+		expect(loadConfig({ PLUGIN_CHECKER_HOSTS: " checker.example.org , Grader.Example.Org " }).pluginCheckerHosts).toEqual([
+			"checker.example.org",
+			"grader.example.org",
+		]);
+	});
+
+	it("allows no host when it is empty, as compose passes it", () => {
+		expect(loadConfig({ PLUGIN_CHECKER_HOSTS: "" }).pluginCheckerHosts).toEqual([]);
+	});
+
+	it("stops the worker when an entry is malformed, naming the setting and the entry's place, not the entry", () => {
+		const attempt = () => loadConfig({ PLUGIN_CHECKER_HOSTS: "checker.example.org,https://grader.example.org/check" });
+
+		expect(attempt).toThrow("Invalid environment variables: PLUGIN_CHECKER_HOSTS");
+		expect(attempt).toThrow("entry 2");
+		expect(attempt).not.toThrow("grader.example.org");
 	});
 });
 

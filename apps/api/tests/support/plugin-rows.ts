@@ -10,11 +10,16 @@ import type { TestArchive } from "./plugin-archives";
  */
 export async function writePluginRows(
 	db: NodePgDatabase<typeof schema>,
-	{ id, version = "1.0.0", archive }: { id: string; version?: string; archive: TestArchive },
+	{
+		id,
+		version = "1.0.0",
+		archive,
+		checkerSettings,
+	}: { id: string; version?: string; archive: TestArchive; checkerSettings?: Record<string, string> },
 ): Promise<void> {
 	const signedTextSha256 = createHash("sha256").update(signedText(archive.files)).digest("hex");
 	await db.transaction(async (transaction) => {
-		await transaction.insert(plugins).values({ id, activeVersion: version });
+		await transaction.insert(plugins).values({ id, activeVersion: version, ...(checkerSettings === undefined ? {} : { checkerSettings }) });
 		await transaction.insert(pluginVersions).values({ pluginId: id, version, signedTextSha256, archive: archive.bytes });
 	});
 }

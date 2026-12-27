@@ -46,3 +46,33 @@ describe("checkerConfigFor", () => {
 		});
 	});
 });
+
+// F15, slice checker-settings (ADR-016): an installed plugin's settings from
+// the install command, stored with it, go over the variables key by key.
+describe("checkerConfigFor with stored settings", () => {
+	const checkerVariables = { CHECKER_SHORT_URL: URL, CHECKER_SHORT_POOL: "small", CHECKER_SHORT_MODE: "strict" };
+
+	it("puts a plugin's stored settings over its variables, key by key", () => {
+		const stored = { [SHORT_CHECKED_TYPE]: { URL: "http://checker-short.example.org:9000", POOL: "big" } };
+
+		expect(checkerConfigFor(registry, { checkerVariables, checkerConfigByType: {} }, stored)).toEqual({
+			[SHORT_CHECKED_TYPE]: { URL: "http://checker-short.example.org:9000", POOL: "big", MODE: "strict" },
+		});
+	});
+
+	it("puts them over the variables the configuration was read for too", () => {
+		const stored = { [SHORT_CHECKED_TYPE]: { POOL: "big" } };
+
+		expect(
+			checkerConfigFor(registry, { checkerVariables: {}, checkerConfigByType: { [SHORT_CHECKED_TYPE]: { URL, POOL: "small" } } }, stored),
+		).toEqual({ [SHORT_CHECKED_TYPE]: { URL, POOL: "big" } });
+	});
+
+	it("gives a plugin only its own stored settings", () => {
+		const stored = { "org.example.elsewhere": { URL: "http://elsewhere.example.org" } };
+
+		expect(checkerConfigFor(registry, { checkerVariables, checkerConfigByType: {} }, stored)).toEqual({
+			[SHORT_CHECKED_TYPE]: { URL, POOL: "small", MODE: "strict" },
+		});
+	});
+});
