@@ -141,11 +141,15 @@ export function parseCheckerFile(text: string): CheckerSettings {
 		}
 		const value = trimmed.slice(equals + 1).trim();
 		if (value === "") {
-			throw new CommandError(`The checker setting ${key} on line ${line} of the checker settings file has no value. Leave out a setting that should have none.`);
+			throw new CommandError(
+				`The checker setting ${key} on line ${line} of the checker settings file has no value. Leave out a setting that should have none.`,
+			);
 		}
 		const earlier = settings.get(key);
 		if (earlier !== undefined) {
-			throw new CommandError(`The checker setting ${key} is given twice in the checker settings file, on lines ${earlier.line} and ${line}. Give each key once.`);
+			throw new CommandError(
+				`The checker setting ${key} is given twice in the checker settings file, on lines ${earlier.line} and ${line}. Give each key once.`,
+			);
 		}
 		settings.set(key, { value, line });
 	}
