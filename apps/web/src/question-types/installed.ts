@@ -126,6 +126,8 @@ export async function readInstalledPlugins(registry: Map<string, RegisteredQuest
 			accepted.push(attempt.plugin);
 			registry.set(attempt.plugin.type, attempt.plugin);
 			kept.set(attempt.plugin.type, attempt);
+		} else {
+			failed.add(attempt.listed.id);
 		}
 	}
 	const keptLoads = new Set(kept.values());
