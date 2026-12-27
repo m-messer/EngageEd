@@ -12,9 +12,16 @@
 /** The stylesheet the web build emits under /plugin-host/; its name is fixed so that this path never changes. */
 export const HOST_STYLESHEET = "/plugin-host/vuetify-components.css";
 
+/**
+ * How long the browser gives each installed plugin's files, the server's
+ * `PLUGIN_LOAD_TIMEOUT_MS`: a load still under way then counts as failed, so
+ * a stalled connection never holds the page.
+ */
+export const PLUGIN_LOAD_TIMEOUT_MS = 10_000;
+
 let loading: Promise<void> | undefined;
 
-/** Links the host stylesheet, once, and settles when it has loaded or failed to. */
+/** Links the host stylesheet, once, and settles when it has loaded, failed to, or run past the time limit. */
 export function loadHostStyles(): Promise<void> {
 	if (loading === undefined) {
 		loading = linkStylesheet();
@@ -31,12 +38,24 @@ function linkStylesheet(): Promise<void> {
 		const link = document.createElement("link");
 		link.rel = "stylesheet";
 		link.href = HOST_STYLESHEET;
-		link.addEventListener("load", () => resolve(), { once: true });
+		const fail = () => {
+			link.remove();
+			reject(new Error("The styles for installed question types could not be loaded."));
+		};
+		const timer = setTimeout(fail, PLUGIN_LOAD_TIMEOUT_MS);
+		link.addEventListener(
+			"load",
+			() => {
+				clearTimeout(timer);
+				resolve();
+			},
+			{ once: true },
+		);
 		link.addEventListener(
 			"error",
 			() => {
-				link.remove();
-				reject(new Error("The styles for installed question types could not be loaded."));
+				clearTimeout(timer);
+				fail();
 			},
 			{ once: true },
 		);
