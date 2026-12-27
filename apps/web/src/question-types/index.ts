@@ -9,8 +9,10 @@
  * the type first shows to a student, or ahead of time when a student joins
  * (`preloadQuestionTypes`); the instructor's (summary, editor, results) when
  * one first shows in the list, the editor or the results. A student's page
- * never loads the instructor's. The list is `WEB_PLUGINS` from
- * `@engageed/plugins/web`, and nothing else.
+ * never loads the instructor's. The bundled types are `WEB_PLUGINS` from
+ * `@engageed/plugins/web`; the plugins installed while the app runs follow
+ * them (ADR-016), read by `refreshInstalledPlugins`. The registry is
+ * reactive, so the menu and the shells see a type as soon as it arrives.
  */
 
 import type { PluginTypes } from "@engageed/plugin-sdk";
@@ -18,7 +20,7 @@ import { createWebRegistry, type InstructorComponents, type StudentComponents, t
 import { preloadInstructorKitComponents } from "@/components/kitComponents";
 import { preloadHostKit } from "@/content/preload";
 import { WEB_PLUGINS } from "@engageed/plugins/web";
-import { reactive, shallowReactive, watch } from "vue";
+import { reactive, ref, shallowReactive, watch } from "vue";
 
 /**
  * A plugin's types as the registry sees them: unknown, except that an answer
@@ -42,7 +44,52 @@ const INSTALLED: readonly RegisteredQuestionType[] = WEB_PLUGINS.map(
  * duplicate types) and refusal of a plugin with no web part stop the app's
  * start, naming the plugin, instead of failing the first view of a question.
  */
-const registry = new Map<string, RegisteredQuestionType>(createWebRegistry(INSTALLED).plugins.map((plugin) => [plugin.type, plugin as RegisteredQuestionType]));
+const registry = shallowReactive(new Map<string, RegisteredQuestionType>(createWebRegistry(INSTALLED).plugins.map((plugin) => [plugin.type, plugin as RegisteredQuestionType])));
+
+/** `GET /api/plugins`, the installed list: public, as students never sign in. */
+export const INSTALLED_PLUGINS_URL = "/api/plugins";
+
+/** The installed plugins whose web code failed to load at the last read of the list, by id. */
+const failedPlugins = shallowReactive(new Set<string>());
+const readingList = ref(false);
+/** The digest of the installed list this page holds, once it has read one. */
+let heldDigest: string | undefined;
+let reading: Promise<void> | undefined;
+
+/**
+ * Reads the installed list again and loads what is new, replaces what
+ * changed and drops what is no longer listed. A call while a read is under
+ * way shares it. It never rejects: a list it cannot read keeps the types it
+ * has. The loading lives in its own module, which a page with nothing
+ * installed still fetches but never needs at first load.
+ */
+export function refreshInstalledPlugins(): Promise<void> {
+	if (!reading) {
+		readingList.value = true;
+		reading = import("./installed")
+			.then(({ readInstalledPlugins }) => readInstalledPlugins(registry, failedPlugins))
+			.then((digest) => {
+				heldDigest = digest ?? heldDigest;
+			}, () => undefined)
+			.finally(() => {
+				reading = undefined;
+				readingList.value = false;
+			});
+	}
+	return reading;
+}
+
+/**
+ * For a response carrying the installed list's `digest`: waits for a read
+ * of the list under way, then reads it again when the digest is still not
+ * the one this page holds, so the page has every type the response may name.
+ */
+export async function catchUpWithInstalledPlugins(digest: string): Promise<void> {
+	await reading;
+	if (digest !== heldDigest) {
+		await refreshInstalledPlugins();
+	}
+}
 
 /** The web plugin for a `type`, or `undefined` for one this app does not have. */
 export function questionType(type: string): RegisteredQuestionType | undefined {
