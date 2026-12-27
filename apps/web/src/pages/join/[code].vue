@@ -14,13 +14,15 @@
  * question type's code ahead of time (ADR-015), so nothing is fetched while
  * a question opens over a busy lecture hall's wifi. A preload that fails is
  * no reason to stop: the question loads its type's code again when it opens.
+ * A type installed while the student is here (ADR-016) is loaded the same
+ * way as soon as the page has it.
  */
 import {fetchParticipant} from "@/api/participants";
 import JoinForm from "@/components/JoinForm.vue";
 import StudentLayout from "@/components/StudentLayout.vue";
 import StudentQuestion from "@/components/StudentQuestion.vue";
 import StudentWaiting from "@/components/StudentWaiting.vue";
-import {preloadQuestionTypes} from "@/question-types";
+import {preloadQuestionTypes, questionTypes} from "@/question-types";
 import {LIVE_UPDATES_UNAVAILABLE_MESSAGE} from "@/realtime/sessionSocket";
 import {watchAsStudent} from "@/realtime/studentSocket";
 import {focusPageHeading} from "@/router/navigation";
@@ -51,6 +53,15 @@ const arrived = ref(false);
 /** The join view's heading, which the router focuses while `me` loads. */
 const joinHeading = ref<HTMLElement | null>(null);
 
+// While a live session shows, and again whenever the registered types change.
+watch(() => (joined.value?.session.status === "live" ? questionTypes() : null), (types) => {
+  if (types) {
+    preloadQuestionTypes().catch(() => {
+      // The question loads its type's code itself when it opens.
+    });
+  }
+});
+
 let latestLoad = 0;
 let stopWatching: (() => void) | null = null;
 
@@ -80,9 +91,6 @@ function show(participant: ParticipantSessionResponse) {
   if (participant.session.status !== "live") {
     return;
   }
-  preloadQuestionTypes().catch(() => {
-    // The question loads its type's code itself when it opens.
-  });
   stopWatching = watchAsStudent(participant.session.sessionId, {
     onState: applyState,
     onStopped: (stop) => {
