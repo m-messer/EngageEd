@@ -11,6 +11,7 @@ import { checkersFor, createServerRegistry, type ServerQuestionPlugin } from "@e
 import { SHORT_CHECKED_TYPE, shortCheckedPlugin } from "@engageed/plugin-sdk/testing";
 import { EVALUATE_QUEUE_NAME, RESULTS_QUEUE_NAME, resultsSeqKey } from "@engageed/shared";
 import { valkeyDatabase } from "../../../api/tests/support/processes";
+import { valkeyDatabaseOf } from "../../../api/tests/support/valkey-databases";
 import {
 	createMigratedTestDatabase,
 	postgresAnswers,
@@ -30,7 +31,7 @@ import { type PinnedQuestion, seedPinnedQuestion } from "../support/pinned";
 // Keeps to a throwaway database and a logical database of Valkey of its own;
 // skipped when either service does not answer, unless REQUIRE_TEST_SERVICES=1.
 const resolved = resolveTestDatabaseUrl();
-const redisUrl = valkeyDatabase(resolveTestRedisUrl(), 10);
+const redisUrl = valkeyDatabase(resolveTestRedisUrl(), valkeyDatabaseOf(import.meta.filename));
 const reachable = resolved.url !== undefined && (await postgresAnswers(resolved.url)) && (await redisAnswers(redisUrl));
 
 const SECRET = "hunter2";

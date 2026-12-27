@@ -28,6 +28,8 @@ import {
 	resolveTestRedisUrl,
 	servicesRequired,
 } from "../../../api/tests/support/services";
+import { valkeyDatabase } from "../../../api/tests/support/processes";
+import { valkeyDatabaseOf } from "../../../api/tests/support/valkey-databases";
 import { createResultsCounters } from "../../src/results";
 import { startWorker } from "../../src/worker";
 
@@ -37,7 +39,8 @@ import { startWorker } from "../../src/worker";
 // feeds the real worker through BullMQ on live Postgres and Valkey; skipped
 // when either does not answer, unless REQUIRE_TEST_SERVICES=1.
 //
-// Valkey database 14, not results.live.spec.ts's 15: the two files run in
+// A Valkey database of its own (tests/support/valkey-databases.ts in the
+// API), not results.live.spec.ts's: the two files run in
 // parallel, and a worker on the other file's database (and Postgres) would
 // take this file's jobs and skip them as unknown questions.
 const resolved = resolveTestDatabaseUrl();
@@ -45,11 +48,7 @@ const redisUrl = resolveTestRedisUrl();
 const reachable =
 	resolved.url !== undefined && (await postgresAnswers(resolved.url)) && (await redisAnswers(redisUrl));
 
-const isolatedRedisUrl = (() => {
-	const url = new URL(redisUrl);
-	url.pathname = "/14";
-	return url.toString();
-})();
+const isolatedRedisUrl = valkeyDatabase(redisUrl, valkeyDatabaseOf(import.meta.filename));
 
 describe.runIf(servicesRequired && !reachable)("results after a counter reset (Postgres and Valkey required)", () => {
 	it("can reach the test services", () => {

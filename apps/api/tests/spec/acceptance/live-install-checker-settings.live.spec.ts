@@ -25,6 +25,7 @@ import {
 	valkeyDatabase,
 	WITHIN_A_CHECK,
 } from "../../support/processes";
+import { valkeyDatabaseOf } from "../../support/valkey-databases";
 import {
 	closedPort,
 	createMigratedTestDatabase,
@@ -48,7 +49,7 @@ import {
 // Valkey of its own; skipped when either service does not answer, unless
 // REQUIRE_TEST_SERVICES=1.
 const resolved = resolveTestDatabaseUrl();
-const VALKEY_DATABASE = 14;
+const VALKEY_DATABASE = valkeyDatabaseOf(import.meta.filename);
 const redisUrl = valkeyDatabase(resolveTestRedisUrl(), VALKEY_DATABASE);
 const reachable = resolved.url !== undefined && (await postgresAnswers(resolved.url)) && (await redisAnswers(redisUrl));
 
