@@ -73,6 +73,20 @@ describe("a plugin host with stored checker settings", () => {
 		expect(idsIn(host)).toEqual([SHORT_TYPE, TICK, TOCK]);
 	});
 
+	// Review finding 4: a stored URL of another scheme escaped the check.
+	it("leaves out a plugin whose stored setting is a URL that is not http or https, saying so and never giving the URL", async () => {
+		const installed = new InstalledPlugins([await pluginArchive(TICK, { envName: "TICK" })]);
+		installed.rows[0].checkerSettings = { URL: "file:///etc/checker-secrets" };
+		const { host, logged } = hostOver(installed, { checkerHosts: ["checker.example.org"] });
+
+		await host.refresh();
+
+		expect(idsIn(host)).toEqual([SHORT_TYPE]);
+		expect(logged[0]).toContain(TICK);
+		expect(logged[0]).toContain("not http or https");
+		expect(logged[0]).not.toContain("checker-secrets");
+	});
+
 	it("leaves out a plugin whose stored settings are not all text, as only someone writing to the table could make them", async () => {
 		const installed = new InstalledPlugins([await pluginArchive(TICK, { envName: "TICK" })]);
 		installed.rows[0].checkerSettings = { URL: { href: "http://checker.elsewhere.example/" } } as unknown as Record<string, string>;

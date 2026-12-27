@@ -4,7 +4,7 @@ import { types } from "node:util";
 import type { CheckerFacade } from "@engageed/checkers";
 import type { TrustedKey } from "@engageed/plugin-archive";
 import { createServerRegistry, type ServerQuestionPlugin, type ServerRegistry } from "@engageed/plugin-sdk/server";
-import { keyNamingDisallowedHost } from "./checker-hosts.js";
+import { disallowedCheckerSetting } from "./checker-hosts.js";
 import type { StoredCheckerSettings } from "./checker-variables.js";
 import { delegatingFacade, delegatingRegistry } from "./delegates.js";
 import type { ActiveVersion, InstalledPluginSource } from "./installed-plugins.js";
@@ -124,8 +124,12 @@ function settingsRefusal(settings: Readonly<Record<string, unknown>>, checkerHos
 	if (!Object.values(settings).every((value) => typeof value === "string")) {
 		return "Its stored checker settings are not all text.";
 	}
-	if (keyNamingDisallowedHost(settings as Readonly<Record<string, string>>, checkerHosts) !== undefined) {
+	const disallowed = disallowedCheckerSetting(settings as Readonly<Record<string, string>>, checkerHosts);
+	if (disallowed?.reason === "host") {
 		return "Its stored checker settings name a host that PLUGIN_CHECKER_HOSTS does not allow.";
+	}
+	if (disallowed?.reason === "scheme") {
+		return "Its stored checker settings hold a URL that is not http or https.";
 	}
 	return undefined;
 }

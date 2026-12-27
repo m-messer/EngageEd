@@ -7,7 +7,7 @@ import { readArchive, signedText, verifyArchive } from "@engageed/plugin-archive
 import { loadServerPlugin } from "@engageed/plugin-archive/load";
 import {
 	type ActiveVersion,
-	keyNamingDisallowedHost,
+	disallowedCheckerSetting,
 	loadStoredPlugin,
 	PLUGIN_LOAD_TIMEOUT_MS,
 	type StoredPlugin,
@@ -45,8 +45,10 @@ export type PluginInstallErrorCode =
 	| "not_installed"
 	/** A checker setting's key is not one the plugin's checker options declare, or the plugin has no checker. */
 	| "unknown_checker_setting"
-	/** A checker setting is a URL whose host `PLUGIN_CHECKER_HOSTS` does not list. */
+	/** A checker setting is a URL, or a host and port, whose host `PLUGIN_CHECKER_HOSTS` does not list. */
 	| "checker_host_not_allowed"
+	/** A checker setting is a URL that is not http or https. */
+	| "checker_scheme_not_allowed"
 	/** The version is installed already from the same files, with other checker settings, which only `configure` changes. */
 	| "checker_settings_differ"
 	/** Only a disabled plugin can be removed. */
@@ -383,11 +385,17 @@ export function createInstalledPluginStore(
 				kept ? `${reason.slice(0, -1)}, which its stored settings hold. Give this version settings it declares.` : reason,
 			);
 		}
-		const disallowed = keyNamingDisallowedHost(checkerSettings, config.pluginCheckerHosts);
-		if (disallowed !== undefined) {
+		const disallowed = disallowedCheckerSetting(checkerSettings, config.pluginCheckerHosts);
+		if (disallowed?.reason === "host") {
 			throw new PluginInstallError(
 				"checker_host_not_allowed",
-				`The checker setting ${disallowed} of the plugin ${id} is a URL whose host PLUGIN_CHECKER_HOSTS does not list. Add the host to PLUGIN_CHECKER_HOSTS on every API replica and worker first.`,
+				`The checker setting ${disallowed.key} of the plugin ${id} names a host that PLUGIN_CHECKER_HOSTS does not list. Add the host to PLUGIN_CHECKER_HOSTS on every API replica and worker first.`,
+			);
+		}
+		if (disallowed?.reason === "scheme") {
+			throw new PluginInstallError(
+				"checker_scheme_not_allowed",
+				`The checker setting ${disallowed.key} of the plugin ${id} is a URL that is not http or https, which no checker setting may be.`,
 			);
 		}
 	}
