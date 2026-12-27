@@ -2,9 +2,12 @@
 /**
  * "Add a question". With one registered question type it links straight to
  * that type's editor; with several it opens a menu of the types. It never
- * names a type itself: the types come from the registry.
+ * names a type itself: the types come from the registry. Opening the menu
+ * reads the installed list again (ADR-016), so a type installed while the
+ * page is open is offered with no reload: the collection page has no socket
+ * to hear of an install.
  */
-import {questionTypes} from "@/question-types";
+import {questionTypes, refreshInstalledPlugins} from "@/question-types";
 import {newQuestionPath} from "@/router/questionPaths";
 import {computed} from "vue";
 
@@ -18,6 +21,12 @@ const props = defineProps<{
 
 const types = computed(() => questionTypes());
 const only = computed(() => (types.value.length === 1 ? types.value[0] : undefined));
+
+function onMenuToggled(open: boolean) {
+  if (open) {
+    void refreshInstalledPlugins();
+  }
+}
 </script>
 
 <template>
@@ -31,7 +40,7 @@ const only = computed(() => (types.value.length === 1 ? types.value[0] : undefin
     :disabled="disabled"
     :aria-describedby="describedBy"
   >Add a question</v-btn>
-  <v-menu v-else>
+  <v-menu v-else @update:model-value="onMenuToggled">
     <template #activator="{ props: activator }">
       <v-btn
         id="add-question-btn"
