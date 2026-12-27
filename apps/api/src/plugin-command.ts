@@ -7,6 +7,7 @@ import { describeErrorForLog } from "./middleware/errors";
 import { DependencyUnavailableError } from "./services/errors";
 import {
 	type Announcement,
+	type CheckerSettings,
 	createInstalledPluginStore,
 	type InstalledPluginStore,
 	type InstallResult,
@@ -22,7 +23,7 @@ import { createRequestRedisConnection } from "./services/redis";
  */
 
 const USAGE =
-	"Usage: node dist/plugins.js install <file, or - for standard input> | list | enable <id> | disable <id> | remove <id>.";
+	"Usage: node dist/plugins.js install <file, or - for standard input> [--checker KEY=value ...] | configure <id> [--checker KEY=value ...] | list | enable <id> | disable <id> | remove <id>. configure replaces the checker's settings with those it is given, or clears them when given none.";
 
 const MEBIBYTE = 1024 * 1024;
 
@@ -38,21 +39,74 @@ const ERRORS_FOR_THE_ADMIN = [CommandError, PluginArchiveError, PluginInstallErr
 type Command = {
 	/** Whether the command takes a file or an id. */
 	takesOperand: boolean;
-	run(store: InstalledPluginStore, operand: string): Promise<string>;
+	/** Whether the command takes checker settings, `--checker KEY=value`. */
+	takesSettings: boolean;
+	/** The settings are undefined when none were given. */
+	run(store: InstalledPluginStore, operand: string, checkerSettings: CheckerSettings | undefined): Promise<string>;
 };
 
 const COMMANDS: ReadonlyMap<string, Command> = new Map([
-	["install", { takesOperand: true, run: install }],
-	["list", { takesOperand: false, run: list }],
-	["enable", { takesOperand: true, run: enable }],
-	["disable", { takesOperand: true, run: disable }],
-	["remove", { takesOperand: true, run: remove }],
+	["install", { takesOperand: true, takesSettings: true, run: install }],
+	["configure", { takesOperand: true, takesSettings: true, run: configure }],
+	["list", { takesOperand: false, takesSettings: false, run: list }],
+	["enable", { takesOperand: true, takesSettings: false, run: enable }],
+	["disable", { takesOperand: true, takesSettings: false, run: disable }],
+	["remove", { takesOperand: true, takesSettings: false, run: remove }],
 ]);
 
-async function install(store: InstalledPluginStore, file: string): Promise<string> {
-	const result = await store.install(await readBytes(file));
+const CHECKER_FLAG = "--checker";
+
+/** What the command was asked: its name, its file or id, and the checker settings when any were given. */
+type CommandArguments = { name: string; operands: string[]; checkerSettings: CheckerSettings | undefined };
+
+/**
+ * Reads the arguments. A setting may come before or after the file or id,
+ * and its value runs from the first equals sign to the end, so it may hold
+ * more. A refusal names a key at most, never a value, which may be a secret.
+ */
+export function parseArguments(commandArguments: readonly string[]): CommandArguments {
+	const [name = "", ...rest] = commandArguments;
+	const operands: string[] = [];
+	let settings: Map<string, string> | undefined;
+	for (let index = 0; index < rest.length; index += 1) {
+		if (rest[index] !== CHECKER_FLAG) {
+			operands.push(rest[index]);
+			continue;
+		}
+		index += 1;
+		if (index >= rest.length) {
+			throw new CommandError(`${CHECKER_FLAG} needs a setting after it, written KEY=value.`);
+		}
+		const pair = rest[index];
+		const equals = pair.indexOf("=");
+		if (equals <= 0) {
+			throw new CommandError("A checker setting is written KEY=value, with its key before the first equals sign, and one given is not.");
+		}
+		const key = pair.slice(0, equals);
+		const value = pair.slice(equals + 1);
+		if (value === "") {
+			throw new CommandError(`The checker setting ${key} has no value. Leave out a setting that should have none.`);
+		}
+		settings ??= new Map();
+		if (settings.has(key)) {
+			throw new CommandError(`The checker setting ${key} is given twice. Give each key once.`);
+		}
+		settings.set(key, value);
+	}
+	return { name, operands, checkerSettings: settings === undefined ? undefined : Object.fromEntries(settings) };
+}
+
+async function install(store: InstalledPluginStore, file: string, checkerSettings: CheckerSettings | undefined): Promise<string> {
+	const result = await store.install(await readBytes(file), checkerSettings === undefined ? {} : { checkerSettings });
 	const installed = (await store.list()).find(({ id }) => id === result.id);
 	return describeInstall(result, installed?.enabled ?? false);
+}
+
+async function configure(store: InstalledPluginStore, id: string, checkerSettings: CheckerSettings | undefined): Promise<string> {
+	const { changed, announcement } = await store.configure(id, checkerSettings ?? {});
+	return changed
+		? `Changed the checker settings of ${id}. ${describeSpread(announcement)}`
+		: `The checker settings of ${id} are those already. Nothing changed.`;
 }
 
 async function list(store: InstalledPluginStore): Promise<string> {
@@ -143,9 +197,13 @@ export function failureLine(error: unknown): string {
 }
 
 async function outputOf(commandArguments: readonly string[]): Promise<string> {
-	const [name, ...operands] = commandArguments;
-	const command = COMMANDS.get(name ?? "");
-	if (command === undefined || operands.length !== (command.takesOperand ? 1 : 0)) {
+	const { name, operands, checkerSettings } = parseArguments(commandArguments);
+	const command = COMMANDS.get(name);
+	if (
+		command === undefined ||
+		operands.length !== (command.takesOperand ? 1 : 0) ||
+		(checkerSettings !== undefined && !command.takesSettings)
+	) {
 		throw new CommandError(USAGE);
 	}
 	const config = readConfig();
@@ -165,7 +223,7 @@ async function outputOf(commandArguments: readonly string[]): Promise<string> {
 		},
 	});
 	try {
-		return await command.run(store, operands[0] ?? "");
+		return await command.run(store, operands[0] ?? "", checkerSettings);
 	} finally {
 		await postgres.close();
 	}
