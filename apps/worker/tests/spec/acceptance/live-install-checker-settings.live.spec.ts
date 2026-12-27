@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { responses } from "@engageed/db";
@@ -143,7 +143,21 @@ describe.skipIf(!reachable)("installed checkers' settings in a running worker", 
 
 		succeeded(await command(["configure", TICK, ...checkerArguments({ URL: second.url, TOKEN: "for-the-second" })]));
 
-		await expect.poll(() => canonicalsAfterAnotherAnswer(session, question.id, count), EVERY_OTHER_SECOND_WITHIN_A_CHECK).toContain("second");
+		// Every answer here is the same, and the worker copies the check of an identical answer in the same session (ADR-013), so until the worker's periodic check has read the new settings, an answer in a session already checked would only copy the first checker's result. Each try is a new student in a new session.
+		const laterSessionIds: string[] = [];
+		async function canonicalsInANewSession(): Promise<unknown[]> {
+			const laterCollectionId = await newCollection(api.url, ada);
+			const laterQuestion = await createdOnceKnown(api.url, ada, laterCollectionId, { type: TICK, prompt: "Tick again?", content: {} }, WITHIN_A_CHECK);
+			const laterSession = await startSession(api.url, ada, laterCollectionId);
+			const laterOpened = await openQuestion(api.url, ada, laterSession.id, laterQuestion.id);
+			expect(laterOpened.status, laterOpened.text).toBe(200);
+			await canonicalsAfterAnotherAnswer(laterSession, laterQuestion.id, count);
+			laterSessionIds.push(laterSession.id);
+			const rows = await postgres.db.select({ evaluation: responses.evaluation }).from(responses).where(inArray(responses.sessionId, laterSessionIds));
+			return rows.map(({ evaluation }) => (evaluation as { canonical?: unknown } | null)?.canonical);
+		}
+
+		await expect.poll(canonicalsInANewSession, EVERY_OTHER_SECOND_WITHIN_A_CHECK).toContain("second");
 		expect(second.calls.at(-1)).toEqual({ kind: "check", options: { URL: second.url, TOKEN: "for-the-second" } });
 		for (const process of [api, worker]) {
 			expect(process.isRunning(), process.output()).toBe(true);
