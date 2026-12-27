@@ -46,7 +46,8 @@ const pluginHost = createPluginHost({
 	bundled: PLUGINS,
 	source: createInstalledPluginSource(postgres.db),
 	trustedKeys: config.pluginTrustedKeys,
-	buildParts: (candidate) => buildQuestionCheckers(candidate, config, console.log),
+	checkerHosts: config.pluginCheckerHosts,
+	buildParts: (candidate, storedSettings) => buildQuestionCheckers(candidate, config, console.log, storedSettings),
 	log: console.error,
 });
 const { registry } = pluginHost;

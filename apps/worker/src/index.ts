@@ -39,7 +39,8 @@ const pluginHost = createPluginHost({
 	bundled: PLUGINS,
 	source: createInstalledPluginSource(drizzle(pool, { schema })),
 	trustedKeys: config.pluginTrustedKeys,
-	buildParts: (candidate) => ({ checkers: createWorkerCheckerFacade(config, console.log, candidate) }),
+	checkerHosts: config.pluginCheckerHosts,
+	buildParts: (candidate, storedSettings) => ({ checkers: createWorkerCheckerFacade(config, console.log, candidate, storedSettings) }),
 	log: console.error,
 });
 // Its own connection, since a subscribed one takes no other commands. It

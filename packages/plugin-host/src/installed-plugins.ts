@@ -18,6 +18,12 @@ export interface InstalledPluginSource {
 	 * process has one order. Archives are left out, since this is read often.
 	 */
 	list(): Promise<ActiveVersion[]>;
+	/**
+	 * The settings each enabled plugin's checker was given with the plugins
+	 * command, by its id (ADR-016). A value may be a secret, so none is ever
+	 * logged. Only someone writing to the table could make one other than text.
+	 */
+	checkerSettings(): Promise<Record<string, Readonly<Record<string, unknown>>>>;
 	/** A version's archive, or undefined when it is no longer stored. */
 	archive(version: ActiveVersion): Promise<Uint8Array | undefined>;
 }
@@ -32,6 +38,14 @@ export function createInstalledPluginSource(db: NodePgDatabase<typeof schema>): 
 				.innerJoin(pluginVersions, and(eq(pluginVersions.pluginId, plugins.id), eq(pluginVersions.version, plugins.activeVersion)))
 				.where(eq(plugins.enabled, true))
 				.orderBy(asc(plugins.createdAt), asc(plugins.id)),
+
+		async checkerSettings() {
+			const rows = await db
+				.select({ id: plugins.id, checkerSettings: plugins.checkerSettings })
+				.from(plugins)
+				.where(eq(plugins.enabled, true));
+			return Object.fromEntries(rows.map(({ id, checkerSettings }) => [id, checkerSettings]));
+		},
 
 		async archive({ id, version, signedTextSha256 }) {
 			const [row] = await db
