@@ -78,6 +78,13 @@
       "when": 1798288271000,
       "tag": "0010_installed_plugins",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798369672447,
+      "tag": "0011_plugin_checker_settings",
+      "breakpoints": true
     }
   ]
 }
