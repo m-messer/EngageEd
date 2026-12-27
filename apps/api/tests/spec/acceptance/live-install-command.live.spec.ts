@@ -132,7 +132,13 @@ describe.skipIf(!reachable)("the plugins command against live services", { timeo
 
 			outputOf(await run(["install", ratingFile]));
 
-			await expect.poll(() => messages.map((message) => pluginsChangedMessageSchema.parse(JSON.parse(message)))).toEqual([{ pluginId: RATING_ID }]);
+			// Valkey's pub/sub ignores logical databases, so other specs running
+			// at the same time announce their own plugins here too.
+			const ownAnnouncements = () =>
+				messages
+					.map((message) => pluginsChangedMessageSchema.parse(JSON.parse(message)))
+					.filter(({ pluginId }) => pluginId === RATING_ID);
+			await expect.poll(ownAnnouncements).toEqual([{ pluginId: RATING_ID }]);
 		} finally {
 			subscriber.disconnect();
 		}
