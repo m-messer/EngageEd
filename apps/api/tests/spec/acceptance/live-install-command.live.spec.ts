@@ -124,21 +124,24 @@ describe.skipIf(!reachable)("the plugins command against live services", { timeo
 	});
 
 	it("announces a change to the running processes", async () => {
+		// Valkey's pub/sub ignores logical databases, so specs running at the same
+		// time announce their own installs here too, the sample plugin's
+		// included. This one installs a plugin no other spec does.
+		const announcedId = "org.example.announced";
+		const { bytes } = await archiveOf({ manifest: manifestOf(announcedId) }, publisher);
 		const subscriber = new Redis(redisUrl);
 		const messages: string[] = [];
 		try {
 			subscriber.on("message", (_channel, message) => messages.push(message));
 			await subscriber.subscribe(PLUGINS_CHANGED_CHANNEL);
 
-			outputOf(await run(["install", ratingFile]));
+			outputOf(await run(["install", "-"], { input: bytes }));
 
-			// Valkey's pub/sub ignores logical databases, so other specs running
-			// at the same time announce their own plugins here too.
 			const ownAnnouncements = () =>
 				messages
 					.map((message) => pluginsChangedMessageSchema.parse(JSON.parse(message)))
-					.filter(({ pluginId }) => pluginId === RATING_ID);
-			await expect.poll(ownAnnouncements).toEqual([{ pluginId: RATING_ID }]);
+					.filter(({ pluginId }) => pluginId === announcedId);
+			await expect.poll(ownAnnouncements).toEqual([{ pluginId: announcedId }]);
 		} finally {
 			subscriber.disconnect();
 		}
