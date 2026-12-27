@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { z } from "zod";
-import { readCheckerConfig, readCheckerVariables } from "@engageed/plugin-host";
+import { parseCheckerHosts, readCheckerConfig, readCheckerVariables } from "@engageed/plugin-host";
 import { type CheckerConfigByType, createServerRegistry, type ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
 import { PLUGINS } from "@engageed/plugins";
 import { parseTrustedKeys, type TrustedKey } from "@engageed/plugin-archive";
@@ -199,6 +199,11 @@ export type Config = {
 	checkerVariables: Readonly<Record<string, string>>;
 	/** The publishers' keys that may sign installed plugins (ADR-016). Empty, nothing can be installed. */
 	pluginTrustedKeys: readonly TrustedKey[];
+	/**
+	 * The hosts, in lower case, that a URL in an installed plugin's checker
+	 * settings may name (ADR-016). Empty, the default, allows none.
+	 */
+	pluginCheckerHosts: readonly string[];
 	oidc: OidcConfig;
 };
 
@@ -277,6 +282,7 @@ export function loadConfig(
 		checkerConfigByType: checkers.checkerConfigByType,
 		checkerVariables: readCheckerVariables(present),
 		pluginTrustedKeys: parseTrustedKeys(present.PLUGIN_TRUSTED_KEYS ?? ""),
+		pluginCheckerHosts: parseCheckerHosts(present.PLUGIN_CHECKER_HOSTS ?? ""),
 		oidc: {
 			issuer: data.OIDC_ISSUER,
 			discoveryUrl,

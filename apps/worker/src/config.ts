@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { z } from "zod";
 import { parseTrustedKeys, type TrustedKey } from "@engageed/plugin-archive";
-import { readCheckerConfig, readCheckerVariables } from "@engageed/plugin-host";
+import { parseCheckerHosts, readCheckerConfig, readCheckerVariables } from "@engageed/plugin-host";
 import { type CheckerConfigByType, createServerRegistry, type ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
 import { PLUGINS } from "@engageed/plugins";
 import { DEFAULT_RESULTS_RETENTION } from "./worker";
@@ -65,6 +65,11 @@ export type Config = {
 	checkerVariables: Readonly<Record<string, string>>;
 	/** The publishers' keys that may sign installed plugins (ADR-016), the same as the API's. */
 	pluginTrustedKeys: readonly TrustedKey[];
+	/**
+	 * The hosts, in lower case, that a URL in an installed plugin's checker
+	 * settings may name (ADR-016). Empty, the default, allows none.
+	 */
+	pluginCheckerHosts: readonly string[];
 };
 
 /** The repository root's .env, for running the app outside the compose stack. */
@@ -117,5 +122,6 @@ export function loadConfig(
 		checkerConfigByType: checkers.checkerConfigByType,
 		checkerVariables: readCheckerVariables(env),
 		pluginTrustedKeys: parseTrustedKeys(env.PLUGIN_TRUSTED_KEYS ?? ""),
+		pluginCheckerHosts: parseCheckerHosts(env.PLUGIN_CHECKER_HOSTS ?? ""),
 	};
 }
