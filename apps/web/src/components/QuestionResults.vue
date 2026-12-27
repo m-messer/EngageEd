@@ -5,10 +5,11 @@
  * component, looked up in the registry once the type's components have
  * loaded (ADR-015; this shell never names a type).
  * While the first results load it says so; a failed fetch shows the
- * server's message with Try again, beside any results already held.
+ * server's message with Try again, beside any results already held. A type
+ * not registered shows as loading while the installed list is read (ADR-016).
  */
 import RichText from "@/components/RichText.vue";
-import {questionType, useInstructorComponents} from "@/question-types";
+import {installedPluginFailed, questionType, readingInstalledPlugins, useInstructorComponents} from "@/question-types";
 import type {QuestionEnvelope, QuestionResultsEnvelope} from "@engageed/shared";
 import {computed} from "vue";
 
@@ -27,6 +28,16 @@ defineEmits<{ retry: [] }>();
 const installed = computed(() => questionType(props.question.type) !== undefined);
 const {componentsOf, failedToLoad} = useInstructorComponents(() => [props.question.type]);
 const components = computed(() => componentsOf(props.question.type));
+
+/** Why the type is not here: still loading, failed to load or not installed. */
+const missingTypeNote = computed(() => {
+  if (readingInstalledPlugins()) {
+    return "Loading this question type…";
+  }
+  return installedPluginFailed(props.question.type)
+    ? "This question type could not be loaded. Reload the page to try again."
+    : "Results for this question type cannot be shown.";
+});
 
 const responses = computed(() => {
   const count = props.results?.responseCount ?? 0;
@@ -65,7 +76,7 @@ const responses = computed(() => {
         :results="results"
         id-prefix="question-results"
       ></component>
-      <p v-else-if="!installed" role="status" class="text-body-1">Results for this question type cannot be shown.</p>
+      <p v-else-if="!installed" role="status" class="text-body-1">{{ missingTypeNote }}</p>
       <p v-else-if="failedToLoad(question.type)" role="alert" class="text-body-1">The results could not be shown. Reload the page to try again.</p>
     </template>
   </section>
