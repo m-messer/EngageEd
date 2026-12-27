@@ -22,6 +22,9 @@
  *   dialog), and closing or reloading the tab asks through the browser.
  * - The prompt and the explanation each show a live preview below their
  *   field, as students will see them.
+ * - A question saved by a newer version of its type's plugin (ADR-016) is
+ *   shown read-only with the contract's sentence: its content never reaches
+ *   the type, as a draft or in the type's editor, and it cannot be saved.
  * - After saving it returns to the collection, which announces the result and
  *   focuses the question (see `stores/questionFlash.ts`).
  */
@@ -38,7 +41,7 @@ import {setPageTitle} from "@/router/navigation";
 import {collectionPath} from "@/router/questionPaths";
 import {setQuestionFlash} from "@/stores/questionFlash";
 import {normalisedLength, questionExplanationRule, questionPromptRule} from "@/validators/QuestionValidator";
-import {type Collection, type QuestionEnvelope, QUESTION_EXPLANATION_MAX_LENGTH, QUESTION_PROMPT_MAX_LENGTH, questionInputEnvelopeSchema} from "@engageed/shared";
+import {type Collection, type QuestionEnvelope, QUESTION_EXPLANATION_MAX_LENGTH, QUESTION_NEEDS_NEWER_PLUGIN, QUESTION_PROMPT_MAX_LENGTH, questionInputEnvelopeSchema} from "@engageed/shared";
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch} from "vue";
 import {onBeforeRouteLeave, onBeforeRouteUpdate} from "vue-router";
 
@@ -86,6 +89,8 @@ const formError = ref("");
 
 const isEditing = computed(() => props.questionId !== undefined);
 const locked = computed(() => stored.value?.inUse === true);
+/** Saved by a newer version of its type's plugin than the one here, which cannot read its content. */
+const needsNewer = computed(() => stored.value?.needsNewerPlugin === true);
 const ready = computed(() => !loading.value && !loadError.value && !notFound.value && !unknownType.value && entry.value !== null);
 const canEdit = computed(() => ready.value && !locked.value);
 
@@ -148,6 +153,11 @@ async function load() {
     if (!definition) {
       unknownType.value = true;
       setPageTitle("Unknown question type");
+      return;
+    }
+    if (question?.needsNewerPlugin) {
+      stored.value = question;
+      setPageTitle(`Edit question ${question.position + 1}`);
       return;
     }
     entry.value = definition;
@@ -389,6 +399,11 @@ const explanationRules = [questionExplanationRule];
 
     <div v-else-if="unknownType" id="question-editor-unknown-type">
       <p class="text-body-1">This app cannot edit this type of question.</p>
+    </div>
+
+    <div v-else-if="needsNewer" id="question-editor-needs-newer-plugin">
+      <v-alert type="info" class="mb-4">{{ QUESTION_NEEDS_NEWER_PLUGIN }}</v-alert>
+      <v-btn variant="outlined" :to="backPath">{{ backLabel }}</v-btn>
     </div>
 
     <div v-else-if="locked" id="question-editor-locked">

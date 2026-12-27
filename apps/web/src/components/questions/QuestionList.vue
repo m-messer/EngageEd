@@ -7,7 +7,11 @@
  * It knows nothing about any question type. Each question's content is shown
  * by its type's summary component from the registry, once the type's
  * components have loaded (ADR-015). A question of a type this app does not
- * have is listed as one that isn't installed, and cannot be edited.
+ * have is listed as one that isn't installed, and cannot be edited. A
+ * question whose content was saved by a newer version of its type's plugin
+ * (ADR-016) is listed with the contract's sentence in place of its summary,
+ * so its content never reaches the type, and cannot be edited either; both
+ * can still be moved and deleted.
  *
  * Stale responses: every load bumps `latestLoad` (as does unmounting), and a
  * response is applied only if no newer load has started, so one collection's
@@ -27,7 +31,7 @@ import RichText from "@/components/RichText.vue";
 import {questionType, useInstructorComponents} from "@/question-types";
 import {editQuestionPath} from "@/router/questionPaths";
 import {type QuestionFocusTarget, takeQuestionFlash} from "@/stores/questionFlash";
-import {MAX_QUESTIONS_PER_COLLECTION, type QuestionEnvelope as Question} from "@engageed/shared";
+import {MAX_QUESTIONS_PER_COLLECTION, QUESTION_NEEDS_NEWER_PLUGIN, type QuestionEnvelope as Question} from "@engageed/shared";
 import {computed, nextTick, onBeforeUnmount, reactive, ref, watch} from "vue";
 
 const props = defineProps<{
@@ -131,11 +135,22 @@ function notInstalledNoteId(question: Question) {
   return `question-not-installed-${question.id}`;
 }
 
+function needsNewerNoteId(question: Question) {
+  return `question-needs-newer-plugin-${question.id}`;
+}
+
+/** Whether the question's Edit button is enabled. */
+function canEdit(question: Question): boolean {
+  return !question.inUse && !question.needsNewerPlugin && questionType(question.type) !== undefined;
+}
+
 /** The ids of the notes that say why a question's Edit button is disabled, if any. */
 function editDescribedBy(question: Question): string | undefined {
   const notes: string[] = [];
   if (!questionType(question.type)) {
     notes.push(notInstalledNoteId(question));
+  } else if (question.needsNewerPlugin) {
+    notes.push(needsNewerNoteId(question));
   }
   if (question.inUse) {
     notes.push(lockedNoteId(question));
@@ -448,6 +463,7 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
           <RichText :source="question.prompt" class="question-prompt text-break text-body-1 mb-3"></RichText>
 
           <p v-if="!questionType(question.type)" :id="notInstalledNoteId(question)" class="text-body-2">This question type isn’t installed.</p>
+          <p v-else-if="question.needsNewerPlugin" :id="needsNewerNoteId(question)" class="text-body-2 text-break">{{ QUESTION_NEEDS_NEWER_PLUGIN }}</p>
           <component
             :is="componentsOf(question.type)?.summary"
             v-else-if="componentsOf(question.type)"
@@ -483,10 +499,10 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
               :id="editId(question)"
               variant="text"
               prepend-icon="mdi-pencil"
-              :to="question.inUse || !questionType(question.type) ? undefined : editQuestionPath(collectionId, question.id)"
+              :to="canEdit(question) ? editQuestionPath(collectionId, question.id) : undefined"
               :aria-label="`Edit question ${index + 1}`"
               :aria-describedby="editDescribedBy(question)"
-              :disabled="question.inUse || !questionType(question.type) || busyIds.has(question.id)"
+              :disabled="!canEdit(question) || busyIds.has(question.id)"
             >Edit</v-btn>
             <v-btn
               :id="`delete-question-${question.id}`"
