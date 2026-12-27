@@ -79,8 +79,8 @@ export type EvaluateAttempt = { finalAttempt: boolean };
  * An unavailable checker, or a plugin that cannot say what to check, rejects,
  * for BullMQ to retry, except on the last attempt, which stores
  * failed/unavailable. With `catchUp`, a job that still lacks a plugin that
- * checks its question once it has caught up is skipped, and its answer left
- * unchecked. After a write that landed it
+ * checks its question once it has caught up is skipped, its answer stored as
+ * failed/unavailable rather than left checking. After a write that landed it
  * queues one tally. Rejects too when the data does not parse or Postgres or
  * Valkey fails; a retry is safe, since the write is conditional on the
  * revision.
@@ -124,12 +124,29 @@ export function createEvaluateProcessor({
 			await notifyResults(sessionId, questionId);
 			return;
 		}
+		/** Stores the check only while the answer is still the job's revision, then queues one tally. */
+		const store = async (evaluation: AnswerEvaluation): Promise<void> => {
+			const written = await database
+				.update(responses)
+				.set({ evaluation, updatedAt: touchUpdatedAt(responses) })
+				.where(and(eq(responses.id, responseId), eq(responses.answerRevision, revision)))
+				.returning({ id: responses.id });
+			if (written.length === 0) {
+				// A newer answer arrived during the check; the check is dropped.
+				return;
+			}
+			// After the write, so a tally at the new seq reads it (ADR-009).
+			await notifyResults(sessionId, questionId);
+		};
 		// An older version of the plugin may have had no checker, and only an answer that has one is queued.
 		const isChecked = () => registry.isChecked(stored.type) && readsContentOf(registry, stored);
 		if (catchUp !== undefined && !isChecked()) {
 			await catchUp();
 			if (!isChecked()) {
-				log(`evaluate: no installed plugin checks this ${stored.type} answer, or reads its question; job skipped`);
+				// Stored as unavailable, since nothing queues the check again once the
+				// plugin returns; not a verdict, so the same answer sent again is checked again.
+				log(`evaluate: no installed plugin checks this ${stored.type} answer, or reads its question; job skipped, stored as unavailable`);
+				await store({ status: "failed", reason: "unavailable" });
 				return;
 			}
 		}
@@ -174,17 +191,7 @@ export function createEvaluateProcessor({
 			log(`evaluate: ${error.message}; stored as unavailable`);
 			evaluation = { status: "failed", reason: "unavailable" };
 		}
-		const written = await database
-			.update(responses)
-			.set({ evaluation, updatedAt: touchUpdatedAt(responses) })
-			.where(and(eq(responses.id, responseId), eq(responses.answerRevision, revision)))
-			.returning({ id: responses.id });
-		if (written.length === 0) {
-			// A newer answer arrived during the check; the check is dropped.
-			return;
-		}
-		// After the write, so a tally at the new seq reads it (ADR-009).
-		await notifyResults(sessionId, questionId);
+		await store(evaluation);
 	};
 
 	/** Checks the answer through the facade, then groups it; a failed check is stored without a group. */
