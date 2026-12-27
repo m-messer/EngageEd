@@ -111,7 +111,7 @@ describe("loading installed plugins within a time limit", () => {
 		expect(handed(), "the response is handed on once the limit has passed").toBe(true);
 		expect(questionType(STALLED)).toBeUndefined();
 		expect(installedPluginFailed(STALLED)).toBe(true);
-		expect(errors.mock.calls.some(([message]) => String(message).includes(STALLED)), "the stalled plugin is logged by its id").toBe(true);
+		expect(errors.mock.calls.some(([message]: unknown[]) => String(message).includes(STALLED)), "the stalled plugin is logged by its id").toBe(true);
 	});
 
 	test("a plugin whose stylesheet never loads holds another call's response no longer than the limit, counts as failed, and its stylesheet is unlinked", async () => {
@@ -127,7 +127,7 @@ describe("loading installed plugins within a time limit", () => {
 		expect(handed(), "the response is handed on once the limit has passed").toBe(true);
 		expect(questionType(UNSTYLED)).toBeUndefined();
 		expect(installedPluginFailed(UNSTYLED)).toBe(true);
-		expect(errors.mock.calls.some(([message]) => String(message).includes(UNSTYLED)), "the plugin is logged by its id").toBe(true);
+		expect(errors.mock.calls.some(([message]: unknown[]) => String(message).includes(UNSTYLED)), "the plugin is logged by its id").toBe(true);
 		expect(linkedStylesheets()).not.toContain(pluginFilePath(plugin, "web.css"));
 	});
 
