@@ -7,7 +7,9 @@
  * It knows nothing about any question type. Each question's content is shown
  * by its type's summary component from the registry, once the type's
  * components have loaded (ADR-015). A question of a type this app does not
- * have is listed as one that isn't installed, and cannot be edited. A
+ * have is listed as one that isn't installed, and cannot be edited; while
+ * the installed list is being read it shows as loading instead, and one
+ * whose installed plugin failed to load says so (ADR-016). A
  * question whose content was saved by a newer version of its type's plugin
  * (ADR-016) is listed with the contract's sentence in place of its summary,
  * so its content never reaches the type, and cannot be edited either; both
@@ -28,7 +30,7 @@ import {deleteQuestion, listQuestions, reorderQuestions} from "@/api/questions";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import AddQuestionButton from "@/components/questions/AddQuestionButton.vue";
 import RichText from "@/components/RichText.vue";
-import {questionType, useInstructorComponents} from "@/question-types";
+import {installedPluginFailed, questionType, readingInstalledPlugins, useInstructorComponents} from "@/question-types";
 import {editQuestionPath} from "@/router/questionPaths";
 import {type QuestionFocusTarget, takeQuestionFlash} from "@/stores/questionFlash";
 import {MAX_QUESTIONS_PER_COLLECTION, QUESTION_NEEDS_NEWER_PLUGIN, type QuestionEnvelope as Question} from "@engageed/shared";
@@ -133,6 +135,16 @@ function lockedNoteId(question: Question) {
 
 function notInstalledNoteId(question: Question) {
   return `question-not-installed-${question.id}`;
+}
+
+/** Why a question's type is not here: still loading, failed to load or not installed. */
+function missingTypeNote(question: Question): string {
+  if (readingInstalledPlugins()) {
+    return "Loading this question type…";
+  }
+  return installedPluginFailed(question.type)
+    ? "This question type could not be loaded. Reload the page to try again."
+    : "This question type isn’t installed.";
 }
 
 function needsNewerNoteId(question: Question) {
@@ -462,7 +474,7 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
           <p class="text-body-2 text-medium-emphasis mb-2">{{ questionType(question.type)?.web.label ?? "Unknown question type" }}</p>
           <RichText :source="question.prompt" class="question-prompt text-break text-body-1 mb-3"></RichText>
 
-          <p v-if="!questionType(question.type)" :id="notInstalledNoteId(question)" class="text-body-2">This question type isn’t installed.</p>
+          <p v-if="!questionType(question.type)" :id="notInstalledNoteId(question)" class="text-body-2">{{ missingTypeNote(question) }}</p>
           <p v-else-if="question.needsNewerPlugin" :id="needsNewerNoteId(question)" class="text-body-2 text-break">{{ QUESTION_NEEDS_NEWER_PLUGIN }}</p>
           <component
             :is="componentsOf(question.type)?.summary"

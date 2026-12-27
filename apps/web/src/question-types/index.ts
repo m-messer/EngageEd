@@ -79,6 +79,21 @@ export function refreshInstalledPlugins(): Promise<void> {
 	return reading;
 }
 
+/** Whether the installed list is being read, so a type not registered yet may still arrive. */
+export function readingInstalledPlugins(): boolean {
+	return readingList.value;
+}
+
+/** Settles once a read of the installed list under way has finished, at once when none is. */
+export async function installedPluginsRead(): Promise<void> {
+	await reading;
+}
+
+/** Whether an installed plugin's web code failed to load at the last read of the list. */
+export function installedPluginFailed(type: string): boolean {
+	return failedPlugins.has(type);
+}
+
 /**
  * For a response carrying the installed list's `digest`: waits for a read
  * of the list under way, then reads it again when the digest is still not
@@ -156,9 +171,9 @@ function roleCache<Components>(loadFor: (plugin: RegisteredQuestionType) => Prom
 	function use(types: () => readonly string[]) {
 		const failed = reactive(new Set<string>());
 
-		watch(() => [...new Set(types())], (current) => {
-			for (const type of current) {
-				const plugin = registry.get(type);
+		// The plugins too, so a type that arrives, or changes version, after a shell asked for it loads.
+		watch(() => [...new Set(types())].map((type) => [type, registry.get(type)] as const), (current) => {
+			for (const [type, plugin] of current) {
 				if (!plugin || loaded.has(plugin)) {
 					continue;
 				}

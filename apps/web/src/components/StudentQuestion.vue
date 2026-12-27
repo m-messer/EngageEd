@@ -21,7 +21,8 @@
  * alert. It never names a type: the type's components come from the registry
  * once they have loaded, which the join page starts as soon as the student
  * joins (ADR-015). A question of a type this app does not have says so in the
- * status region instead.
+ * status region instead, once any read of the installed list under way has
+ * finished: until then it says the question is loading (ADR-016).
  *
  * A revealed answer whose check is not stored yet has the verdict "checking"
  * (ADR-013). Correctness never comes on a socket, so while the verdict is
@@ -32,7 +33,7 @@
 import {errorMessage} from "@/api/client";
 import {LazyRichText} from "@/components/LazyRichText";
 import {currentQuestion, submitResponse} from "@/api/participants";
-import {questionType, useStudentComponents} from "@/question-types";
+import {questionType, readingInstalledPlugins, useStudentComponents} from "@/question-types";
 import {
   type CurrentQuestionResponse,
   type FeedbackVerdict,
@@ -109,7 +110,7 @@ let focusPending = props.focusPrompt === true;
 const question = computed(() => loaded.value?.question ?? null);
 const definition = computed(() => (question.value ? questionType(question.value.type) : undefined));
 /** A question of a type this app does not have (ADR-015). */
-const unavailable = computed(() => question.value !== null && definition.value === undefined);
+const unavailable = computed(() => question.value !== null && definition.value === undefined && !readingInstalledPlugins());
 const {componentsOf, failedToLoad} = useStudentComponents(() => (question.value ? [question.value.type] : []));
 /** The type's components, once they have loaded. */
 const components = computed(() => (question.value ? componentsOf(question.value.type) : undefined));
@@ -133,6 +134,9 @@ const statusText = computed(() => {
     return CANNOT_SHOW;
   }
   if (loading.value && !closedOnScreen.value && props.openQuestionId !== null) {
+    return "Loading the question…";
+  }
+  if (question.value && !definition.value) {
     return "Loading the question…";
   }
   if (definition.value && !components.value && !componentsFailed.value) {
@@ -251,6 +255,13 @@ async function load() {
     }
   }
 }
+
+// A type installed since the question loaded (ADR-016): the answer starts from its empty answer, as it would have.
+watch(definition, (current, previous) => {
+  if (current && !previous && draft.value === null && !loaded.value?.answer && question.value) {
+    draft.value = startingAnswer(question.value.type);
+  }
+});
 
 // A new question's answer component starts afresh and says so itself if it is blocked.
 watch(() => question.value?.id, () => {

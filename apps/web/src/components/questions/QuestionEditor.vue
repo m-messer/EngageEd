@@ -22,6 +22,8 @@
  *   dialog), and closing or reloading the tab asks through the browser.
  * - The prompt and the explanation each show a live preview below their
  *   field, as students will see them.
+ * - A type the registry does not have yet waits for a read of the installed
+ *   list under way (ADR-016) before the editor says it is unknown.
  * - A question saved by a newer version of its type's plugin (ADR-016) is
  *   shown read-only with the contract's sentence: its content never reaches
  *   the type, as a draft or in the type's editor, and it cannot be saved.
@@ -33,7 +35,7 @@ import {getCollection} from "@/api/collections";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import InstructorLayout from "@/components/InstructorLayout.vue";
 import RichTextPreview from "@/components/RichTextPreview.vue";
-import {questionType, questionTypes, useInstructorComponents} from "@/question-types";
+import {installedPluginsRead, questionType, questionTypes, useInstructorComponents} from "@/question-types";
 import type {WebQuestionPlugin} from "@engageed/plugin-sdk/web";
 import router from "@/router";
 import {DEFAULT_RETURN_TO as INSTRUCTOR_HOME_PATH} from "@engageed/shared";
@@ -146,6 +148,11 @@ async function load() {
     }
     if (questionResult.status === "rejected") {
       throw Object.assign(new Error("question"), { cause: questionResult.reason, collection: false });
+    }
+    // A type installed since this page loaded may still be on its way (ADR-016).
+    await installedPluginsRead();
+    if (thisLoad !== latestLoad) {
+      return;
     }
     collection.value = collectionResult.value;
     const question = questionResult.value;
