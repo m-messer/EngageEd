@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { plugins } from "@engageed/db";
@@ -148,6 +151,37 @@ describe.skipIf(!reachable)("the plugins command's checker settings", { timeout:
 		expect(sentence).toContain("PLUGIN_CHECKER_HOSTS");
 		expect(sentence).not.toContain(SECRET);
 		expect(await storedSettings()).toEqual({ URL: ALLOWED_URL });
+	});
+
+	// Review finding 2: a secret given in a file, so that no argument holds it.
+	it("configures settings read from standard input with --checker-file -, with no argument holding a value", async () => {
+		outputOf(await run(["install", "-", ...checkerArguments({ URL: ALLOWED_URL })], { input: archive }));
+		const args = ["configure", PLUGIN_ID, "--checker", `URL=${ALLOWED_URL}`, "--checker-file", "-"];
+
+		const output = outputOf(await run(args, { input: Buffer.from(`# the checker's token\nTOKEN = ${SECRET}\n`) }));
+
+		expect(args.join(" ")).not.toContain(SECRET);
+		expect(output).toContain(PLUGIN_ID);
+		expect(output).not.toContain(SECRET);
+		expect(await storedSettings()).toEqual({ URL: ALLOWED_URL, TOKEN: SECRET });
+	});
+
+	it("installs with settings read from a file, and clears them when configured with an empty one", async () => {
+		const folder = mkdtempSync(join(tmpdir(), "engageed-checker-file-"));
+		try {
+			const settings = join(folder, "tick.env");
+			const empty = join(folder, "empty.env");
+			writeFileSync(settings, `URL=${ALLOWED_URL}\nTOKEN=${SECRET}\n`);
+			writeFileSync(empty, "# none\n");
+
+			outputOf(await run(["install", "-", "--checker-file", settings], { input: archive }));
+			expect(await storedSettings()).toEqual({ URL: ALLOWED_URL, TOKEN: SECRET });
+
+			outputOf(await run(["configure", PLUGIN_ID, "--checker-file", empty]));
+			expect(await storedSettings()).toEqual({});
+		} finally {
+			rmSync(folder, { recursive: true, force: true });
+		}
 	});
 
 	it("names a plugin that is not installed when asked to configure it", async () => {

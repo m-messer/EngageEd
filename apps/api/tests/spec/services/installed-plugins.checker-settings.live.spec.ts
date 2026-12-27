@@ -220,6 +220,28 @@ describe.skipIf(!reachable)("installed plugins' checker settings against a live 
 			]);
 		});
 
+		// Review finding 4: a URL of another scheme, or a host and port without one, escaped the check.
+		it("refuses a URL of a scheme other than http or https, even of an allowed host, naming the key and never the value", async () => {
+			const { bytes } = await serverCheckedArchive(PLUGIN_ID, publisher);
+
+			for (const value of ["file:///etc/passwd", "wss://checker.example.org/socket"]) {
+				const message = await refusal("checker_scheme_not_allowed", () => store.install(bytes, { checkerSettings: { LABEL: value } }), [value]);
+
+				expect(message).toContain("LABEL");
+				expect(message).toContain("http");
+			}
+		});
+
+		it("refuses a host and port written without a scheme when the host is not allowed", async () => {
+			const { bytes } = await serverCheckedArchive(PLUGIN_ID, publisher);
+
+			const message = await refusal("checker_host_not_allowed", () => store.install(bytes, { checkerSettings: { URL: "checker.internal:8080" } }), [
+				"checker.internal",
+			]);
+
+			expect(message).toContain("PLUGIN_CHECKER_HOSTS");
+		});
+
 		it("refuses a setting the plugin's options refuse, never repeating it", async () => {
 			const parseOptions = 'return value.LABEL === "loose" ? { success: false, error: { issues: [{ path: ["LABEL"] }] } } : { success: true, data: value };';
 			const { bytes } = await serverCheckedArchive(PLUGIN_ID, publisher, { parseOptions });
@@ -236,6 +258,42 @@ describe.skipIf(!reachable)("installed plugins' checker settings against a live 
 			expect((thrown as Error).message).not.toContain("loose");
 			expect(await stored()).toEqual(before);
 			expect(announced).toEqual([]);
+		});
+
+		// Review finding 8: the admin gave the key, so the refusal names the key, not the variable it stands for.
+		it("names a refused setting by the key the admin gave, not as a CHECKER_ variable", async () => {
+			const parseOptions = 'return value.LABEL === "loose" ? { success: false, error: { issues: [{ path: ["LABEL"] }] } } : { success: true, data: value };';
+			const { bytes } = await serverCheckedArchive(PLUGIN_ID, publisher, { parseOptions });
+
+			const message = await refusal("invalid_checker_setting", () => store.install(bytes, { checkerSettings: { URL: ALLOWED_URL, LABEL: "loose" } }), [
+				"loose",
+			]);
+
+			expect(message).toContain("LABEL");
+			expect(message).toContain(PLUGIN_ID);
+			expect(message).not.toContain("CHECKER_TICK_LABEL");
+		});
+
+		it("still names a refused CHECKER_ variable of the process by its name, when no stored setting stands over it", async () => {
+			const parseOptions = 'return value.LABEL === "loose" ? { success: false, error: { issues: [{ path: ["LABEL"] }] } } : { success: true, data: value };';
+			const { bytes } = await serverCheckedArchive(PLUGIN_ID, publisher, { parseOptions });
+			const withVariable = createInstalledPluginStore(postgres.db, {
+				config: {
+					...loadConfig({ PLUGIN_CHECKER_HOSTS: "checker.example.org", CHECKER_TICK_LABEL: "loose" }),
+					pluginTrustedKeys: [publisher.trustedKey],
+				},
+				redis: { publish: async () => undefined },
+			});
+
+			let thrown: unknown;
+			try {
+				await withVariable.install(bytes, { checkerSettings: { URL: ALLOWED_URL } });
+			} catch (error) {
+				thrown = error;
+			}
+
+			expect((thrown as Error).message).toContain("CHECKER_TICK_LABEL");
+			expect((thrown as Error).message).not.toContain("loose");
 		});
 
 		it("keeps the settings when a version is upgraded without any, and the new version is made with them", async () => {

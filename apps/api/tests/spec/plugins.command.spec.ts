@@ -191,4 +191,97 @@ describe("the plugins command", { timeout: 60_000 }, () => {
 		expect(sentence).toContain("entry 2");
 		expect(sentence).not.toContain("grader.example.org");
 	});
+
+	// F15, slice checker-settings, review finding 2: secret settings come from
+	// a file, so that no argument, shell history or process list holds them.
+	describe("--checker-file", () => {
+		/** Writes a settings file and gives its path. */
+		function settingsFile(name: string, text: string): string {
+			const file = join(folder, name);
+			writeFileSync(file, text);
+			return file;
+		}
+
+		it("is in the usage, with standard input for configure", async () => {
+			const sentence = failureOf(await runPluginCommand([], { env }));
+
+			expect(sentence).toContain("--checker-file <file");
+			expect(sentence).toContain("--checker KEY=value");
+		});
+
+		it.each([
+			["list", ["list"]],
+			["enable", ["enable", PLUGIN_ID]],
+			["remove", ["remove", PLUGIN_ID]],
+		])("is refused for %s with the usage", async (_what, args) => {
+			const file = settingsFile("unused.env", "TOKEN=s3cret-value\n");
+
+			const sentence = failureOf(await runPluginCommand([...args, "--checker-file", file], { env }));
+
+			expect(sentence).toContain("configure");
+			expect(sentence).toContain("--checker-file");
+		});
+
+		it("names a settings file it cannot read, before it needs the database", async () => {
+			const missing = join(folder, "missing.env");
+
+			const sentence = failureOf(await runPluginCommand(["configure", PLUGIN_ID, "--checker-file", missing], { env }));
+
+			expect(sentence).toContain(missing);
+			expect(sentence).toContain("checker settings");
+			expect(sentence.toLowerCase()).not.toContain("postgres");
+		});
+
+		it("refuses to read both the archive and the settings from standard input, with a sentence of its own", async () => {
+			const { bytes } = await archiveOf({ manifest: manifestOf(PLUGIN_ID), envName: "TICK", optionKeys: ["URL", "TOKEN"] }, publisher);
+
+			const sentence = failureOf(await runPluginCommand(["install", "-", "--checker-file", "-"], { env, input: bytes }));
+			const usage = failureOf(await runPluginCommand([], { env }));
+
+			expect(sentence).toContain("standard input");
+			expect(sentence).not.toBe(usage);
+			expect(sentence.toLowerCase()).not.toContain("postgres");
+		});
+
+		it("refuses a malformed line by its number, before it needs the database, without repeating it", async () => {
+			const file = settingsFile("malformed.env", "# settings\ns3cret-value\n");
+
+			const sentence = failureOf(await runPluginCommand(["configure", PLUGIN_ID, "--checker-file", file], { env }));
+
+			expect(sentence).toContain("line 2");
+			expect(sentence).not.toContain("s3cret-value");
+			expect(sentence.toLowerCase()).not.toContain("postgres");
+		});
+
+		it("refuses a key in the file that is also given as an argument, repeating neither value", async () => {
+			const file = settingsFile("repeated.env", "TOKEN=file-s3cret\n");
+
+			const sentence = failureOf(
+				await runPluginCommand(["configure", PLUGIN_ID, "--checker", "TOKEN=argument-s3cret", "--checker-file", file], { env }),
+			);
+
+			expect(sentence).toContain("TOKEN");
+			expect(sentence).toContain("twice");
+			expect(sentence).not.toContain("file-s3cret");
+			expect(sentence).not.toContain("argument-s3cret");
+		});
+
+		it("refuses a settings file larger than 64 KiB, before it needs the database", async () => {
+			const file = settingsFile("large.env", `TOKEN=${"x".repeat(64 * 1024)}\n`);
+
+			const sentence = failureOf(await runPluginCommand(["configure", PLUGIN_ID, "--checker-file", file], { env }));
+
+			expect(sentence).toContain("64 KiB");
+			expect(sentence.toLowerCase()).not.toContain("postgres");
+		});
+
+		it("reads the settings from standard input for configure, reaching the database only then", async () => {
+			const sentence = failureOf(
+				await runPluginCommand(["configure", PLUGIN_ID, "--checker-file", "-"], { env, input: Buffer.from("TOKEN=s3cret-value\n") }),
+			);
+
+			expect(sentence.toLowerCase()).toContain("postgres");
+			expect(sentence).not.toContain("s3cret-value");
+		});
+	});
 });

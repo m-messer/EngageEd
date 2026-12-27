@@ -50,21 +50,95 @@ function isHostAlone(host: string): boolean {
 	return url.hostname === host && url.port === "" && url.username === "" && url.password === "" && url.href === text;
 }
 
+/** Why a setting may not be used: its URL names a host that is not allowed, or is of a scheme other than http or https. */
+export type CheckerSettingRefusal = { key: string; reason: "host" | "scheme" };
+
+/** The schemes whose URLs a setting may hold. */
+const ALLOWED_SCHEMES = ["http:", "https:"];
+
+/** The schemes the URL parser always reads as naming a place, with or without slashes after the colon. */
+const SPECIAL_SCHEMES = ["http:", "https:", "ws:", "wss:", "ftp:", "file:"];
+
 /**
- * The key of the first setting whose value is a URL, one that parses with a
- * host, naming a host that is not among `hosts`, or undefined when there is
- * none. Hosts match whole and in any case, on any port. The value itself is
- * never given back, since it may hold a password.
+ * The first setting that may not be used, by its key and why, or undefined
+ * when every one may. The value itself is never given back, since it may hold
+ * a password. Hosts match whole and in any case, on any port.
+ *
+ * A value is a URL when it parses as one and either its scheme is one the
+ * parser always reads as naming a place or a slash follows its colon. A URL
+ * that names a host must name an allowed one, and a URL must be http or
+ * https. A value that is no URL but is written as a host and a port, digits
+ * after its last colon and perhaps a path after them, must name an allowed
+ * host too. Anything else with a colon, such as `user:secret` or a URN, names
+ * no place and is taken.
+ *
+ * This guards against a mistake in the settings, not against the plugin: its
+ * code is trusted, and may follow redirects or resolve a name to any address.
  */
-export function keyNamingDisallowedHost(settings: Readonly<Record<string, string>>, hosts: readonly string[]): string | undefined {
+export function disallowedCheckerSetting(
+	settings: Readonly<Record<string, string>>,
+	hosts: readonly string[],
+): CheckerSettingRefusal | undefined {
 	for (const [key, value] of Object.entries(settings)) {
-		if (!URL.canParse(value)) {
-			continue;
-		}
-		const url = new URL(value);
-		if (url.host !== "" && !hosts.includes(url.hostname.toLowerCase())) {
-			return key;
+		const reason = refusalOf(value, hosts);
+		if (reason !== undefined) {
+			return { key, reason };
 		}
 	}
 	return undefined;
+}
+
+function refusalOf(value: string, hosts: readonly string[]): CheckerSettingRefusal["reason"] | undefined {
+	const url = urlOf(value);
+	if (url !== undefined) {
+		if (url.host !== "" && !hosts.includes(url.hostname.toLowerCase())) {
+			return "host";
+		}
+		return ALLOWED_SCHEMES.includes(url.protocol) ? undefined : "scheme";
+	}
+	const host = hostOfHostAndPort(value);
+	if (host !== undefined && !hosts.includes(host)) {
+		return "host";
+	}
+	return undefined;
+}
+
+/** The value as a URL, when it is one by the rule above. */
+function urlOf(value: string): URL | undefined {
+	if (!URL.canParse(value)) {
+		return undefined;
+	}
+	const url = new URL(value);
+	const afterScheme = asTheParserReadsIt(value).slice(url.protocol.length);
+	return SPECIAL_SCHEMES.includes(url.protocol) || afterScheme.startsWith("/") ? url : undefined;
+}
+
+/**
+ * The text the URL parser reads: without the control characters and spaces
+ * it drops from the start, and without the tabs and line breaks it drops
+ * anywhere. Its scheme then has the length of the protocol it gives back.
+ */
+function asTheParserReadsIt(value: string): string {
+	const characters = [...value].filter((character) => character !== "\t" && character !== "\n" && character !== "\r");
+	const start = characters.findIndex((character) => character > " ");
+	return start < 0 ? "" : characters.slice(start).join("");
+}
+
+/** The host, in lower case, of a value written as a host, a colon, a port of digits alone and perhaps a path; otherwise undefined. */
+function hostOfHostAndPort(value: string): string | undefined {
+	if (value.includes("://")) {
+		return undefined;
+	}
+	const slash = value.indexOf("/");
+	const authority = slash < 0 ? value : value.slice(0, slash);
+	const colon = authority.lastIndexOf(":");
+	if (colon <= 0 || authority.includes("@")) {
+		return undefined;
+	}
+	const port = authority.slice(colon + 1);
+	if (port === "" || ![...port].every((character) => character >= "0" && character <= "9")) {
+		return undefined;
+	}
+	const text = `http://${value}`;
+	return URL.canParse(text) ? new URL(text).hostname.toLowerCase() : undefined;
 }
