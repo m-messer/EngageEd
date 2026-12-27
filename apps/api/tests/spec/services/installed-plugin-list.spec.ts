@@ -9,7 +9,7 @@ import { createInstalledPluginList, PLUGIN_HASH_LENGTH, shortHash } from "../../
 const TICK: ActiveVersion = { id: "org.example.tick", version: "1.0.0", signedTextSha256: "a".repeat(64) };
 const TOCK: ActiveVersion = { id: "org.example.tock", version: "2.0.0", signedTextSha256: "0123456789abcdef".repeat(4) };
 
-type Snapshot = { digest: string; installed: readonly ActiveVersion[] };
+type Snapshot = { digest: string; installed: readonly ActiveVersion[]; loaded: readonly ActiveVersion[] };
 
 describe("a version's short hash", () => {
 	it("is the start of its signed text's SHA-256", () => {
@@ -20,7 +20,7 @@ describe("a version's short hash", () => {
 
 describe("the installed plugins' list", () => {
 	it("lists the snapshot's plugins in its order, with its digest, whether each has a stylesheet, and its short hash", async () => {
-		const snapshot: Snapshot = { digest: "digest-1", installed: [TOCK, TICK] };
+		const snapshot: Snapshot = { digest: "digest-1", installed: [TOCK, TICK], loaded: [TOCK, TICK] };
 		const list = createInstalledPluginList({
 			current: () => snapshot,
 			stylesheet: async ({ id }) => id === TICK.id,
@@ -35,8 +35,20 @@ describe("the installed plugins' list", () => {
 		});
 	});
 
+	it("leaves out a plugin the table enables that this process did not load, and keeps the digest of the whole table", async () => {
+		const snapshot: Snapshot = { digest: "digest-of-both", installed: [TOCK, TICK], loaded: [TICK] };
+		const stylesheet = vi.fn(async () => false);
+		const list = createInstalledPluginList({ current: () => snapshot, stylesheet });
+
+		expect(await list.list()).toEqual({
+			digest: "digest-of-both",
+			plugins: [{ id: TICK.id, version: "1.0.0", stylesheet: false, hash: shortHash(TICK.signedTextSha256) }],
+		});
+		expect(stylesheet).toHaveBeenCalledTimes(1);
+	});
+
 	it("asks about stylesheets once for each snapshot", async () => {
-		let snapshot: Snapshot = { digest: "digest-1", installed: [TICK] };
+		let snapshot: Snapshot = { digest: "digest-1", installed: [TICK], loaded: [TICK] };
 		const stylesheet = vi.fn(async () => true);
 		const list = createInstalledPluginList({ current: () => snapshot, stylesheet });
 
@@ -44,13 +56,13 @@ describe("the installed plugins' list", () => {
 		await list.list();
 		expect(stylesheet).toHaveBeenCalledTimes(1);
 
-		snapshot = { digest: "digest-2", installed: [TICK, TOCK] };
+		snapshot = { digest: "digest-2", installed: [TICK, TOCK], loaded: [TICK, TOCK] };
 		expect((await list.list()).digest).toBe("digest-2");
 		expect(stylesheet).toHaveBeenCalledTimes(3);
 	});
 
 	it("asks again after a failure, which it passes on", async () => {
-		const snapshot: Snapshot = { digest: "digest-1", installed: [TICK] };
+		const snapshot: Snapshot = { digest: "digest-1", installed: [TICK], loaded: [TICK] };
 		const stylesheet = vi.fn<(version: ActiveVersion) => Promise<boolean>>().mockRejectedValueOnce(new Error("down")).mockResolvedValue(true);
 		const list = createInstalledPluginList({ current: () => snapshot, stylesheet });
 

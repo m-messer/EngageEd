@@ -10,14 +10,17 @@
  * imports its web code from its file and takes the default export. The
  * plugin goes through the SDK's registry checks against the types already
  * registered. One that fails to load or is refused is left out and logged
- * by its id, and every other type is untouched.
+ * by its id, and every other type is untouched. The list's request and each
+ * plugin's load are given `PLUGIN_LOAD_TIMEOUT_MS`, and a plugin still
+ * loading then counts as failed, so one stalled file never holds the API
+ * responses that wait for the list.
  */
 
 import { type InstalledPlugin, installedPluginsResponseSchema, pluginFilePath } from "@engageed/shared";
 import { createWebRegistry, type WebQuestionPlugin } from "@engageed/plugin-sdk/web";
 import axios from "axios";
 import { JSON_READ } from "@/api/client";
-import { HOST_STYLESHEET, loadHostStyles } from "./hostStyles";
+import { HOST_STYLESHEET, loadHostStyles, PLUGIN_LOAD_TIMEOUT_MS } from "./hostStyles";
 import { INSTALLED_PLUGINS_URL, type RegisteredQuestionType } from ".";
 
 /** What this page loaded for one installed plugin. */
@@ -35,8 +38,24 @@ function sameVersion(left: InstalledPlugin, right: InstalledPlugin): boolean {
 	return left.version === right.version && left.hash === right.hash;
 }
 
-/** Links a stylesheet after the installed plugins' styles and ahead of the app's own, and settles once it has loaded. */
-function linkStylesheet(href: string): Promise<HTMLLinkElement> {
+/** Settles as `work` does, or rejects once the time limit has passed, after calling `onTimeout`. */
+function withinTimeLimit<Value>(work: Promise<Value>, onTimeout?: () => void): Promise<Value> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timeout = new Promise<never>((_resolve, reject) => {
+		timer = setTimeout(() => {
+			onTimeout?.();
+			reject(new Error(`It did not load within ${PLUGIN_LOAD_TIMEOUT_MS} ms.`));
+		}, PLUGIN_LOAD_TIMEOUT_MS);
+	});
+	return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Links a stylesheet after the installed plugins' styles and ahead of the
+ * app's own, and settles once it has loaded. Once `signal` aborts, the
+ * stylesheet is unlinked, whether it had loaded or not.
+ */
+function linkStylesheet(href: string, signal: AbortSignal): Promise<HTMLLinkElement> {
 	return new Promise((resolve, reject) => {
 		const link = document.createElement("link");
 		link.rel = "stylesheet";
@@ -47,6 +66,10 @@ function linkStylesheet(href: string): Promise<HTMLLinkElement> {
 			link.remove();
 			reject(new Error(`The stylesheet ${href} could not be loaded.`));
 		}, { once: true });
+		signal.addEventListener("abort", () => {
+			link.remove();
+			reject(new Error(`The stylesheet ${href} did not load in time.`));
+		}, { once: true });
 		const linked = [...document.head.querySelectorAll("link[data-installed-plugin]")];
 		const after = linked.at(-1) ?? document.head.querySelector(`link[href="${HOST_STYLESHEET}"]`);
 		const firstOwn = after ? after.nextSibling : document.head.querySelector('style, link[rel="stylesheet"]');
@@ -54,10 +77,10 @@ function linkStylesheet(href: string): Promise<HTMLLinkElement> {
 	});
 }
 
-/** The plugin a listed plugin's web code gives, with its stylesheets loaded first. */
-async function loadPlugin(listed: InstalledPlugin): Promise<Loaded> {
+/** The plugin a listed plugin's web code gives, with its stylesheets loaded first; `signal` aborts once it has taken too long. */
+async function loadPlugin(listed: InstalledPlugin, signal: AbortSignal): Promise<Loaded> {
 	await loadHostStyles();
-	const stylesheet = listed.stylesheet ? await linkStylesheet(pluginFilePath(listed, "web.css")) : undefined;
+	const stylesheet = listed.stylesheet ? await linkStylesheet(pluginFilePath(listed, "web.css"), signal) : undefined;
 	try {
 		const module = (await import(/* @vite-ignore */ pluginFilePath(listed, "web.mjs"))) as { default?: unknown };
 		const plugin = module.default as RegisteredQuestionType | undefined;
@@ -92,7 +115,7 @@ export async function readInstalledPlugins(registry: Map<string, RegisteredQuest
 	let listed: InstalledPlugin[];
 	let digest: string;
 	try {
-		const response = await axios.get(INSTALLED_PLUGINS_URL, JSON_READ);
+		const response = await withinTimeLimit(axios.get(INSTALLED_PLUGINS_URL, { ...JSON_READ, timeout: PLUGIN_LOAD_TIMEOUT_MS }));
 		({ digest, plugins: listed } = installedPluginsResponseSchema.parse(response.data));
 	} catch {
 		return undefined;
@@ -104,7 +127,8 @@ export async function readInstalledPlugins(registry: Map<string, RegisteredQuest
 			return current;
 		}
 		try {
-			return await loadPlugin(plugin);
+			const tookTooLong = new AbortController();
+			return await withinTimeLimit(loadPlugin(plugin, tookTooLong.signal), () => tookTooLong.abort());
 		} catch (error) {
 			console.error(`The installed question type ${plugin.id} could not be loaded.`, error);
 			return plugin.id;

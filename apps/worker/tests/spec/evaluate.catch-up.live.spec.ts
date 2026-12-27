@@ -106,15 +106,16 @@ describe.skipIf(!reachable)("an answer check that lacks its plugin", () => {
 		["its type is still not installed", 1, [], []],
 		["its content is still newer", 2, ["older"], ["older"]],
 		["its type arrives, but its content is newer", 2, [], ["older"]],
-	] as const)("is skipped with a log line, having caught up once, when %s", async (_what, contentVersion, before, committed) => {
+	] as const)("is skipped with a log line, having caught up once, and stored as unavailable when %s", async (_what, contentVersion, before, committed) => {
 		const { evaluation, logged, tallies, timesRead } = await run(tick(contentVersion), {
 			before: before.map(() => older),
 			committed: committed.map(() => older),
 		});
 
-		// Left unchecked, not failed: nothing is wrong with the answer.
-		expect(evaluation).toBeNull();
-		expect(tallies).toBe(0);
+		// Never left checking, since nothing queues the check again once the
+		// plugin returns; not a verdict on the answer, so sending it again checks it.
+		expect(evaluation).toEqual({ status: "failed", reason: "unavailable" });
+		expect(tallies).toBe(1);
 		expect(logged).toHaveLength(1);
 		expect(logged[0]).toContain(TICK);
 		expect(logged[0]).toContain("skipped");

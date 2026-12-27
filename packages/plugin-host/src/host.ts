@@ -30,6 +30,12 @@ export interface PluginSnapshot<Parts> {
 	 * registry tries them: what the digest covers, so loaded or not.
 	 */
 	readonly installed: readonly ActiveVersion[];
+	/**
+	 * The active version of each installed plugin the registry holds, in its
+	 * order: those of `installed` this process loaded and kept, which may be
+	 * fewer than another replica keeps.
+	 */
+	readonly loaded: readonly ActiveVersion[];
 }
 
 export interface PluginHostOptions<Parts> {
@@ -130,6 +136,11 @@ function settingsRefusal(settings: Readonly<Record<string, unknown>>, checkerHos
 	return undefined;
 }
 
+/** Versions as a snapshot holds them, which nothing can change. */
+function frozenCopy(versions: readonly ActiveVersion[]): readonly ActiveVersion[] {
+	return Object.freeze(versions.map(({ id, version, signedTextSha256 }) => Object.freeze({ id, version, signedTextSha256 })));
+}
+
 /**
  * Makes a host that holds the bundled plugins alone until its first refresh.
  * Throws when they cannot be built, which stops the process.
@@ -152,6 +163,7 @@ export function createPluginHost<Parts>({
 		parts: bundledParts,
 		digest: digestOf([]),
 		installed: Object.freeze([]),
+		loaded: Object.freeze([]),
 	});
 	/** The installed plugins the newest snapshot was built from, those that did not fit included. */
 	let builtFrom: readonly ServerQuestionPlugin[] = [];
@@ -182,6 +194,7 @@ export function createPluginHost<Parts>({
 			parts: bundledParts,
 			storedSettings: {},
 		};
+		const keptVersions: ActiveVersion[] = [];
 		for (const { load, plugin } of loaded) {
 			const checkerSettings = Object.hasOwn(settingsById, load.id) ? settingsById[load.id] : {};
 			const refusal = settingsRefusal(checkerSettings, checkerHosts);
@@ -205,10 +218,10 @@ export function createPluginHost<Parts>({
 				leaveOut(load, "Its checker cannot be made with its settings.");
 				continue;
 			}
+			keptVersions.push(load.version);
 			load.reported = undefined;
 		}
-		const installed = Object.freeze(listed.map(({ id, version, signedTextSha256 }) => Object.freeze({ id, version, signedTextSha256 })));
-		return Object.freeze({ registry: kept.registry, parts: kept.parts, digest: digestOf(listed), installed });
+		return Object.freeze({ registry: kept.registry, parts: kept.parts, digest: digestOf(listed), installed: frozenCopy(listed), loaded: frozenCopy(keptVersions) });
 	}
 
 	async function update(): Promise<void> {
