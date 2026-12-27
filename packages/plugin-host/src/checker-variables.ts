@@ -69,18 +69,34 @@ export interface CheckerSettings {
 	checkerVariables: Readonly<Record<string, string>>;
 }
 
+/** Settings stored with installed plugins (ADR-016), each plugin's by its type. */
+export type StoredCheckerSettings = Readonly<Record<string, Readonly<Record<string, string>>>>;
+
 /**
- * Each checked plugin's settings: its own among the variables read at boot,
- * which a plugin installed since was not there to claim (ADR-016), under
- * those configured for its type.
+ * Each checked plugin's settings, key by key: its own among the variables
+ * read at boot, which a plugin installed since was not there to claim
+ * (ADR-016), under those configured for its type, under those stored with it
+ * by the plugins command.
  */
 export function checkerConfigFor(
 	registry: ServerRegistry,
 	{ checkerConfigByType, checkerVariables }: CheckerSettings,
+	storedByType: StoredCheckerSettings = {},
 ): CheckerConfigByType {
 	return Object.fromEntries(
 		registry.plugins.flatMap(({ type, checked }) =>
-			checked === undefined ? [] : [[type, { ...checkerVariablesOf(checked.envName, checkerVariables), ...checkerConfigByType[type] }]],
+			checked === undefined
+				? []
+				: [
+						[
+							type,
+							{
+								...checkerVariablesOf(checked.envName, checkerVariables),
+								...checkerConfigByType[type],
+								...(Object.hasOwn(storedByType, type) ? storedByType[type] : {}),
+							},
+						],
+					],
 		),
 	);
 }
