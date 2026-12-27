@@ -52,13 +52,14 @@ function onMenuToggled(open: boolean) {
       >Add a question</v-btn>
     </template>
     <v-list id="add-question-menu" aria-label="Question types">
-      <v-list-item
-        v-for="type in types"
-        :key="type.type"
-        :id="`add-question-${type.type}`"
-        :to="newQuestionPath(props.collectionId, type.type)"
-        :title="type.web.label"
-      ></v-list-item>
+      <!-- Vuetify gives a list of links role list and each link role link; a list may only hold list items, so each link sits in one. -->
+      <div v-for="type in types" :key="type.type" role="listitem">
+        <v-list-item
+          :id="`add-question-${type.type}`"
+          :to="newQuestionPath(props.collectionId, type.type)"
+          :title="type.web.label"
+        ></v-list-item>
+      </div>
     </v-list>
   </v-menu>
 </template>
