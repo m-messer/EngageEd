@@ -295,3 +295,82 @@ describe("a snapshot's digest", () => {
 		expect(new Set(digests).size).toBe(digests.length);
 	});
 });
+
+describe("what a snapshot says is installed", () => {
+	it("is nothing before the first refresh", () => {
+		const { host } = hostOver(new InstalledPlugins());
+
+		expect(host.current().installed).toEqual([]);
+	});
+
+	it("is each enabled plugin's active version, in order, whether or not this process could load it", async () => {
+		const installed = new InstalledPlugins([await pluginArchive(TOCK), await pluginArchive(TICK)]);
+		const { host } = hostOver(installed, { publishers: [] });
+
+		await host.refresh();
+
+		expect(idsIn(host)).toEqual([SHORT_TYPE]);
+		expect(host.current().installed).toEqual(await installed.list());
+	});
+
+	it("follows a change of version", async () => {
+		const installed = new InstalledPlugins([await pluginArchive(TICK)]);
+		const { host } = hostOver(installed);
+		await host.refresh();
+
+		installed.set(await pluginArchive(TICK, {}, "1.1.0"));
+		await host.refresh();
+
+		expect(host.current().installed.map(({ version }) => version)).toEqual(["1.1.0"]);
+	});
+});
+
+describe("what a snapshot says is loaded", () => {
+	it("is nothing before the first refresh", () => {
+		const { host } = hostOver(new InstalledPlugins());
+
+		expect(host.current().loaded).toEqual([]);
+	});
+
+	it("is the active version of each installed plugin the registry holds, in its order, while the digest covers the rest", async () => {
+		const installed = new InstalledPlugins([
+			await pluginArchive(TOCK),
+			await pluginArchive(TICK, { server: "throw null;" }),
+			await pluginArchive(SHORT_TYPE),
+			await pluginArchive(TACK),
+		]);
+		const { host } = hostOver(installed);
+
+		await host.refresh();
+
+		const [tock, , , tack] = await installed.list();
+		expect(idsIn(host)).toEqual([SHORT_TYPE, TOCK, TACK]);
+		expect(host.current().loaded).toEqual([tock, tack]);
+		expect(host.current().installed).toEqual(await installed.list());
+	});
+
+	it("is nothing on a process that trusts no publisher, whose digest is still the one every replica has", async () => {
+		const installed = new InstalledPlugins([await pluginArchive(TICK)]);
+		const trusting = hostOver(installed);
+		const trustingNobody = hostOver(installed, { publishers: [] });
+
+		await Promise.all([trusting.host.refresh(), trustingNobody.host.refresh()]);
+
+		expect(trusting.host.current().loaded).toEqual(await installed.list());
+		expect(trustingNobody.host.current().loaded).toEqual([]);
+		expect(trustingNobody.host.current().digest).toBe(trusting.host.current().digest);
+	});
+
+	it("follows a plugin that loads on a later refresh", async () => {
+		const tick = await pluginArchive(TICK);
+		const installed = new InstalledPlugins([await pluginArchive(TICK, { server: "throw null;" })]);
+		const { host } = hostOver(installed);
+		await host.refresh();
+		expect(host.current().loaded).toEqual([]);
+
+		installed.set(tick);
+		await host.refresh();
+
+		expect(host.current().loaded).toEqual(await installed.list());
+	});
+});

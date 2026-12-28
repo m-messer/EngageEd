@@ -9,6 +9,7 @@ import { buildQuestionCheckers, buildQuestionTypes } from "./plugins";
 import { createRealtime } from "./realtime";
 import { createCollectionsRouter } from "./routes/collections";
 import { createParticipantsRouter } from "./routes/participants";
+import { createPluginsRouter } from "./routes/plugins";
 import { createQuestionsRouter } from "./routes/questions";
 import { createCollectionSessionsRouter, createSessionsRouter } from "./routes/sessions";
 import { createAnswerPreviewService } from "./services/answer-preview";
@@ -16,9 +17,11 @@ import { createAuthService } from "./services/auth";
 import { createCollectionStore } from "./services/collections";
 import { createEvaluateQueue } from "./services/evaluate-queue";
 import { createHealthCheck } from "./services/health";
+import { createInstalledPluginList } from "./services/installed-plugin-list";
 import { createLiveSessionStore } from "./services/live-sessions";
 import { createOpenIdClient } from "./services/oidc";
 import { createParticipantStore } from "./services/participants";
+import { createPluginFileStore, createPluginVersionRows } from "./services/plugin-files";
 import { createPostgres } from "./services/postgres";
 import { createQuestionStore } from "./services/questions";
 import { createRedisRateLimiter } from "./services/rate-limit";
@@ -47,6 +50,18 @@ const pluginHost = createPluginHost({
 	log: console.error,
 });
 const { registry } = pluginHost;
+// What browsers are told of the installed plugins and given of their files
+// (ADR-016), from the request's snapshot, so a response's header and the list
+// it carries agree.
+const pluginFiles = createPluginFileStore({
+	rows: createPluginVersionRows(postgres.db),
+	trustedKeys: config.pluginTrustedKeys,
+	log: console.error,
+});
+const installedPluginList = createInstalledPluginList({
+	current: () => pluginHost.current(),
+	stylesheet: (version) => pluginFiles.stylesheet(version),
+});
 const checkers = pluginHost.facade((parts) => parts.checkers);
 const previewCheckers = pluginHost.facade((parts) => parts.previewCheckers);
 const redisProbe = createRedisProbe(config.redisUrl);
@@ -103,6 +118,7 @@ const app = createApp({
 	auth,
 	cookie,
 	routers: [
+		{ path: "/api/plugins", router: createPluginsRouter({ installedPlugins: installedPluginList }) },
 		{ path: "/api/collections", router: createCollectionsRouter({ collections: createCollectionStore(postgres.db) }) },
 		{
 			path: "/api/collections/:collectionId/questions",
@@ -145,6 +161,7 @@ const app = createApp({
 	],
 	trustProxy: config.trustProxy,
 	pluginHost,
+	installedPlugins: { digest: () => pluginHost.current().digest, files: pluginFiles },
 });
 
 const server = createServer(app);

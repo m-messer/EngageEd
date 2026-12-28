@@ -7,11 +7,14 @@ import {
 	requireJsonContentType,
 	type SessionCookieOptions,
 } from "./middleware/auth";
+import { advertiseInstalledPlugins } from "./middleware/installed-plugins";
 import { runOnOneSetOfPlugins } from "./middleware/plugins";
 import { createOutageLog, errorHandler, notFound, type ErrorHandlerOptions } from "./middleware/errors";
 import { createAuthRouter } from "./routes/auth";
+import { servePluginFiles } from "./routes/plugin-files";
 import type { AuthService } from "./services/auth";
 import type { HealthCheck } from "./services/health";
+import type { PluginFileReader } from "./services/plugin-files";
 
 /** Marks a router with the path `createApp` mounted it on, for the route-audit test. */
 export const MOUNT_PATH = Symbol("engageed.mountPath");
@@ -43,6 +46,17 @@ export type AppDependencies = {
 	 * its response closes (ADR-016). Left out, the plugins never change.
 	 */
 	pluginHost?: Pick<PluginHost<unknown>, "run">;
+	/**
+	 * What browsers are told of the plugins installed while EngageEd runs
+	 * (ADR-016). Left out, no response carries their digest and none of their
+	 * files is served.
+	 */
+	installedPlugins?: {
+		/** The digest of the request's plugins, which every `/api` response carries. */
+		digest: () => string;
+		/** Their browser files, served under `PLUGIN_FILES_PATH`. */
+		files: PluginFileReader;
+	};
 };
 
 function mount(app: express.Express, path: string, router: Router): void {
@@ -61,9 +75,22 @@ function mount(app: express.Express, path: string, router: Router): void {
  * refused before its body is looked at, while the public routes still get
  * their 415 and 400. Routers come after all three, so a route cannot be added
  * under `/api` without them. `pluginHost` comes before them all, so the
- * whole of a request, signing in included, is on one set of plugins.
+ * whole of a request, signing in included, is on one set of plugins, and then
+ * the digest of those plugins is set on every `/api` response, so the guard's
+ * 401 carries it too. The installed plugins' files are served after the three,
+ * outside `/api` and before the body parser, so no request for one has its
+ * body read.
  */
-export function createApp({ health, auth, cookie, routers = [], trustProxy = false, errors, pluginHost }: AppDependencies) {
+export function createApp({
+	health,
+	auth,
+	cookie,
+	routers = [],
+	trustProxy = false,
+	errors,
+	pluginHost,
+	installedPlugins,
+}: AppDependencies) {
 	// Tutorial for express: https://dev.to/wizdomtek/typescript-express-building-robust-apis-with-nodejs-1fln
 	const app = express();
 	app.set("trust proxy", trustProxy);
@@ -75,9 +102,18 @@ export function createApp({ health, auth, cookie, routers = [], trustProxy = fal
 		app.use(runOnOneSetOfPlugins(pluginHost));
 	}
 
+	// Ahead of the guard, so whatever answers an /api request, its response carries the digest.
+	if (installedPlugins !== undefined) {
+		app.use("/api", advertiseInstalledPlugins(installedPlugins.digest));
+	}
+
 	// The guard first, so an unauthenticated body is never parsed; see above.
 	app.use("/api", createApiGuard(createRequireInstructor(auth, cookie)));
 	app.use("/api", requireJsonContentType);
+	// Public and outside /api, ahead of the body parser, so no request for a file has its body read.
+	if (installedPlugins !== undefined) {
+		app.use(servePluginFiles(installedPlugins.files));
+	}
 	// Rejects a malformed body with 400 before any route sees it. Outside
 	// /api it runs first, as it always has.
 	app.use(express.json());
