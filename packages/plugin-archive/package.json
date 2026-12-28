@@ -3,7 +3,7 @@
 	"version": "0.0.0",
 	"private": true,
 	"license": "AGPL-3.0-or-later",
-	"description": "Packs, reads, signs and verifies the archives that question-type plugins are installed from (ADR-015, ADR-016).",
+	"description": "Builds, packs, reads, signs and verifies the archives that question-type plugins are installed from (ADR-015, ADR-016).",
 	"type": "module",
 	"main": "./dist/index.js",
 	"types": "./dist/index.d.ts",
@@ -11,9 +11,14 @@
 		".": {
 			"types": "./dist/index.d.ts",
 			"default": "./dist/index.js"
+		},
+		"./build": {
+			"types": "./dist/build.d.ts",
+			"default": "./dist/build.js"
 		}
 	},
 	"files": [
+		"bin",
 		"dist"
 	],
 	"scripts": {
@@ -27,8 +32,41 @@
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
+		"@vitejs/plugin-vue": "^5.2.4",
+		"es-module-lexer": "^2.3.2",
 		"typescript": "^5.9.3",
+		"vite": "^6.4.6",
+		"vite-plugin-vuetify": "^2.1.3",
 		"vitest": "^5.1.0",
+		"vue": "^3.5.47",
+		"vuetify": "^3.13.8",
 		"zod-4-0": "npm:zod@4.0.17"
+	},
+	"bin": {
+		"engageed-plugin": "./bin/engageed-plugin.js"
+	},
+	"peerDependencies": {
+		"@vitejs/plugin-vue": "^5.2.4",
+		"vite": "^6.4.6",
+		"vite-plugin-vuetify": "^2.1.3",
+		"vue": "^3.5.13",
+		"vuetify": "^3.13.7"
+	},
+	"peerDependenciesMeta": {
+		"@vitejs/plugin-vue": {
+			"optional": true
+		},
+		"vite": {
+			"optional": true
+		},
+		"vite-plugin-vuetify": {
+			"optional": true
+		},
+		"vue": {
+			"optional": true
+		},
+		"vuetify": {
+			"optional": true
+		}
 	}
 }
