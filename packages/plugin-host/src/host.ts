@@ -4,6 +4,8 @@ import { types } from "node:util";
 import type { CheckerFacade } from "@engageed/checkers";
 import type { TrustedKey } from "@engageed/plugin-archive";
 import { createServerRegistry, type ServerQuestionPlugin, type ServerRegistry } from "@engageed/plugin-sdk/server";
+import { disallowedCheckerSetting } from "./checker-hosts.js";
+import type { StoredCheckerSettings } from "./checker-variables.js";
 import { delegatingFacade, delegatingRegistry } from "./delegates.js";
 import type { ActiveVersion, InstalledPluginSource } from "./installed-plugins.js";
 import { createPluginLoads, type PluginLoad } from "./loads.js";
@@ -42,11 +44,18 @@ export interface PluginHostOptions<Parts> {
 	source: InstalledPluginSource;
 	trustedKeys: readonly TrustedKey[];
 	/**
-	 * Builds the app's own parts, its checker facades, from a registry. It
-	 * throws when a plugin's checker cannot be made. It is also called to try
-	 * a plugin, so it must do nothing but build.
+	 * The hosts a URL in a plugin's stored checker settings may name, as
+	 * PLUGIN_CHECKER_HOSTS lists them. A plugin whose settings name another is
+	 * left out, as the settings may have been stored by a process allowed more.
 	 */
-	buildParts: (registry: ServerRegistry) => Parts;
+	checkerHosts: readonly string[];
+	/**
+	 * Builds the app's own parts, its checker facades, from a registry and the
+	 * installed plugins' stored checker settings, by type. It throws when a
+	 * plugin's checker cannot be made. It is also called to try a plugin, so
+	 * it must do nothing but build.
+	 */
+	buildParts: (registry: ServerRegistry, storedSettings: StoredCheckerSettings) => Parts;
 	/** Takes one line. No line repeats a key, an archive's content or what a plugin's code threw. */
 	log: (message: string) => void;
 }
@@ -98,10 +107,37 @@ interface Run<Parts> {
 	snapshot: PluginSnapshot<Parts> | undefined;
 }
 
-/** A digest of what the table enables. */
+/** A digest of what the table enables. It is public, so it covers no setting. */
 function digestOf(listed: readonly ActiveVersion[]): string {
 	const versions = listed.map(({ id, version, signedTextSha256 }) => [id, version, signedTextSha256]);
 	return createHash("sha256").update(JSON.stringify(versions)).digest("hex");
+}
+
+/** Stored checker settings, by plugin id. */
+type SettingsById = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+
+/** Equal for the same listed plugins' same settings, in whatever order their keys were read. Kept in memory only. */
+function settingsKeyOf(listed: readonly ActiveVersion[], settingsById: SettingsById): string {
+	const settings = listed.map(({ id }) => [
+		id,
+		Object.entries(Object.hasOwn(settingsById, id) ? settingsById[id] : {}).sort(([one], [other]) => (one < other ? -1 : 1)),
+	]);
+	return JSON.stringify(settings);
+}
+
+/** Why a plugin's stored checker settings may not be used, or undefined when they may. */
+function settingsRefusal(settings: Readonly<Record<string, unknown>>, checkerHosts: readonly string[]): string | undefined {
+	if (!Object.values(settings).every((value) => typeof value === "string")) {
+		return "Its stored checker settings are not all text.";
+	}
+	const disallowed = disallowedCheckerSetting(settings as Readonly<Record<string, string>>, checkerHosts);
+	if (disallowed?.reason === "host") {
+		return "Its stored checker settings name a host that PLUGIN_CHECKER_HOSTS does not allow.";
+	}
+	if (disallowed?.reason === "scheme") {
+		return "Its stored checker settings hold a URL that is not http or https.";
+	}
+	return undefined;
 }
 
 /** Versions as a snapshot holds them, which nothing can change. */
@@ -117,13 +153,14 @@ export function createPluginHost<Parts>({
 	bundled,
 	source,
 	trustedKeys,
+	checkerHosts,
 	buildParts,
 	log,
 }: PluginHostOptions<Parts>): PluginHost<Parts> {
 	const runs = new AsyncLocalStorage<Run<Parts> | undefined>();
 	const loads = createPluginLoads(source, trustedKeys);
 	const bundledRegistry = createServerRegistry(bundled);
-	const bundledParts = buildParts(bundledRegistry);
+	const bundledParts = buildParts(bundledRegistry, {});
 
 	let newest: PluginSnapshot<Parts> = Object.freeze({
 		registry: bundledRegistry,
@@ -134,6 +171,8 @@ export function createPluginHost<Parts>({
 	});
 	/** The installed plugins the newest snapshot was built from, those that did not fit included. */
 	let builtFrom: readonly ServerQuestionPlugin[] = [];
+	/** The settings the newest snapshot was built with. */
+	let builtWithSettings = settingsKeyOf([], {});
 	let unreadable = false;
 	/** The refresh that is reading, and the one that follows it, which every call made meanwhile shares. */
 	let running: Promise<void> | undefined;
@@ -149,10 +188,24 @@ export function createPluginHost<Parts>({
 	}
 
 	/** Builds a snapshot, trying each plugin beside the bundled ones and those kept before it. */
-	function build(loaded: readonly { load: PluginLoad; plugin: ServerQuestionPlugin }[], listed: readonly ActiveVersion[]): PluginSnapshot<Parts> {
-		let kept = { registry: bundledRegistry, parts: bundledParts };
+	function build(
+		loaded: readonly { load: PluginLoad; plugin: ServerQuestionPlugin }[],
+		listed: readonly ActiveVersion[],
+		settingsById: SettingsById,
+	): PluginSnapshot<Parts> {
+		let kept: { registry: ServerRegistry; parts: Parts; storedSettings: StoredCheckerSettings } = {
+			registry: bundledRegistry,
+			parts: bundledParts,
+			storedSettings: {},
+		};
 		const keptVersions: ActiveVersion[] = [];
 		for (const { load, plugin } of loaded) {
+			const checkerSettings = Object.hasOwn(settingsById, load.id) ? settingsById[load.id] : {};
+			const refusal = settingsRefusal(checkerSettings, checkerHosts);
+			if (refusal !== undefined) {
+				leaveOut(load, refusal);
+				continue;
+			}
 			// What either step throws may be the plugin's own words, whatever its class, so it goes no further.
 			let registry: ServerRegistry;
 			try {
@@ -161,8 +214,10 @@ export function createPluginHost<Parts>({
 				leaveOut(load, "It is malformed, or clashes with a bundled plugin or one installed before it.");
 				continue;
 			}
+			// Checked as text above.
+			const storedSettings = { ...kept.storedSettings, [plugin.type]: checkerSettings as Readonly<Record<string, string>> };
 			try {
-				kept = { registry, parts: buildParts(registry) };
+				kept = { registry, parts: buildParts(registry, storedSettings), storedSettings };
 			} catch {
 				leaveOut(load, "Its checker cannot be made with its settings.");
 				continue;
@@ -170,14 +225,16 @@ export function createPluginHost<Parts>({
 			keptVersions.push(load.version);
 			load.reported = undefined;
 		}
-		return Object.freeze({ ...kept, digest: digestOf(listed), installed: frozenCopy(listed), loaded: frozenCopy(keptVersions) });
+		return Object.freeze({ registry: kept.registry, parts: kept.parts, digest: digestOf(listed), installed: frozenCopy(listed), loaded: frozenCopy(keptVersions) });
 	}
 
 	async function update(): Promise<void> {
 		let listed: ActiveVersion[];
+		let settingsById: SettingsById;
 		let current: PluginLoad[];
 		try {
 			listed = await source.list();
+			settingsById = await source.checkerSettings();
 			current = await loads.follow(listed);
 		} catch {
 			if (!unreadable) {
@@ -199,11 +256,16 @@ export function createPluginHost<Parts>({
 			}
 		}
 		const digest = digestOf(listed);
+		const settingsKey = settingsKeyOf(listed, settingsById);
 		const isUnchanged =
-			digest === newest.digest && loaded.length === builtFrom.length && loaded.every(({ plugin }, index) => plugin === builtFrom[index]);
+			digest === newest.digest &&
+			settingsKey === builtWithSettings &&
+			loaded.length === builtFrom.length &&
+			loaded.every(({ plugin }, index) => plugin === builtFrom[index]);
 		if (!isUnchanged) {
-			newest = build(loaded, listed);
+			newest = build(loaded, listed, settingsById);
 			builtFrom = loaded.map(({ plugin }) => plugin);
+			builtWithSettings = settingsKey;
 		}
 	}
 

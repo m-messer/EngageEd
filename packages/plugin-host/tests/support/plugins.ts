@@ -14,7 +14,13 @@ import {
 	signedArchiveOf,
 	type TestArchive,
 } from "../../../../apps/api/tests/support/plugin-archives.js";
-import { type ActiveVersion, createPluginHost, type InstalledPluginSource, type PluginHost } from "../../src/index.js";
+import {
+	type ActiveVersion,
+	createPluginHost,
+	type InstalledPluginSource,
+	type PluginHost,
+	type StoredCheckerSettings,
+} from "../../src/index.js";
 
 export { archiveOf, hasRun, manifestOf, newPublisher, type TestArchive } from "../../../../apps/api/tests/support/plugin-archives.js";
 
@@ -75,11 +81,11 @@ export async function gatedArchive(id: string, changes: Partial<PluginSource> = 
 }
 
 /** An enabled installed plugin, as its rows hold it. */
-export type InstalledRow = ActiveVersion & { bytes: Uint8Array };
+export type InstalledRow = ActiveVersion & { bytes: Uint8Array; checkerSettings: Record<string, string> };
 
 export function rowOf({ bytes, files }: TestArchive): InstalledRow {
 	const { id, version } = JSON.parse(new TextDecoder().decode(files.get("manifest.json"))) as PluginManifest;
-	return { id, version, signedTextSha256: createHash("sha256").update(signedText(files)).digest("hex"), bytes };
+	return { id, version, signedTextSha256: createHash("sha256").update(signedText(files)).digest("hex"), checkerSettings: {}, bytes };
 }
 
 /** The enabled installed plugins, the oldest first, kept in memory for a test to change. */
@@ -92,6 +98,10 @@ export class InstalledPlugins implements InstalledPluginSource {
 
 	readonly list = vi.fn(async (): Promise<ActiveVersion[]> =>
 		this.rows.map(({ id, version, signedTextSha256 }) => ({ id, version, signedTextSha256 })),
+	);
+
+	readonly checkerSettings = vi.fn(async (): Promise<Record<string, Record<string, string>>> =>
+		Object.fromEntries(this.rows.map(({ id, checkerSettings }) => [id, checkerSettings])),
 	);
 
 	readonly archive = vi.fn(async (wanted: ActiveVersion): Promise<Uint8Array | undefined> =>
@@ -111,8 +121,8 @@ export class InstalledPlugins implements InstalledPluginSource {
 
 export type TestParts = { checkers: CheckerFacade };
 
-export function buildTestParts(registry: ServerRegistry): TestParts {
-	return { checkers: createCheckerFacade({ checkers: checkersFor(registry, {}, "check"), timeoutMs: 1000 }) };
+export function buildTestParts(registry: ServerRegistry, storedSettings: StoredCheckerSettings = {}): TestParts {
+	return { checkers: createCheckerFacade({ checkers: checkersFor(registry, storedSettings, "check"), timeoutMs: 1000 }) };
 }
 
 export type TestHost = { host: PluginHost<TestParts>; logged: string[] };
@@ -123,10 +133,13 @@ export function hostOver(
 		bundled = [shortPlugin],
 		publishers = [publisher],
 		buildParts = buildTestParts,
+		checkerHosts = [],
 	}: {
 		bundled?: readonly ServerQuestionPlugin[];
 		publishers?: readonly Publisher[];
-		buildParts?: (registry: ServerRegistry) => TestParts;
+		buildParts?: (registry: ServerRegistry, storedSettings: StoredCheckerSettings) => TestParts;
+		/** The hosts a stored checker setting's URL may name, as PLUGIN_CHECKER_HOSTS lists them. */
+		checkerHosts?: readonly string[];
 	} = {},
 ): TestHost {
 	const logged: string[] = [];
@@ -134,6 +147,7 @@ export function hostOver(
 		bundled,
 		source,
 		trustedKeys: publishers.map(({ trustedKey }) => trustedKey),
+		checkerHosts,
 		buildParts,
 		log: (message) => {
 			logged.push(message);

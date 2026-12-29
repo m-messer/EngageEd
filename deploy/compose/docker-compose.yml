@@ -120,6 +120,9 @@ services:
       # The publishers' keys that may sign installed plugins (ADR-016). Empty,
       # none can be installed; see .env.example.
       PLUGIN_TRUSTED_KEYS: ${PLUGIN_TRUSTED_KEYS:-}
+      # The hosts a URL in an installed plugin's checker settings may name
+      # (ADR-016). Empty, none may; see .env.example.
+      PLUGIN_CHECKER_HOSTS: ${PLUGIN_CHECKER_HOSTS:-}
       # Single sign-on. The defaults use the dev `idp` service below (profile
       # dev-idp): browsers reach it at localhost:IDP_PORT, which is also the
       # issuer in its tokens, while the API fetches its metadata over the
@@ -201,8 +204,9 @@ services:
       CHECKER_MATHS_EXPRESSION_TRANSPORT: ${CHECKER_MATHS_EXPRESSION_TRANSPORT:-lambda-emulator}
       # Directly: the STACK API serves overlapping calls.
       CHECKER_STACK_URL: http://checker-stack:80
-      # The same keys as the API's: the worker runs the same plugins.
+      # The same keys and checker hosts as the API's: the worker runs the same plugins.
       PLUGIN_TRUSTED_KEYS: ${PLUGIN_TRUSTED_KEYS:-}
+      PLUGIN_CHECKER_HOSTS: ${PLUGIN_CHECKER_HOSTS:-}
     # The checkers network reaches the checker backends (ADR-012).
     networks:
       - default

@@ -434,6 +434,10 @@ export const plugins = pgTable(
 		activeVersion: text("active_version").notNull(),
 		// Turned off, a plugin keeps its rows and its questions are unavailable.
 		enabled: boolean().notNull().default(true),
+		// Its checker's settings from the plugins command, by the keys its
+		// options declare (ADR-016). Kept with the plugin, not a version, so an
+		// upgrade keeps them. A value may be a secret: nothing prints them.
+		checkerSettings: jsonb("checker_settings").$type<Record<string, string>>().notNull().default({}),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
 	},

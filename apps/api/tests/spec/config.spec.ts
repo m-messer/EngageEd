@@ -68,6 +68,8 @@ describe("loadConfig", () => {
 			checkerConfigByType: { "io.github.m-messer.engageed.maths-expression": {}, "io.github.m-messer.engageed.stack": {} },
 			// F15 (ADR-016): no publisher is trusted, so nothing can be installed.
 			pluginTrustedKeys: [],
+			// F15: no host is allowed in an installed plugin's checker settings.
+			pluginCheckerHosts: [],
 			// F15: every CHECKER_* variable that is set, for the plugins installed later; none is.
 			checkerVariables: {},
 			oidc: {
@@ -614,6 +616,84 @@ describe("PLUGIN_TRUSTED_KEYS", () => {
 			expect(message).toContain("entry 3");
 			expect(message).toContain("twice");
 		}
+	});
+});
+
+// F15, slice checker-settings (ADR-016): the hosts an installed plugin's
+// checker settings may name in a URL.
+describe("PLUGIN_CHECKER_HOSTS", () => {
+	/** Checks that the value is refused, naming the setting and repeating none of its entries, and gives the message. */
+	function refusalOf(value: string): string {
+		const thrown = (() => {
+			try {
+				loadConfig({ PLUGIN_CHECKER_HOSTS: value });
+			} catch (error) {
+				return error;
+			}
+			return undefined;
+		})();
+		expect(thrown).toBeInstanceOf(Error);
+		const { message } = thrown as Error;
+		expect(message).toContain("Invalid environment variables: PLUGIN_CHECKER_HOSTS");
+		for (const entry of value.split(",")) {
+			if (entry.trim().length > 3) {
+				expect(message).not.toContain(entry.trim());
+			}
+		}
+		return message;
+	}
+
+	it("lists the host names and addresses, separated by commas, in lower case", () => {
+		expect(loadConfig({ PLUGIN_CHECKER_HOSTS: "checker.example.org,10.0.0.5,Grader.Example.Org" }).pluginCheckerHosts).toEqual([
+			"checker.example.org",
+			"10.0.0.5",
+			"grader.example.org",
+		]);
+	});
+
+	it("allows spaces around an entry", () => {
+		expect(loadConfig({ PLUGIN_CHECKER_HOSTS: " checker.example.org , 10.0.0.5 " }).pluginCheckerHosts).toEqual([
+			"checker.example.org",
+			"10.0.0.5",
+		]);
+	});
+
+	it("reads the same from a .env file", () => {
+		const file = join(mkdtempSync(join(tmpdir(), "engageed-env-")), ".env");
+		writeFileSync(file, "PLUGIN_CHECKER_HOSTS=checker.example.org,10.0.0.5\n");
+
+		expect(loadConfig(withEnvFile({}, file)).pluginCheckerHosts).toEqual(["checker.example.org", "10.0.0.5"]);
+	});
+
+	it("allows no host when it is unset or empty, as compose passes it", () => {
+		expect(loadConfig({}).pluginCheckerHosts).toEqual([]);
+		expect(loadConfig({ PLUGIN_CHECKER_HOSTS: "" }).pluginCheckerHosts).toEqual([]);
+	});
+
+	it.each([
+		["a URL", "http://checker.example.org"],
+		["a port", "checker.example.org:9000"],
+		["a path", "checker.example.org/check"],
+		["a wildcard", "*.example.org"],
+		["a space inside it", "checker example.org"],
+		["user information", "admin@checker.example.org"],
+	])("refuses an entry with %s, by its place in the list", (_what, entry) => {
+		expect(refusalOf(entry)).toContain("entry 1");
+	});
+
+	it("refuses nothing between two commas", () => {
+		expect(refusalOf("checker.example.org,,grader.example.org")).toContain("entry 2");
+	});
+
+	it("counts to the entry at fault", () => {
+		expect(refusalOf("checker.example.org,grader.example.org,https://other.example.org")).toContain("entry 3");
+	});
+
+	it("refuses a host listed twice, in any case", () => {
+		const message = refusalOf("checker.example.org,grader.example.org,Checker.Example.Org");
+
+		expect(message).toContain("entry 3");
+		expect(message).toContain("twice");
 	});
 });
 

@@ -1,4 +1,5 @@
 import type { CheckerFacade } from "@engageed/checkers";
+import type { StoredCheckerSettings } from "@engageed/plugin-host";
 import { createServerRegistry, type ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
 import { createApiCheckerFacade, createApiPreviewCheckerFacade } from "./checkers";
 import type { Config } from "./config";
@@ -16,14 +17,19 @@ export type QuestionTypes = QuestionCheckers & { registry: ServerRegistry };
 
 /**
  * The two checker facades of a registry's checked plugins, configured from
- * `config`. It only builds, so a plugin host also calls it to try a plugin
+ * `config` and the installed plugins' stored settings. It only builds, so a plugin host also calls it to try a plugin
  * (ADR-016). Throws `PluginRegistryError` when a plugin's options refuse its
  * variables.
  */
-export function buildQuestionCheckers(registry: ServerRegistry, config: Config, log?: (message: string) => void): QuestionCheckers {
+export function buildQuestionCheckers(
+	registry: ServerRegistry,
+	config: Config,
+	log?: (message: string) => void,
+	storedSettings: StoredCheckerSettings = {},
+): QuestionCheckers {
 	return {
-		checkers: createApiCheckerFacade(config, log, registry),
-		previewCheckers: createApiPreviewCheckerFacade(config, log, registry),
+		checkers: createApiCheckerFacade(config, log, registry, storedSettings),
+		previewCheckers: createApiPreviewCheckerFacade(config, log, registry, storedSettings),
 	};
 }
 
@@ -38,9 +44,10 @@ export function buildQuestionTypes(
 	plugins: readonly ServerQuestionPlugin[],
 	config: Config,
 	log?: (message: string) => void,
+	storedSettings: StoredCheckerSettings = {},
 ): QuestionTypes {
 	const registry = createServerRegistry(plugins);
-	return { registry, ...buildQuestionCheckers(registry, config, log) };
+	return { registry, ...buildQuestionCheckers(registry, config, log, storedSettings) };
 }
 
 // `node dist/plugins.js` is also the admin's command (ADR-016). The API

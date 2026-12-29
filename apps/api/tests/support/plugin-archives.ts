@@ -31,6 +31,8 @@ export type PluginSource = {
 	envName?: string;
 	/** The body of the checker part's option parsing, for one that refuses what it is given. */
 	parseOptions?: string;
+	/** The keys the checker part's options declare, as the keys of a zod object's shape; none when left out. */
+	optionKeys?: readonly string[];
 	/** The body of the checker part's `createChecker`, which has the parsed `options`. */
 	createChecker?: string;
 	/** Whether the plugin has a server part. */
@@ -59,13 +61,14 @@ function recordsRun(label: string): string {
 	return `globalThis.engageedTestRuns = [...(globalThis.engageedTestRuns ?? []), ${JSON.stringify(label)}];`;
 }
 
-function checkerPart({ envName, parseOptions, createChecker }: PluginSource): string {
+function checkerPart({ envName, parseOptions, optionKeys, createChecker }: PluginSource): string {
 	if (envName === undefined) {
 		return "";
 	}
+	const shape = optionKeys === undefined ? "" : `shape: { ${optionKeys.map((key) => `${JSON.stringify(key)}: schema`).join(", ")} }, `;
 	return `checked: {
 		envName: ${JSON.stringify(envName)},
-		options: { safeParse: (value) => { ${parseOptions ?? "return { success: true, data: value };"} } },
+		options: { ${shape}safeParse: (value) => { ${parseOptions ?? "return { success: true, data: value };"} } },
 		createChecker: (options) => { ${createChecker ?? "return { check: async () => ({ correct: true }), equivalent: async () => true };"} },
 		referencesToCheck: (input) => ({ references: input.references ?? [], settings: {} }),
 		previewSettings: () => ({}),
