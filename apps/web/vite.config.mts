@@ -9,6 +9,7 @@ import VueRouter from "unplugin-vue-router/vite";
 // Utilities
 import { defineConfig } from "vitest/config";
 import Vuetify, { transformAssetUrls } from "vite-plugin-vuetify";
+import { hostModules } from "./build/hostModules";
 
 // The API the dev server proxies to, so the session cookie is same-origin in
 // development. Override with API_PROXY_TARGET, e.g. when the API runs elsewhere.
@@ -22,6 +23,11 @@ const apiProxy = {
 	"/socket.io": {
 		target: apiProxyTarget,
 		ws: true,
+		xfwd: true,
+	},
+	// Installed plugins' browser files (ADR-016).
+	"/plugins/": {
+		target: apiProxyTarget,
 		xfwd: true,
 	},
 };
@@ -49,6 +55,7 @@ export default defineConfig({
 		Components({
 			dts: "src/components.d.ts",
 		}),
+		hostModules(),
 		Fonts({
 			fontsource: {
 				families: [
