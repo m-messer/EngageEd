@@ -60,8 +60,8 @@ describe("summariseShortAnswer: grouping (AC5)", () => {
 		const ignored = summarise({ ...accepted, ignoreAccents: true }, entries("résumé", "resume"));
 
 		expect(kept.groups).toEqual([
-			{ text: "résumé", count: 1, correct: true },
 			{ text: "resume", count: 1, correct: false },
+			{ text: "résumé", count: 1, correct: true },
 		]);
 		expect(ignored.groups).toEqual([{ text: "résumé", count: 2, correct: true }]);
 	});
@@ -132,7 +132,7 @@ describe("summariseShortAnswer: the label of a group", () => {
 
 describe("summariseShortAnswer: the order of the groups (AC4)", () => {
 	it("lists the largest group first and breaks a tie by text in code-point order", () => {
-		const result = summarise(content({ acceptedAnswers: [] }), entries("b", "a", "c", "c", "c", "B", "a"));
+		const result = summarise(content({ acceptedAnswers: [], caseSensitive: true }), entries("b", "a", "c", "c", "c", "B", "a"));
 
 		expect(result.groups.map(({ text, count }) => [text, count])).toEqual([
 			["c", 3],
