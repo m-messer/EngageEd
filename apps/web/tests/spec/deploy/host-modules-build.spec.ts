@@ -27,16 +27,22 @@ const HOST_FOLDER = "plugin-host";
 const HOST_FILE_MAX_BYTES = 8 * 1024;
 
 /**
- * The page's first load before F15, gzipped by Node's zlib at its default
- * level: the script and the stylesheet that `main` at 1e733b6 built, 140,164
- * and 143,563 bytes. B5 lets plugins' host modules, and the code that loads
- * installed plugins, add at most FIRST_LOAD_GROWTH_MAX_BYTES to it. Change it
- * only by a recorded decision, as for the limit.
+ * The page's first load after F15, gzipped by Node's zlib at its default
+ * level: the script and the stylesheet that F15's last slice built, 160,222
+ * and 143,563 bytes. F15's own limit, B5, let plugins' host modules and the
+ * code that loads installed plugins add at most 20 KB to the 283,727 bytes
+ * before it (main at 1e733b6); F15 ended 20,058 bytes over, inside it.
+ *
+ * Every bundled plugin's shared part, and its web part but for the
+ * components, load on every page, so a new bundled type grows the first load
+ * too. F16 (short answers) moved the baseline here, by a recorded decision
+ * on 29 Dec 2026, and B6 lets it add at most FIRST_LOAD_GROWTH_MAX_BYTES.
+ * Change either only by a recorded decision.
  */
-const FIRST_LOAD_BEFORE_F15_GZIPPED_BYTES = 283_727;
+const FIRST_LOAD_AFTER_F15_GZIPPED_BYTES = 303_785;
 
-/** B5, raised from 10 KB on 27 Dec 2026: plugins get Vue's and Vuetify's whole API. */
-const FIRST_LOAD_GROWTH_MAX_BYTES = 20 * 1024;
+/** B6: what F16's bundled short answer plugin may add to the first load. */
+const FIRST_LOAD_GROWTH_MAX_BYTES = 3 * 1024;
 
 let outDir: string;
 let built: { status: number | null; output: string };
@@ -215,14 +221,14 @@ describe("the web build's host modules", () => {
 	});
 });
 
-describe("the page's first load with nothing installed (B5)", () => {
-	it(`grows by at most ${FIRST_LOAD_GROWTH_MAX_BYTES / 1024} KB gzipped over the first load before F15`, () => {
+describe("the page's first load with nothing installed (B5, then B6)", () => {
+	it(`grows by at most ${FIRST_LOAD_GROWTH_MAX_BYTES / 1024} KB gzipped over the first load after F15`, () => {
 		const loaded = firstLoad();
 		expect(loaded.length).toBeGreaterThan(0);
 		expect(loaded.filter((path) => path.startsWith(`/${HOST_FOLDER}/`)), "nothing from /plugin-host/").toEqual([]);
 
 		const sizes = loaded.map((path) => [path, gzipSync(readFileSync(builtFile(path))).length] as const);
 		const total = sizes.reduce((sum, [, size]) => sum + size, 0);
-		expect(total, `the first load gzipped: ${JSON.stringify(sizes)}`).toBeLessThanOrEqual(FIRST_LOAD_BEFORE_F15_GZIPPED_BYTES + FIRST_LOAD_GROWTH_MAX_BYTES);
+		expect(total, `the first load gzipped: ${JSON.stringify(sizes)}`).toBeLessThanOrEqual(FIRST_LOAD_AFTER_F15_GZIPPED_BYTES + FIRST_LOAD_GROWTH_MAX_BYTES);
 	});
 });
