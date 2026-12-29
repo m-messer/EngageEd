@@ -128,7 +128,7 @@ describe.skipIf(!reachable)("session history", () => {
 				collectionId,
 				type: shape.type ?? MCQ_TYPE,
 				prompt: shape.prompt ?? `Question at ${shape.position}`,
-				content: shape.content ?? { allowMultiple: false, options: [{ id: randomUUID(), text: "A", correct: true }] },
+				content: shape.content ?? { allowMultiple: false, options: [{ id: randomUUID(), text: "A", correct: true }, { id: randomUUID(), text: "B", correct: false }] },
 				contentVersion: shape.contentVersion ?? 1,
 				position: shape.position,
 				deletedAt: shape.deleted ? new Date() : null,
