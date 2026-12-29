@@ -1,6 +1,7 @@
 import { and, asc, eq, getTableColumns, inArray, ne, type SQL, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { callPlugin } from "@engageed/plugin-host";
 import { AnswerError } from "@engageed/plugin-sdk";
 import type { ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
 import {
@@ -29,7 +30,6 @@ import { installedRegistry, type ServerRegistry } from "../registry";
 import { ownedCollection } from "./collections";
 import type { ParticipantClaims } from "./participant-tokens";
 import { driverError, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
-import { callPlugin } from "./plugin-calls";
 import { hasResponses, inUse, QuestionTypeUnavailableError, StoredQuestionNeedsNewerPluginError, toQuestion } from "./questions";
 
 /** The 400 sentence of an answer whose type is not its question's. */
@@ -429,7 +429,7 @@ export function createResponseStore(
 						if (answer.type !== shown.type) {
 							throw new AnswerError(ANSWER_WRONG_TYPE);
 						}
-						callPlugin(shown.type, "checking an answer", () => plugin.server.validateAnswer(shown.content, withoutType(answer)));
+						callPlugin(shown.type, "checking an answer", () => plugin.server.validateAnswer(shown.content, withoutType(answer)), AnswerError);
 						const [stored] = await tx
 							.insert(responses)
 							.values({

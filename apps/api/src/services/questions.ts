@@ -1,6 +1,7 @@
 import { and, asc, count, eq, exists, gt, isNull, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { callPlugin } from "@engageed/plugin-host";
 import { QuestionContentError } from "@engageed/plugin-sdk";
 import {
 	MAX_QUESTIONS_PER_COLLECTION,
@@ -22,7 +23,6 @@ import {
 import { installedRegistry, type ServerRegistry } from "../registry";
 import { CollectionNotFoundError, ownedCollection } from "./collections";
 import { driverError, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
-import { callPlugin } from "./plugin-calls";
 
 /** An expected refusal from the question store; the route maps each subclass to a response. */
 export class QuestionStoreError extends Error {}
@@ -399,7 +399,12 @@ function toStoredContent(
 	if (plugin === undefined) {
 		throw new QuestionContentError(UNKNOWN_QUESTION_TYPE);
 	}
-	const content = callPlugin(input.type, "storing a question", () => plugin.server.toStoredContent(input.content, previous?.content));
+	const content = callPlugin(
+		input.type,
+		"storing a question",
+		() => plugin.server.toStoredContent(input.content, previous?.content),
+		QuestionContentError,
+	);
 	return { content, contentVersion: plugin.shared.contentVersion };
 }
 

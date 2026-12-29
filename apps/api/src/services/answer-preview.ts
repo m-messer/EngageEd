@@ -4,11 +4,11 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Redis } from "ioredis";
 import { type CheckerFacade, CheckerRejectedError, CheckerTimeoutError, CheckerUnavailableError } from "@engageed/checkers";
 import { participants, questionVersions, schema, sessionQuestions, sessions } from "@engageed/db";
+import { callPlugin } from "@engageed/plugin-host";
 import { type PreviewAnswerResponse, previewAnswerResponseSchema, UNREADABLE_ANSWER, UNSUPPORTED_ANSWER } from "@engageed/shared";
 import { installedRegistry, type ServerRegistry } from "../registry";
 import type { ParticipantClaims } from "./participant-tokens";
 import { queryFailure } from "./pg-errors";
-import { callPlugin } from "./plugin-calls";
 import { QuestionTypeUnavailableError, readStoredContent } from "./questions";
 import { ParticipantNotFoundError, QuestionClosedError } from "./responses";
 

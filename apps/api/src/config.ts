@@ -2,13 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { z } from "zod";
-import type { QuestionRegistry } from "@engageed/plugin-sdk";
-import {
-	type CheckedPart,
-	type CheckerConfigByType,
-	createServerRegistry,
-	type ServerQuestionPlugin,
-} from "@engageed/plugin-sdk/server";
+import { readCheckerConfig, readCheckerVariables } from "@engageed/plugin-host";
+import { type CheckerConfigByType, createServerRegistry, type ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
 import { PLUGINS } from "@engageed/plugins";
 import { parseTrustedKeys, type TrustedKey } from "@engageed/plugin-archive";
 import { DEFAULT_RESULTS_BATCH_MS } from "@engageed/shared";
@@ -226,59 +221,6 @@ export function withEnvFile(env: NodeJS.ProcessEnv, path: string): NodeJS.Proces
 		throw error;
 	}
 	return { ...parseEnv(text), ...env };
-}
-
-/** The variables of the checker with this envName that are set, keyed by what follows its prefix. */
-export function checkerVariablesOf(envName: string, variables: Readonly<Record<string, string | undefined>>): Record<string, string> {
-	const prefix = `CHECKER_${envName}_`;
-	const own: Record<string, string> = {};
-	for (const [name, value] of Object.entries(variables)) {
-		if (name.startsWith(prefix) && name.length > prefix.length && value !== undefined) {
-			own[name.slice(prefix.length)] = value;
-		}
-	}
-	return own;
-}
-
-/**
- * Each checked plugin's CHECKER_<envName>_* variables among `present`, by
- * its type, keyed by what follows the prefix, and the names of those its
- * options refuse. Only installed plugins' variables are read. The reading
- * is unambiguous because the registry, built first, refuses an envName that
- * would read one of the SDK's RESERVED_CHECKER_VARIABLES or share variables
- * with another plugin's, so no variable here belongs to core or to two
- * plugins; tests/spec/config.checker-names.spec.ts holds the two together.
- */
-function readCheckerConfig(
-	registry: QuestionRegistry<ServerQuestionPlugin>,
-	present: Record<string, string | undefined>,
-): { checkerConfigByType: Record<string, Record<string, string>>; invalid: string[] } {
-	const checkerConfigByType: Record<string, Record<string, string>> = {};
-	const invalid: string[] = [];
-	for (const plugin of registry.plugins) {
-		const checked: CheckedPart | undefined = plugin.checked;
-		if (checked === undefined) {
-			continue;
-		}
-		const prefix = `CHECKER_${checked.envName}_`;
-		const slice = checkerVariablesOf(checked.envName, present);
-		const parsed = checked.options.safeParse(slice);
-		if (!parsed.success) {
-			for (const issue of parsed.error.issues) {
-				const key = issue.path[0];
-				invalid.push(typeof key === "string" ? `${prefix}${key}` : `${prefix}*`);
-			}
-		}
-		checkerConfigByType[plugin.type] = slice;
-	}
-	return { checkerConfigByType, invalid };
-}
-
-/** Every CHECKER_* variable that is set, by its whole name. */
-function readCheckerVariables(present: Record<string, string | undefined>): Record<string, string> {
-	return Object.fromEntries(
-		Object.entries(present).filter((entry): entry is [string, string] => entry[0].startsWith("CHECKER_") && entry[1] !== undefined),
-	);
 }
 
 export function loadConfig(

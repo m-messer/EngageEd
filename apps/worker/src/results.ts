@@ -16,7 +16,8 @@ import {
 	sessionInstructorRoom,
 	type ResponseEntry,
 } from "@engageed/shared";
-import { installedRegistry, type ServerRegistry } from "./registry";
+import { callPlugin } from "@engageed/plugin-host";
+import { installedRegistry, readsContentOf, type ServerRegistry } from "./registry";
 
 /*
  * Live results (ADR-009): tallies a question's answers in a session and
@@ -66,6 +67,12 @@ export type ResultsProcessorDeps = {
 	log?: (message: string) => void;
 	/** The installed plugins every type-dependent step goes through; the registry of the bundled `PLUGINS` when left out. */
 	registry?: ServerRegistry;
+	/**
+	 * Reads the installed plugins again (ADR-016). A job that lacks its
+	 * question's plugin, or one that reads its content, does so once before it
+	 * is skipped. Left out, the plugins never change.
+	 */
+	catchUp?: () => Promise<void>;
 };
 
 /** What a stored check that no longer parses counts as: one that could not give a verdict (ADR-013). */
@@ -134,6 +141,7 @@ export function createResultsProcessor({
 	emit,
 	log = console.log,
 	registry = installedRegistry(),
+	catchUp,
 }: ResultsProcessorDeps) {
 	return async (data: unknown): Promise<void> => {
 		const { sessionId, questionId, seq } = resultsJobSchema.parse(data);
@@ -150,6 +158,13 @@ export function createResultsProcessor({
 			log("results: no such question in the session; job skipped");
 			return;
 		}
+		if (catchUp !== undefined && !readsContentOf(registry, stored)) {
+			await catchUp();
+			if (!readsContentOf(registry, stored)) {
+				log(`results: no installed plugin reads this ${stored.type} question; job skipped`);
+				return;
+			}
+		}
 		// The content at the version it was stored, upgraded by the plugin (ADR-015).
 		const content = registry.readContent(stored.type, stored.contentVersion, stored.content);
 		if (content.status === "unavailable") {
@@ -164,7 +179,9 @@ export function createResultsProcessor({
 		// every group a check read here names is found.
 		const groups = await db.groups(sessionId, questionId);
 		const entries = parseEntries(registry, storedEntries, log);
-		const summary = registry.summarise({ type: stored.type, content: content.value }, entries, groups);
+		const summary = callPlugin(stored.type, "tallying answers", () =>
+			registry.summarise({ type: stored.type, content: content.value }, entries, groups),
+		);
 		if (summary.status !== "ok") {
 			log("results: no such question in the session; job skipped");
 			return;

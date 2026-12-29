@@ -1,10 +1,10 @@
 import { type CheckerFacade, CheckerRejectedError } from "@engageed/checkers";
+import { callPlugin } from "@engageed/plugin-host";
 import { QuestionContentError } from "@engageed/plugin-sdk";
 import type { ReferenceToCheck } from "@engageed/plugin-sdk/server";
 import { MAX_QUESTIONS_PER_COLLECTION, type QuestionInputEnvelope } from "@engageed/shared";
 import type { ServerRegistry } from "../registry";
 import { DependencyUnavailableError } from "./errors";
-import { callPlugin } from "./plugin-calls";
 import {
 	QuestionLimitError,
 	QuestionOpenInSessionError,
@@ -29,7 +29,7 @@ function referencesToCheck(
 	input: QuestionInputEnvelope,
 ): { references: ReferenceToCheck[]; settings: unknown } | undefined {
 	const checked = registry.plugin(input.type)?.checked;
-	return checked && callPlugin(input.type, "listing the answers to check", () => checked.referencesToCheck(input.content));
+	return checked && callPlugin(input.type, "listing the answers to check", () => checked.referencesToCheck(input.content), QuestionContentError);
 }
 
 /**

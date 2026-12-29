@@ -280,7 +280,7 @@ describe("src/index.ts (W3)", () => {
 	it("builds them before it opens any connection", () => {
 		const built = source.search(/\bbuildWorkerQuestionTypes\(/);
 		expect(built).toBeGreaterThanOrEqual(0);
-		for (const connection of [/\bnew Redis\(/, /\bnew Pool\(/]) {
+		for (const connection of [/\bnew Redis\(/, /\bcreateWorkerPool\(/]) {
 			const opened = source.search(connection);
 			expect(opened, String(connection)).toBeGreaterThan(built);
 		}

@@ -1,4 +1,5 @@
 import { type CheckerFacade, createCheckerFacade } from "@engageed/checkers";
+import { checkerConfigFor } from "@engageed/plugin-host";
 import { checkersFor } from "@engageed/plugin-sdk/server";
 import type { Config } from "./config";
 import { installedRegistry, type ServerRegistry } from "./registry";
@@ -16,7 +17,7 @@ export function createWorkerCheckerFacade(
 	registry: ServerRegistry = installedRegistry(),
 ): CheckerFacade {
 	return createCheckerFacade({
-		checkers: checkersFor(registry, config.checkerConfigByType, "check"),
+		checkers: checkersFor(registry, checkerConfigFor(registry, config), "check"),
 		timeoutMs: config.checkerTimeoutMs,
 		log,
 	});

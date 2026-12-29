@@ -12,6 +12,7 @@ import {
 	QUESTION_TYPE_UNAVAILABLE,
 	type QuestionResultsResponse,
 } from "@engageed/shared";
+import { callPlugin } from "@engageed/plugin-host";
 import { instructorHandler } from "../middleware/auth";
 import { ApiError } from "../middleware/errors";
 import { parseBody } from "../middleware/validation";
@@ -26,7 +27,6 @@ import {
 	toSessionState,
 	type LiveSessionStore,
 } from "../services/live-sessions";
-import { callPlugin } from "../services/plugin-calls";
 import { QuestionTypeUnavailableError } from "../services/questions";
 import type { ResponseStore } from "../services/responses";
 import type { ResultsQueue } from "../services/results-queue";

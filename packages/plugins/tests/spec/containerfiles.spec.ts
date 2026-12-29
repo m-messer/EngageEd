@@ -52,7 +52,7 @@ function packagesImportedBy(folder: string): Set<string> {
 	return new Set([...packageFolders.keys()].filter((name) => specifiers.some((specifier) => specifier === name || specifier.startsWith(`${name}/`))));
 }
 
-describe.each(["apps/api"])("the image of %s", (app) => {
+describe.each(["apps/api", "apps/worker"])("the image of %s", (app) => {
 	const lines = readFileSync(join(repositoryRoot, app, "Containerfile"), "utf8").split("\n");
 	const needed = [...packagesNeededBy(app)];
 

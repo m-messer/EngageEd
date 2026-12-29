@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import type { Express } from "express";
 import request, { type Response } from "supertest";
 import { questions } from "@engageed/db";
+import { AnswerError } from "@engageed/plugin-sdk";
 import { createServerRegistry, type ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
 import { SHORT_CHECKED_TYPE, shortCheckedPlugin } from "@engageed/plugin-sdk/testing";
 import { QUESTION_NEEDS_NEWER_PLUGIN, type Session, sessionResponseSchema } from "@engageed/shared";
@@ -24,12 +25,14 @@ const reachable = resolved.url !== undefined && (await postgresAnswers(resolved.
 type Step = "toStoredContent" | "toStudentContent" | "validateAnswer" | "summarise" | "feedbackFor" | "referencesToCheck" | "previewSettings";
 
 let failing: Step | undefined;
+/** What the failing step throws. */
+let thrown: Error;
 
 /** A step of the plugin's that throws its own words while a test has it fail. */
 function failingAt<Arguments extends unknown[], Result>(step: Step, run: (...given: Arguments) => Result): (...given: Arguments) => Result {
 	return (...given) => {
 		if (failing === step) {
-			throw new Error("hunter2");
+			throw thrown;
 		}
 		return run(...given);
 	};
@@ -105,6 +108,7 @@ describe.skipIf(!reachable)("a question of an installed type", () => {
 
 	beforeEach(async () => {
 		failing = undefined;
+		thrown = new Error("hunter2");
 		collectionId = (await asAda("post", "/api/collections", { title: "Capitals" })).body.collection.id;
 		const created = await asAda("post", `/api/collections/${collectionId}/questions`, input);
 		expect(created.status, created.text).toBe(201);
@@ -132,6 +136,17 @@ describe.skipIf(!reachable)("a question of an installed type", () => {
 		expect(logged.join("\n")).toContain(SHORT_CHECKED_TYPE);
 		expect(logged.join("\n")).not.toContain("hunter2");
 		expect(res.text).not.toContain("hunter2");
+	});
+
+	it("logs none of its words either when a step that refuses nothing throws the error an answer is refused with", async () => {
+		failing = "summarise";
+		thrown = new AnswerError("hunter2");
+
+		const res = await results();
+
+		expect(res.status, res.text).toBe(500);
+		expect(logged.join("\n")).toContain(SHORT_CHECKED_TYPE);
+		expect(logged.join("\n")).not.toContain("hunter2");
 	});
 
 	/** Stores the question again as a newer version of its plugin would. */
