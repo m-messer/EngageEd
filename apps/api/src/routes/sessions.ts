@@ -26,6 +26,7 @@ import {
 	toSessionState,
 	type LiveSessionStore,
 } from "../services/live-sessions";
+import { callPlugin } from "../services/plugin-calls";
 import { QuestionTypeUnavailableError } from "../services/questions";
 import type { ResponseStore } from "../services/responses";
 import type { ResultsQueue } from "../services/results-queue";
@@ -175,7 +176,7 @@ export function createSessionsRouter({
 			const version = await resultsQueue.version(sessionId, questionId);
 			// The stored checks and groups, never a checker (ADR-013).
 			const { entries, groups } = await responses.answers(req.instructor.id, sessionId, questionId);
-			const summary = registry.summarise(question, entries, groups);
+			const summary = callPlugin(question.type, "tallying answers", () => registry.summarise(question, entries, groups));
 			if (summary.status !== "ok") {
 				throw new ApiError(409, QUESTION_TYPE_UNAVAILABLE);
 			}

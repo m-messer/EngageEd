@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { plugins, pluginVersions } from "@engageed/db";
+import { PluginRegistryError } from "@engageed/plugin-sdk";
 import { PLUGINS } from "@engageed/plugins";
 import { type Config, loadConfig } from "../../../src/config";
 import { createInstalledPluginStore, type InstalledPluginStoreOptions } from "../../../src/services/installed-plugins";
@@ -78,6 +79,31 @@ describe.skipIf(!reachable)("trying plugins against a live Postgres", () => {
 
 	beforeEach(async () => {
 		await postgres.db.delete(plugins);
+	});
+
+	describe("the checker settings a new one is tried with", () => {
+		const parseOptions =
+			'return value.URL === "http://checker" ? { success: true, data: value } : { success: false, error: { issues: [{ path: ["URL"], message: "hunter2" }] } };';
+
+		/** Installs a plugin that refuses any address but one, by a command with the variable set to the given address. */
+		async function installWith(address: string) {
+			const { bytes } = await archive(PLUGIN_ID, { envName: "TICK", parseOptions });
+			const config = { ...loadConfig({ CHECKER_TICK_URL: address }), pluginTrustedKeys: [publisher.trustedKey] };
+			return createInstalledPluginStore(postgres.db, { config, redis: { publish: async () => undefined } }).install(bytes);
+		}
+
+		it("are its own CHECKER_* variables, as the running processes read them", async () => {
+			await expect(installWith("http://checker")).resolves.toMatchObject({ outcome: "installed" });
+		});
+
+		it("are named without their value when the plugin refuses them", async () => {
+			const refused = await installWith("nonsense").catch((error: unknown) => error);
+
+			expect(refused).toBeInstanceOf(PluginRegistryError);
+			expect((refused as Error).message).toContain("CHECKER_TICK_URL");
+			expect((refused as Error).message).not.toContain("nonsense");
+			expect(await installedIds()).toEqual([]);
+		});
 	});
 
 	describe("the plugins beside a new one", () => {

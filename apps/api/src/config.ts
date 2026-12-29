@@ -197,6 +197,11 @@ export type Config = {
 	 * prefix (ADR-015). The plugin's options parse it and fill the defaults.
 	 */
 	checkerConfigByType: CheckerConfigByType;
+	/**
+	 * Every CHECKER_* variable that is set, by its whole name, read once at
+	 * boot: a plugin installed later finds its own among them (ADR-016).
+	 */
+	checkerVariables: Readonly<Record<string, string>>;
 	/** The publishers' keys that may sign installed plugins (ADR-016). Empty, nothing can be installed. */
 	pluginTrustedKeys: readonly TrustedKey[];
 	oidc: OidcConfig;
@@ -223,6 +228,18 @@ export function withEnvFile(env: NodeJS.ProcessEnv, path: string): NodeJS.Proces
 	return { ...parseEnv(text), ...env };
 }
 
+/** The variables of the checker with this envName that are set, keyed by what follows its prefix. */
+export function checkerVariablesOf(envName: string, variables: Readonly<Record<string, string | undefined>>): Record<string, string> {
+	const prefix = `CHECKER_${envName}_`;
+	const own: Record<string, string> = {};
+	for (const [name, value] of Object.entries(variables)) {
+		if (name.startsWith(prefix) && name.length > prefix.length && value !== undefined) {
+			own[name.slice(prefix.length)] = value;
+		}
+	}
+	return own;
+}
+
 /**
  * Each checked plugin's CHECKER_<envName>_* variables among `present`, by
  * its type, keyed by what follows the prefix, and the names of those its
@@ -244,12 +261,7 @@ function readCheckerConfig(
 			continue;
 		}
 		const prefix = `CHECKER_${checked.envName}_`;
-		const slice: Record<string, string> = {};
-		for (const [name, value] of Object.entries(present)) {
-			if (name.startsWith(prefix) && name.length > prefix.length && value !== undefined) {
-				slice[name.slice(prefix.length)] = value;
-			}
-		}
+		const slice = checkerVariablesOf(checked.envName, present);
 		const parsed = checked.options.safeParse(slice);
 		if (!parsed.success) {
 			for (const issue of parsed.error.issues) {
@@ -260,6 +272,13 @@ function readCheckerConfig(
 		checkerConfigByType[plugin.type] = slice;
 	}
 	return { checkerConfigByType, invalid };
+}
+
+/** Every CHECKER_* variable that is set, by its whole name. */
+function readCheckerVariables(present: Record<string, string | undefined>): Record<string, string> {
+	return Object.fromEntries(
+		Object.entries(present).filter((entry): entry is [string, string] => entry[0].startsWith("CHECKER_") && entry[1] !== undefined),
+	);
 }
 
 export function loadConfig(
@@ -314,6 +333,7 @@ export function loadConfig(
 		resultsBatchMs: data.RESULTS_BATCH_MS,
 		checkerTimeoutMs: data.CHECKER_TIMEOUT_MS,
 		checkerConfigByType: checkers.checkerConfigByType,
+		checkerVariables: readCheckerVariables(present),
 		pluginTrustedKeys: parseTrustedKeys(present.PLUGIN_TRUSTED_KEYS ?? ""),
 		oidc: {
 			issuer: data.OIDC_ISSUER,

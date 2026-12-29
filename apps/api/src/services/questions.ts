@@ -22,6 +22,7 @@ import {
 import { installedRegistry, type ServerRegistry } from "../registry";
 import { CollectionNotFoundError, ownedCollection } from "./collections";
 import { driverError, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
+import { callPlugin } from "./plugin-calls";
 
 /** An expected refusal from the question store; the route maps each subclass to a response. */
 export class QuestionStoreError extends Error {}
@@ -87,6 +88,24 @@ export class StoredQuestionInvalidError extends Error {
 	}
 }
 
+/**
+ * A stored question whose content a newer version of its type's plugin
+ * wrote (ADR-016), which the one installed cannot read. A 409: it is not
+ * corrupt, and is readable again once that version is installed.
+ */
+export class StoredQuestionNeedsNewerPluginError extends StoredQuestionInvalidError {
+	constructor(questionId: string) {
+		super(questionId, [{ path: ["contentVersion"], code: "newer_than_plugin" }]);
+		this.name = "StoredQuestionNeedsNewerPluginError";
+	}
+}
+
+/** Whether content was stored by a newer version of its type's plugin than the one installed. False for a type that is not installed. */
+export function needsNewerPlugin(registry: ServerRegistry, type: string, contentVersion: number): boolean {
+	const plugin = registry.plugin(type);
+	return plugin !== undefined && contentVersion > plugin.shared.contentVersion;
+}
+
 /** A question row as read, before the shared schema has checked it. */
 export type QuestionRow = {
 	id: string;
@@ -110,7 +129,8 @@ export type QuestionRow = {
  * the content version it was stored at, then parsed (ADR-015). Nothing is
  * written back. A type no installed plugin has gives the content as stored,
  * so its instructor can still see it. Throws `StoredQuestionInvalidError`
- * when the plugin refuses the content.
+ * when the plugin refuses the content, and its subclass
+ * `StoredQuestionNeedsNewerPluginError` when a newer version stored it.
  */
 export function readStoredContent(
 	registry: ServerRegistry,
@@ -123,6 +143,9 @@ export function readStoredContent(
 	if (read.status === "unavailable") {
 		return content;
 	}
+	if (needsNewerPlugin(registry, type, contentVersion)) {
+		throw new StoredQuestionNeedsNewerPluginError(id);
+	}
 	// The plugin's issues may quote the content, so only where and why.
 	throw new StoredQuestionInvalidError(id, [{ path: ["content"], code: "refused_by_plugin" }]);
 }
@@ -133,13 +156,29 @@ export function readStoredContent(
  * reaches a client. Throws `StoredQuestionInvalidError`.
  */
 export function toQuestion(row: QuestionRow, registry: ServerRegistry = installedRegistry()): QuestionEnvelope {
+	return toEnvelope(row, { content: readStoredContent(registry, row) });
+}
+
+/**
+ * `toQuestion` for its instructor to look at, move or delete: content that
+ * needs a newer plugin is given as stored, and the question marked, so the
+ * rest of its collection stays within reach (ADR-016).
+ */
+function toListedQuestion(row: QuestionRow, registry: ServerRegistry): QuestionEnvelope {
+	if (needsNewerPlugin(registry, row.type, row.contentVersion ?? 1)) {
+		return toEnvelope(row, { content: row.content, needsNewerPlugin: true });
+	}
+	return toQuestion(row, registry);
+}
+
+function toEnvelope(row: QuestionRow, read: Pick<QuestionEnvelope, "content" | "needsNewerPlugin">): QuestionEnvelope {
 	const parsed = questionEnvelopeSchema.safeParse({
 		id: row.id,
 		collectionId: row.collectionId,
 		type: row.type,
 		position: row.position,
 		prompt: row.prompt,
-		content: readStoredContent(registry, row),
+		...read,
 		explanation: row.explanation,
 		revealOnClose: row.revealOnClose,
 		hasResponses: row.hasResponses,
@@ -160,7 +199,10 @@ export function toQuestion(row: QuestionRow, registry: ServerRegistry = installe
  * the owner's: anything else behaves exactly as an unknown id. `input` has
  * been parsed with the shared input envelope and its content with its type's
  * input schema (`parseQuestionInput`). Nothing here names a type: each step
- * that depends on one asks the registry (ADR-015).
+ * that depends on one asks the registry (ADR-015). `list`, `get` and
+ * `reorder` mark a question whose content needs a newer plugin
+ * (`needsNewerPlugin`), and `update` throws
+ * `StoredQuestionNeedsNewerPluginError` for it.
  */
 export type QuestionStore = {
 	/** In position order. Throws `CollectionNotFoundError`. */
@@ -357,7 +399,8 @@ function toStoredContent(
 	if (plugin === undefined) {
 		throw new QuestionContentError(UNKNOWN_QUESTION_TYPE);
 	}
-	return { content: plugin.server.toStoredContent(input.content, previous?.content), contentVersion: plugin.shared.contentVersion };
+	const content = callPlugin(input.type, "storing a question", () => plugin.server.toStoredContent(input.content, previous?.content));
+	return { content, contentVersion: plugin.shared.contentVersion };
 }
 
 export type QuestionStoreOptions = {
@@ -367,6 +410,7 @@ export type QuestionStoreOptions = {
 
 export function createQuestionStore(db: Db, { registry = installedRegistry() }: QuestionStoreOptions = {}): QuestionStore {
 	const read = (row: QuestionRow) => toQuestion(row, registry);
+	const readListed = (row: QuestionRow) => toListedQuestion(row, registry);
 
 	async function selectOne(tx: Tx | Db, ownerId: string, collectionId: string, questionId: string) {
 		const [row] = await tx.select(columns).from(questions).where(questionIn(ownerId, collectionId, questionId)).limit(1);
@@ -399,7 +443,7 @@ export function createQuestionStore(db: Db, { registry = installedRegistry() }: 
 							throw new CollectionNotFoundError();
 						}
 					}
-					return rows.map(read);
+					return rows.map(readListed);
 				},
 				collectionNotFound,
 			);
@@ -451,7 +495,7 @@ export function createQuestionStore(db: Db, { registry = installedRegistry() }: 
 				"lookup",
 				async () => {
 					const row = await selectOne(db, ownerId, collectionId, questionId);
-					return row && read(row);
+					return row && readListed(row);
 				},
 				() => undefined,
 			);
@@ -575,7 +619,7 @@ export function createQuestionStore(db: Db, { registry = installedRegistry() }: 
 									.where(and(eq(questions.id, id), questionsOf(ownerId, collectionId)));
 							}
 						}
-						return (await selectAll(tx, ownerId, collectionId)).map(read);
+						return (await selectAll(tx, ownerId, collectionId)).map(readListed);
 					}),
 				collectionNotFound,
 			);

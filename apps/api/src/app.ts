@@ -1,4 +1,5 @@
 import express, { type Request, type Response, type Router } from "express";
+import type { PluginHost } from "@engageed/plugin-host";
 import type { HealthEndpointResponse } from "@engageed/shared";
 import {
 	createApiGuard,
@@ -6,6 +7,7 @@ import {
 	requireJsonContentType,
 	type SessionCookieOptions,
 } from "./middleware/auth";
+import { runOnOneSetOfPlugins } from "./middleware/plugins";
 import { createOutageLog, errorHandler, notFound, type ErrorHandlerOptions } from "./middleware/errors";
 import { createAuthRouter } from "./routes/auth";
 import type { AuthService } from "./services/auth";
@@ -36,6 +38,11 @@ export type AppDependencies = {
 	 */
 	trustProxy?: number | string | false;
 	errors?: ErrorHandlerOptions;
+	/**
+	 * Runs each request on the plugins that are newest when it starts, until
+	 * its response closes (ADR-016). Left out, the plugins never change.
+	 */
+	pluginHost?: Pick<PluginHost<unknown>, "run">;
 };
 
 function mount(app: express.Express, path: string, router: Router): void {
@@ -53,15 +60,20 @@ function mount(app: express.Express, path: string, router: Router): void {
  * (400 for malformed JSON). So a signed-out request to a private route is
  * refused before its body is looked at, while the public routes still get
  * their 415 and 400. Routers come after all three, so a route cannot be added
- * under `/api` without them.
+ * under `/api` without them. `pluginHost` comes before them all, so the
+ * whole of a request, signing in included, is on one set of plugins.
  */
-export function createApp({ health, auth, cookie, routers = [], trustProxy = false, errors }: AppDependencies) {
+export function createApp({ health, auth, cookie, routers = [], trustProxy = false, errors, pluginHost }: AppDependencies) {
 	// Tutorial for express: https://dev.to/wizdomtek/typescript-express-building-robust-apis-with-nodejs-1fln
 	const app = express();
 	app.set("trust proxy", trustProxy);
 	// One throttle, so an outage is logged once a minute whichever route meets it.
 	const outageLog = errors?.outageLog ?? createOutageLog(errors);
 	app.disable("x-powered-by");
+
+	if (pluginHost !== undefined) {
+		app.use(runOnOneSetOfPlugins(pluginHost));
+	}
 
 	// The guard first, so an unauthenticated body is never parsed; see above.
 	app.use("/api", createApiGuard(createRequireInstructor(auth, cookie)));

@@ -31,7 +31,7 @@ export type PluginSource = {
 	envName?: string;
 	/** The body of the checker part's option parsing, for one that refuses what it is given. */
 	parseOptions?: string;
-	/** The body of the checker part's `createChecker`. */
+	/** The body of the checker part's `createChecker`, which has the parsed `options`. */
 	createChecker?: string;
 	/** Whether the plugin has a server part. */
 	serverPart?: boolean;
@@ -66,8 +66,8 @@ function checkerPart({ envName, parseOptions, createChecker }: PluginSource): st
 	return `checked: {
 		envName: ${JSON.stringify(envName)},
 		options: { safeParse: (value) => { ${parseOptions ?? "return { success: true, data: value };"} } },
-		createChecker: () => { ${createChecker ?? "return { check: async () => ({ correct: true }), equivalent: async () => true };"} },
-		referencesToCheck: () => ({ references: [], settings: {} }),
+		createChecker: (options) => { ${createChecker ?? "return { check: async () => ({ correct: true }), equivalent: async () => true };"} },
+		referencesToCheck: (input) => ({ references: input.references ?? [], settings: {} }),
 		previewSettings: () => ({}),
 		toCheckRequest: () => ({ references: [], response: "", settings: {} }),
 	},`;

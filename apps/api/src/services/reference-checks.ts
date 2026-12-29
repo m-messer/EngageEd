@@ -4,7 +4,14 @@ import type { ReferenceToCheck } from "@engageed/plugin-sdk/server";
 import { MAX_QUESTIONS_PER_COLLECTION, type QuestionInputEnvelope } from "@engageed/shared";
 import type { ServerRegistry } from "../registry";
 import { DependencyUnavailableError } from "./errors";
-import { QuestionLimitError, QuestionOpenInSessionError, type QuestionStore, QuestionTypeChangeError } from "./questions";
+import { callPlugin } from "./plugin-calls";
+import {
+	QuestionLimitError,
+	QuestionOpenInSessionError,
+	type QuestionStore,
+	QuestionTypeChangeError,
+	StoredQuestionNeedsNewerPluginError,
+} from "./questions";
 
 /** The 400 sentence of an accepted or teacher answer the checker cannot use, named as its type names it. */
 export function referenceUnreadable(name: string): string {
@@ -21,7 +28,8 @@ function referencesToCheck(
 	registry: ServerRegistry,
 	input: QuestionInputEnvelope,
 ): { references: ReferenceToCheck[]; settings: unknown } | undefined {
-	return registry.plugin(input.type)?.checked?.referencesToCheck(input.content);
+	const checked = registry.plugin(input.type)?.checked;
+	return checked && callPlugin(input.type, "listing the answers to check", () => checked.referencesToCheck(input.content));
 }
 
 /**
@@ -95,7 +103,8 @@ export async function checkReferencesOnCreate(
  * of the same type and not open in a session, so a replace the store would
  * refuse makes no checker call. False, with no checker call, when the
  * question is not the owner's or not in that collection. Throws
- * `QuestionTypeChangeError` and `QuestionOpenInSessionError`. The replace
+ * `StoredQuestionNeedsNewerPluginError`, `QuestionTypeChangeError` and
+ * `QuestionOpenInSessionError`. The replace
  * itself still authorises its write and checks the lock again.
  */
 export async function checkReferencesOnReplace(
@@ -113,6 +122,9 @@ export async function checkReferencesOnReplace(
 	const current = await questions.get(ownerId, collectionId, questionId);
 	if (current === undefined) {
 		return false;
+	}
+	if (current.needsNewerPlugin) {
+		throw new StoredQuestionNeedsNewerPluginError(current.id);
 	}
 	if (current.type !== input.type) {
 		throw new QuestionTypeChangeError();

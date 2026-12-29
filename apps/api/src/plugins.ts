@@ -4,14 +4,28 @@ import { createApiCheckerFacade, createApiPreviewCheckerFacade } from "./checker
 import type { Config } from "./config";
 import type { ServerRegistry } from "./registry";
 
-/** What the API builds from its installed plugins before it opens any connection. */
-export type QuestionTypes = {
-	registry: ServerRegistry;
+/** The checker facades of the checked plugins in one registry. */
+export type QuestionCheckers = {
 	/** The authoring facade: checks an instructor's references on save (ADR-013). */
 	checkers: CheckerFacade;
 	/** The preview facade (ADR-014). */
 	previewCheckers: CheckerFacade;
 };
+
+export type QuestionTypes = QuestionCheckers & { registry: ServerRegistry };
+
+/**
+ * The two checker facades of a registry's checked plugins, configured from
+ * `config`. It only builds, so a plugin host also calls it to try a plugin
+ * (ADR-016). Throws `PluginRegistryError` when a plugin's options refuse its
+ * variables.
+ */
+export function buildQuestionCheckers(registry: ServerRegistry, config: Config, log?: (message: string) => void): QuestionCheckers {
+	return {
+		checkers: createApiCheckerFacade(config, log, registry),
+		previewCheckers: createApiPreviewCheckerFacade(config, log, registry),
+	};
+}
 
 /**
  * The registry of `plugins` and the two checker facades of its checked
@@ -26,11 +40,7 @@ export function buildQuestionTypes(
 	log?: (message: string) => void,
 ): QuestionTypes {
 	const registry = createServerRegistry(plugins);
-	return {
-		registry,
-		checkers: createApiCheckerFacade(config, log, registry),
-		previewCheckers: createApiPreviewCheckerFacade(config, log, registry),
-	};
+	return { registry, ...buildQuestionCheckers(registry, config, log) };
 }
 
 // `node dist/plugins.js` is also the admin's command (ADR-016). The API

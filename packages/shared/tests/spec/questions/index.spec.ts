@@ -81,6 +81,14 @@ describe("questionEnvelopeSchema", () => {
 	it("refuses a stored question that does not say whether it is in use", () => {
 		expect(questionEnvelopeSchema.safeParse(stored).success).toBe(false);
 	});
+
+	it("says when its content needs a newer plugin, and otherwise leaves the field out", () => {
+		const question = { ...stored, inUse: false };
+
+		expect(questionEnvelopeSchema.parse({ ...question, needsNewerPlugin: true }).needsNewerPlugin).toBe(true);
+		expect(questionEnvelopeSchema.parse(question)).not.toHaveProperty("needsNewerPlugin");
+		expect(questionEnvelopeSchema.safeParse({ ...question, needsNewerPlugin: false }).success).toBe(false);
+	});
 });
 
 describe("questionExplanationSchema", () => {
