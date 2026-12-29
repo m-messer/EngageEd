@@ -17,6 +17,7 @@
 		"@engageed/checkers": "*",
 		"@engageed/db": "*",
 		"@engageed/plugin-archive": "*",
+		"@engageed/plugin-host": "*",
 		"@engageed/plugin-sdk": "^1.0.0",
 		"@engageed/plugins": "^1.0.0",
 		"@engageed/shared": "*",
