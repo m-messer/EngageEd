@@ -7,6 +7,8 @@ import { collectionSchema, errorResponseSchema } from "@engageed/shared";
 import { shortAnswerContentSchema, shortAnswerQuestionInputSchema, shortAnswerQuestionSchema } from "@engageed/plugin-short-answer";
 import { QUESTION_NOT_FOUND, QUESTION_TYPE_CHANGED } from "../../../src/routes/questions";
 import { signIn, type SignedInInstructor } from "../../support/collections";
+import type { CheckerFacade } from "@engageed/checkers";
+import { recordedFacade } from "../../support/checkers";
 import { createQuestionsTestApp, mathsExpressionInput, mcqInput, shortAnswerInput } from "../../support/questions";
 
 // Acceptance tests for F16 "short answers", slice 2 (shared), criterion 1 on
@@ -63,8 +65,12 @@ function contractMessage(body: unknown): string {
 /** A short answer request body with `content` in place of its content. */
 const withContent = (content: object) => ({ type: TYPE, prompt: "Name the capital of France.", content });
 
-async function setup() {
-	const test = createQuestionsTestApp();
+/**
+ * The app without a checker facade, as a short answer question needs none. A test that also saves a maths
+ * expression question, whose accepted answers a checker reads, passes a facade.
+ */
+async function setup(checkers?: CheckerFacade) {
+	const test = createQuestionsTestApp({ checkers });
 	const ada = await signIn(test.app, test.oidc, "Ada");
 	const bob = await signIn(test.app, test.oidc, "Bob");
 	const collection = async (who: SignedInInstructor, title = "Geography") =>
@@ -291,7 +297,7 @@ describe("a short answer question is replaced whole, and keeps its type", () => 
 	});
 
 	it("refuses to turn a short answer question into another type, or another type into short answer, with 400", async () => {
-		const { app, ada, collection, made, madeOther } = await setup();
+		const { app, ada, collection, made, madeOther } = await setup(recordedFacade().facade);
 		const c = await collection(ada);
 		const short = await made(ada, c.id);
 		const maths = await madeOther(ada, c.id, mathsExpressionInput("Simplify", ["2x+2"]));
