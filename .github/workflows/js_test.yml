@@ -115,12 +115,29 @@ jobs:
         node-version: 24.x
         cache: 'npm'
     - run: npm ci
+    # Built here, ahead of the key, as the engageed-plugin command needs them;
+    # the suite then runs on its own rather than through `npm run e2e`, which
+    # would build them again.
+    - run: npm run build:packages
+    - name: Make a plugin signing key and trust it
+      # A fresh key in each run, never committed, which the live install spec
+      # signs the sample plugin with (ADR-016). PLUGIN_TRUSTED_KEYS reaches
+      # the stack through compose.
+      run: |
+        npx engageed-plugin keygen --out "$RUNNER_TEMP/plugin-key"
+        export E2E_PLUGIN_KEY_FILE="$RUNNER_TEMP/plugin-key/engageed-plugin.key"
+        export E2E_PLUGIN_KEY_ID=e2e
+        {
+          echo "E2E_PLUGIN_KEY_FILE=$E2E_PLUGIN_KEY_FILE"
+          echo "E2E_PLUGIN_KEY_ID=$E2E_PLUGIN_KEY_ID"
+          echo "PLUGIN_TRUSTED_KEYS=$(node e2e/support/pluginKey.ts)"
+        } >> "$GITHUB_ENV"
     - name: Start the stack
       run: docker compose -f deploy/compose/docker-compose.yml --profile dev-idp up --build -d
     - name: Install Chromium
       working-directory: ./e2e
       run: npx playwright install --with-deps chromium
-    - run: npm run e2e
+    - run: npm run e2e -w @engageed/e2e
     - name: Upload the Playwright report
       if: failure()
       uses: actions/upload-artifact@v4

@@ -2,6 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { gzipSync } from "node:zlib";
 import { join, resolve } from "node:path";
 import ts from "typescript";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -24,6 +25,18 @@ const HOST_FOLDER = "plugin-host";
 
 /** Small enough that a file re-exports another, too small to hold Vue or a component itself. */
 const HOST_FILE_MAX_BYTES = 8 * 1024;
+
+/**
+ * The page's first load before F15, gzipped by Node's zlib at its default
+ * level: the script and the stylesheet that `main` at 1e733b6 built, 140,164
+ * and 143,563 bytes. B5 lets plugins' host modules, and the code that loads
+ * installed plugins, add at most FIRST_LOAD_GROWTH_MAX_BYTES to it. Change it
+ * only by a recorded decision, as for the limit.
+ */
+const FIRST_LOAD_BEFORE_F15_GZIPPED_BYTES = 283_727;
+
+/** B5, raised from 10 KB on 27 Dec 2026: plugins get Vue's and Vuetify's whole API. */
+const FIRST_LOAD_GROWTH_MAX_BYTES = 20 * 1024;
 
 let outDir: string;
 let built: { status: number | null; output: string };
@@ -61,6 +74,56 @@ function builtFile(path: string): string {
 
 function builtIndex(): string {
 	return readFileSync(builtFile("index.html"), "utf8");
+}
+
+/** The value of an attribute in the text of one tag, or undefined. */
+function attributeOf(tag: string, name: string): string | undefined {
+	const opening = ` ${name}="`;
+	const at = tag.indexOf(opening);
+	if (at === -1) {
+		return undefined;
+	}
+	const start = at + opening.length;
+	return tag.slice(start, tag.indexOf('"', start));
+}
+
+/** The site paths a built script imports statically, leaving out the `import()`s that load later. */
+function staticImportsOf(sitePath: string): string[] {
+	const code = readFileSync(builtFile(sitePath), "utf8");
+	return ts
+		.preProcessFile(code, true, false)
+		.importedFiles.map((imported) => new URL(imported.fileName, `https://engageed.invalid${sitePath}`).pathname);
+}
+
+/**
+ * What a browser fetches for the page before anything else, by site path:
+ * its module script and everything that imports statically, the scripts it
+ * preloads, and its stylesheets. Fonts are left out, as F15 changes none.
+ */
+function firstLoad(): string[] {
+	const tags = builtIndex().split("<").slice(1).map((text) => text.slice(0, text.indexOf(">")));
+	const paths = new Set<string>();
+	for (const tag of tags) {
+		const source = attributeOf(tag, "src");
+		if (tag.startsWith("script") && attributeOf(tag, "type") === "module" && source !== undefined) {
+			paths.add(source);
+		}
+		const linked = attributeOf(tag, "href");
+		const rel = attributeOf(tag, "rel");
+		if (tag.startsWith("link") && linked !== undefined && (rel === "stylesheet" || rel === "modulepreload")) {
+			paths.add(linked);
+		}
+	}
+	const waiting = [...paths].filter((path) => path.endsWith(".js"));
+	for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+		for (const imported of staticImportsOf(next)) {
+			if (!paths.has(imported)) {
+				paths.add(imported);
+				waiting.push(imported);
+			}
+		}
+	}
+	return [...paths];
 }
 
 /** The paths the built page's import map names, by specifier. */
@@ -149,5 +212,17 @@ describe("the web build's host modules", () => {
 		const html = builtIndex();
 		expect(importMapsOf(html)).toHaveLength(1);
 		expect(withoutImportMaps(html)).not.toContain(`/${HOST_FOLDER}/`);
+	});
+});
+
+describe("the page's first load with nothing installed (B5)", () => {
+	it(`grows by at most ${FIRST_LOAD_GROWTH_MAX_BYTES / 1024} KB gzipped over the first load before F15`, () => {
+		const loaded = firstLoad();
+		expect(loaded.length).toBeGreaterThan(0);
+		expect(loaded.filter((path) => path.startsWith(`/${HOST_FOLDER}/`)), "nothing from /plugin-host/").toEqual([]);
+
+		const sizes = loaded.map((path) => [path, gzipSync(readFileSync(builtFile(path))).length] as const);
+		const total = sizes.reduce((sum, [, size]) => sum + size, 0);
+		expect(total, `the first load gzipped: ${JSON.stringify(sizes)}`).toBeLessThanOrEqual(FIRST_LOAD_BEFORE_F15_GZIPPED_BYTES + FIRST_LOAD_GROWTH_MAX_BYTES);
 	});
 });
