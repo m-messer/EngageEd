@@ -279,19 +279,39 @@ export const sessionQuestionSchema = z.object({
 	 * be installed at all.
 	 */
 	question: questionEnvelopeSchema,
+	/**
+	 * True when the stored content of the version this session showed is one
+	 * its plugin now refuses, for example after an upgrade that tightened its
+	 * schema. `question.content` is then null and nothing may render it or ask
+	 * for its results; the rest of the session's questions are unaffected.
+	 */
+	unreadable: z.boolean(),
 	/** True when the question has since been deleted from the collection (hidden, ADR-010). */
 	deleted: z.boolean(),
 	/** The students of this session who answered it. */
 	responseCount: z.number().int().min(0),
+	/**
+	 * When the session first showed it: 1 for the first question shown, then
+	 * 2, and so on. Stored with the session, so later edits, reorders and
+	 * deletes in the collection never change it.
+	 */
+	shownOrder: z.number().int().min(1),
+	/**
+	 * Its zero-based place in the collection when the session first showed
+	 * it, stored with the session for the same reason. Two questions can share
+	 * one when the collection was reordered during the session.
+	 */
+	positionWhenShown: z.number().int().min(0),
 });
 
 export type SessionQuestion = z.infer<typeof sessionQuestionSchema>;
 
 /**
  * The 200 body of `GET /api/sessions/:sessionId/questions`: every question
- * the session showed (pinned), deleted ones included, by position in the
- * collection, a question still in it ahead of a deleted one at the same
- * position, then by id. Live or ended. Owner only: another instructor's
+ * the session showed (pinned), deleted ones included, in the order the
+ * session first showed them (`shownOrder`). A client that lists them in
+ * collection order sorts by `positionWhenShown`, then `shownOrder`. Live or
+ * ended. Owner only: another instructor's
  * session, or one that does not exist, answers 404 like the other session
  * routes. Each question's results come from
  * `GET /api/sessions/:sessionId/questions/:questionId/results`, which answers
