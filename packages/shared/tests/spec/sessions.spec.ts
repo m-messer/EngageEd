@@ -218,17 +218,34 @@ describe("sessionQuestionsResponseSchema", () => {
 	it("lists each shown question as the session showed it, whether it was deleted since, and its answer count", () => {
 		const body = {
 			questions: [
-				{ question, deleted: false, responseCount: 3 },
-				{ question: { ...question, needsNewerPlugin: true }, deleted: true, responseCount: 0 },
+				{ question, unreadable: false, deleted: false, responseCount: 3, shownOrder: 1, positionWhenShown: 2 },
+				{ question: { ...question, needsNewerPlugin: true }, unreadable: false, deleted: true, responseCount: 0, shownOrder: 2, positionWhenShown: 0 },
+				{ question: { ...question, content: null }, unreadable: true, deleted: false, responseCount: 1, shownOrder: 3, positionWhenShown: 1 },
 			],
 		};
 		expect(sessionQuestionsResponseSchema.parse(body)).toEqual(body);
 		expect(sessionQuestionsResponseSchema.parse({ questions: [] })).toEqual({ questions: [] });
 	});
 
-	it("requires the deleted flag and a whole, non-negative answer count", () => {
-		expect(sessionQuestionsResponseSchema.safeParse({ questions: [{ question, responseCount: 0 }] }).success).toBe(false);
-		expect(sessionQuestionsResponseSchema.safeParse({ questions: [{ question, deleted: false, responseCount: -1 }] }).success).toBe(false);
-		expect(sessionQuestionsResponseSchema.safeParse({ questions: [{ question, deleted: false }] }).success).toBe(false);
+	it("requires the deleted and unreadable flags and a whole, non-negative answer count", () => {
+		const entry = { question, unreadable: false, deleted: false, responseCount: 0, shownOrder: 1, positionWhenShown: 0 };
+		const { deleted: _deleted, ...withoutDeleted } = entry;
+		const { unreadable: _unreadable, ...withoutUnreadable } = entry;
+		const { responseCount: _responseCount, ...withoutCount } = entry;
+		expect(sessionQuestionsResponseSchema.safeParse({ questions: [withoutDeleted] }).success).toBe(false);
+		expect(sessionQuestionsResponseSchema.safeParse({ questions: [withoutUnreadable] }).success).toBe(false);
+		expect(sessionQuestionsResponseSchema.safeParse({ questions: [withoutCount] }).success).toBe(false);
+		expect(sessionQuestionsResponseSchema.safeParse({ questions: [{ ...entry, responseCount: -1 }] }).success).toBe(false);
+	});
+
+	it("requires the order the session showed it in, from 1, and its place in the collection then, from 0", () => {
+		const entry = { question, unreadable: false, deleted: false, responseCount: 0, shownOrder: 1, positionWhenShown: 0 };
+		const { shownOrder: _shownOrder, ...withoutShownOrder } = entry;
+		const { positionWhenShown: _positionWhenShown, ...withoutPosition } = entry;
+		expect(sessionQuestionsResponseSchema.safeParse({ questions: [withoutShownOrder] }).success).toBe(false);
+		expect(sessionQuestionsResponseSchema.safeParse({ questions: [withoutPosition] }).success).toBe(false);
+		expect(sessionQuestionsResponseSchema.safeParse({ questions: [{ ...entry, shownOrder: 0 }] }).success).toBe(false);
+		expect(sessionQuestionsResponseSchema.safeParse({ questions: [{ ...entry, positionWhenShown: -1 }] }).success).toBe(false);
+		expect(sessionQuestionsResponseSchema.safeParse({ questions: [{ ...entry, shownOrder: 1.5 }] }).success).toBe(false);
 	});
 });
