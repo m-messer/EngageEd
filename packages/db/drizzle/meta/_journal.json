@@ -71,6 +71,13 @@
       "when": 1797024175710,
       "tag": "0009_question_content_version",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798288271000,
+      "tag": "0010_installed_plugins",
+      "breakpoints": true
     }
   ]
 }
