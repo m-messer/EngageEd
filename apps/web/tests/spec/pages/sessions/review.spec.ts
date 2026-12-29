@@ -26,7 +26,11 @@ const planets = mcqQuestion(1, { prompt: "Which is the **largest** planet?", con
 const sums = mcqQuestion(2, { prompt: "What is 2 + 2?" });
 const gone = mcqQuestion(3, { prompt: "A question that was deleted later", position: 1 });
 
-const shown = (question: ReturnType<typeof mcqQuestion>, responseCount: number, deleted = false) => ({ question, deleted, responseCount });
+const shown = (question: ReturnType<typeof mcqQuestion>, responseCount: number, deleted = false) => ({ question, deleted, responseCount, unreadable: false });
+
+/** Lists entries as the API does: in the order shown, each with its place in the collection when shown. */
+const inShownOrder = (...entries: ReturnType<typeof shown>[]) =>
+	entries.map((entry, index) => ({ ...entry, shownOrder: index + 1, positionWhenShown: entry.question.position }));
 
 function sessionOf(overrides: Record<string, unknown> = {}) {
 	return {
@@ -132,7 +136,7 @@ beforeEach(() => {
 	resetAuth();
 	setUser(instructor);
 	sessionReply = async () => ({ status: 200, data: { session: sessionOf() } });
-	questionsReply = async () => ({ status: 200, data: { questions: [shown(planets, 3), shown(gone, 1, true), shown(sums, 0)] } });
+	questionsReply = async () => ({ status: 200, data: { questions: inShownOrder(shown(planets, 3), shown(gone, 1, true), shown(sums, 0)) } });
 	resultsReplies = new Map();
 	serve();
 	serveResults(planets, [{ optionId: jupiter.id, count: 2 }, { optionId: mars.id, count: 1 }]);
@@ -337,7 +341,7 @@ describe("review page: a question that cannot be shown", () => {
 	const newer = { ...mcqQuestion(5, { prompt: "Saved by a newer plugin" }), needsNewerPlugin: true, content: { secret: "STORED-BY-THE-FUTURE" } };
 
 	test("a type no installed plugin provides says so in a sentence, and the rest of the page still works", async () => {
-		questionsReply = async () => ({ status: 200, data: { questions: [shown(planets, 3), shown(unknown as never, 1), shown(sums, 0)] } });
+		questionsReply = async () => ({ status: 200, data: { questions: inShownOrder(shown(planets, 3), shown(unknown as never, 1), shown(sums, 0)) } });
 		resultsReplies.set(resultsUrl(unknown), () => Promise.reject(httpError(409, { error: "This question's type is not installed." })));
 		await openPage();
 
@@ -364,7 +368,7 @@ describe("review page: a question that cannot be shown", () => {
 	});
 
 	test("a question that needs a newer plugin says so, shows none of its stored content and reads no results", async () => {
-		questionsReply = async () => ({ status: 200, data: { questions: [shown(newer as never, 2), shown(sums, 0)] } });
+		questionsReply = async () => ({ status: 200, data: { questions: inShownOrder(shown(newer as never, 2), shown(sums, 0)) } });
 		await openPage();
 		await click(panelButton(1));
 
@@ -397,7 +401,7 @@ describe("review page: failures", () => {
 		expect(document.querySelector("h1")?.textContent).toContain(week3.title);
 		expect([...document.querySelectorAll("a")].some((anchor) => anchor.textContent?.trim() === "Back to collection")).toBe(true);
 
-		questionsReply = async () => ({ status: 200, data: { questions: [shown(sums, 0)] } });
+		questionsReply = async () => ({ status: 200, data: { questions: inShownOrder(shown(sums, 0)) } });
 		await click(namedButtons("Try again")[0]);
 		expect(panelButtons()).toHaveLength(1);
 	});

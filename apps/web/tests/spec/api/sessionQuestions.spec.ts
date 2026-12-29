@@ -11,8 +11,8 @@ import { httpError } from "../../utils";
 const mockedAxios = axios as unknown as MockedAxios;
 
 const SESSION_ID = uuid(900);
-const answered = { question: mcqQuestion(1), deleted: false, responseCount: 3 };
-const removed = { question: mcqQuestion(2), deleted: true, responseCount: 0 };
+const answered = { question: mcqQuestion(1), unreadable: false, deleted: false, responseCount: 3, shownOrder: 1, positionWhenShown: 0 };
+const removed = { question: mcqQuestion(2), unreadable: false, deleted: true, responseCount: 0, shownOrder: 2, positionWhenShown: 1 };
 
 describe("sessions API client: the questions a session showed", () => {
 	test("listSessionQuestions reads the session's questions and returns them as given", async () => {
@@ -36,8 +36,8 @@ describe("sessions API client: the questions a session showed", () => {
 	});
 
 	test("keeps a question of a type this app does not have, and one that needs a newer plugin", async () => {
-		const unknown = { question: { ...mcqQuestion(3), type: "org.example.not-installed", content: { anything: true } }, deleted: false, responseCount: 1 };
-		const newer = { question: { ...mcqQuestion(4), needsNewerPlugin: true, content: { shape: "from the future" } }, deleted: false, responseCount: 0 };
+		const unknown = { question: { ...mcqQuestion(3), type: "org.example.not-installed", content: { anything: true } }, unreadable: false, deleted: false, responseCount: 1, shownOrder: 3, positionWhenShown: 2 };
+		const newer = { question: { ...mcqQuestion(4), needsNewerPlugin: true, content: { shape: "from the future" } }, unreadable: false, deleted: false, responseCount: 0, shownOrder: 4, positionWhenShown: 3 };
 		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { questions: [unknown, newer] } });
 
 		await expect(sessionsApi.listSessionQuestions(SESSION_ID)).resolves.toEqual([unknown, newer]);
