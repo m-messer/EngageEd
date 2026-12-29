@@ -28,6 +28,7 @@ declare module 'vue' {
     RichTextPreview: typeof import('./components/RichTextPreview.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    SessionReviewResults: typeof import('./components/SessionReviewResults.vue')['default']
     StudentLayout: typeof import('./components/StudentLayout.vue')['default']
     StudentQuestion: typeof import('./components/StudentQuestion.vue')['default']
     StudentWaiting: typeof import('./components/StudentWaiting.vue')['default']

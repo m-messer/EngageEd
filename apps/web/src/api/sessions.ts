@@ -8,7 +8,7 @@
  * Live updates come over Socket.IO instead: see `@/realtime/sessionSocket`.
  */
 
-import { type CloseQuestionRequest, type QuestionResultsResponse, questionResultsResponseSchema, type Session, type SessionHistoryResponse, sessionHistoryResponseSchema, type SessionPin, sessionPinsResponseSchema, sessionResponseSchema, type SetAnswerRevealedRequest, type SetCurrentQuestionRequest } from "@engageed/shared";
+import { type CloseQuestionRequest, type QuestionResultsResponse, questionResultsResponseSchema, type Session, type SessionHistoryResponse, sessionHistoryResponseSchema, type SessionPin, sessionPinsResponseSchema, type SessionQuestion, sessionQuestionsResponseSchema, sessionResponseSchema, type SetAnswerRevealedRequest, type SetCurrentQuestionRequest } from "@engageed/shared";
 import axios from "axios";
 import { JSON_READ, JSON_REQUEST } from "./client";
 import { collectionUrl } from "./collections";
@@ -106,6 +106,18 @@ export async function getQuestionResults(sessionId: string, questionId: string):
 export async function getSessionPins(sessionId: string): Promise<SessionPin[]> {
 	const response = await axios.get(`${sessionUrl(sessionId)}/pins`, JSON_READ);
 	return sessionPinsResponseSchema.parse(response.data).pins;
+}
+
+/**
+ * `GET …/questions`: each question the session showed, in the order it first
+ * showed them, as it showed them, with whether it has since been deleted from
+ * the collection and how many students answered it. Kept as given, so a type
+ * this app lacks or content that needs a newer plugin stays for the page to
+ * say so. 404 for a session that does not exist or is not the instructor's.
+ */
+export async function listSessionQuestions(sessionId: string): Promise<SessionQuestion[]> {
+	const response = await axios.get(`${sessionUrl(sessionId)}/questions`, JSON_READ);
+	return sessionQuestionsResponseSchema.parse(response.data).questions;
 }
 
 /**
