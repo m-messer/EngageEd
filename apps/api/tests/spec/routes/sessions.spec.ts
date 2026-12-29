@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { type AnswerEnvelope as Answer, type QuestionEnvelope as Question, type Session, sessionPinsResponseSchema, sessionResponseSchema, type SessionState } from "@engageed/shared";
 import { createCollectionSessionsRouter, createSessionsRouter, SESSION_NOT_FOUND } from "../../../src/routes/sessions";
 import { DependencyUnavailableError } from "../../../src/services/errors";
-import { SessionNotFoundError, type LiveSessionStore } from "../../../src/services/live-sessions";
+import { CollectionNotFoundError } from "../../../src/services/collections";
+import { InvalidSessionHistoryCursorError, SessionNotFoundError, type LiveSessionStore } from "../../../src/services/live-sessions";
 import type { ResponseStore } from "../../../src/services/responses";
 import type { ResultsQueue } from "../../../src/services/results-queue";
 import { createTestApp } from "../../support/auth";
@@ -151,6 +152,22 @@ const store: LiveSessionStore = {
 			throw new SessionNotFoundError();
 		}
 		return [{ questionId: question.id, editedSincePinned: true, answeredInSession: false }];
+	},
+	ownsCollection: async (_ownerId, collectionId) => collectionId === session.collectionId,
+	history: async (_ownerId, collectionId, cursor) => {
+		if (collectionId !== session.collectionId) {
+			throw new CollectionNotFoundError();
+		}
+		if (cursor === "stale") {
+			throw new InvalidSessionHistoryCursorError();
+		}
+		return { sessions: [], nextCursor: null };
+	},
+	shownQuestions: async (_ownerId, sessionId) => {
+		if (sessionId !== session.id) {
+			throw new SessionNotFoundError();
+		}
+		return [{ question, deleted: false, responseCount: 2 }];
 	},
 };
 
@@ -486,5 +503,59 @@ describe("PUT /api/sessions/:sessionId/answer-revealed", () => {
 		expect(res.status).toBe(401);
 		expect(revealCalls).toEqual([]);
 		expect(told).toEqual([]);
+	});
+});
+
+describe("GET /api/collections/:collectionId/sessions", () => {
+	async function app() {
+		const test = createTestApp({
+			routers: [{ path: "/api/collections/:collectionId/sessions", router: createCollectionSessionsRouter({ sessions: store }) }],
+		});
+		const ada = await signIn(test.app, test.oidc, "Ada");
+		return { test: test.app, ada };
+	}
+
+	it("answers the store's page with no-store", async () => {
+		const { test, ada } = await app();
+
+		const res = await request(test).get(`/api/collections/${session.collectionId}/sessions`).set("Cookie", ada.cookie);
+
+		expect(res.status).toBe(200);
+		expect(res.body).toEqual({ sessions: [], nextCursor: null });
+		expect(res.headers["cache-control"]).toBe("no-store");
+	});
+
+	it("answers 400 to the cursor the store refuses", async () => {
+		const { test, ada } = await app();
+
+		const res = await request(test).get(`/api/collections/${session.collectionId}/sessions?cursor=stale`).set("Cookie", ada.cookie);
+
+		expect(res.status).toBe(400);
+	});
+
+	it("answers 404, not 400, to a collection that is not theirs with a query the schema refuses", async () => {
+		const { test, ada } = await app();
+
+		const res = await request(test).get(`/api/collections/${randomUUID()}/sessions?limit=5`).set("Cookie", ada.cookie);
+
+		expect(res.status).toBe(404);
+	});
+});
+
+describe("GET /api/sessions/:sessionId/questions", () => {
+	it("answers the store's questions, and 404 for another session", async () => {
+		const test = createTestApp({
+			routers: [{ path: "/api/sessions", router: createSessionsRouter({ sessions: store, events: { sessionChanged: () => undefined }, ...results().options }) }],
+		});
+		const ada = await signIn(test.app, test.oidc, "Ada");
+
+		const found = await request(test.app).get(`/api/sessions/${session.id}/questions`).set("Cookie", ada.cookie);
+		const missing = await request(test.app).get(`/api/sessions/${randomUUID()}/questions`).set("Cookie", ada.cookie);
+
+		expect(found.status).toBe(200);
+		expect(found.body).toEqual({ questions: [{ question, deleted: false, responseCount: 2 }] });
+		expect(found.headers["cache-control"]).toBe("no-store");
+		expect(missing.status).toBe(404);
+		expect(missing.body).toEqual({ error: SESSION_NOT_FOUND });
 	});
 });
