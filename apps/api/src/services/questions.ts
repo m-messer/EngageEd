@@ -164,7 +164,7 @@ export function toQuestion(row: QuestionRow, registry: ServerRegistry = installe
  * needs a newer plugin is given as stored, and the question marked, so the
  * rest of its collection stays within reach (ADR-016).
  */
-function toListedQuestion(row: QuestionRow, registry: ServerRegistry): QuestionEnvelope {
+export function toListedQuestion(row: QuestionRow, registry: ServerRegistry): QuestionEnvelope {
 	if (needsNewerPlugin(registry, row.type, row.contentVersion ?? 1)) {
 		return toEnvelope(row, { content: row.content, needsNewerPlugin: true });
 	}
