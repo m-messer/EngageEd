@@ -137,9 +137,14 @@ describe.skipIf(!reachable)("session history", () => {
 		return id;
 	}
 
-	/** Pins the question's head to the session as a version of its own, as the session's first open of it would. */
+	/**
+	 * Pins the question's head to the session as a version of its own, as the
+	 * session's first open of it would: shown after every question the session
+	 * has pinned so far, at the place the question has in its collection now.
+	 */
 	async function pin(sessionId: string, collectionId: string, questionId: string): Promise<string> {
 		const [head] = await postgres.db.select().from(questions).where(eq(questions.id, questionId));
+		const earlier = await postgres.db.select({ questionId: sessionQuestions.questionId }).from(sessionQuestions).where(eq(sessionQuestions.sessionId, sessionId));
 		const [latest] = await postgres.db
 			.select({ number: questionVersions.number })
 			.from(questionVersions)
@@ -159,7 +164,14 @@ describe.skipIf(!reachable)("session history", () => {
 				explanation: head.explanation,
 			})
 			.returning({ id: questionVersions.id });
-		await postgres.db.insert(sessionQuestions).values({ sessionId, collectionId, questionId, questionVersionId: versionId });
+		await postgres.db.insert(sessionQuestions).values({
+			sessionId,
+			collectionId,
+			questionId,
+			questionVersionId: versionId,
+			shownSequence: earlier.length + 1,
+			positionWhenShown: head.position,
+		});
 		return versionId;
 	}
 
@@ -465,8 +477,11 @@ describe.skipIf(!reachable)("session history", () => {
 			expect(body.questions).toHaveLength(1);
 			expect(body.questions[0]).toEqual({
 				question: expect.objectContaining({ id: questionId, collectionId, type: MCQ_TYPE, prompt: "Which is a vector?", content: shown.content }),
+				unreadable: false,
 				deleted: false,
 				responseCount: 0,
+				shownOrder: 1,
+				positionWhenShown: 0,
 			});
 			expect(JSON.stringify(res.body)).not.toContain("Edited");
 		});
@@ -527,7 +542,7 @@ describe.skipIf(!reachable)("session history", () => {
 			]);
 		});
 
-		it("lists questions by position, a visible one ahead of a deleted one at the same position, then by id", async () => {
+		it("lists questions in the order the session first showed them, deleted ones in their place, with where each stood then", async () => {
 			const collectionId = await newCollection();
 			const session = await endedSession(collectionId, minutes(0));
 			const second = await storedQuestion(collectionId, { position: 2 });
@@ -536,20 +551,22 @@ describe.skipIf(!reachable)("session history", () => {
 			const hiddenAtOne = await storedQuestion(collectionId, { position: 1, deleted: true });
 			const hiddenEarlier = await storedQuestion(collectionId, { position: 0, deleted: true });
 			const hiddenAlso = await storedQuestion(collectionId, { position: 2, deleted: true });
-			for (const id of [hiddenAtTwo, second, hiddenAlso, hiddenEarlier, hiddenAtOne, first]) {
+			const shownInOrder = [hiddenAtTwo, second, hiddenAlso, hiddenEarlier, hiddenAtOne, first];
+			for (const id of shownInOrder) {
 				await pin(session, collectionId, id);
 			}
-			const sameSpot = (...ids: string[]) => [...ids].sort();
 
 			const res = await as(ada, "get", pinsPath(session));
 
 			expect(res.status, res.text).toBe(200);
-			expect(res.body.questions.map((entry: { question: { id: string } }) => entry.question.id)).toEqual([
-				hiddenEarlier,
-				first,
-				hiddenAtOne,
-				second,
-				...sameSpot(hiddenAtTwo, hiddenAlso),
+			const body = sessionQuestionsResponseSchema.parse(res.body);
+			expect(body.questions.map((entry) => [entry.question.id, entry.shownOrder, entry.positionWhenShown])).toEqual([
+				[hiddenAtTwo, 1, 2],
+				[second, 2, 2],
+				[hiddenAlso, 3, 2],
+				[hiddenEarlier, 4, 0],
+				[hiddenAtOne, 5, 1],
+				[first, 6, 1],
 			]);
 		});
 
@@ -576,9 +593,10 @@ describe.skipIf(!reachable)("session history", () => {
 
 			expect(res.status, res.text).toBe(200);
 			const body = sessionQuestionsResponseSchema.parse(res.body);
-			expect(body.questions.map((entry) => [entry.question.id, entry.deleted, entry.responseCount])).toEqual([
-				[staying, false, 0],
-				[doomed, true, 1],
+			// Shown first, so still listed first, though deleting it moved the other up a place.
+			expect(body.questions.map((entry) => [entry.question.id, entry.deleted, entry.responseCount, entry.shownOrder, entry.positionWhenShown])).toEqual([
+				[doomed, true, 1, 1, 0],
+				[staying, false, 0, 2, 1],
 			]);
 			expect(body.questions.find((entry) => entry.question.id === doomed)?.question.prompt).toBe("Deleted later?");
 			expect(results.status, results.text).toBe(200);
@@ -605,6 +623,180 @@ describe.skipIf(!reachable)("session history", () => {
 			expect(listed[1].question).toMatchObject({ type: REMOVED_TYPE, content: { anything: "as stored" } });
 			expect(listed[1].question).not.toHaveProperty("needsNewerPlugin");
 			expect(listed[2].question).toMatchObject({ type: SHORT_TYPE, content: newerContent, needsNewerPlugin: true });
+		});
+
+		const open = async (sessionId: string, questionId: string | null) => {
+			const opened = await as(ada, "put", `/api/sessions/${sessionId}/current-question`, { questionId });
+			expect(opened.status, opened.text).toBe(200);
+		};
+		const order = (body: unknown) =>
+			sessionQuestionsResponseSchema.parse(body).questions.map((entry) => [entry.question.id, entry.shownOrder, entry.positionWhenShown]);
+
+		it("records the order the current-question route showed the questions in, and where each stood then", async () => {
+			const collectionId = await newCollection();
+			const one = await mcqQuestion(collectionId, "One?");
+			const two = await mcqQuestion(collectionId, "Two?");
+			const three = await mcqQuestion(collectionId, "Three?");
+			const session = await liveSession(collectionId);
+			await open(session.id, three);
+			await open(session.id, one);
+			await open(session.id, two);
+
+			const res = await as(ada, "get", pinsPath(session.id));
+
+			expect(res.status, res.text).toBe(200);
+			expect(order(res.body)).toEqual([
+				[three, 1, 2],
+				[one, 2, 0],
+				[two, 3, 1],
+			]);
+		});
+
+		it("keeps a question's first order and place when it is reopened, after an edit that moves its pin and a reorder", async () => {
+			const collectionId = await newCollection();
+			const one = await mcqQuestion(collectionId, "One?");
+			const two = await mcqQuestion(collectionId, "Two?");
+			const session = await liveSession(collectionId);
+			await open(session.id, one);
+			await open(session.id, two);
+			await open(session.id, one);
+			await open(session.id, null);
+			const pinnedVersion = async () =>
+				(await postgres.db.select({ id: sessionQuestions.questionVersionId }).from(sessionQuestions).where(eq(sessionQuestions.questionId, one)))[0].id;
+			const firstVersion = await pinnedVersion();
+			const edited = await as(ada, "put", `/api/collections/${collectionId}/questions/${one}`, mcqInput("One, edited?"));
+			expect(edited.status, edited.text).toBe(200);
+			const reordered = await as(ada, "put", `/api/collections/${collectionId}/questions/order`, { questionIds: [two, one] });
+			expect(reordered.status, reordered.text).toBe(200);
+			await open(session.id, one);
+			expect(await pinnedVersion()).not.toBe(firstVersion);
+
+			const res = await as(ada, "get", pinsPath(session.id));
+
+			expect(res.status, res.text).toBe(200);
+			expect(order(res.body)).toEqual([
+				[one, 1, 0],
+				[two, 2, 1],
+			]);
+			expect(sessionQuestionsResponseSchema.parse(res.body).questions[0].question.prompt).toBe("One, edited?");
+		});
+
+		it("changes neither order nor place when the collection is later reordered, edited or has an earlier question deleted", async () => {
+			const collectionId = await newCollection();
+			const one = await mcqQuestion(collectionId, "One?");
+			const two = await mcqQuestion(collectionId, "Two?");
+			const three = await mcqQuestion(collectionId, "Three?");
+			const session = await liveSession(collectionId);
+			await open(session.id, two);
+			await open(session.id, one);
+			await open(session.id, three);
+			expect((await as(ada, "post", `/api/sessions/${session.id}/end`, {})).status).toBe(200);
+			const before = await as(ada, "get", pinsPath(session.id));
+			expect(order(before.body)).toEqual([
+				[two, 1, 1],
+				[one, 2, 0],
+				[three, 3, 2],
+			]);
+
+			const reordered = await as(ada, "put", `/api/collections/${collectionId}/questions/order`, { questionIds: [three, two, one] });
+			expect(reordered.status, reordered.text).toBe(200);
+			const edited = await as(ada, "put", `/api/collections/${collectionId}/questions/${two}`, mcqInput("Two, edited?"));
+			expect(edited.status, edited.text).toBe(200);
+			const deleted = await as(ada, "delete", `/api/collections/${collectionId}/questions/${three}`);
+			expect(deleted.status, deleted.text).toBe(204);
+
+			const res = await as(ada, "get", pinsPath(session.id));
+
+			expect(res.status, res.text).toBe(200);
+			expect(order(res.body)).toEqual(order(before.body));
+			expect(sessionQuestionsResponseSchema.parse(res.body).questions.map((entry) => entry.deleted)).toEqual([false, false, true]);
+		});
+
+		it("lists pins stored before the order was, by question id, from 1, as standing first in the collection", async () => {
+			const collectionId = await newCollection();
+			const session = await endedSession(collectionId, minutes(0));
+			const ids: string[] = [];
+			for (const position of [0, 1, 2]) {
+				const questionId = await storedQuestion(collectionId, { position });
+				await pin(session, collectionId, questionId);
+				ids.push(questionId);
+			}
+			// As the migration leaves a pin that was stored without them.
+			await postgres.db.update(sessionQuestions).set({ shownSequence: 0, positionWhenShown: 0 }).where(eq(sessionQuestions.sessionId, session));
+
+			const res = await as(ada, "get", pinsPath(session));
+
+			expect(res.status, res.text).toBe(200);
+			expect(order(res.body)).toEqual([...ids].sort().map((id, index) => [id, index + 1, 0]));
+		});
+
+		it("lists a version whose content its plugin now refuses as unreadable, with no content, beside a readable one", async () => {
+			const collectionId = await newCollection();
+			const session = await endedSession(collectionId, minutes(0));
+			const readable = await storedQuestion(collectionId, { position: 0, prompt: "Readable?" });
+			const refused = await storedQuestion(collectionId, { position: 1, prompt: "Refused?" });
+			await pin(session, collectionId, readable);
+			// One option, which the plugin refuses, written straight to a version of its own.
+			const refusedOption = "the-refused-option-5521";
+			const [{ id: versionId }] = await postgres.db
+				.insert(questionVersions)
+				.values({
+					questionId: refused,
+					collectionId,
+					number: 1,
+					type: MCQ_TYPE,
+					prompt: "Refused?",
+					content: { allowMultiple: false, options: [{ id: randomUUID(), text: refusedOption, correct: true }] },
+					contentVersion: 1,
+					explanation: "",
+				})
+				.returning({ id: questionVersions.id });
+			await postgres.db
+				.insert(sessionQuestions)
+				.values({ sessionId: session, collectionId, questionId: refused, questionVersionId: versionId, shownSequence: 2, positionWhenShown: 1 });
+
+			const res = await as(ada, "get", pinsPath(session));
+
+			expect(res.status, res.text).toBe(200);
+			const { questions: listed } = sessionQuestionsResponseSchema.parse(res.body);
+			expect(listed.map((entry) => [entry.question.id, entry.unreadable])).toEqual([
+				[readable, false],
+				[refused, true],
+			]);
+			expect(listed[0].question.content).not.toBeNull();
+			expect(listed[1].question).toMatchObject({ id: refused, collectionId, type: MCQ_TYPE, prompt: "Refused?", content: null });
+			expect(listed[1]).toMatchObject({ deleted: false, responseCount: 0, shownOrder: 2, positionWhenShown: 1 });
+			expect(res.text).not.toContain(refusedOption);
+		});
+
+		it("gives each question's hasResponses and inUse as its results route does", async () => {
+			const collectionId = await newCollection();
+			const answered = await mcqQuestion(collectionId, "Answered?");
+			const onScreen = await mcqQuestion(collectionId, "On screen?");
+			const session = await liveSession(collectionId);
+			const sam = await student(session.id);
+			await open(session.id, answered);
+			const [{ versionId }] = await postgres.db
+				.select({ versionId: sessionQuestions.questionVersionId })
+				.from(sessionQuestions)
+				.where(eq(sessionQuestions.questionId, answered));
+			await answer(session.id, collectionId, sam, answered, versionId);
+			await open(session.id, onScreen);
+
+			const res = await as(ada, "get", pinsPath(session.id));
+
+			expect(res.status, res.text).toBe(200);
+			const { questions: listed } = sessionQuestionsResponseSchema.parse(res.body);
+			expect(listed.map((entry) => [entry.question.id, entry.question.hasResponses, entry.question.inUse])).toEqual([
+				[answered, true, false],
+				[onScreen, false, true],
+			]);
+			for (const entry of listed) {
+				const results = await as(ada, "get", `${pinsPath(session.id)}/${entry.question.id}/results`);
+				expect(results.status, results.text).toBe(200);
+				const shown = questionResultsResponseSchema.parse(results.body).question;
+				expect([entry.question.hasResponses, entry.question.inUse]).toEqual([shown.hasResponses, shown.inUse]);
+			}
 		});
 
 		it("gives no student name and no answer in either history body", async () => {
