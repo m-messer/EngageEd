@@ -628,9 +628,9 @@ describe("EducatorHome collections: review fixes", () => {
 });
 
 describe("EducatorHome collections: delete says how many past sessions go with the collection (criterion 6)", () => {
-	function sessionSummary(n: number) {
+	function sessionSummary(index: number) {
 		return {
-			id: `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`,
+			id: `00000000-0000-4000-8000-${index.toString(16).padStart(12, "0")}`,
 			status: "ended",
 			startedAt: "2026-11-17T10:30:00.000Z",
 			endedAt: "2026-11-17T11:15:00.000Z",

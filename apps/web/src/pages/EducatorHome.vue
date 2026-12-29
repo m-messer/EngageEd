@@ -172,7 +172,7 @@ async function loadPastSessionsWarning(collectionId: string) {
   pastSessionsWarning.value = "";
   try {
     const page = await listSessionHistory(collectionId);
-    if (thisCount !== latestCount || !Array.isArray(page?.sessions) || page.sessions.length === 0) {
+    if (thisCount !== latestCount || page.sessions.length === 0) {
       return;
     }
     const count = page.sessions.length;
