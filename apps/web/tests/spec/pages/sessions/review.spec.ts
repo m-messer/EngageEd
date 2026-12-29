@@ -541,6 +541,15 @@ describe("review page: a question whose stored content cannot be read", () => {
 		await click(panelButton(2));
 		expect(panelText(2)).toContain("Right 2");
 	});
+
+	test("says so before its panel is opened, where the prompt would be", async () => {
+		const unreadable = { ...shown(broken as never, 2), unreadable: true };
+		questionsReply = async () => ({ status: 200, data: { questions: inShownOrder(unreadable, shown(sums, 0)) } });
+		await openPage();
+
+		expect(panelText(1)).toMatch(/content cannot be read/i);
+		expect(resultsCalls(broken)).toHaveLength(0);
+	});
 });
 
 describe("review page: results that cannot be shown", () => {

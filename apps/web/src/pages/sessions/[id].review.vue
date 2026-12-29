@@ -197,11 +197,13 @@ function answersText(count: number): string {
                 </span>
               </span>
             </v-expansion-panel-title>
-            <RichText v-if="!shown.unreadable" :source="shown.question.prompt" class="text-body-1 text-break px-6 pb-4"></RichText>
+            <!-- An unreadable question says so where its prompt would be, so it shows before the panel is opened. -->
+            <p v-if="shown.unreadable" class="text-body-1 px-6 pb-4">
+              This question's content cannot be read, so nothing of it is shown and its results are not read.
+            </p>
+            <RichText v-else :source="shown.question.prompt" class="text-body-1 text-break px-6 pb-4"></RichText>
             <v-expansion-panel-text>
-              <p v-if="shown.unreadable" class="text-body-1">
-                This question's content cannot be read, so nothing of it is shown and its results are not read.
-              </p>
+              <p v-if="shown.unreadable" class="text-body-1">Its results are not shown.</p>
               <SessionReviewResults v-else :session-id="session.id" :question="shown.question"></SessionReviewResults>
             </v-expansion-panel-text>
           </v-expansion-panel>
