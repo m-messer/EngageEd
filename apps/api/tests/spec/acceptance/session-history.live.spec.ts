@@ -137,9 +137,14 @@ describe.skipIf(!reachable)("session history", () => {
 		return id;
 	}
 
-	/** Pins the question's head to the session as a version of its own, as the session's first open of it would. */
+	/**
+	 * Pins the question's head to the session as a version of its own, as the
+	 * session's first open of it would: shown after every question the session
+	 * has pinned so far, at the place the question has in its collection now.
+	 */
 	async function pin(sessionId: string, collectionId: string, questionId: string): Promise<string> {
 		const [head] = await postgres.db.select().from(questions).where(eq(questions.id, questionId));
+		const earlier = await postgres.db.select({ questionId: sessionQuestions.questionId }).from(sessionQuestions).where(eq(sessionQuestions.sessionId, sessionId));
 		const [latest] = await postgres.db
 			.select({ number: questionVersions.number })
 			.from(questionVersions)
@@ -159,7 +164,14 @@ describe.skipIf(!reachable)("session history", () => {
 				explanation: head.explanation,
 			})
 			.returning({ id: questionVersions.id });
-		await postgres.db.insert(sessionQuestions).values({ sessionId, collectionId, questionId, questionVersionId: versionId });
+		await postgres.db.insert(sessionQuestions).values({
+			sessionId,
+			collectionId,
+			questionId,
+			questionVersionId: versionId,
+			shownSequence: earlier.length + 1,
+			positionWhenShown: head.position,
+		});
 		return versionId;
 	}
 
@@ -465,8 +477,11 @@ describe.skipIf(!reachable)("session history", () => {
 			expect(body.questions).toHaveLength(1);
 			expect(body.questions[0]).toEqual({
 				question: expect.objectContaining({ id: questionId, collectionId, type: MCQ_TYPE, prompt: "Which is a vector?", content: shown.content }),
+				unreadable: false,
 				deleted: false,
 				responseCount: 0,
+				shownOrder: 1,
+				positionWhenShown: 0,
 			});
 			expect(JSON.stringify(res.body)).not.toContain("Edited");
 		});
@@ -527,7 +542,7 @@ describe.skipIf(!reachable)("session history", () => {
 			]);
 		});
 
-		it("lists questions by position, a visible one ahead of a deleted one at the same position, then by id", async () => {
+		it("lists questions in the order the session first showed them, deleted ones in their place, with where each stood then", async () => {
 			const collectionId = await newCollection();
 			const session = await endedSession(collectionId, minutes(0));
 			const second = await storedQuestion(collectionId, { position: 2 });
@@ -536,20 +551,22 @@ describe.skipIf(!reachable)("session history", () => {
 			const hiddenAtOne = await storedQuestion(collectionId, { position: 1, deleted: true });
 			const hiddenEarlier = await storedQuestion(collectionId, { position: 0, deleted: true });
 			const hiddenAlso = await storedQuestion(collectionId, { position: 2, deleted: true });
-			for (const id of [hiddenAtTwo, second, hiddenAlso, hiddenEarlier, hiddenAtOne, first]) {
+			const shownInOrder = [hiddenAtTwo, second, hiddenAlso, hiddenEarlier, hiddenAtOne, first];
+			for (const id of shownInOrder) {
 				await pin(session, collectionId, id);
 			}
-			const sameSpot = (...ids: string[]) => [...ids].sort();
 
 			const res = await as(ada, "get", pinsPath(session));
 
 			expect(res.status, res.text).toBe(200);
-			expect(res.body.questions.map((entry: { question: { id: string } }) => entry.question.id)).toEqual([
-				hiddenEarlier,
-				first,
-				hiddenAtOne,
-				second,
-				...sameSpot(hiddenAtTwo, hiddenAlso),
+			const body = sessionQuestionsResponseSchema.parse(res.body);
+			expect(body.questions.map((entry) => [entry.question.id, entry.shownOrder, entry.positionWhenShown])).toEqual([
+				[hiddenAtTwo, 1, 2],
+				[second, 2, 2],
+				[hiddenAlso, 3, 2],
+				[hiddenEarlier, 4, 0],
+				[hiddenAtOne, 5, 1],
+				[first, 6, 1],
 			]);
 		});
 
@@ -576,9 +593,10 @@ describe.skipIf(!reachable)("session history", () => {
 
 			expect(res.status, res.text).toBe(200);
 			const body = sessionQuestionsResponseSchema.parse(res.body);
-			expect(body.questions.map((entry) => [entry.question.id, entry.deleted, entry.responseCount])).toEqual([
-				[staying, false, 0],
-				[doomed, true, 1],
+			// Shown first, so still listed first, though deleting it moved the other up a place.
+			expect(body.questions.map((entry) => [entry.question.id, entry.deleted, entry.responseCount, entry.shownOrder, entry.positionWhenShown])).toEqual([
+				[doomed, true, 1, 1, 0],
+				[staying, false, 0, 2, 1],
 			]);
 			expect(body.questions.find((entry) => entry.question.id === doomed)?.question.prompt).toBe("Deleted later?");
 			expect(results.status, results.text).toBe(200);
