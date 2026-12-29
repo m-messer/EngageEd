@@ -32,3 +32,9 @@ export function buildQuestionTypes(
 		previewCheckers: createApiPreviewCheckerFacade(config, log, registry),
 	};
 }
+
+// `node dist/plugins.js` is also the admin's command (ADR-016). The API
+// imports this file without running it or loading the command's code.
+if (require.main === module) {
+	void import("./plugin-command").then(({ runPluginCommand }) => runPluginCommand(process.argv.slice(2)));
+}
