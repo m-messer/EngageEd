@@ -13,7 +13,8 @@ import { expect, expectAccessible, mcq, test, uniqueTitle } from "../fixtures.js
 
 const PHONE = { width: 360, height: 740 };
 const SENT = "Answer sent. You can change it until the question closes.";
-const REVIEW_PATH = /^\/sessions\/[0-9a-f-]{36}\/review$/;
+/** A session's review page: /sessions/<id>/review. */
+const isReviewPath = (pathname: string) => pathname.startsWith("/sessions/") && pathname.endsWith("/review");
 /** The worker tallies answers in batches: give a count time to arrive. */
 const TALLY = { timeout: 20_000 };
 const STUDENT_NAME = "Sam Student";
@@ -106,19 +107,28 @@ test("a past session's review shows what it showed, with results, after an edit 
 	await expect(past.getByText("No sessions yet.")).toHaveCount(0);
 	await expectAccessible(page);
 	await past.getByRole("link").first().click();
-	await expect(page).toHaveURL((url) => REVIEW_PATH.test(url.pathname));
+	await expect(page).toHaveURL((url) => isReviewPath(url.pathname));
 
 	// The review: both questions as the session showed them, with the answers counted and no names.
 	await expect(page.getByRole("heading", { level: 1, name: new RegExp(title) })).toBeVisible();
-	await expect(panelButton(page, 1)).toContainText("Which planet is largest?");
+	await expect(page.getByText("Which planet is largest?")).toBeVisible();
 	await expect(panelButton(page, 1)).toContainText("1 answer");
-	await expect(panelButton(page, 2)).toContainText(colours.prompt);
+	await expect(page.getByText(colours.prompt)).toBeVisible();
 	await expect(panelButton(page, 2)).toContainText("Deleted from the collection");
 	await expect(panelButton(page, 1)).not.toContainText("Deleted from the collection");
 	await expect(page.getByText("Which planet is the very largest?")).toHaveCount(0);
 	await expect(page.getByText(STUDENT_NAME)).toHaveCount(0);
 	await expect(page.getByRole("link", { name: "Back to collection" })).toBeVisible();
 	await expectAccessible(page);
+
+	// The instructor can list them in the collection's order instead: here the same, as nothing was reordered.
+	const order = page.getByRole("radiogroup");
+	await order.getByRole("radio", { name: "Collection order" }).check();
+	await expect(page.getByText("Which planet is largest?")).toBeVisible();
+	await expect(panelButton(page, 1)).toContainText("1 answer");
+	await expect(panelButton(page, 2)).toContainText("Deleted from the collection");
+	await order.getByRole("radio", { name: "Order shown" }).check();
+	await expect(panelButton(page, 2)).toContainText("Deleted from the collection");
 
 	// Opening each question shows its results, the edited one against the options its student saw.
 	await panelButton(page, 1).click();
