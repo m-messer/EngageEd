@@ -23,6 +23,17 @@ export interface PluginSnapshot<Parts> {
 	 * make its digest differ from the others'.
 	 */
 	readonly digest: string;
+	/**
+	 * Each enabled installed plugin's active version, in the order the
+	 * registry tries them: what the digest covers, so loaded or not.
+	 */
+	readonly installed: readonly ActiveVersion[];
+	/**
+	 * The active version of each installed plugin the registry holds, in its
+	 * order: those of `installed` this process loaded and kept, which may be
+	 * fewer than another replica keeps.
+	 */
+	readonly loaded: readonly ActiveVersion[];
 }
 
 export interface PluginHostOptions<Parts> {
@@ -93,6 +104,11 @@ function digestOf(listed: readonly ActiveVersion[]): string {
 	return createHash("sha256").update(JSON.stringify(versions)).digest("hex");
 }
 
+/** Versions as a snapshot holds them, which nothing can change. */
+function frozenCopy(versions: readonly ActiveVersion[]): readonly ActiveVersion[] {
+	return Object.freeze(versions.map(({ id, version, signedTextSha256 }) => Object.freeze({ id, version, signedTextSha256 })));
+}
+
 /**
  * Makes a host that holds the bundled plugins alone until its first refresh.
  * Throws when they cannot be built, which stops the process.
@@ -109,7 +125,13 @@ export function createPluginHost<Parts>({
 	const bundledRegistry = createServerRegistry(bundled);
 	const bundledParts = buildParts(bundledRegistry);
 
-	let newest: PluginSnapshot<Parts> = Object.freeze({ registry: bundledRegistry, parts: bundledParts, digest: digestOf([]) });
+	let newest: PluginSnapshot<Parts> = Object.freeze({
+		registry: bundledRegistry,
+		parts: bundledParts,
+		digest: digestOf([]),
+		installed: Object.freeze([]),
+		loaded: Object.freeze([]),
+	});
 	/** The installed plugins the newest snapshot was built from, those that did not fit included. */
 	let builtFrom: readonly ServerQuestionPlugin[] = [];
 	let unreadable = false;
@@ -127,8 +149,9 @@ export function createPluginHost<Parts>({
 	}
 
 	/** Builds a snapshot, trying each plugin beside the bundled ones and those kept before it. */
-	function build(loaded: readonly { load: PluginLoad; plugin: ServerQuestionPlugin }[], digest: string): PluginSnapshot<Parts> {
+	function build(loaded: readonly { load: PluginLoad; plugin: ServerQuestionPlugin }[], listed: readonly ActiveVersion[]): PluginSnapshot<Parts> {
 		let kept = { registry: bundledRegistry, parts: bundledParts };
+		const keptVersions: ActiveVersion[] = [];
 		for (const { load, plugin } of loaded) {
 			// What either step throws may be the plugin's own words, whatever its class, so it goes no further.
 			let registry: ServerRegistry;
@@ -144,9 +167,10 @@ export function createPluginHost<Parts>({
 				leaveOut(load, "Its checker cannot be made with its settings.");
 				continue;
 			}
+			keptVersions.push(load.version);
 			load.reported = undefined;
 		}
-		return Object.freeze({ ...kept, digest });
+		return Object.freeze({ ...kept, digest: digestOf(listed), installed: frozenCopy(listed), loaded: frozenCopy(keptVersions) });
 	}
 
 	async function update(): Promise<void> {
@@ -178,7 +202,7 @@ export function createPluginHost<Parts>({
 		const isUnchanged =
 			digest === newest.digest && loaded.length === builtFrom.length && loaded.every(({ plugin }, index) => plugin === builtFrom[index]);
 		if (!isUnchanged) {
-			newest = build(loaded, digest);
+			newest = build(loaded, listed);
 			builtFrom = loaded.map(({ plugin }) => plugin);
 		}
 	}

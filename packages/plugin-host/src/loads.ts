@@ -11,6 +11,8 @@ export const PLUGIN_LOAD_RETRY_MS = 5 * 60_000;
 /** What became of loading one version of a plugin. */
 export interface PluginLoad {
 	readonly id: string;
+	/** The version being loaded. */
+	readonly version: ActiveVersion;
 	/** Undefined until the code has finished loading, which may be never. */
 	outcome: StoredPluginLoad | undefined;
 	/** When the outcome came, by the process's own clock. */
@@ -66,6 +68,7 @@ export function createPluginLoads(source: InstalledPluginSource, trustedKeys: re
 	async function start(version: ActiveVersion, archive: Uint8Array): Promise<void> {
 		const load: PluginLoad = {
 			id: version.id,
+			version: { id: version.id, version: version.version, signedTextSha256: version.signedTextSha256 },
 			outcome: undefined,
 			endedAt: 0,
 			reported: loads.get(keyOf(version))?.reported,

@@ -353,6 +353,7 @@ export function createTestApp(options: TestAppOptions = {}) {
 		routers: options.routers,
 		trustProxy: options.trustProxy,
 		pluginHost: options.pluginHost,
+		installedPlugins: options.installedPlugins,
 		errors: options.errors ?? { log: () => undefined },
 	});
 	return { app, auth, users, sessions, flows, limiter, oidc };
