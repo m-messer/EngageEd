@@ -7,6 +7,13 @@
 	"type": "module",
 	"main": "./dist/index.js",
 	"types": "./dist/index.d.ts",
+	"typesVersions": {
+		"*": {
+			"load": [
+				"dist/load.d.ts"
+			]
+		}
+	},
 	"exports": {
 		".": {
 			"types": "./dist/index.d.ts",
@@ -15,6 +22,10 @@
 		"./build": {
 			"types": "./dist/build.d.ts",
 			"default": "./dist/build.js"
+		},
+		"./load": {
+			"types": "./dist/load.d.ts",
+			"default": "./dist/load.js"
 		}
 	},
 	"files": [
@@ -28,12 +39,12 @@
 	},
 	"dependencies": {
 		"@engageed/plugin-sdk": "^1.0.0",
+		"es-module-lexer": "^2.3.2",
 		"tar-stream": "^3.3.0",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
 		"@vitejs/plugin-vue": "^5.2.4",
-		"es-module-lexer": "^2.3.2",
 		"typescript": "^5.9.3",
 		"vite": "^6.4.6",
 		"vite-plugin-vuetify": "^2.1.3",
