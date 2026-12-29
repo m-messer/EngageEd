@@ -171,6 +171,15 @@ export function toListedQuestion(row: QuestionRow, registry: ServerRegistry): Qu
 	return toQuestion(row, registry);
 }
 
+/**
+ * The envelope of a stored question whose content its plugin refused, with
+ * null in place of the content, so nothing of it reaches a client. Throws
+ * `StoredQuestionInvalidError` when the rest of the row is refused too.
+ */
+export function toQuestionWithoutContent(row: QuestionRow): QuestionEnvelope {
+	return toEnvelope(row, { content: null });
+}
+
 function toEnvelope(row: QuestionRow, read: Pick<QuestionEnvelope, "content" | "needsNewerPlugin">): QuestionEnvelope {
 	const parsed = questionEnvelopeSchema.safeParse({
 		id: row.id,
