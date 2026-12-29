@@ -19,7 +19,7 @@ import {
 import { installedRegistry, type ServerRegistry } from "../registry";
 import { CollectionNotFoundError, ownedCollection } from "./collections";
 import { driverError, FOREIGN_KEY_VIOLATION, INVALID_TEXT_REPRESENTATION, queryFailure, UNIQUE_VIOLATION } from "./pg-errors";
-import { QuestionTypeUnavailableError } from "./questions";
+import { needsNewerPlugin, QuestionTypeUnavailableError, StoredQuestionNeedsNewerPluginError } from "./questions";
 
 /** The unique index that keeps join codes apart among sessions that have not ended. */
 export const SESSIONS_JOIN_CODE_INDEX = "sessions_join_code_not_ended_unique";
@@ -100,7 +100,8 @@ export type LiveSessionStore = {
 	 * was there), or clears the screen with null. Throws `SessionNotFoundError`,
 	 * `SessionEndedError`, `QuestionNotFoundError` or, for a question whose
 	 * type no installed plugin provides, `QuestionTypeUnavailableError`
-	 * (ADR-015), changing and pinning nothing.
+	 * (ADR-015), or `StoredQuestionNeedsNewerPluginError` when the version it
+	 * would show needs a newer plugin (ADR-016), changing and pinning nothing.
 	 */
 	setCurrentQuestion(ownerId: string, sessionId: string, questionId: string | null): Promise<Session>;
 	/**
@@ -282,7 +283,9 @@ export const versionMatchesHead = and(
  * only while nobody in the session has answered the question; answers hold
  * the session row FOR SHARE (ADR-009), so none can arrive meanwhile. A
  * question whose type no installed plugin provides throws
- * `QuestionTypeUnavailableError`, which rolls the open back (ADR-015).
+ * `QuestionTypeUnavailableError`, which rolls the open back (ADR-015), and
+ * so does `StoredQuestionNeedsNewerPluginError` when the version to show,
+ * the kept pin's or else the head's, needs a newer plugin (ADR-016).
  */
 async function pinVersion(
 	tx: Transaction,
@@ -324,12 +327,20 @@ async function pinVersion(
 			.where(and(eq(responses.sessionId, session.id), eq(responses.questionId, questionId))),
 	);
 	const [pin] = await tx
-		.select({ current: versionMatchesHead.mapWith(Boolean), answered: answered.mapWith(Boolean) })
+		.select({
+			current: versionMatchesHead.mapWith(Boolean),
+			answered: answered.mapWith(Boolean),
+			contentVersion: questionVersions.contentVersion,
+		})
 		.from(sessionQuestions)
 		.innerJoin(questionVersions, eq(questionVersions.id, sessionQuestions.questionVersionId))
 		.innerJoin(questions, eq(questions.id, sessionQuestions.questionId))
 		.where(ofThisSession);
-	if (pin && (pin.current || pin.answered)) {
+	const isPinKept = pin !== undefined && (pin.current || pin.answered);
+	if (needsNewerPlugin(registry, head.type, isPinKept ? pin.contentVersion : head.contentVersion)) {
+		throw new StoredQuestionNeedsNewerPluginError(questionId);
+	}
+	if (isPinKept) {
 		return;
 	}
 	const [latest] = await tx
@@ -375,7 +386,8 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 				error instanceof QuestionNotFoundError ||
 				error instanceof CollectionNotFoundError ||
 				error instanceof CollectionHasNoQuestionsError ||
-				error instanceof QuestionTypeUnavailableError
+				error instanceof QuestionTypeUnavailableError ||
+				error instanceof StoredQuestionNeedsNewerPluginError
 			) {
 				throw error;
 			}

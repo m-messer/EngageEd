@@ -1,0 +1,29 @@
+{
+	"name": "engageed-plugin-rating-example",
+	"version": "1.0.0",
+	"private": true,
+	"license": "AGPL-3.0-or-later",
+	"description": "A sample question type plugin, built and installed as another publisher's would be (ADR-016).",
+	"type": "module",
+	"scripts": {
+		"type-check": "vue-tsc --noEmit",
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@engageed/plugin-archive": "*",
+		"@engageed/plugin-sdk": "^1.0.0",
+		"@vitejs/plugin-vue": "^5.2.4",
+		"@vue/test-utils": "^2.6.0",
+		"jsdom": "^26.1.0",
+		"typescript": "^5.9.3",
+		"vite": "^6.4.6",
+		"vite-plugin-vuetify": "^2.1.3",
+		"vitest": "^5.1.0",
+		"vue": "^3.5.47",
+		"vue-tsc": "^2.2.12",
+		"vuetify": "^3.13.8"
+	}
+}

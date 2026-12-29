@@ -1,6 +1,6 @@
 {
 	"extends": "./tsconfig.app.json",
-	"include": ["env.d.ts", "src/**/*", "src/**/*.vue", "tests/**/*.ts", "vitest.setup.ts"],
+	"include": ["env.d.ts", "src/**/*", "src/**/*.vue", "tests/**/*.ts", "vitest.setup.ts", "build/**/*.ts"],
 	// tests/src holds stale generated declarations, not tests.
 	"exclude": ["tests/src/**"],
 	"compilerOptions": {

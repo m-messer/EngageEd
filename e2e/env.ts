@@ -37,3 +37,28 @@ export const BOB: Instructor = {
 	displayName: process.env.E2E_BOB_DISPLAY_NAME ?? "Bob Example",
 	storageState: here(".auth/bob.json"),
 };
+
+/** The repository's root, which the compose file and the sample plugin are found from. */
+export const REPOSITORY_ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+/**
+ * The compose files of the running stack, separated by commas, relative to the
+ * repository's root or absolute, and its project name when it has its own.
+ * The live install spec runs the plugins command in the stack's api service,
+ * as an operator does, and reads its containers' start times.
+ */
+export const COMPOSE_FILES = (process.env.E2E_COMPOSE_FILES ?? "deploy/compose/docker-compose.yml")
+	.split(",")
+	.map((file) => file.trim())
+	.filter((file) => file !== "");
+export const COMPOSE_PROJECT = process.env.E2E_COMPOSE_PROJECT ?? "";
+
+/**
+ * The key the live install spec signs the sample plugin with: a private key
+ * file as `engageed-plugin keygen` writes it, and the key id it signs as. The
+ * stack must trust its public key for the sample's id in
+ * PLUGIN_TRUSTED_KEYS. No private key is committed: CI makes one before the
+ * stack starts, and a developer makes their own (see README.md).
+ */
+export const PLUGIN_KEY_FILE = process.env.E2E_PLUGIN_KEY_FILE ?? "";
+export const PLUGIN_KEY_ID = process.env.E2E_PLUGIN_KEY_ID ?? "e2e";

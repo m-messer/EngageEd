@@ -22,6 +22,9 @@ const pluginFolders = readdirSync(join(repositoryRoot, "plugins"), { withFileTyp
 	.filter((entry) => entry.isDirectory())
 	.map((entry) => `plugins/${entry.name}`);
 
+/** The sample third-party plugin (ADR-016), held to the same imports though it is not one of ours. */
+const samplePlugin = "examples/plugins/rating";
+
 const ALLOWED_PACKAGES = ["@engageed/plugin-sdk", "vue", "vuetify", "zod"];
 const ALLOWED_PREFIXES = ["@engageed/plugin-sdk/", "vuetify/", "node:", "./", "../"];
 
@@ -56,16 +59,16 @@ function sourceFiles(directory: string): string[] {
 	});
 }
 
-describe("the bundled plugins' imports", () => {
+describe("the plugins' imports", () => {
 	it("finds the plugins", () => {
 		expect(pluginFolders.length).toBeGreaterThan(0);
 	});
 
-	it.each(pluginFolders)("of %s are only the SDK, vue, vuetify, zod, node built-ins and its own files", (folder) => {
+	it.each([...pluginFolders, samplePlugin])("of %s are only the SDK, vue, vuetify, zod, node built-ins and its own files", (folder) => {
 		expect(importsOutside(folder, "src", isAllowed)).toEqual([]);
 	});
 
-	it.each(pluginFolders)("in the tests of %s add only Vitest and Vue Test Utils", (folder) => {
+	it.each([...pluginFolders, samplePlugin])("in the tests of %s add only Vitest and Vue Test Utils", (folder) => {
 		expect(importsOutside(folder, "tests", (specifier) => isAllowed(specifier) || ALLOWED_IN_TESTS.includes(specifier))).toEqual([]);
 	});
 

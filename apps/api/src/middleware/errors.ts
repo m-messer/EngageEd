@@ -1,7 +1,8 @@
 import { STATUS_CODES } from "node:http";
 import type { ErrorRequestHandler, RequestHandler } from "express";
-import type { ErrorResponse } from "@engageed/shared";
+import { type ErrorResponse, QUESTION_NEEDS_NEWER_PLUGIN } from "@engageed/shared";
 import { DependencyUnavailableError } from "../services/errors";
+import { StoredQuestionNeedsNewerPluginError } from "../services/questions";
 
 /**
  * An error whose status, message and headers go to the client as they are.
@@ -153,7 +154,8 @@ export function createOutageLog({ log = logError, now = Date.now }: ErrorHandler
 /**
  * Turns anything thrown or passed to `next` into `{ error }` JSON. An
  * `ApiError` goes out as it is; an unavailable dependency is a 503 with a
- * generic message; client errors raised by middleware keep their status with
+ * generic message; a question whose content needs a newer plugin, which any
+ * route that reads one may meet (ADR-016), is a 409; client errors raised by middleware keep their status with
  * a fixed message; every other error is a 500 with a generic message. The
  * detail of 503s and 500s is logged only, scrubbed.
  * Mount last.
@@ -175,6 +177,10 @@ export function errorHandler(options: ErrorHandlerOptions = {}): ErrorRequestHan
 		if (error instanceof DependencyUnavailableError) {
 			logOutage(error);
 			res.status(503).json({ error: "Service temporarily unavailable. Try again shortly." } satisfies ErrorResponse);
+			return;
+		}
+		if (error instanceof StoredQuestionNeedsNewerPluginError) {
+			res.status(409).json({ error: QUESTION_NEEDS_NEWER_PLUGIN } satisfies ErrorResponse);
 			return;
 		}
 		const status = clientErrorStatus(error);

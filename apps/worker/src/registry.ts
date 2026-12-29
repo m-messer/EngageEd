@@ -4,6 +4,12 @@ import { PLUGINS } from "@engageed/plugins";
 /** The registry the worker dispatches every type-dependent step through: of server plugins (ADR-015). */
 export type { ServerRegistry };
 
+/** Whether the registry has the type's plugin, in a version that reads content stored at this one. */
+export function readsContentOf(registry: ServerRegistry, { type, contentVersion }: { type: string; contentVersion: number }): boolean {
+	const plugin = registry.plugin(type);
+	return plugin !== undefined && contentVersion <= plugin.shared.contentVersion;
+}
+
 let installed: ServerRegistry | undefined;
 
 /**

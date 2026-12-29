@@ -48,6 +48,8 @@ import {
 } from "../../../api/tests/support/services";
 import { loadResultsSeams, resultsSeamProblems, type ResultsSeams, type StartedWorker } from "../support/results";
 import { insertPinnedResponse } from "../../../api/tests/support/pins";
+import { valkeyDatabase } from "../../../api/tests/support/processes";
+import { valkeyDatabaseOf } from "../../../api/tests/support/valkey-databases";
 
 // Acceptance tests for F8 "responses", worker slice, criteria 8-10 end to
 // end (ADR-009): the real worker (startWorker with its BullMQ consumer, see
@@ -58,8 +60,9 @@ import { insertPinnedResponse } from "../../../api/tests/support/pins";
 // TEST_REDIS_URL, REQUIRE_TEST_SERVICES); skipped when Postgres or Valkey does
 // not answer, unless REQUIRE_TEST_SERVICES=1.
 //
-// Everything here uses Valkey database 15 of that server, so a worker of the
-// compose stack (on database 0) cannot take these jobs. Socket.IO's pub/sub
+// Everything here uses a Valkey database of its own on that server
+// (tests/support/valkey-databases.ts in the API), so neither a worker of the
+// compose stack (on database 0) nor another spec's worker can take these jobs. Socket.IO's pub/sub
 // channels are shared by every database, so the push still reaches the
 // replicas' adapters.
 const resolved = resolveTestDatabaseUrl();
@@ -67,11 +70,7 @@ const redisUrl = resolveTestRedisUrl();
 const reachable =
 	resolved.url !== undefined && (await postgresAnswers(resolved.url)) && (await redisAnswers(redisUrl));
 
-const isolatedRedisUrl = (() => {
-	const url = new URL(redisUrl);
-	url.pathname = "/15";
-	return url.toString();
-})();
+const isolatedRedisUrl = valkeyDatabase(redisUrl, valkeyDatabaseOf(import.meta.filename));
 
 describe.runIf(servicesRequired && !reachable)("results worker (Postgres and Valkey required)", () => {
 	it("can reach the test services", () => {

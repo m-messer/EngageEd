@@ -2,14 +2,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { z } from "zod";
-import type { QuestionRegistry } from "@engageed/plugin-sdk";
-import {
-	type CheckedPart,
-	type CheckerConfigByType,
-	createServerRegistry,
-	type ServerQuestionPlugin,
-} from "@engageed/plugin-sdk/server";
+import { parseCheckerHosts, readCheckerConfig, readCheckerVariables } from "@engageed/plugin-host";
+import { type CheckerConfigByType, createServerRegistry, type ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
 import { PLUGINS } from "@engageed/plugins";
+import { parseTrustedKeys, type TrustedKey } from "@engageed/plugin-archive";
 import { DEFAULT_RESULTS_BATCH_MS } from "@engageed/shared";
 import { DEFAULT_SESSION_MAX_AGE_SECONDS } from "./services/sessions";
 
@@ -196,6 +192,18 @@ export type Config = {
 	 * prefix (ADR-015). The plugin's options parse it and fill the defaults.
 	 */
 	checkerConfigByType: CheckerConfigByType;
+	/**
+	 * Every CHECKER_* variable that is set, by its whole name, read once at
+	 * boot: a plugin installed later finds its own among them (ADR-016).
+	 */
+	checkerVariables: Readonly<Record<string, string>>;
+	/** The publishers' keys that may sign installed plugins (ADR-016). Empty, nothing can be installed. */
+	pluginTrustedKeys: readonly TrustedKey[];
+	/**
+	 * The hosts, in lower case, that a URL in an installed plugin's checker
+	 * settings may name (ADR-016). Empty, the default, allows none.
+	 */
+	pluginCheckerHosts: readonly string[];
 	oidc: OidcConfig;
 };
 
@@ -218,45 +226,6 @@ export function withEnvFile(env: NodeJS.ProcessEnv, path: string): NodeJS.Proces
 		throw error;
 	}
 	return { ...parseEnv(text), ...env };
-}
-
-/**
- * Each checked plugin's CHECKER_<envName>_* variables among `present`, by
- * its type, keyed by what follows the prefix, and the names of those its
- * options refuse. Only installed plugins' variables are read. The reading
- * is unambiguous because the registry, built first, refuses an envName that
- * would read one of the SDK's RESERVED_CHECKER_VARIABLES or share variables
- * with another plugin's, so no variable here belongs to core or to two
- * plugins; tests/spec/config.checker-names.spec.ts holds the two together.
- */
-function readCheckerConfig(
-	registry: QuestionRegistry<ServerQuestionPlugin>,
-	present: Record<string, string | undefined>,
-): { checkerConfigByType: Record<string, Record<string, string>>; invalid: string[] } {
-	const checkerConfigByType: Record<string, Record<string, string>> = {};
-	const invalid: string[] = [];
-	for (const plugin of registry.plugins) {
-		const checked: CheckedPart | undefined = plugin.checked;
-		if (checked === undefined) {
-			continue;
-		}
-		const prefix = `CHECKER_${checked.envName}_`;
-		const slice: Record<string, string> = {};
-		for (const [name, value] of Object.entries(present)) {
-			if (name.startsWith(prefix) && name.length > prefix.length && value !== undefined) {
-				slice[name.slice(prefix.length)] = value;
-			}
-		}
-		const parsed = checked.options.safeParse(slice);
-		if (!parsed.success) {
-			for (const issue of parsed.error.issues) {
-				const key = issue.path[0];
-				invalid.push(typeof key === "string" ? `${prefix}${key}` : `${prefix}*`);
-			}
-		}
-		checkerConfigByType[plugin.type] = slice;
-	}
-	return { checkerConfigByType, invalid };
 }
 
 export function loadConfig(
@@ -311,6 +280,9 @@ export function loadConfig(
 		resultsBatchMs: data.RESULTS_BATCH_MS,
 		checkerTimeoutMs: data.CHECKER_TIMEOUT_MS,
 		checkerConfigByType: checkers.checkerConfigByType,
+		checkerVariables: readCheckerVariables(present),
+		pluginTrustedKeys: parseTrustedKeys(present.PLUGIN_TRUSTED_KEYS ?? ""),
+		pluginCheckerHosts: parseCheckerHosts(present.PLUGIN_CHECKER_HOSTS ?? ""),
 		oidc: {
 			issuer: data.OIDC_ISSUER,
 			discoveryUrl,

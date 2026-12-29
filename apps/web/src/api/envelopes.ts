@@ -82,9 +82,14 @@ function parseContent<Envelope extends { type: string, content: unknown }>(
 	return schema ? { ...envelope, content: schema.parse(envelope.content) } : envelope;
 }
 
-/** A stored question, as the instructor's calls return it. */
+/**
+ * A stored question, as the instructor's calls return it. Content stored by
+ * a newer version of its type's plugin (`needsNewerPlugin`) stays as it was
+ * stored: the plugin here cannot read it, and nothing renders it (ADR-016).
+ */
 export function parseQuestion(value: unknown): QuestionEnvelope {
-	return parseContent(questionEnvelopeSchema, "content", value);
+	const envelope = questionEnvelopeSchema.parse(value);
+	return envelope.needsNewerPlugin ? envelope : parseContent(questionEnvelopeSchema, "content", envelope);
 }
 
 /** A question as a student sees it. */

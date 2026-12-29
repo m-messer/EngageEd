@@ -238,3 +238,6 @@ fabric.properties
 e2e/.auth/
 e2e/playwright-report/
 e2e/test-results/
+
+# A plugin author's signing key, as `engageed-plugin keygen` writes it
+engageed-plugin.key

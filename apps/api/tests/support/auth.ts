@@ -352,6 +352,8 @@ export function createTestApp(options: TestAppOptions = {}) {
 		cookie: options.cookie ?? TEST_COOKIE,
 		routers: options.routers,
 		trustProxy: options.trustProxy,
+		pluginHost: options.pluginHost,
+		installedPlugins: options.installedPlugins,
 		errors: options.errors ?? { log: () => undefined },
 	});
 	return { app, auth, users, sessions, flows, limiter, oidc };

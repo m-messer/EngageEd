@@ -12,6 +12,7 @@ import {
 	QUESTION_TYPE_UNAVAILABLE,
 	type QuestionResultsResponse,
 } from "@engageed/shared";
+import { callPlugin } from "@engageed/plugin-host";
 import { instructorHandler } from "../middleware/auth";
 import { ApiError } from "../middleware/errors";
 import { parseBody } from "../middleware/validation";
@@ -175,7 +176,7 @@ export function createSessionsRouter({
 			const version = await resultsQueue.version(sessionId, questionId);
 			// The stored checks and groups, never a checker (ADR-013).
 			const { entries, groups } = await responses.answers(req.instructor.id, sessionId, questionId);
-			const summary = registry.summarise(question, entries, groups);
+			const summary = callPlugin(question.type, "tallying answers", () => registry.summarise(question, entries, groups));
 			if (summary.status !== "ok") {
 				throw new ApiError(409, QUESTION_TYPE_UNAVAILABLE);
 			}
