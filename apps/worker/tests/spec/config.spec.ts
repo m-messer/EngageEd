@@ -2,6 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { generateKeyPair } from "@engageed/plugin-archive";
 import { ENV_FILE, loadConfig, withEnvFile } from "../../src/config";
 
 const DEFAULTS = {
@@ -18,6 +19,11 @@ const DEFAULTS = {
 	evaluateJobBudgetMs: 20000,
 	// F14 (ADR-015): each checked plugin's CHECKER_<envName>_* variables, as set; none are. The plugin's options fill the defaults (the maths expression checker's container on the dev publish, the STACK API on the test publish, the Lambda emulator transport) when it makes its checker.
 	checkerConfigByType: { "io.github.m-messer.engageed.maths-expression": {}, "io.github.m-messer.engageed.stack": {} },
+	// F15 (ADR-016): the keys installed plugins may be signed with, and every CHECKER_* variable that is set, for those installed later.
+	pluginTrustedKeys: [],
+	checkerVariables: {},
+	// F15: no host is allowed in an installed plugin's checker settings.
+	pluginCheckerHosts: [],
 };
 
 describe("loadConfig", () => {
@@ -55,6 +61,14 @@ describe("loadConfig", () => {
 				"io.github.m-messer.engageed.maths-expression": { URL: "http://checker-maths-expression:8080", TRANSPORT: "http" },
 				"io.github.m-messer.engageed.stack": { URL: "http://checker-stack:80" },
 			},
+			pluginTrustedKeys: [],
+			pluginCheckerHosts: [],
+			checkerVariables: {
+				CHECKER_TIMEOUT_MS: "2500",
+				CHECKER_MATHS_EXPRESSION_URL: "http://checker-maths-expression:8080",
+				CHECKER_STACK_URL: "http://checker-stack:80",
+				CHECKER_MATHS_EXPRESSION_TRANSPORT: "http",
+			},
 		});
 	});
 
@@ -67,6 +81,7 @@ describe("loadConfig", () => {
 			...DEFAULTS,
 			evaluateConcurrency: 6,
 			checkerTimeoutMs: 800,
+			checkerVariables: { CHECKER_TIMEOUT_MS: "800" },
 		});
 	});
 
@@ -129,6 +144,50 @@ describe("loadConfig", () => {
 
 		expect(attempt).toThrow("Invalid environment variables: DATABASE_URL");
 		expect(attempt).not.toThrow(/hunter2/);
+	});
+});
+
+describe("PLUGIN_TRUSTED_KEYS", () => {
+	const { publicKey } = generateKeyPair();
+
+	it("lists the publishers' keys, as the API reads them", () => {
+		expect(loadConfig({ PLUGIN_TRUSTED_KEYS: `example-2026:org.example:${publicKey}` }).pluginTrustedKeys).toEqual([
+			{ keyId: "example-2026", idPrefix: "org.example", publicKey },
+		]);
+	});
+
+	it("trusts nobody when it is empty, as compose passes it", () => {
+		expect(loadConfig({ PLUGIN_TRUSTED_KEYS: "" }).pluginTrustedKeys).toEqual([]);
+	});
+
+	it("stops the worker when it is malformed, naming the setting and not the key", () => {
+		const attempt = () => loadConfig({ PLUGIN_TRUSTED_KEYS: `example-2026:${publicKey}` });
+
+		expect(attempt).toThrow("Invalid environment variables: PLUGIN_TRUSTED_KEYS");
+		expect(attempt).not.toThrow(publicKey);
+	});
+});
+
+// F15, slice checker-settings (ADR-016): the worker builds installed
+// plugins' checkers too, so it reads the hosts their settings may name.
+describe("PLUGIN_CHECKER_HOSTS", () => {
+	it("lists the hosts, as the API reads them", () => {
+		expect(loadConfig({ PLUGIN_CHECKER_HOSTS: " checker.example.org , Grader.Example.Org " }).pluginCheckerHosts).toEqual([
+			"checker.example.org",
+			"grader.example.org",
+		]);
+	});
+
+	it("allows no host when it is empty, as compose passes it", () => {
+		expect(loadConfig({ PLUGIN_CHECKER_HOSTS: "" }).pluginCheckerHosts).toEqual([]);
+	});
+
+	it("stops the worker when an entry is malformed, naming the setting and the entry's place, not the entry", () => {
+		const attempt = () => loadConfig({ PLUGIN_CHECKER_HOSTS: "checker.example.org,https://grader.example.org/check" });
+
+		expect(attempt).toThrow("Invalid environment variables: PLUGIN_CHECKER_HOSTS");
+		expect(attempt).toThrow("entry 2");
+		expect(attempt).not.toThrow("grader.example.org");
 	});
 });
 

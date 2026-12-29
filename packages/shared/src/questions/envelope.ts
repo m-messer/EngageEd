@@ -24,6 +24,12 @@ export const questionEnvelopeSchema = z.object({
 	...questionBaseShape,
 	type: questionTypeSchema,
 	content: z.unknown(),
+	/**
+	 * Present, and true, when the content was stored by a newer version of the
+	 * type's plugin than the one running (ADR-016). `content` is then as it was
+	 * stored, which that plugin cannot read, so nothing may render it.
+	 */
+	needsNewerPlugin: z.literal(true).optional(),
 });
 
 export type QuestionEnvelope = z.infer<typeof questionEnvelopeSchema>;

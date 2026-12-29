@@ -38,9 +38,12 @@ export type InstalledPlugin = z.infer<typeof installedPluginSchema>;
 
 /** `GET /api/plugins`: public, as students never sign in. */
 export const installedPluginsResponseSchema = z.object({
-	/** Opaque; equal digests mean the same plugins at the same versions. */
+	/**
+	 * Opaque; equal digests mean the same plugins enabled at the same
+	 * versions, whether or not the answering process loaded them all.
+	 */
 	digest: z.string().min(1),
-	/** In the order instructors are offered them, after the bundled types. */
+	/** Those the answering process loaded, in the order instructors are offered them, after the bundled types. */
 	plugins: z.array(installedPluginSchema),
 });
 

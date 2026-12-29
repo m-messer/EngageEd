@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Client, Pool } from "pg";
-import { and, asc, eq, getTableName, inArray, like } from "drizzle-orm";
+import { and, asc, eq, getTableName, inArray, like, ne } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
@@ -259,6 +259,8 @@ describe.skipIf(!reachable)("migrations", () => {
 			"answer_groups",
 			"collections",
 			"participants",
+			"plugin_versions",
+			"plugins",
 			"question_versions",
 			"questions",
 			"responses",
@@ -272,13 +274,21 @@ describe.skipIf(!reachable)("migrations", () => {
 		const ids = await db
 			.select({ table_name: catalogColumns.tableName, data_type: catalogColumns.dataType })
 			.from(catalogColumns)
-			.where(and(eq(catalogColumns.tableSchema, "public"), eq(catalogColumns.columnName, "id")));
+			.where(
+				and(
+					eq(catalogColumns.tableSchema, "public"),
+					eq(catalogColumns.columnName, "id"),
+					// An installed plugin's id is the reverse domain name its publisher chose (ADR-016).
+					ne(catalogColumns.tableName, "plugins"),
+				),
+			);
 		const times = await db
 			.selectDistinct({ data_type: catalogColumns.dataType })
 			.from(catalogColumns)
 			.where(and(eq(catalogColumns.tableSchema, "public"), like(catalogColumns.columnName, "%\\_at")));
 
-		// Every table but session_questions, which is keyed by (session, question).
+		// Every other table but session_questions, keyed by (session, question),
+		// and plugin_versions, keyed by (plugin, version).
 		expect(ids).toHaveLength(8);
 		expect(new Set(ids.map((row) => row.data_type))).toEqual(new Set(["uuid"]));
 		expect(times).toEqual([{ data_type: "timestamp with time zone" }]);

@@ -39,6 +39,8 @@ import {
 	servicesRequired,
 } from "../../../api/tests/support/services";
 import { insertPinnedResponse, pinHead } from "../../../api/tests/support/pins";
+import { valkeyDatabase } from "../../../api/tests/support/processes";
+import { valkeyDatabaseOf } from "../../../api/tests/support/valkey-databases";
 import { evaluateSeamProblems, type EvaluateSeams, loadEvaluateSeams, type NotifyResults } from "../support/evaluate";
 
 // Acceptance tests for F12 "maths input", slice 3 (evaluate), criteria 4 and
@@ -54,18 +56,15 @@ import { evaluateSeamProblems, type EvaluateSeams, loadEvaluateSeams, type Notif
 // Drizzle's `responses.evaluation` and `responses.answerRevision` are the
 // columns this slice adds. Uses the same services and variables as the
 // API's live specs (TEST_DATABASE_URL, TEST_REDIS_URL, REQUIRE_TEST_SERVICES),
-// and Valkey database 15 like the results worker's spec; skipped when
+// and a Valkey database of its own (tests/support/valkey-databases.ts in the
+// API); skipped when
 // Postgres or Valkey does not answer, unless REQUIRE_TEST_SERVICES=1.
 const resolved = resolveTestDatabaseUrl();
 const redisUrl = resolveTestRedisUrl();
 const reachable =
 	resolved.url !== undefined && (await postgresAnswers(resolved.url)) && (await redisAnswers(redisUrl));
 
-const isolatedRedisUrl = (() => {
-	const url = new URL(redisUrl);
-	url.pathname = "/15";
-	return url.toString();
-})();
+const isolatedRedisUrl = valkeyDatabase(redisUrl, valkeyDatabaseOf(import.meta.filename));
 
 describe.runIf(servicesRequired && !reachable)("answer checks (Postgres and Valkey required)", () => {
 	it("can reach the test services", () => {

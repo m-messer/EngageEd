@@ -62,6 +62,21 @@ describe("questions API client", () => {
 		await expect(listQuestions(week3.id)).rejects.toBeTruthy();
 	});
 
+	test("listQuestions and getQuestion keep a question whose content needs a newer plugin as it was stored, unparsed by the type's schema (ADR-016)", async () => {
+		// Stored by a later version of the multiple-choice plugin, in a shape the one installed cannot read.
+		const newer = { ...q2, content: { choices: [{ label: "Paris", weight: 2 }] }, needsNewerPlugin: true as const };
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { questions: [q1, newer] } });
+		await expect(listQuestions(week3.id)).resolves.toEqual([q1, newer]);
+
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { question: newer } });
+		await expect(getQuestion(week3.id, newer.id)).resolves.toEqual(newer);
+
+		// Without the flag, the same content is still the type's to refuse.
+		const unflagged = { ...q2, content: newer.content };
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { questions: [unflagged] } });
+		await expect(listQuestions(week3.id)).rejects.toBeTruthy();
+	});
+
 	test("createQuestion POSTs the body as JSON; new options carry no id", async () => {
 		mockedAxios.post.mockResolvedValueOnce({ status: 201, data: { question: q1 } });
 		const body = {

@@ -2,13 +2,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { z } from "zod";
-import {
-	type CheckedPart,
-	type CheckerConfigByType,
-	createServerRegistry,
-	type ServerQuestionPlugin,
-	type ServerRegistry,
-} from "@engageed/plugin-sdk/server";
+import { parseTrustedKeys, type TrustedKey } from "@engageed/plugin-archive";
+import { parseCheckerHosts, readCheckerConfig, readCheckerVariables } from "@engageed/plugin-host";
+import { type CheckerConfigByType, createServerRegistry, type ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
 import { PLUGINS } from "@engageed/plugins";
 import { DEFAULT_RESULTS_RETENTION } from "./worker";
 
@@ -62,6 +58,18 @@ export type Config = {
 	 * prefix (ADR-015). The plugin's options parse it and fill the defaults.
 	 */
 	checkerConfigByType: CheckerConfigByType;
+	/**
+	 * Every CHECKER_* variable that is set, by its whole name, read once at
+	 * boot: a plugin installed later finds its own among them (ADR-016).
+	 */
+	checkerVariables: Readonly<Record<string, string>>;
+	/** The publishers' keys that may sign installed plugins (ADR-016), the same as the API's. */
+	pluginTrustedKeys: readonly TrustedKey[];
+	/**
+	 * The hosts, in lower case, that a URL in an installed plugin's checker
+	 * settings may name (ADR-016). Empty, the default, allows none.
+	 */
+	pluginCheckerHosts: readonly string[];
 };
 
 /** The repository root's .env, for running the app outside the compose stack. */
@@ -83,41 +91,6 @@ export function withEnvFile(env: NodeJS.ProcessEnv, path: string): NodeJS.Proces
 		throw error;
 	}
 	return { ...parseEnv(text), ...env };
-}
-
-/**
- * Each checked plugin's CHECKER_<envName>_* variables among `present`, by
- * its type, keyed by what follows the prefix, and the names of those its
- * options refuse. Only installed plugins' variables are read.
- */
-function readCheckerConfig(
-	registry: ServerRegistry,
-	present: Record<string, string | undefined>,
-): { checkerConfigByType: Record<string, Record<string, string>>; invalid: string[] } {
-	const checkerConfigByType: Record<string, Record<string, string>> = {};
-	const invalid: string[] = [];
-	for (const plugin of registry.plugins) {
-		const checked: CheckedPart | undefined = plugin.checked;
-		if (checked === undefined) {
-			continue;
-		}
-		const prefix = `CHECKER_${checked.envName}_`;
-		const slice: Record<string, string> = {};
-		for (const [name, value] of Object.entries(present)) {
-			if (name.startsWith(prefix) && name.length > prefix.length && value !== undefined) {
-				slice[name.slice(prefix.length)] = value;
-			}
-		}
-		const parsed = checked.options.safeParse(slice);
-		if (!parsed.success) {
-			for (const issue of parsed.error.issues) {
-				const key = issue.path[0];
-				invalid.push(typeof key === "string" ? `${prefix}${key}` : `${prefix}*`);
-			}
-		}
-		checkerConfigByType[plugin.type] = slice;
-	}
-	return { checkerConfigByType, invalid };
 }
 
 export function loadConfig(
@@ -147,5 +120,8 @@ export function loadConfig(
 		checkerTimeoutMs: parsed.data.CHECKER_TIMEOUT_MS,
 		evaluateJobBudgetMs: parsed.data.EVALUATE_JOB_BUDGET_MS,
 		checkerConfigByType: checkers.checkerConfigByType,
+		checkerVariables: readCheckerVariables(env),
+		pluginTrustedKeys: parseTrustedKeys(env.PLUGIN_TRUSTED_KEYS ?? ""),
+		pluginCheckerHosts: parseCheckerHosts(env.PLUGIN_CHECKER_HOSTS ?? ""),
 	};
 }
