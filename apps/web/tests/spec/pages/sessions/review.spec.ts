@@ -114,13 +114,17 @@ function panelButton(number: number): HTMLElement {
 }
 
 /** Everything of one panel, its title and its content: the nearest ancestor of its button that holds no other panel. */
-function panelText(number: number): string {
+function panelElement(number: number): HTMLElement {
 	const button = panelButton(number);
 	let panel: HTMLElement = button;
 	while (panel.parentElement && panelButtons().filter((other) => panel.parentElement!.contains(other)).length === 1) {
 		panel = panel.parentElement;
 	}
-	return panel.textContent?.replace(/\s+/g, " ") ?? "";
+	return panel;
+}
+
+function panelText(number: number): string {
+	return panelElement(number).textContent?.replace(/\s+/g, " ") ?? "";
 }
 
 function isOpen(number: number): boolean {
@@ -186,19 +190,19 @@ describe("review page: the questions the session showed", () => {
 		const buttons = panelButtons();
 		expect(buttons).toHaveLength(3);
 		expect(buttons[0].textContent).toContain("Question 1");
-		expect(buttons[0].textContent).toContain("largest");
+		expect(panelText(1)).toContain("largest");
 		expect(buttons[1].textContent).toContain("Question 2");
-		expect(buttons[1].textContent).toContain("A question that was deleted later");
+		expect(panelText(2)).toContain("A question that was deleted later");
 		expect(buttons[2].textContent).toContain("Question 3");
-		expect(buttons[2].textContent).toContain("What is 2 + 2?");
+		expect(panelText(3)).toContain("What is 2 + 2?");
 		expect(buttons.map((button) => button.getAttribute("aria-expanded"))).toEqual(["false", "false", "false"]);
 	});
 
 	test("the prompt is rendered as Markdown, not shown as source", async () => {
 		await openPage();
 
-		expect(panelButton(1).querySelector("strong")?.textContent).toBe("largest");
-		expect(panelButton(1).textContent).not.toContain("**");
+		expect(panelElement(1).querySelector("strong")?.textContent).toBe("largest");
+		expect(panelText(1)).not.toContain("**");
 	});
 
 	test("each panel says how many students answered, with the singular for one", async () => {
