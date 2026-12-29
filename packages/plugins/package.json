@@ -29,7 +29,7 @@
 		"@engageed/plugin-maths-expression": "*",
 		"@engageed/plugin-mcq": "*",
 		"@engageed/plugin-sdk": "*",
-		"@engageed/plugin-short-answer": "^1.0.0",
+		"@engageed/plugin-short-answer": "*",
 		"@engageed/plugin-stack": "*"
 	},
 	"devDependencies": {
