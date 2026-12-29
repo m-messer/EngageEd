@@ -134,6 +134,16 @@ export const QUESTION_CLOSED = "This question is closed.";
  */
 export const QUESTION_TYPE_UNAVAILABLE = "This question's type isn't installed.";
 
+/**
+ * The 409 sentence of replacing, opening, showing, answering, previewing or
+ * tallying a question whose content was stored by a newer version of its
+ * type's plugin than this server runs (ADR-016). Its instructor still reads
+ * it, with `needsNewerPlugin`, and can move or delete it. It happens
+ * for a moment while replicas differ after an upgrade, and lastingly after a
+ * plugin is removed and an older version installed.
+ */
+export const QUESTION_NEEDS_NEWER_PLUGIN = "This question was saved with a newer version of its question type than the one installed.";
+
 /** The 429 sentence of sending answers faster than the per-participant limit. */
 export const TOO_MANY_RESPONSES = "You are sending answers too quickly. Wait a moment and try again.";
 

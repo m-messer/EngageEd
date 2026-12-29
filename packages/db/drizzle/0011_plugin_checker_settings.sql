@@ -1,0 +1,1 @@
+ALTER TABLE "plugins" ADD COLUMN "checker_settings" jsonb DEFAULT '{}'::jsonb NOT NULL;

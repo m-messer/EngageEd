@@ -2,6 +2,10 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { CheckerTimeoutError } from "@engageed/checkers";
+import { PluginRegistryError } from "@engageed/plugin-sdk";
+import { createServerRegistry } from "@engageed/plugin-sdk/server";
+import { SHORT_CHECKED_TYPE, shortCheckedPlugin } from "@engageed/plugin-sdk/testing";
+import { PLUGINS } from "@engageed/plugins";
 import { createWorkerCheckerFacade } from "../../src/checkers";
 import { loadConfig } from "../../src/config";
 
@@ -129,5 +133,27 @@ describe("createWorkerCheckerFacade", () => {
 		);
 
 		await expect(facade.equivalent("io.github.m-messer.engageed.maths-expression", "x+x", "2x", {})).rejects.toBeInstanceOf(CheckerTimeoutError);
+	});
+});
+
+// F15, slice servers (ADR-016): a plugin installed while the app runs is not
+// one of those the configuration was read for, so its facade is made from the
+// variables that were set at boot.
+describe("the checker settings of a plugin installed later", () => {
+	const registry = createServerRegistry([...PLUGINS, shortCheckedPlugin]);
+
+	it("are its own CHECKER_* variables", () => {
+		const facadeWith = (url: string) => createWorkerCheckerFacade(loadConfig({ CHECKER_SHORT_URL: url }), undefined, registry);
+
+		expect(facadeWith("http://checker-short:9000").has(SHORT_CHECKED_TYPE)).toBe(true);
+		expect(() => facadeWith("nonsense")).toThrow(PluginRegistryError);
+		expect(() => facadeWith("nonsense")).toThrow("CHECKER_SHORT_URL");
+		expect(() => facadeWith("nonsense")).not.toThrow("nonsense");
+	});
+
+	it("are its defaults when none is set, and never another plugin's", () => {
+		const config = loadConfig({ CHECKER_SHORTER_URL: "nonsense" });
+
+		expect(createWorkerCheckerFacade(config, undefined, registry).has(SHORT_CHECKED_TYPE)).toBe(true);
 	});
 });
