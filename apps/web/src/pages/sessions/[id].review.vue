@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * A past session, reviewed: one collapsed panel for each question it showed,
- * in the order it showed them. Opening a panel reads that question's results
+ * in the order it showed them, or in the order the collection had them when
+ * shown, as the instructor chooses. Opening a panel reads that question's results
  * and draws them read-only with the type's own results view (see
  * `SessionReviewResults`). Nothing here changes the session, and no student
  * is named: only the counts the API gives.
@@ -36,6 +37,23 @@ const notFound = ref(false);
 const loadError = ref("");
 const questionsLoading = ref(false);
 const questionsError = ref("");
+
+type ReviewOrder = "shown" | "collection";
+const order = ref<ReviewOrder>("shown");
+
+/**
+ * The questions as the API gave them, which is the order shown, or sorted by
+ * the place each had in the collection when shown, ties kept in the order shown.
+ * Panels are keyed by question, so switching never loses a panel's results.
+ */
+const orderedQuestions = computed(() => {
+  if (order.value === "shown") {
+    return shownQuestions.value;
+  }
+  return [...shownQuestions.value].sort(
+    (first, second) => first.positionWhenShown - second.positionWhenShown || first.shownOrder - second.shownOrder,
+  );
+});
 
 let latestLoad = 0;
 
@@ -162,22 +180,33 @@ function answersText(count: number): string {
 
       <p v-else-if="shownQuestions.length === 0" class="text-body-1">This session did not show any questions.</p>
 
-      <v-expansion-panels v-else multiple>
-        <v-expansion-panel v-for="(shown, index) in shownQuestions" :key="shown.question.id">
-          <v-expansion-panel-title class="text-body-1">
-            <span class="d-flex flex-column ga-1 text-break">
-              <span class="font-weight-bold">Question {{ index + 1 }}</span>
-              <RichText :source="shown.question.prompt" class="text-body-1"></RichText>
-              <span class="text-body-2">
-                {{ answersText(shown.responseCount) }}<template v-if="shown.deleted">. Deleted from the collection</template>
+      <template v-else>
+        <v-radio-group v-if="shownQuestions.length > 1" v-model="order" inline hide-details label="List the questions in this order" class="mb-2">
+          <v-radio label="Order shown" value="shown"></v-radio>
+          <v-radio label="Collection order" value="collection"></v-radio>
+        </v-radio-group>
+
+        <v-expansion-panels multiple>
+          <v-expansion-panel v-for="(shown, index) in orderedQuestions" :key="shown.question.id">
+            <!-- The title is a button, so the prompt, which can hold links and code, sits below it. -->
+            <v-expansion-panel-title class="text-body-1">
+              <span class="d-flex flex-column ga-1 text-break">
+                <span class="font-weight-bold">Question {{ index + 1 }}</span>
+                <span class="text-body-2">
+                  {{ answersText(shown.responseCount) }}<template v-if="shown.deleted">. Deleted from the collection</template>
+                </span>
               </span>
-            </span>
-          </v-expansion-panel-title>
-          <v-expansion-panel-text>
-            <SessionReviewResults :session-id="session.id" :question="shown.question"></SessionReviewResults>
-          </v-expansion-panel-text>
-        </v-expansion-panel>
-      </v-expansion-panels>
+            </v-expansion-panel-title>
+            <RichText v-if="!shown.unreadable" :source="shown.question.prompt" class="text-body-1 text-break px-6 pb-4"></RichText>
+            <v-expansion-panel-text>
+              <p v-if="shown.unreadable" class="text-body-1">
+                This question's content cannot be read, so nothing of it is shown and its results are not read.
+              </p>
+              <SessionReviewResults v-else :session-id="session.id" :question="shown.question"></SessionReviewResults>
+            </v-expansion-panel-text>
+          </v-expansion-panel>
+        </v-expansion-panels>
+      </template>
     </section>
   </InstructorLayout>
 </template>

@@ -8,7 +8,7 @@
  * A question that needs a newer plugin is not read or shown, and a type that
  * is not installed or a read that fails says so here, in its own panel.
  */
-import {errorMessage as toErrorMessage} from "@/api/client";
+import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import {getQuestionResults} from "@/api/sessions";
 import {installedPluginFailed, questionType, readingInstalledPlugins, useInstructorComponents} from "@/question-types";
 import {QUESTION_NEEDS_NEWER_PLUGIN, type QuestionEnvelope, type QuestionResultsEnvelope} from "@engageed/shared";
@@ -20,6 +20,8 @@ const results = ref<QuestionResultsEnvelope | null>(null);
 const shownQuestion = ref<QuestionEnvelope>(props.question);
 const loading = ref(false);
 const error = ref("");
+/** False after a 409, which the server gives for a type it cannot use: asking again cannot change it. */
+const retryable = ref(true);
 
 const {componentsOf, failedToLoad} = useInstructorComponents(() => [props.question.type]);
 const components = computed(() => componentsOf(props.question.type));
@@ -43,6 +45,7 @@ async function load() {
   const thisRead = ++latestRead;
   loading.value = true;
   error.value = "";
+  retryable.value = true;
   try {
     const reply = await getQuestionResults(props.sessionId, props.question.id);
     if (unmounted || thisRead !== latestRead) {
@@ -53,6 +56,7 @@ async function load() {
   } catch (caught) {
     if (!unmounted && thisRead === latestRead) {
       error.value = toErrorMessage(caught);
+      retryable.value = errorStatus(caught) !== 409;
     }
   } finally {
     if (!unmounted && thisRead === latestRead) {
@@ -78,7 +82,7 @@ onBeforeUnmount(() => {
   <template v-else>
     <div v-if="error" class="mb-3">
       <v-alert type="error" class="mb-2">{{ error }}</v-alert>
-      <v-btn variant="outlined" @click="load">Try again</v-btn>
+      <v-btn v-if="retryable" variant="outlined" @click="load">Try again</v-btn>
     </div>
 
     <div v-if="!results && loading" role="status">

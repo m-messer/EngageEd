@@ -110,7 +110,8 @@ export async function getSessionPins(sessionId: string): Promise<SessionPin[]> {
 
 /**
  * `GET …/questions`: each question the session showed, in the order it first
- * showed them, as it showed them, with whether it has since been deleted from
+ * showed them (`shownOrder`; a client sorts by `positionWhenShown` for the
+ * collection's order), as it showed them, with whether it has since been deleted from
  * the collection and how many students answered it. Kept as given, so a type
  * this app lacks or content that needs a newer plugin stays for the page to
  * say so. 404 for a session that does not exist or is not the instructor's.

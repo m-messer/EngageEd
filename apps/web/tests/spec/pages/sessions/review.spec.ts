@@ -3,7 +3,9 @@ import { QUESTION_NEEDS_NEWER_PLUGIN } from "@engageed/shared";
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { resetAuth, setUser } from "../../../../src/stores/auth";
-import { click, type MockedAxios, mcqQuestion, mountRoute, settle, uuid, week3 } from "../../../questions";
+import { accessibleName, click, type MockedAxios, mcqQuestion, mountRoute, settle, uuid, week3 } from "../../../questions";
+import { registerQuestionType } from "../../../../src/question-types";
+import { fakeWebPlugin } from "../../../fakePlugins";
 import { deferred, httpError, instructor, networkError } from "../../../utils";
 
 // The review page of a past session (F17, criteria 7 and 8): /sessions/<id>/review.
@@ -416,5 +418,170 @@ describe("review page: failures", () => {
 
 		expect(text()).toMatch(/not found|does not exist|doesn't exist|no longer exists/i);
 		expect(panelButtons()).toHaveLength(0);
+	});
+});
+
+describe("review page: the order the questions are listed in", () => {
+	const third = mcqQuestion(6, { prompt: "Shown first, third in the collection" });
+	// The session showed the collection's third question, then its first, then its second.
+	const showedThirdFirst = () => inShownOrder(shown(third, 1), shown(planets, 3), shown(sums, 0));
+
+	function orderRadios(): HTMLInputElement[] {
+		return [...document.querySelectorAll<HTMLInputElement>("input[type=radio]")];
+	}
+
+	function orderRadio(name: string): HTMLInputElement {
+		const found = orderRadios().find((radio) => accessibleName(radio) === name);
+		if (!found) {
+			throw new Error(`no order choice named ${name}`);
+		}
+		return found;
+	}
+
+	const promptsInOrder = () => panelButtons().map((button) => panelText(Number(/Question (\d+)/.exec(button.textContent ?? "")?.[1])));
+
+	test("has a labelled group with the choices Order shown and Collection order, Order shown chosen", async () => {
+		await openPage();
+
+		const group = document.querySelector("[role=radiogroup]");
+		expect(group).not.toBeNull();
+		expect(accessibleName(group!).length).toBeGreaterThan(0);
+		expect(orderRadios().map((radio) => accessibleName(radio))).toEqual(["Order shown", "Collection order"]);
+		expect(orderRadio("Order shown").checked).toBe(true);
+		expect(orderRadio("Collection order").checked).toBe(false);
+	});
+
+	test("lists the questions in the order shown by default, numbered in that order", async () => {
+		questionsReply = async () => ({ status: 200, data: { questions: showedThirdFirst() } });
+		await openPage();
+
+		const texts = promptsInOrder();
+		expect(texts[0]).toContain("Shown first, third in the collection");
+		expect(texts[1]).toContain("largest");
+		expect(texts[2]).toContain("What is 2 + 2?");
+		expect(panelText(1)).toContain("Question 1");
+	});
+
+	test("Collection order sorts by the place each had when shown, and numbers them in that order", async () => {
+		questionsReply = async () => ({ status: 200, data: { questions: showedThirdFirst() } });
+		await openPage();
+		await click(orderRadio("Collection order"));
+
+		expect(orderRadio("Collection order").checked).toBe(true);
+		const texts = promptsInOrder();
+		expect(texts[0]).toContain("largest");
+		expect(texts[1]).toContain("What is 2 + 2?");
+		expect(texts[2]).toContain("Shown first, third in the collection");
+		expect(panelText(3)).toContain("Shown first, third in the collection");
+
+		await click(orderRadio("Order shown"));
+		expect(promptsInOrder()[0]).toContain("Shown first, third in the collection");
+	});
+
+	test("two questions that shared a place keep the order they were shown in", async () => {
+		const sameSpot = { ...shown(sums, 0), shownOrder: 1, positionWhenShown: 4 };
+		const alsoThere = { ...shown(planets, 3), shownOrder: 2, positionWhenShown: 4 };
+		const before = { ...shown(third, 1), shownOrder: 3, positionWhenShown: 2 };
+		questionsReply = async () => ({ status: 200, data: { questions: [sameSpot, alsoThere, before] } });
+		await openPage();
+		await click(orderRadio("Collection order"));
+
+		const texts = promptsInOrder();
+		expect(texts[0]).toContain("Shown first, third in the collection");
+		expect(texts[1]).toContain("What is 2 + 2?");
+		expect(texts[2]).toContain("largest");
+	});
+
+	test("switching the order keeps results already loaded and reads nothing again", async () => {
+		questionsReply = async () => ({ status: 200, data: { questions: showedThirdFirst() } });
+		await openPage();
+		await click(panelButton(2));
+		expect(resultsCalls(planets)).toHaveLength(1);
+		const callsBefore = mockedAxios.get.mock.calls.length;
+
+		await click(orderRadio("Collection order"));
+
+		expect(mockedAxios.get.mock.calls.length).toBe(callsBefore);
+		expect(resultsCalls(planets)).toHaveLength(1);
+		expect(panelText(1)).toContain("2 (67%)");
+	});
+});
+
+describe("review page: a prompt with a link and code is not inside a panel's button", () => {
+	const rich = mcqQuestion(7, { prompt: "Read [the notes](https://example.org/notes) first.\n\n```js\nconst answer = 42;\n```" });
+
+	test("no link or focusable region is inside any panel button, and the prompt is still on the page", async () => {
+		questionsReply = async () => ({ status: 200, data: { questions: inShownOrder(shown(rich, 1), shown(sums, 0)) } });
+		await openPage();
+
+		for (const button of panelButtons()) {
+			expect(button.querySelectorAll("a, [tabindex]"), button.textContent ?? "").toHaveLength(0);
+		}
+		const panel = panelElement(1);
+		expect(panel.querySelector("a")?.textContent).toBe("the notes");
+		expect(panel.textContent).toContain("const answer = 42;");
+		expect(panelButton(1).textContent).toContain("Question 1");
+		expect(panelButton(1).textContent).toContain("1 answer");
+	});
+});
+
+describe("review page: a question whose stored content cannot be read", () => {
+	const broken = { ...mcqQuestion(8, { prompt: "STORED-PROMPT-NOT-TO-SHOW" }), content: null };
+
+	test("says in a sentence that it cannot be read, shows nothing of it and reads no results", async () => {
+		const unreadable = { ...shown(broken as never, 2), unreadable: true };
+		questionsReply = async () => ({ status: 200, data: { questions: inShownOrder(unreadable, shown(sums, 0)) } });
+		await openPage();
+		await click(panelButton(1));
+
+		expect(panelText(1)).toMatch(/content cannot be read/i);
+		expect(panelText(1)).toContain("2 answers");
+		expect(text()).not.toContain("STORED-PROMPT-NOT-TO-SHOW");
+		expect(resultsCalls(broken)).toHaveLength(0);
+		await click(panelButton(2));
+		expect(panelText(2)).toContain("Right 2");
+	});
+});
+
+describe("review page: results that cannot be shown", () => {
+	test("a 409 from the results offers no Try again, which could not help", async () => {
+		resultsReplies.set(resultsUrl(sums), () => Promise.reject(httpError(409, { error: "This question is unavailable." })));
+		await openPage();
+		await click(panelButton(3));
+
+		expect(panelText(3)).toContain("This question is unavailable.");
+		expect(namedButtons("Try again")).toHaveLength(0);
+	});
+
+	test("a failure other than a 409 still offers Try again", async () => {
+		resultsReplies.set(resultsUrl(sums), () => Promise.reject(httpError(500, { error: "Something went wrong." })));
+		await openPage();
+		await click(panelButton(3));
+
+		expect(namedButtons("Try again")).toHaveLength(1);
+	});
+
+	test("a type whose results view fails to load says so in an alert in its panel", async () => {
+		const BROKEN_TYPE = "org.example.broken-review";
+		const removeBroken = registerQuestionType(fakeWebPlugin(BROKEN_TYPE, {
+			loadInstructorComponents: async () => {
+				throw new Error("Failed to fetch dynamically imported module");
+			},
+		}, "Broken"));
+		try {
+			const question = { ...mcqQuestion(9, { prompt: "Of a type that fails to load" }), type: BROKEN_TYPE, content: { answers: ["a"] } };
+			questionsReply = async () => ({ status: 200, data: { questions: inShownOrder(shown(question as never, 0)) } });
+			resultsReplies.set(resultsUrl(question), async () => ({
+				status: 200,
+				data: { results: { sessionId: SESSION_ID, questionId: question.id, type: BROKEN_TYPE, version: 1, responseCount: 0, answers: [] }, question },
+			}));
+			await openPage();
+			await click(panelButton(1));
+
+			const alerts = [...document.querySelectorAll("[role=alert]")].map((element) => element.textContent?.trim());
+			expect(alerts).toContain("The results could not be shown. Reload the page to try again.");
+		} finally {
+			removeBroken();
+		}
 	});
 });

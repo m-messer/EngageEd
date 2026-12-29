@@ -45,7 +45,7 @@ import {useSessionPins} from "@/realtime/sessionPins";
 import {type LiveUpdatesStop, watchSession} from "@/realtime/sessionSocket";
 import {setPageTitle} from "@/router/navigation";
 import {collectionPath} from "@/router/questionPaths";
-import {sessionPath} from "@/router/sessionPaths";
+import {sessionReviewPath} from "@/router/sessionPaths";
 import {DEFAULT_RETURN_TO as INSTRUCTOR_HOME_PATH, joinPath, type QuestionEnvelope as Question, type Session, type SessionState} from "@engageed/shared";
 import QRCode from "qrcode";
 import {computed, nextTick, onBeforeUnmount, ref, watch} from "vue";
@@ -594,7 +594,7 @@ async function confirmEnd() {
       <div id="session-announcements" role="status" aria-live="polite" aria-atomic="true">
         <p v-if="!isLive" id="session-ended" class="text-body-1 mb-4">
           This session has ended.
-          <router-link :to="`${sessionPath(session.id)}/review`">Review this session</router-link>
+          <router-link :to="sessionReviewPath(session.id)">Review this session</router-link>
         </p>
         <p v-else-if="connection === 'lost'" id="connection-lost" class="text-body-1 text-break mb-4">
           <v-icon icon="mdi-wifi-off" size="small" class="me-1" aria-hidden="true"></v-icon>Connection lost. Changes made elsewhere will show once it is back. Reconnecting…
