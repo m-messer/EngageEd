@@ -273,6 +273,45 @@ describe("collection page: past sessions (criterion 6)", () => {
 		expect(showMore(section)!.disabled).toBe(false);
 	});
 
+	test("after Show more, focus moves to the first newly listed session's link, also when it was the last page", async () => {
+		const page = await openPage([
+			{ sessions: [summary(1), summary(2)], nextCursor: "cursor-two" },
+			{ sessions: [summary(3), summary(4)], nextCursor: null },
+		]);
+		const section = pastSessionsSection(page);
+		const button = showMore(section)!;
+		button.focus();
+		button.click();
+		await settle();
+
+		const after = pastSessionsSection(page);
+		const firstNew = after.items()[2].querySelector("a");
+		expect(firstNew).not.toBeNull();
+		expect(document.activeElement).toBe(firstNew);
+	});
+
+	test("while a page loads Show more is aria-disabled, not disabled, and a second press fetches nothing", async () => {
+		const page = await openPage([{ sessions: [summary(1)], nextCursor: "cursor-two" }]);
+		let release!: (value: unknown) => void;
+		mockedAxios.get.mockClear();
+		mockedAxios.get.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+		const button = showMore(pastSessionsSection(page))!;
+		button.focus();
+		button.click();
+		await settle();
+
+		const during = showMore(pastSessionsSection(page))!;
+		expect(during.disabled).toBe(false);
+		expect(during.getAttribute("aria-disabled")).toBe("true");
+		expect(document.activeElement).toBe(during);
+		during.click();
+		await settle();
+		expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+
+		release({ status: 200, data: { sessions: [], nextCursor: null } });
+		await settle();
+	});
+
 	test("a failed Show more says so in a sentence, keeps the sessions already listed and lets the instructor try again", async () => {
 		const page = await openPage([
 			{ sessions: [summary(1)], nextCursor: "cursor-two" },
