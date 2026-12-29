@@ -167,7 +167,7 @@ const store: LiveSessionStore = {
 		if (sessionId !== session.id) {
 			throw new SessionNotFoundError();
 		}
-		return [{ question, deleted: false, responseCount: 2 }];
+		return [{ question, unreadable: false, deleted: false, responseCount: 2, shownOrder: 1, positionWhenShown: 0 }];
 	},
 };
 
@@ -553,7 +553,7 @@ describe("GET /api/sessions/:sessionId/questions", () => {
 		const missing = await request(test.app).get(`/api/sessions/${randomUUID()}/questions`).set("Cookie", ada.cookie);
 
 		expect(found.status).toBe(200);
-		expect(found.body).toEqual({ questions: [{ question, deleted: false, responseCount: 2 }] });
+		expect(found.body).toEqual({ questions: [{ question, unreadable: false, deleted: false, responseCount: 2, shownOrder: 1, positionWhenShown: 0 }] });
 		expect(found.headers["cache-control"]).toBe("no-store");
 		expect(missing.status).toBe(404);
 		expect(missing.body).toEqual({ error: SESSION_NOT_FOUND });
