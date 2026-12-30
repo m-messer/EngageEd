@@ -1,28 +1,35 @@
+import type { WebQuestionPlugin } from "@engageed/plugin-sdk/web";
 import { type Component } from "vue";
 import { type VueWrapper } from "@vue/test-utils";
 import { afterEach } from "vitest";
 
 /*
- * The student's components are looked up at run time, by path, so that
- * before they exist each test fails on what it checks instead of the file
- * failing to load. The web entry that will load them comes in a later slice.
+ * The web entry is looked up at run time, by path, so that before it exists
+ * each test fails on what it checks instead of the file failing to load.
  */
 
-const STUDENT_COMPONENTS = {
-	answer: "ShortAnswerAnswer",
-	feedback: "ShortAnswerFeedback",
-};
+const WEB_ENTRY = "../../src/web.js";
 
-/** One of the student's components, or a failure that names the missing file. */
-export async function studentComponent(part: keyof typeof STUDENT_COMPONENTS): Promise<Component> {
-	const file = `src/components/${STUDENT_COMPONENTS[part]}.vue`;
-	const found = (await import(/* @vite-ignore */ `../../${file}`).catch(() => {
-		throw new Error(`plugins/short-answer/${file} does not exist yet`);
-	})) as { default?: Component };
-	if (found.default === undefined) {
-		throw new Error(`plugins/short-answer/${file} has no component yet`);
+/** The plugin's web entry, or a failure that names what is missing. */
+export async function shortAnswerWebPlugin(): Promise<WebQuestionPlugin> {
+	const entry = (await import(/* @vite-ignore */ WEB_ENTRY).catch(() => {
+		throw new Error("plugins/short-answer/src/web.ts does not exist yet");
+	})) as Record<string, unknown>;
+	const found = entry.shortAnswerWebPlugin;
+	if (found === undefined) {
+		throw new Error("@engageed/plugin-short-answer/web exports no shortAnswerWebPlugin yet");
 	}
-	return found.default;
+	return found as WebQuestionPlugin;
+}
+
+export async function studentComponent(part: "answer" | "feedback"): Promise<Component> {
+	const plugin = await shortAnswerWebPlugin();
+	return (await plugin.web.loadStudentComponents())[part];
+}
+
+export async function instructorComponent(part: "summary" | "editor" | "results"): Promise<Component> {
+	const plugin = await shortAnswerWebPlugin();
+	return (await plugin.web.loadInstructorComponents())[part];
 }
 
 const mounted: VueWrapper[] = [];
