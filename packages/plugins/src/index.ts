@@ -1,9 +1,10 @@
 import { mathsExpressionServerPlugin } from "@engageed/plugin-maths-expression/server";
 import { mcqServerPlugin } from "@engageed/plugin-mcq/server";
 import type { ServerQuestionPlugin } from "@engageed/plugin-sdk/server";
+import { shortAnswerServerPlugin } from "@engageed/plugin-short-answer/server";
 import { stackServerPlugin } from "@engageed/plugin-stack/server";
 
-export { mathsExpressionServerPlugin, mcqServerPlugin, stackServerPlugin };
+export { mathsExpressionServerPlugin, mcqServerPlugin, shortAnswerServerPlugin, stackServerPlugin };
 
 /**
  * The one configured list of installed question types (ADR-015), in the
@@ -15,4 +16,5 @@ export const PLUGINS: readonly ServerQuestionPlugin[] = Object.freeze([
 	mcqServerPlugin,
 	mathsExpressionServerPlugin,
 	stackServerPlugin,
+	shortAnswerServerPlugin,
 ] as ServerQuestionPlugin[]);
