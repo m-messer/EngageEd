@@ -54,9 +54,9 @@ function webPart(label: string): WebQuestionPlugin["web"] {
 	};
 }
 
-/** The fake plugin as the browser sees it, under another shape of the server plugin when given. */
+/** The fake plugin as the browser sees it, under another shape of the server plugin when given, keeping every part that plugin has. */
 function webPlugin(base: { manifest: unknown; type: string; shared: unknown } = shortPlugin, label = SHORT_LABEL): WebQuestionPlugin {
-	return { manifest: base.manifest, type: base.type, shared: base.shared, web: webPart(label) } as unknown as WebQuestionPlugin;
+	return { ...base, web: webPart(label) } as unknown as WebQuestionPlugin;
 }
 
 const shortWeb = webPlugin();
