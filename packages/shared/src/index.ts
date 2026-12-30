@@ -5,6 +5,7 @@ export * from "./evaluate-queue.js";
 export * from "./health.js";
 export * from "./installed-plugins.js";
 export * from "./participants.js";
+export * from "./presenters.js";
 export * from "./questions/index.js";
 export * from "./results-queue.js";
 export * from "./sessions.js";
