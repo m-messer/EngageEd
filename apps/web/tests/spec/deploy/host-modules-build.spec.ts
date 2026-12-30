@@ -246,8 +246,10 @@ describe("the page's first load with nothing installed (B5, B6, then B7)", () =>
 		const { WEB_PLUGINS } = (await import(/* @vite-ignore */ listEntry)) as { WEB_PLUGINS: readonly BundledWebPlugin[] };
 		expect(WEB_PLUGINS.length).toBeGreaterThan(0);
 		// A noun that is also its plugin's label proves nothing, as the descriptor rightly puts the label in the first load.
-		const nouns = (await Promise.all(WEB_PLUGINS.map(async (entry) => (await loadBundledWebPlugin(entry)).web.noun)))
-			.filter((noun) => !WEB_PLUGINS.some((entry) => entry.descriptor.label === noun));
+		// A plugin's message for an unavailable checker is in its web part only, so it marks a plugin whose noun is its label.
+		const webParts = await Promise.all(WEB_PLUGINS.map(async (entry) => (await loadBundledWebPlugin(entry)).web));
+		const nouns = webParts.flatMap((web) => [web.noun, web.unavailableMessage ?? ""])
+			.filter((marker) => marker.length > 0 && !WEB_PLUGINS.some((entry) => entry.descriptor.label === marker));
 		expect(nouns.length, "a noun to look for").toBeGreaterThan(0);
 		for (const noun of nouns) {
 			expect(noun.length, "a noun to look for").toBeGreaterThan(0);
