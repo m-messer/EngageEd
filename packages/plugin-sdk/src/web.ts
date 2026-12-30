@@ -130,7 +130,11 @@ export function defineBundledWebPlugin(descriptor: WebPluginDescriptor, load: ()
  */
 export async function loadBundledWebPlugin(entry: BundledWebPlugin): Promise<WebQuestionPlugin> {
 	const { type, label } = entry.descriptor;
-	const plugin = await entry.load();
+	const loaded: unknown = await entry.load();
+	if (typeof loaded !== "object" || loaded === null) {
+		throw new PluginRegistryError(`The question type plugin ${type} cannot be installed in the web app: its loader gave no plugin.`, type);
+	}
+	const plugin = loaded as WebQuestionPlugin;
 	if (plugin.type !== type) {
 		throw new PluginRegistryError(
 			`The question type plugin ${type} cannot be installed in the web app: its descriptor names the type ${type}, but the plugin loaded has the type ${String(plugin.type)}.`,
