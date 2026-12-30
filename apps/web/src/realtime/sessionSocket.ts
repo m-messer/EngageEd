@@ -251,6 +251,10 @@ export function followSession(
 	socket.on("session:results", (pushed) => {
 		// A bundled type's part may still be loading; its schema must parse the push.
 		whenTypesLoaded([pushed], () => {
+			// The part may arrive after the watch stopped, when nothing may be passed on.
+			if (stopped) {
+				return;
+			}
 			const parsed = safely(parseResults, pushed);
 			if (parsed.success && parsed.data.sessionId === sessionId) {
 				handlers.onResults?.(parsed.data);
