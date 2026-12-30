@@ -35,7 +35,7 @@ import {getCollection} from "@/api/collections";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import InstructorLayout from "@/components/InstructorLayout.vue";
 import RichTextPreview from "@/components/RichTextPreview.vue";
-import {installedPluginsRead, questionType, questionTypes, useInstructorComponents} from "@/question-types";
+import {installedPluginsRead, loadQuestionTypes, offeredQuestionTypes, questionType, useInstructorComponents} from "@/question-types";
 import type {WebQuestionPlugin} from "@engageed/plugin-sdk/web";
 import router from "@/router";
 import {DEFAULT_RETURN_TO as INSTRUCTOR_HOME_PATH} from "@engageed/shared";
@@ -114,11 +114,17 @@ let latestLoad = 0;
 
 /** The type a new question gets: the `type` query, or the only registered type when there is just one. */
 function typeForNew(): WebQuestionPlugin | undefined {
+  const type = typeToLoadForNew();
+  return type === undefined ? undefined : questionType(type);
+}
+
+/** The type a new question is of before it has loaded: the `type` query, or the only offered type. */
+function typeToLoadForNew(): string | undefined {
   if (props.type !== undefined) {
-    return questionType(props.type);
+    return props.type;
   }
-  const types = questionTypes();
-  return types.length === 1 ? types[0] : undefined;
+  const offered = offeredQuestionTypes();
+  return offered.length === 1 ? offered[0].type : undefined;
 }
 
 async function load() {
@@ -151,11 +157,16 @@ async function load() {
     }
     // A type installed since this page loaded may still be on its way (ADR-016).
     await installedPluginsRead();
+    const question = questionResult.value;
+    // A bundled type's part loads when its editor opens.
+    const wanted = question ? question.type : typeToLoadForNew();
+    if (wanted !== undefined) {
+      await loadQuestionTypes([wanted]);
+    }
     if (thisLoad !== latestLoad) {
       return;
     }
     collection.value = collectionResult.value;
-    const question = questionResult.value;
     const definition = question ? questionType(question.type) : typeForNew();
     if (!definition) {
       unknownType.value = true;

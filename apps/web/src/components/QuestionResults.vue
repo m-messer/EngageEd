@@ -9,7 +9,7 @@
  * not registered shows as loading while the installed list is read (ADR-016).
  */
 import RichText from "@/components/RichText.vue";
-import {installedPluginFailed, questionType, readingInstalledPlugins, useInstructorComponents} from "@/question-types";
+import {questionTypeFailed, questionType, readingInstalledPlugins, useInstructorComponents} from "@/question-types";
 import type {QuestionEnvelope, QuestionResultsEnvelope} from "@engageed/shared";
 import {computed} from "vue";
 
@@ -34,7 +34,7 @@ const missingTypeNote = computed(() => {
   if (readingInstalledPlugins()) {
     return "Loading this question type…";
   }
-  return installedPluginFailed(props.question.type)
+  return questionTypeFailed(props.question.type)
     ? "This question type could not be loaded. Reload the page to try again."
     : "Results for this question type cannot be shown.";
 });

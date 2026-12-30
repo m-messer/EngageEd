@@ -10,7 +10,7 @@
  */
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import {getQuestionResults} from "@/api/sessions";
-import {installedPluginFailed, questionType, readingInstalledPlugins, useInstructorComponents} from "@/question-types";
+import {questionTypeFailed, questionType, readingInstalledPlugins, useInstructorComponents} from "@/question-types";
 import {QUESTION_NEEDS_NEWER_PLUGIN, type QuestionEnvelope, type QuestionResultsEnvelope} from "@engageed/shared";
 import {computed, onBeforeUnmount, onMounted, ref} from "vue";
 
@@ -32,7 +32,7 @@ const missingTypeNote = computed(() => {
   if (readingInstalledPlugins()) {
     return "Loading this question type…";
   }
-  return installedPluginFailed(props.question.type)
+  return questionTypeFailed(props.question.type)
     ? "This question type could not be loaded. Reload the page to try again."
     : "Results for this question type cannot be shown.";
 });
