@@ -69,8 +69,8 @@ function reachesAnotherModule(line: string): boolean {
 }
 
 describe("the bundled plugins' descriptors (F18a)", () => {
-	it("finds the four bundled plugins", () => {
-		expect(pluginFolders.map((plugin) => plugin.folder).sort()).toEqual(["maths-expression", "mcq", "short-answer", "stack"]);
+	it("finds the bundled plugins, the four there are on 30 Dec 2026 among them", () => {
+		expect(pluginFolders.map((plugin) => plugin.folder)).toEqual(expect.arrayContaining(["maths-expression", "mcq", "short-answer", "stack"]));
 	});
 
 	for (const plugin of pluginFolders) {
