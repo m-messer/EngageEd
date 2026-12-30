@@ -7,9 +7,10 @@ import {
   updateCollection,
 } from "@/api/collections";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
+import {listSessionHistory} from "@/api/sessions";
 import CollectionTitleDialog from "@/components/CollectionTitleDialog.vue";
 import InstructorLayout from "@/components/InstructorLayout.vue";
-import {type Collection, createCollectionRequestSchema, updateCollectionRequestSchema} from "@engageed/shared";
+import {type Collection, createCollectionRequestSchema, SESSION_HISTORY_PAGE_SIZE, updateCollectionRequestSchema} from "@engageed/shared";
 import {computed, nextTick, onMounted, reactive, ref, watch} from "vue";
 
 definePage({ meta: { requiresAuth: true, title: "Your collections" } });
@@ -155,12 +156,42 @@ watch(renameOpen, (isOpen) => {
 
 const deleteOpen = ref(false);
 const deleting = ref<Collection | null>(null);
+/** The sentence naming the past sessions that go with the collection; empty when none are known. */
+const pastSessionsWarning = ref("");
+
+/** Bumped by every opening, so a slow count for an earlier collection is dropped. */
+let latestCount = 0;
+
+/**
+ * Reads the collection's first page of sessions to say how many go with it.
+ * Any failure leaves the generic sentence: the count is a courtesy and must
+ * never stand in the way of the confirmation.
+ */
+async function loadPastSessionsWarning(collectionId: string) {
+  const thisCount = ++latestCount;
+  pastSessionsWarning.value = "";
+  try {
+    const page = await listSessionHistory(collectionId);
+    if (thisCount !== latestCount || page.sessions.length === 0) {
+      return;
+    }
+    const count = page.sessions.length;
+    if (page.nextCursor !== null) {
+      pastSessionsWarning.value = `${SESSION_HISTORY_PAGE_SIZE} or more past sessions`;
+    } else {
+      pastSessionsWarning.value = `${count} past ${count === 1 ? "session" : "sessions"}`;
+    }
+  } catch {
+    // The generic sentence stays.
+  }
+}
 
 function openDelete(collection: Collection) {
   clearMessages();
   rememberOpener();
   deleting.value = collection;
   deleteOpen.value = true;
+  void loadPastSessionsWarning(collection.id);
 }
 
 watch(deleteOpen, async (isOpen) => {
@@ -315,6 +346,7 @@ const isPopulated = computed(() => !loading.value && !loadError.value && collect
         </v-card-title>
         <v-card-text>
           This collection, all of its questions and its past sessions with their responses will be deleted. This cannot be undone.
+          <template v-if="pastSessionsWarning"> This includes {{ pastSessionsWarning }}.</template>
         </v-card-text>
         <v-card-actions class="flex-wrap justify-end">
           <v-btn id="delete-collection-cancel" @click="cancelDelete">Cancel</v-btn>

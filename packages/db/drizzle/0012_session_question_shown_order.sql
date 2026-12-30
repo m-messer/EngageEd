@@ -1,0 +1,2 @@
+ALTER TABLE "session_questions" ADD COLUMN "shown_sequence" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "session_questions" ADD COLUMN "position_when_shown" integer DEFAULT 0 NOT NULL;

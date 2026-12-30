@@ -164,11 +164,20 @@ export function toQuestion(row: QuestionRow, registry: ServerRegistry = installe
  * needs a newer plugin is given as stored, and the question marked, so the
  * rest of its collection stays within reach (ADR-016).
  */
-function toListedQuestion(row: QuestionRow, registry: ServerRegistry): QuestionEnvelope {
+export function toListedQuestion(row: QuestionRow, registry: ServerRegistry): QuestionEnvelope {
 	if (needsNewerPlugin(registry, row.type, row.contentVersion ?? 1)) {
 		return toEnvelope(row, { content: row.content, needsNewerPlugin: true });
 	}
 	return toQuestion(row, registry);
+}
+
+/**
+ * The envelope of a stored question whose content its plugin refused, with
+ * null in place of the content, so nothing of it reaches a client. Throws
+ * `StoredQuestionInvalidError` when the rest of the row is refused too.
+ */
+export function toQuestionWithoutContent(row: QuestionRow): QuestionEnvelope {
+	return toEnvelope(row, { content: null });
 }
 
 function toEnvelope(row: QuestionRow, read: Pick<QuestionEnvelope, "content" | "needsNewerPlugin">): QuestionEnvelope {

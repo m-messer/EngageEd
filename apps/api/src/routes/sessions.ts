@@ -5,7 +5,11 @@ import {
 	SESSION_SOCKET_ERRORS,
 	setAnswerRevealedRequestSchema,
 	setCurrentQuestionRequestSchema,
+	sessionHistoryQuerySchema,
 	startSessionRequestSchema,
+	INVALID_SESSION_HISTORY_CURSOR,
+	type SessionHistoryResponse,
+	type SessionQuestionsResponse,
 	type SessionPinsResponse,
 	type SessionResponse,
 	type SessionState,
@@ -19,6 +23,7 @@ import { parseBody } from "../middleware/validation";
 import { installedRegistry, type ServerRegistry } from "../registry";
 import {
 	CollectionHasNoQuestionsError,
+	InvalidSessionHistoryCursorError,
 	NoClosedQuestionError,
 	NoOpenQuestionError,
 	QuestionNotFoundError,
@@ -27,6 +32,7 @@ import {
 	toSessionState,
 	type LiveSessionStore,
 } from "../services/live-sessions";
+import { CollectionNotFoundError } from "../services/collections";
 import { QuestionTypeUnavailableError } from "../services/questions";
 import type { ResponseStore } from "../services/responses";
 import type { ResultsQueue } from "../services/results-queue";
@@ -82,6 +88,9 @@ function toSessionApiError(error: unknown): unknown {
 	if (error instanceof QuestionTypeUnavailableError) {
 		return new ApiError(409, QUESTION_TYPE_UNAVAILABLE);
 	}
+	if (error instanceof InvalidSessionHistoryCursorError) {
+		return new ApiError(400, INVALID_SESSION_HISTORY_CURSOR);
+	}
 	return toCollectionApiError(error);
 }
 
@@ -99,6 +108,28 @@ const noStore: RequestHandler = (_req, res, next) => {
 export function createCollectionSessionsRouter({ sessions }: { sessions: LiveSessionStore }): Router {
 	const router = Router({ mergeParams: true });
 	router.use(noStore);
+
+	router.get(
+		"/",
+		instructorHandler<CollectionParams>(async (req, res) => {
+			const collectionId = collectionIdParam(req.params.collectionId);
+			const query = sessionHistoryQuerySchema.safeParse(req.query);
+			if (!query.success) {
+				// Ownership first, so a collection that is not theirs says 404 whatever the query.
+				if (!(await sessions.ownsCollection(req.instructor.id, collectionId))) {
+					throw toCollectionApiError(new CollectionNotFoundError());
+				}
+				throw new ApiError(400, query.error.issues[0]?.message ?? "Invalid request.");
+			}
+			let page;
+			try {
+				page = await sessions.history(req.instructor.id, collectionId, query.data.cursor);
+			} catch (error) {
+				throw toSessionApiError(error);
+			}
+			res.status(200).json(page satisfies SessionHistoryResponse);
+		}),
+	);
 
 	router.post(
 		"/",
@@ -182,6 +213,20 @@ export function createSessionsRouter({
 			}
 			const results = { ...summary.value, sessionId, questionId, version };
 			res.status(200).json({ results, question } satisfies QuestionResultsResponse);
+		}),
+	);
+
+	router.get(
+		"/:sessionId/questions",
+		instructorHandler<SessionParams>(async (req, res) => {
+			const sessionId = sessionIdParam(req.params.sessionId);
+			let shown;
+			try {
+				shown = await sessions.shownQuestions(req.instructor.id, sessionId);
+			} catch (error) {
+				throw toSessionApiError(error);
+			}
+			res.status(200).json({ questions: shown } satisfies SessionQuestionsResponse);
 		}),
 	);
 

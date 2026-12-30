@@ -554,6 +554,27 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			expect(await pins(session.id)).toEqual([]);
 		});
 
+		it("gives questions opened at once in one session each an order of its own, in the order the opens took turns", async () => {
+			const store = createLiveSessionStore(postgres.db);
+			const { id, questions: questionIds } = await collection(ada, 8);
+			const { session } = await store.start(ada, id);
+
+			await Promise.all(questionIds.map((questionId) => store.setCurrentQuestion(ada, session.id, questionId)));
+
+			const stored = await postgres.db
+				.select({ questionId: sessionQuestions.questionId, shownSequence: sessionQuestions.shownSequence })
+				.from(sessionQuestions)
+				.where(eq(sessionQuestions.sessionId, session.id))
+				.orderBy(asc(sessionQuestions.shownSequence));
+			expect(stored.map((pin) => pin.shownSequence)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+			// The last open to take its turn is the one left on screen.
+			const [{ currentQuestionId }] = await postgres.db
+				.select({ currentQuestionId: sessions.currentQuestionId })
+				.from(sessions)
+				.where(eq(sessions.id, session.id));
+			expect(stored[stored.length - 1].questionId).toBe(currentQuestionId);
+		});
+
 		it("waits for an uncommitted edit of the question, then snapshots the edited text", async () => {
 			const store = createLiveSessionStore(postgres.db);
 			const { id, questions: [q1] } = await collection(ada);
