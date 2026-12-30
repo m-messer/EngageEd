@@ -743,3 +743,36 @@ describe("session page: phase changes are announced", () => {
 		expect(announcement()).toBe("Question 1 closed.");
 	});
 });
+
+describe("session page: the review of an ended session (F17, criterion 7)", () => {
+	const reviewLink = () => document.querySelector<HTMLAnchorElement>(`a[href="/sessions/${SESSION_ID}/review"]`);
+
+	test("an ended session links to its review, with a name of its own", async () => {
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ status: "ended", endedAt: "2026-11-17T11:00:00.000Z", updatedAt: "2026-11-17T11:00:00.000Z" }) } });
+		await openPage();
+
+		expect(reviewLink()).not.toBeNull();
+		expect(accessibleName(reviewLink()!)).not.toBe("");
+	});
+
+	test("a live session has no link to a review", async () => {
+		await openPage();
+
+		expect(reviewLink()).toBeNull();
+	});
+
+	test("a session that ends while the page is open gains the link", async () => {
+		await openPage();
+		lastWatch().handlers.onState({
+			sessionId: SESSION_ID,
+			status: "ended",
+			currentQuestionId: null,
+			questionPhase: null,
+			answerRevealed: false,
+			updatedAt: "2026-11-17T10:02:00.000Z",
+		});
+		await settle();
+
+		expect(reviewLink()).not.toBeNull();
+	});
+});

@@ -2,6 +2,7 @@
 import {getCollection} from "@/api/collections";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import {startSession} from "@/api/sessions";
+import PastSessions from "@/components/PastSessions.vue";
 import InstructorLayout from "@/components/InstructorLayout.vue";
 import {DEFAULT_RETURN_TO as INSTRUCTOR_HOME_PATH} from "@engageed/shared";
 import QuestionList from "@/components/questions/QuestionList.vue";
@@ -160,6 +161,8 @@ const heading = computed(() => {
       <section id="collection-questions" aria-labelledby="questions-heading">
         <QuestionList :key="collection.id" :collection-id="collection.id" @count="questionCount = $event" />
       </section>
+
+      <PastSessions :key="collection.id" :collection-id="collection.id" />
     </template>
   </InstructorLayout>
 </template>

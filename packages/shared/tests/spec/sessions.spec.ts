@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
 	closeQuestionRequestSchema,
+	INVALID_SESSION_HISTORY_CURSOR,
 	questionResultsResponseSchema,
+	SESSION_HISTORY_CURSOR_MAX_LENGTH,
+	SESSION_HISTORY_PAGE_SIZE,
+	sessionHistoryQuerySchema,
+	sessionHistoryResponseSchema,
 	sessionInstructorRoom,
 	sessionPinsResponseSchema,
+	sessionQuestionsResponseSchema,
 	sessionRoom,
 	setAnswerRevealedRequestSchema,
 } from "../../src/sessions.js";
@@ -140,5 +146,106 @@ describe("questionResultsResponseSchema, for any type (M2)", () => {
 		expect(questionResultsResponseSchema.safeParse({ results: withoutCount, question }).success).toBe(false);
 		expect(questionResultsResponseSchema.safeParse({ results: { ...results, type: "" }, question }).success).toBe(false);
 		expect(questionResultsResponseSchema.safeParse({ results, question: withoutPrompt }).success).toBe(false);
+	});
+});
+
+describe("sessionHistoryQuerySchema", () => {
+	it("takes no cursor for the first page, or the cursor a page gave", () => {
+		expect(sessionHistoryQuerySchema.parse({})).toEqual({});
+		expect(sessionHistoryQuerySchema.parse({ cursor: "abc" })).toEqual({ cursor: "abc" });
+	});
+
+	it("refuses an empty or over-long cursor with the sentence a client can show", () => {
+		for (const cursor of ["", "x".repeat(SESSION_HISTORY_CURSOR_MAX_LENGTH + 1)]) {
+			const parsed = sessionHistoryQuerySchema.safeParse({ cursor });
+			expect(parsed.success).toBe(false);
+			expect(parsed.error?.issues[0]?.message).toBe(INVALID_SESSION_HISTORY_CURSOR);
+		}
+	});
+
+	it("refuses any other query parameter, and a cursor given twice", () => {
+		expect(sessionHistoryQuerySchema.safeParse({ page: "2" }).success).toBe(false);
+		expect(sessionHistoryQuerySchema.safeParse({ cursor: ["a", "b"] }).success).toBe(false);
+	});
+});
+
+describe("sessionHistoryResponseSchema", () => {
+	const ended = {
+		id: SESSION_ID,
+		status: "ended",
+		startedAt: "2026-12-01T10:00:00.000Z",
+		endedAt: "2026-12-01T11:00:00.000Z",
+		participantCount: 42,
+		shownQuestionCount: 5,
+	};
+	const live = { ...ended, id: "7a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5e", status: "live", endedAt: null };
+
+	it("lists live and ended sessions with their counts, and the next page's cursor or null", () => {
+		const body = { sessions: [live, ended], nextCursor: "next" };
+		expect(sessionHistoryResponseSchema.parse(body)).toEqual(body);
+		expect(sessionHistoryResponseSchema.parse({ sessions: [], nextCursor: null })).toEqual({ sessions: [], nextCursor: null });
+	});
+
+	it("holds at most one page of sessions", () => {
+		const page = Array.from({ length: SESSION_HISTORY_PAGE_SIZE + 1 }, () => ended);
+		expect(sessionHistoryResponseSchema.safeParse({ sessions: page, nextCursor: null }).success).toBe(false);
+	});
+
+	it("refuses negative or fractional counts, an unknown status and a missing cursor field", () => {
+		expect(sessionHistoryResponseSchema.safeParse({ sessions: [{ ...ended, participantCount: -1 }], nextCursor: null }).success).toBe(false);
+		expect(sessionHistoryResponseSchema.safeParse({ sessions: [{ ...ended, shownQuestionCount: 1.5 }], nextCursor: null }).success).toBe(false);
+		expect(sessionHistoryResponseSchema.safeParse({ sessions: [{ ...ended, status: "draft" }], nextCursor: null }).success).toBe(false);
+		expect(sessionHistoryResponseSchema.safeParse({ sessions: [ended] }).success).toBe(false);
+	});
+});
+
+describe("sessionQuestionsResponseSchema", () => {
+	const question = {
+		id: QUESTION_ID,
+		collectionId: "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+		position: 0,
+		prompt: "Which?",
+		explanation: "",
+		revealOnClose: false,
+		type: "io.github.m-messer.engageed.mcq",
+		content: { allowMultiple: false, options: [] },
+		hasResponses: true,
+		inUse: false,
+		createdAt: "2026-11-22T10:00:00.000Z",
+		updatedAt: "2026-11-22T10:00:00.000Z",
+	};
+
+	it("lists each shown question as the session showed it, whether it was deleted since, and its answer count", () => {
+		const body = {
+			questions: [
+				{ question, unreadable: false, deleted: false, responseCount: 3, shownOrder: 1, positionWhenShown: 2 },
+				{ question: { ...question, needsNewerPlugin: true }, unreadable: false, deleted: true, responseCount: 0, shownOrder: 2, positionWhenShown: 0 },
+				{ question: { ...question, content: null }, unreadable: true, deleted: false, responseCount: 1, shownOrder: 3, positionWhenShown: 1 },
+			],
+		};
+		expect(sessionQuestionsResponseSchema.parse(body)).toEqual(body);
+		expect(sessionQuestionsResponseSchema.parse({ questions: [] })).toEqual({ questions: [] });
+	});
+
+	it("requires the deleted and unreadable flags and a whole, non-negative answer count", () => {
+		const entry = { question, unreadable: false, deleted: false, responseCount: 0, shownOrder: 1, positionWhenShown: 0 };
+		const { deleted: _deleted, ...withoutDeleted } = entry;
+		const { unreadable: _unreadable, ...withoutUnreadable } = entry;
+		const { responseCount: _responseCount, ...withoutCount } = entry;
+		expect(sessionQuestionsResponseSchema.safeParse({ questions: [withoutDeleted] }).success).toBe(false);
+		expect(sessionQuestionsResponseSchema.safeParse({ questions: [withoutUnreadable] }).success).toBe(false);
+		expect(sessionQuestionsResponseSchema.safeParse({ questions: [withoutCount] }).success).toBe(false);
+		expect(sessionQuestionsResponseSchema.safeParse({ questions: [{ ...entry, responseCount: -1 }] }).success).toBe(false);
+	});
+
+	it("requires the order the session showed it in, from 1, and its place in the collection then, from 0", () => {
+		const entry = { question, unreadable: false, deleted: false, responseCount: 0, shownOrder: 1, positionWhenShown: 0 };
+		const { shownOrder: _shownOrder, ...withoutShownOrder } = entry;
+		const { positionWhenShown: _positionWhenShown, ...withoutPosition } = entry;
+		expect(sessionQuestionsResponseSchema.safeParse({ questions: [withoutShownOrder] }).success).toBe(false);
+		expect(sessionQuestionsResponseSchema.safeParse({ questions: [withoutPosition] }).success).toBe(false);
+		expect(sessionQuestionsResponseSchema.safeParse({ questions: [{ ...entry, shownOrder: 0 }] }).success).toBe(false);
+		expect(sessionQuestionsResponseSchema.safeParse({ questions: [{ ...entry, positionWhenShown: -1 }] }).success).toBe(false);
+		expect(sessionQuestionsResponseSchema.safeParse({ questions: [{ ...entry, shownOrder: 1.5 }] }).success).toBe(false);
 	});
 });

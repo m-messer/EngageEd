@@ -626,3 +626,91 @@ describe("EducatorHome collections: review fixes", () => {
 		expect(document.querySelector("h1")?.getAttribute("tabindex")).toBe("-1");
 	});
 });
+
+describe("EducatorHome collections: delete says how many past sessions go with the collection (criterion 6)", () => {
+	function sessionSummary(index: number) {
+		return {
+			id: `00000000-0000-4000-8000-${index.toString(16).padStart(12, "0")}`,
+			status: "ended",
+			startedAt: "2026-11-17T10:30:00.000Z",
+			endedAt: "2026-11-17T11:15:00.000Z",
+			participantCount: 5,
+			shownQuestionCount: 3,
+		};
+	}
+
+	/** Serves the collection list, and the given reply for a collection's session history. */
+	function serve(history: { sessions: unknown[], nextCursor: string | null } | Error) {
+		mockedAxios.get.mockImplementation((url: string) => {
+			if (url === "/api/collections") {
+				return Promise.resolve(listResponse([week3, week2]));
+			}
+			if (url.startsWith(`/api/collections/${week3.id}/sessions`)) {
+				return history instanceof Error ? Promise.reject(history) : Promise.resolve({ status: 200, data: history });
+			}
+			return Promise.reject(new Error(`unexpected GET ${url}`));
+		});
+	}
+
+	function dialogText(): string {
+		return openDialog("delete-collection-heading")?.textContent ?? "";
+	}
+
+	test("opening the confirmation reads the collection's session history and gives the count", async () => {
+		serve({ sessions: [sessionSummary(1), sessionSummary(2), sessionSummary(3)], nextCursor: null });
+		await mountPage();
+		await click(`delete-${week3.id}`);
+
+		expect(mockedAxios.get.mock.calls.some(([url]) => String(url).startsWith(`/api/collections/${week3.id}/sessions`))).toBe(true);
+		expect(dialogText()).toContain("3 past sessions");
+	});
+
+	test("one past session is singular", async () => {
+		serve({ sessions: [sessionSummary(1)], nextCursor: null });
+		await mountPage();
+		await click(`delete-${week3.id}`);
+
+		expect(dialogText()).toContain("1 past session");
+		expect(dialogText()).not.toContain("1 past sessions");
+	});
+
+	test("a collection with more than one page says \"20 or more\" rather than a count that is too low", async () => {
+		const page = Array.from({ length: 20 }, (_, index) => sessionSummary(index + 1));
+		serve({ sessions: page, nextCursor: "more" });
+		await mountPage();
+		await click(`delete-${week3.id}`);
+
+		expect(dialogText()).toContain("20 or more past sessions");
+	});
+
+	test("a collection with no sessions does not claim any are deleted", async () => {
+		serve({ sessions: [], nextCursor: null });
+		await mountPage();
+		await click(`delete-${week3.id}`);
+
+		expect(dialogText()).not.toContain("0 past sessions");
+		expect(dialogText()).toContain("all of its questions");
+	});
+
+	test("when the count cannot be read the confirmation still opens and Delete still works", async () => {
+		serve(networkError(`/api/collections/${week3.id}/sessions`));
+		mockedAxios.delete.mockResolvedValueOnce({ status: 204, data: "" });
+		await mountPage();
+		await click(`delete-${week3.id}`);
+
+		expect(openDialog("delete-collection-heading")).not.toBeNull();
+		expect(dialogText()).toContain("all of its questions and its past sessions with their responses will be deleted");
+
+		await click("delete-collection-confirm");
+		expect(mockedAxios.delete).toHaveBeenCalledWith(`/api/collections/${week3.id}`, expect.anything());
+	});
+
+	test("no student name or answer is read to give the count", async () => {
+		serve({ sessions: [sessionSummary(1)], nextCursor: null });
+		await mountPage();
+		await click(`delete-${week3.id}`);
+
+		const requested = mockedAxios.get.mock.calls.map(([url]) => String(url));
+		expect(requested.filter((url) => url.includes("participants") || url.includes("responses") || url.includes("results"))).toEqual([]);
+	});
+});

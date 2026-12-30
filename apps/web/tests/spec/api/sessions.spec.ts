@@ -1,5 +1,6 @@
 import axios from "axios";
 import { describe, expect, test } from "vitest";
+import * as sessionsApi from "../../../src/api/sessions";
 import { closeQuestion, endSession, getQuestionResults, getSession, getSessionPins, setAnswerRevealed, setCurrentQuestion, startSession } from "../../../src/api/sessions";
 import { type MockedAxios, mcqQuestion, uuid, week3 } from "../../questionFixtures";
 import { httpError } from "../../utils";
@@ -136,5 +137,58 @@ describe("sessions API client", () => {
 		mockedAxios.get.mockRejectedValueOnce(error);
 
 		await expect(getSession(session.id)).rejects.toBe(error);
+	});
+});
+
+describe("sessions API client: session history", () => {
+	const summary = {
+		id: uuid(901),
+		status: "ended",
+		startedAt: "2026-11-17T10:00:00.000Z",
+		endedAt: "2026-11-17T10:45:00.000Z",
+		participantCount: 12,
+		shownQuestionCount: 4,
+	};
+
+	/** The URL and query the last GET asked for, however the client spelled the query. */
+	function lastRequest(): { path: string, query: URLSearchParams } {
+		const [url, config] = mockedAxios.get.mock.calls.at(-1) as [string, { params?: Record<string, string> } | undefined];
+		const parsed = new URL(url, "http://localhost");
+		const query = new URLSearchParams(parsed.search);
+		for (const [key, value] of Object.entries(config?.params ?? {})) {
+			if (value !== undefined) {
+				query.set(key, value);
+			}
+		}
+		return { path: parsed.pathname, query };
+	}
+
+	test("listSessionHistory reads the collection's sessions without a cursor and returns them parsed", async () => {
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { sessions: [summary], nextCursor: "abc" } });
+
+		await expect(sessionsApi.listSessionHistory(week3.id)).resolves.toEqual({ sessions: [summary], nextCursor: "abc" });
+		const { path, query } = lastRequest();
+		expect(path).toBe(`/api/collections/${week3.id}/sessions`);
+		expect(query.has("cursor")).toBe(false);
+	});
+
+	test("listSessionHistory passes the cursor back as it came", async () => {
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { sessions: [], nextCursor: null } });
+
+		await expect(sessionsApi.listSessionHistory(week3.id, "a b/c+d")).resolves.toEqual({ sessions: [], nextCursor: null });
+		expect(lastRequest().query.get("cursor")).toBe("a b/c+d");
+	});
+
+	test("listSessionHistory rejects a body that is not the contract's shape", async () => {
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { sessions: [{ ...summary, participantCount: -1 }], nextCursor: null } });
+
+		await expect(sessionsApi.listSessionHistory(week3.id)).rejects.toThrow();
+	});
+
+	test("listSessionHistory rejects with the API's 400 and 404", async () => {
+		mockedAxios.get.mockRejectedValueOnce(httpError(400, { error: "That page of sessions could not be found. Reload the list." }));
+		await expect(sessionsApi.listSessionHistory(week3.id, "bad")).rejects.toMatchObject({ response: { status: 400 } });
+		mockedAxios.get.mockRejectedValueOnce(httpError(404, { error: "Collection not found." }));
+		await expect(sessionsApi.listSessionHistory(week3.id)).rejects.toMatchObject({ response: { status: 404 } });
 	});
 });

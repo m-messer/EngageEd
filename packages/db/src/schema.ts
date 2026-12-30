@@ -294,6 +294,14 @@ export const sessionQuestions = pgTable(
 		collectionId: uuid("collection_id").notNull(),
 		questionId: uuid("question_id").notNull(),
 		questionVersionId: uuid("question_version_id").notNull(),
+		// When the session first showed the question, as a sort key: greater
+		// for each question it shows after another, set once and never moved,
+		// so later edits, reorders and deletes leave a past session's order as
+		// it was. Rows stored before it hold 0.
+		shownSequence: integer("shown_sequence").notNull().default(0),
+		// The question's place in its collection when the session first
+		// showed it, kept for the same reason. Rows stored before it hold 0.
+		positionWhenShown: integer("position_when_shown").notNull().default(0),
 	},
 	(table) => [
 		foreignKey({

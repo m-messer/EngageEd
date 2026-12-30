@@ -1,11 +1,22 @@
 import { randomInt } from "node:crypto";
-import { and, asc, desc, eq, exists, getTableColumns, isNull, ne, not, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, getTableColumns, isNull, max, ne, not, or, type SQL, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { type AnyPgColumn, QueryBuilder } from "drizzle-orm/pg-core";
-import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, type Session, type SessionPin, type SessionState } from "@engageed/shared";
+import {
+	JOIN_CODE_ALPHABET,
+	JOIN_CODE_LENGTH,
+	SESSION_HISTORY_PAGE_SIZE,
+	type QuestionEnvelope,
+	type Session,
+	type SessionHistoryResponse,
+	type SessionPin,
+	type SessionQuestion,
+	type SessionState,
+} from "@engageed/shared";
 import {
 	collections,
 	databaseNow,
+	participants,
 	questions,
 	questionVersions,
 	responses,
@@ -19,7 +30,22 @@ import {
 import { installedRegistry, type ServerRegistry } from "../registry";
 import { CollectionNotFoundError, ownedCollection } from "./collections";
 import { driverError, FOREIGN_KEY_VIOLATION, INVALID_TEXT_REPRESENTATION, queryFailure, UNIQUE_VIOLATION } from "./pg-errors";
-import { needsNewerPlugin, QuestionTypeUnavailableError, StoredQuestionNeedsNewerPluginError } from "./questions";
+import {
+	hasResponses,
+	inUse,
+	needsNewerPlugin,
+	type QuestionRow,
+	QuestionTypeUnavailableError,
+	StoredQuestionInvalidError,
+	StoredQuestionNeedsNewerPluginError,
+	toListedQuestion,
+	toQuestionWithoutContent,
+} from "./questions";
+import {
+	decodeSessionHistoryCursor,
+	encodeSessionHistoryCursor,
+	type SessionHistoryPosition,
+} from "./session-history-cursor";
 
 /** The unique index that keeps join codes apart among sessions that have not ended. */
 export const SESSIONS_JOIN_CODE_INDEX = "sessions_join_code_not_ended_unique";
@@ -67,6 +93,14 @@ export class QuestionNotFoundError extends Error {
 	constructor() {
 		super("question not found");
 		this.name = "QuestionNotFoundError";
+	}
+}
+
+/** The cursor of a session history page is not one this API gave. */
+export class InvalidSessionHistoryCursorError extends Error {
+	constructor() {
+		super("invalid session history cursor");
+		this.name = "InvalidSessionHistoryCursorError";
 	}
 }
 
@@ -130,6 +164,24 @@ export type LiveSessionStore = {
 	 * the session has answered it (ADR-010). Throws `SessionNotFoundError`.
 	 */
 	pins(ownerId: string, sessionId: string): Promise<SessionPin[]>;
+	/**
+	 * One page of the owner's collection's sessions, live and ended, newest
+	 * start first and then by id, after the page `cursor` came from (the
+	 * first page without one). Throws `CollectionNotFoundError` first, so a
+	 * collection that is not theirs never tells a good cursor from a bad
+	 * one, then `InvalidSessionHistoryCursorError`.
+	 */
+	history(ownerId: string, collectionId: string, cursor?: string): Promise<SessionHistoryResponse>;
+	/** Whether the collection is the owner's. */
+	ownsCollection(ownerId: string, collectionId: string): Promise<boolean>;
+	/**
+	 * Every question the owner's session pinned, each as the version it
+	 * pinned, in the order the session first showed them, with that order
+	 * from 1 and the place each had in the collection then; a version whose
+	 * content its plugin refuses is marked unreadable, with no content.
+	 * Throws `SessionNotFoundError`.
+	 */
+	shownQuestions(ownerId: string, sessionId: string): Promise<SessionQuestion[]>;
 };
 
 export type LiveSessionStoreOptions = {
@@ -149,6 +201,23 @@ export function newJoinCode(): string {
 }
 
 const STORE = "live-sessions";
+
+/**
+ * When the session started, to the millisecond a cursor can carry; a row
+ * written without a start stands on its creation, as `toSession` has it.
+ */
+const shownStart = sql<Date>`date_trunc('milliseconds', coalesce(${sessions.startedAt}, ${sessions.createdAt}))`;
+
+/** A correlated count of the rows of one table that belong to the session of the row. */
+const countPerSession = (table: typeof participants | typeof sessionQuestions) =>
+	sql<number>`(${new QueryBuilder().select({ value: count() }).from(table).where(eq(table.sessionId, sessions.id))})`.mapWith(Number);
+
+/** The condition that a session comes after `position` in the history's order. */
+const afterPosition = ({ startedAt, id }: SessionHistoryPosition) =>
+	or(
+		sql`${shownStart} < ${startedAt.toISOString()}::timestamptz`,
+		and(sql`${shownStart} = ${startedAt.toISOString()}::timestamptz`, sql`${sessions.id} < ${id}::uuid`),
+	);
 
 type Db = NodePgDatabase<typeof schema>;
 
@@ -286,6 +355,12 @@ export const versionMatchesHead = and(
  * `QuestionTypeUnavailableError`, which rolls the open back (ADR-015), and
  * so does `StoredQuestionNeedsNewerPluginError` when the version to show,
  * the kept pin's or else the head's, needs a newer plugin (ADR-016).
+ *
+ * The first open also records when the session showed the question, after
+ * every question it has shown so far, and the question's place in its
+ * collection then; a reopen never changes either. The update that opened the
+ * question holds the session row until the transaction ends, so two opens in
+ * one session take their turns and the second reads the first one's pin.
  */
 async function pinVersion(
 	tx: Transaction,
@@ -294,8 +369,9 @@ async function pinVersion(
 	session: Row,
 	questionId: string,
 ): Promise<void> {
-	const [head] = await tx
+	const [found] = await tx
 		.select({
+			position: questions.position,
 			type: questions.type,
 			prompt: questions.prompt,
 			content: questions.content,
@@ -313,9 +389,10 @@ async function pinVersion(
 			),
 		)
 		.for("no key update");
-	if (!head) {
+	if (!found) {
 		throw new QuestionNotFoundError();
 	}
+	const { position, ...head } = found;
 	if (registry.plugin(head.type) === undefined) {
 		throw new QuestionTypeUnavailableError();
 	}
@@ -363,9 +440,18 @@ async function pinVersion(
 			.set({ questionVersionId: versionId })
 			.where(and(ofThisSession, not(answered)));
 	} else {
-		await tx
-			.insert(sessionQuestions)
-			.values({ sessionId: session.id, collectionId: session.collectionId, questionId, questionVersionId: versionId });
+		const [{ lastShown }] = await tx
+			.select({ lastShown: max(sessionQuestions.shownSequence) })
+			.from(sessionQuestions)
+			.where(eq(sessionQuestions.sessionId, session.id));
+		await tx.insert(sessionQuestions).values({
+			sessionId: session.id,
+			collectionId: session.collectionId,
+			questionId,
+			questionVersionId: versionId,
+			shownSequence: (lastShown ?? 0) + 1,
+			positionWhenShown: position,
+		});
 	}
 }
 
@@ -386,6 +472,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 				error instanceof QuestionNotFoundError ||
 				error instanceof CollectionNotFoundError ||
 				error instanceof CollectionHasNoQuestionsError ||
+				error instanceof InvalidSessionHistoryCursorError ||
 				error instanceof QuestionTypeUnavailableError ||
 				error instanceof StoredQuestionNeedsNewerPluginError
 			) {
@@ -396,6 +483,42 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			}
 			throw queryFailure(STORE, operation, error);
 		}
+	}
+
+	/** True when the collection is the owner's, decided by the ownership condition the other statements share. */
+	async function ownsCollection(ownerId: string, collectionId: string): Promise<boolean> {
+		const rows = await db
+			.select({ id: collections.id })
+			.from(collections)
+			.where(and(eq(collections.id, collectionId), ownedCollection(ownerId, collections.id)));
+		return rows.length > 0;
+	}
+
+	/**
+	 * A pinned version as its instructor's review lists it: as the question
+	 * store would list it, or, when its plugin refuses the stored content,
+	 * marked unreadable with no content, so one such version never fails the
+	 * whole list and its content is never sent or logged.
+	 */
+	function shownEnvelope(stored: QuestionRow): { question: QuestionEnvelope; unreadable: boolean } {
+		try {
+			return { question: toListedQuestion(stored, registry), unreadable: false };
+		} catch (error) {
+			if (error instanceof StoredQuestionInvalidError && !(error instanceof StoredQuestionNeedsNewerPluginError)) {
+				return { question: toQuestionWithoutContent(stored), unreadable: true };
+			}
+			throw error;
+		}
+	}
+
+	/** A correlated count of this session's responses to the question of the row. */
+	function countPerQuestion() {
+		return sql<number>`(${new QueryBuilder()
+			.select({ value: count() })
+			.from(responses)
+			.where(and(eq(responses.sessionId, sessionQuestions.sessionId), eq(responses.questionId, sessionQuestions.questionId)))})`.mapWith(
+			Number,
+		);
 	}
 
 	/** The owner's session `sessionId`, with its collection's title. A draft (never written by this store) is no session. */
@@ -679,6 +802,118 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 						.orderBy(asc(questions.position), asc(questions.id));
 				},
 				notFound,
+			);
+		},
+
+		async history(ownerId, collectionId, cursor) {
+			requireOwner(ownerId);
+			return attempt(
+				"history",
+				async () => {
+					if (!(await ownsCollection(ownerId, collectionId))) {
+						throw new CollectionNotFoundError();
+					}
+					const position = cursor === undefined ? undefined : decodeSessionHistoryCursor(cursor);
+					if (cursor !== undefined && position === undefined) {
+						throw new InvalidSessionHistoryCursorError();
+					}
+					const rows = await db
+						.select({
+							id: sessions.id,
+							status: sessions.status,
+							startedAt: shownStart.mapWith(sessions.createdAt),
+							endedAt: sessions.endedAt,
+							participantCount: countPerSession(participants),
+							shownQuestionCount: countPerSession(sessionQuestions),
+						})
+						.from(sessions)
+						.where(
+							and(
+								eq(sessions.collectionId, collectionId),
+								ownedCollection(ownerId, sessions.collectionId),
+								ne(sessions.status, "draft"),
+								position && afterPosition(position),
+							),
+						)
+						.orderBy(desc(shownStart), desc(sessions.id))
+						// One more than a page, to know whether there is a next one.
+						.limit(SESSION_HISTORY_PAGE_SIZE + 1);
+					const page = rows.slice(0, SESSION_HISTORY_PAGE_SIZE);
+					const last = page[page.length - 1];
+					return {
+						sessions: page.map((row) => ({
+							id: row.id,
+							status: row.status === "live" ? ("live" as const) : ("ended" as const),
+							startedAt: row.startedAt.toISOString(),
+							endedAt: row.endedAt?.toISOString() ?? null,
+							participantCount: row.participantCount,
+							shownQuestionCount: row.shownQuestionCount,
+						})),
+						nextCursor:
+							rows.length > SESSION_HISTORY_PAGE_SIZE && last
+								? encodeSessionHistoryCursor({ startedAt: last.startedAt, id: last.id })
+								: null,
+					};
+				},
+				() => {
+					throw new CollectionNotFoundError();
+				},
+			);
+		},
+
+		ownsCollection(ownerId, collectionId) {
+			requireOwner(ownerId);
+			return attempt("lookup", () => ownsCollection(ownerId, collectionId), () => false);
+		},
+
+		async shownQuestions(ownerId, sessionId) {
+			requireOwner(ownerId);
+			return attempt(
+				"shown-questions",
+				async () => {
+					if (!(await get(ownerId, sessionId))) {
+						throw new SessionNotFoundError();
+					}
+					const answers = countPerQuestion();
+					const rows = await db
+						.select({
+							question: getTableColumns(questions),
+							version: {
+								type: questionVersions.type,
+								prompt: questionVersions.prompt,
+								content: questionVersions.content,
+								contentVersion: questionVersions.contentVersion,
+								explanation: questionVersions.explanation,
+								updatedAt: questionVersions.createdAt,
+							},
+							responseCount: answers,
+							// As the results route's lookup of the question gives them.
+							hasResponses,
+							inUse,
+							positionWhenShown: sessionQuestions.positionWhenShown,
+						})
+						.from(sessionQuestions)
+						.innerJoin(sessions, eq(sessions.id, sessionQuestions.sessionId))
+						.innerJoin(questionVersions, eq(questionVersions.id, sessionQuestions.questionVersionId))
+						.innerJoin(questions, eq(questions.id, sessionQuestions.questionId))
+						.where(and(eq(sessionQuestions.sessionId, sessionId), eq(sessions.ownerId, ownerId)))
+						// Pins stored before the order was all hold 0, and stand in question id order.
+						.orderBy(asc(sessionQuestions.shownSequence), asc(sessionQuestions.questionId));
+					return rows.map((row, index) => {
+						const shown = shownEnvelope({ ...row.question, ...row.version, hasResponses: row.hasResponses, inUse: row.inUse });
+						return {
+							question: shown.question,
+							unreadable: shown.unreadable,
+							deleted: row.question.deletedAt !== null,
+							responseCount: row.responseCount,
+							shownOrder: index + 1,
+							positionWhenShown: row.positionWhenShown,
+						};
+					});
+				},
+				() => {
+					throw new SessionNotFoundError();
+				},
 			);
 		},
 

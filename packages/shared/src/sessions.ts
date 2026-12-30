@@ -211,6 +211,118 @@ export const sessionPinsResponseSchema = z.object({
 
 export type SessionPinsResponse = z.infer<typeof sessionPinsResponseSchema>;
 
+/** How many sessions one page of a collection's session history holds. */
+export const SESSION_HISTORY_PAGE_SIZE = 20;
+
+/** The 400 sentence of a session history cursor that is not one the API gave. */
+export const INVALID_SESSION_HISTORY_CURSOR = "That page of sessions could not be found. Reload the list.";
+
+/** The longest cursor the API gives; anything longer is refused unread. */
+export const SESSION_HISTORY_CURSOR_MAX_LENGTH = 200;
+
+/**
+ * The query of `GET /api/collections/:collectionId/sessions`. Without a
+ * cursor it gives the first page; with one, the page after the one whose
+ * `nextCursor` it was. The cursor is opaque: a client passes it back as it
+ * came, and one the API did not give answers 400 with
+ * `INVALID_SESSION_HISTORY_CURSOR`. Any other query parameter answers 400.
+ */
+export const sessionHistoryQuerySchema = z
+	.object({
+		cursor: z
+			.string()
+			.min(1, INVALID_SESSION_HISTORY_CURSOR)
+			.max(SESSION_HISTORY_CURSOR_MAX_LENGTH, INVALID_SESSION_HISTORY_CURSOR)
+			.optional(),
+	})
+	.strict();
+
+export type SessionHistoryQuery = z.infer<typeof sessionHistoryQuerySchema>;
+
+/** One session of a collection, as its history lists it. */
+export const sessionSummarySchema = z.object({
+	id: z.uuid(),
+	/** A live session is listed too, so its instructor can go back to it. */
+	status: sessionStatusSchema,
+	startedAt: z.iso.datetime(),
+	/** Null while the session is live. */
+	endedAt: z.iso.datetime().nullable(),
+	/** The students who joined it. */
+	participantCount: z.number().int().min(0),
+	/** The questions it showed: those it pinned a version of (ADR-010), deleted ones included. */
+	shownQuestionCount: z.number().int().min(0),
+});
+
+export type SessionSummary = z.infer<typeof sessionSummarySchema>;
+
+/**
+ * The 200 body of `GET /api/collections/:collectionId/sessions`: the
+ * collection's sessions, live and ended, newest start first, then by id, at
+ * most `SESSION_HISTORY_PAGE_SIZE` a page. `nextCursor` is null on the last
+ * page. Owner only: another instructor's collection, or one that does not
+ * exist, answers 404 like the other collection routes. Deleting a collection
+ * deletes its sessions, and with them this history.
+ */
+export const sessionHistoryResponseSchema = z.object({
+	sessions: z.array(sessionSummarySchema).max(SESSION_HISTORY_PAGE_SIZE),
+	nextCursor: z.string().min(1).max(SESSION_HISTORY_CURSOR_MAX_LENGTH).nullable(),
+});
+
+export type SessionHistoryResponse = z.infer<typeof sessionHistoryResponseSchema>;
+
+/** One question a session showed, as its review lists it. */
+export const sessionQuestionSchema = z.object({
+	/**
+	 * The question as this session showed it, as the results route gives it
+	 * (ADR-010): an edit made since does not show. Content stored by a newer
+	 * version of its plugin comes with `needsNewerPlugin`, and its type may not
+	 * be installed at all.
+	 */
+	question: questionEnvelopeSchema,
+	/**
+	 * True when the stored content of the version this session showed is one
+	 * its plugin now refuses, for example after an upgrade that tightened its
+	 * schema. `question.content` is then null and nothing may render it or ask
+	 * for its results; the rest of the session's questions are unaffected.
+	 */
+	unreadable: z.boolean(),
+	/** True when the question has since been deleted from the collection (hidden, ADR-010). */
+	deleted: z.boolean(),
+	/** The students of this session who answered it. */
+	responseCount: z.number().int().min(0),
+	/**
+	 * When the session first showed it: 1 for the first question shown, then
+	 * 2, and so on. Stored with the session, so later edits, reorders and
+	 * deletes in the collection never change it.
+	 */
+	shownOrder: z.number().int().min(1),
+	/**
+	 * Its zero-based place in the collection when the session first showed
+	 * it, stored with the session for the same reason. Two questions can share
+	 * one when the collection was reordered during the session.
+	 */
+	positionWhenShown: z.number().int().min(0),
+});
+
+export type SessionQuestion = z.infer<typeof sessionQuestionSchema>;
+
+/**
+ * The 200 body of `GET /api/sessions/:sessionId/questions`: every question
+ * the session showed (pinned), deleted ones included, in the order the
+ * session first showed them (`shownOrder`). A client that lists them in
+ * collection order sorts by `positionWhenShown`, then `shownOrder`. Live or
+ * ended. Owner only: another instructor's
+ * session, or one that does not exist, answers 404 like the other session
+ * routes. Each question's results come from
+ * `GET /api/sessions/:sessionId/questions/:questionId/results`, which answers
+ * for a deleted question too.
+ */
+export const sessionQuestionsResponseSchema = z.object({
+	questions: z.array(sessionQuestionSchema),
+});
+
+export type SessionQuestionsResponse = z.infer<typeof sessionQuestionsResponseSchema>;
+
 /** The Socket.IO room of everyone watching a session: only what students may see (`session:state`). */
 export const sessionRoom = (sessionId: string) => `session:${sessionId.toLowerCase()}`;
 
