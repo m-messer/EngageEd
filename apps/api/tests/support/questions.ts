@@ -283,6 +283,15 @@ export function mathsExpressionInput(
 	return { type: "io.github.m-messer.engageed.maths-expression", prompt, content: { acceptedAnswers, ...content }, ...extra };
 }
 
+/** A short answer request body (F16) accepting `acceptedAnswers`, with any extra fields or content. */
+export function shortAnswerInput(
+	prompt = "What is the capital of France?",
+	acceptedAnswers: string[] = ["Paris"],
+	{ content = {}, ...extra }: { content?: object; explanation?: unknown; revealOnClose?: unknown } = {},
+) {
+	return { type: "io.github.m-messer.engageed.short-answer", prompt, content: { acceptedAnswers, ...content }, ...extra };
+}
+
 /**
  * A STACK request body (F12 slice 10) whose teacher answer is `teacherAnswer`
  * under `answerTest`, with any extra fields or content.

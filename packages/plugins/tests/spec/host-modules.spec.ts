@@ -42,7 +42,8 @@ describe("the host modules an installed plugin may import", () => {
 		expect([...listed].sort()).toEqual(publicComponents().sort());
 	});
 
-	it.each(readdirSync(join(repositoryRoot, "plugins")).filter((name) => existsSync(join(repositoryRoot, "plugins", name, "package.json"))))(
+	// A plugin's web entry is its src/web.ts: a plugin whose web part is still to be written has nothing to check yet.
+	it.each(readdirSync(join(repositoryRoot, "plugins")).filter((name) => existsSync(join(repositoryRoot, "plugins", name, "src", "web.ts"))))(
 		"cover what the web entry of %s imports, but for zod, which an archive carries itself",
 		(plugin) => {
 			const imports = builtWebImports(plugin);
