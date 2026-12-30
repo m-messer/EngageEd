@@ -1,0 +1,63 @@
+{
+	"name": "@engageed/plugin-short-answer",
+	"version": "1.0.0",
+	"private": true,
+	"license": "AGPL-3.0-or-later",
+	"description": "The short answer question type as a plugin, matched by normalised text without a checker (ADR-015).",
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"typesVersions": {
+		"*": {
+			"server": [
+				"dist/server.d.ts"
+			],
+			"web": [
+				"dist/web.d.ts"
+			]
+		}
+	},
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./server": {
+			"types": "./dist/server.d.ts",
+			"default": "./dist/server.js"
+		},
+		"./web": {
+			"types": "./dist/web.d.ts",
+			"default": "./dist/web.js"
+		}
+	},
+	"files": [
+		"dist"
+	],
+	"scripts": {
+		"build": "rm -rf dist && tsc -p tsconfig.build.json",
+		"type-check": "vue-tsc --noEmit",
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"@engageed/plugin-sdk": "*",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@vitejs/plugin-vue": "^5.2.4",
+		"@vue/test-utils": "^2.6.0",
+		"jsdom": "^26.1.0",
+		"typescript": "^5.9.3",
+		"vite": "^6.4.6",
+		"vite-plugin-vuetify": "^2.1.3",
+		"vitest": "^5.1.0",
+		"vue": "^3.5.47",
+		"vue-tsc": "^2.2.12",
+		"vuetify": "^3.13.8"
+	},
+	"sideEffects": false,
+	"peerDependencies": {
+		"vue": "^3.5.13",
+		"vuetify": "^3.13.7"
+	}
+}

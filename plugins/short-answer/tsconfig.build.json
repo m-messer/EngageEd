@@ -1,0 +1,11 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"module": "nodenext",
+		"moduleResolution": "nodenext",
+		"lib": ["es2022"],
+		"noEmit": false,
+		"rootDir": "./src"
+	},
+	"include": ["src/index.ts", "src/schemas.ts", "src/normalise.ts", "src/server.ts"]
+}
