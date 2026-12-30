@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type BundledWebPlugin, loadBundledWebPlugin } from "@engageed/plugin-sdk/web";
+import { type BundledWebPlugin, checkBundledWebPlugins, loadBundledWebPlugin } from "@engageed/plugin-sdk/web";
 import * as list from "../../src/index.js";
 
 /*
@@ -66,5 +66,11 @@ describe("WEB_PLUGINS (M1)", () => {
 		})) as Record<string, unknown>;
 
 		expect(web[0]).toBe(mcqPackage.mcqWebPlugin);
+	});
+
+	it("passes checkBundledWebPlugins, with the types in the order of PLUGINS", async () => {
+		const registry = await checkBundledWebPlugins(await webEntries());
+
+		expect(registry.plugins.map((plugin) => plugin.type)).toEqual(serverPlugins().map((plugin) => (plugin as unknown as { type: string }).type));
 	});
 });
