@@ -245,7 +245,10 @@ describe("the page's first load with nothing installed (B5, B6, then B7)", () =>
 		const listEntry = "@engageed/plugins/web";
 		const { WEB_PLUGINS } = (await import(/* @vite-ignore */ listEntry)) as { WEB_PLUGINS: readonly BundledWebPlugin[] };
 		expect(WEB_PLUGINS.length).toBeGreaterThan(0);
-		const nouns = await Promise.all(WEB_PLUGINS.map(async (entry) => (await loadBundledWebPlugin(entry)).web.noun));
+		// A noun that is also its plugin's label proves nothing, as the descriptor rightly puts the label in the first load.
+		const nouns = (await Promise.all(WEB_PLUGINS.map(async (entry) => (await loadBundledWebPlugin(entry)).web.noun)))
+			.filter((noun) => !WEB_PLUGINS.some((entry) => entry.descriptor.label === noun));
+		expect(nouns.length, "a noun to look for").toBeGreaterThan(0);
 		for (const noun of nouns) {
 			expect(noun.length, "a noun to look for").toBeGreaterThan(0);
 		}
