@@ -113,15 +113,16 @@ function packageOf(specifier: string): string {
 /**
  * Leaves out the modules the host gives and refuses every other import that
  * is not a package the plugin can bundle: Node's own modules, the rest of a
- * host package and what cannot be found. A refusal is kept apart, since Vite
- * wraps what a plugin throws.
+ * host package and what cannot be found. A refusal's sentence is kept apart,
+ * since Vite rewrites the message of what a plugin throws, naming the plugin
+ * and, when it thinks colour is wanted, colouring it.
  */
-function importCheck(side: Side, root: string, refusals: PluginBuildError[]): Plugin {
+function importCheck(side: Side, root: string, refusals: string[]): Plugin {
 	const refuse = (specifier: string, importer: string, why: string): never => {
 		const file = relative(root, importer.split("?")[0]).split(sep).join("/");
-		const error = new PluginBuildError(`${printable(file)} imports "${printable(specifier)}", ${why}.`);
-		refusals.push(error);
-		throw error;
+		const sentence = `${printable(file)} imports "${printable(specifier)}", ${why}.`;
+		refusals.push(sentence);
+		throw new PluginBuildError(sentence);
 	};
 	return {
 		name: "engageed-plugin-imports",
@@ -156,7 +157,7 @@ function chunkFileName(name: string): string {
 /** Bundles one side of the plugin, to files by name. */
 async function bundle(side: Side, root: string): Promise<Map<string, Uint8Array>> {
 	const { build } = await import("vite");
-	const refusals: PluginBuildError[] = [];
+	const refusals: string[] = [];
 	const plugins: PluginOption[] = [importCheck(side, root, refusals)];
 	if (side === "web") {
 		plugins.push(...(await componentPlugins()));
@@ -191,7 +192,9 @@ async function bundle(side: Side, root: string): Promise<Map<string, Uint8Array>
 			},
 		})) as Rollup.RollupOutput | Rollup.RollupOutput[];
 	} catch (error) {
-		throw refusals[0] ?? describeFailure(error, root);
+		const [firstRefusal] = refusals;
+		// A new error with the sentence as written, never the one Vite rewrote.
+		throw firstRefusal === undefined ? describeFailure(error, root) : new PluginBuildError(firstRefusal);
 	}
 	return filesOf(output);
 }
