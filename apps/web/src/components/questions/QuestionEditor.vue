@@ -35,7 +35,7 @@ import {getCollection} from "@/api/collections";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import InstructorLayout from "@/components/InstructorLayout.vue";
 import RichTextPreview from "@/components/RichTextPreview.vue";
-import {installedPluginsRead, loadQuestionTypes, offeredQuestionTypes, questionType, useInstructorComponents} from "@/question-types";
+import {installedPluginsRead, loadQuestionTypes, offeredQuestionTypes, QUESTION_TYPE_FAILED_NOTE, questionType, questionTypeFailed, useInstructorComponents} from "@/question-types";
 import type {WebQuestionPlugin} from "@engageed/plugin-sdk/web";
 import router from "@/router";
 import {DEFAULT_RETURN_TO as INSTRUCTOR_HOME_PATH} from "@engageed/shared";
@@ -74,6 +74,8 @@ const notFound = ref("");
 /** Which of the two was not found, to offer the right way back. */
 const missingCollection = ref(false);
 const unknownType = ref(false);
+/** The type is a bundled one whose part failed to load, so it is not unknown. */
+const failedType = ref(false);
 
 const prompt = ref("");
 const explanation = ref("");
@@ -135,6 +137,7 @@ async function load() {
   notFound.value = "";
   missingCollection.value = false;
   unknownType.value = false;
+  failedType.value = false;
   collection.value = null;
   stored.value = null;
   entry.value = null;
@@ -170,7 +173,8 @@ async function load() {
     const definition = question ? questionType(question.type) : typeForNew();
     if (!definition) {
       unknownType.value = true;
-      setPageTitle("Unknown question type");
+      failedType.value = wanted !== undefined && questionTypeFailed(wanted);
+      setPageTitle(failedType.value ? "Question type not loaded" : "Unknown question type");
       return;
     }
     if (question?.needsNewerPlugin) {
@@ -216,7 +220,7 @@ const heading = computed(() => {
     return notFound.value;
   }
   if (unknownType.value) {
-    return "Unknown question type";
+    return failedType.value ? "Question type not loaded" : "Unknown question type";
   }
   if (stored.value) {
     return `Edit question ${stored.value.position + 1}`;
@@ -416,7 +420,7 @@ const explanationRules = [questionExplanationRule];
     </div>
 
     <div v-else-if="unknownType" id="question-editor-unknown-type">
-      <p class="text-body-1">This app cannot edit this type of question.</p>
+      <p class="text-body-1">{{ failedType ? QUESTION_TYPE_FAILED_NOTE : "This app cannot edit this type of question." }}</p>
     </div>
 
     <div v-else-if="needsNewer" id="question-editor-needs-newer-plugin">

@@ -10,7 +10,7 @@
  */
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import {getQuestionResults} from "@/api/sessions";
-import {questionTypeFailed, questionType, readingInstalledPlugins, useInstructorComponents} from "@/question-types";
+import {QUESTION_TYPE_FAILED_NOTE, questionTypeFailed, questionTypeLoading, questionType, useInstructorComponents} from "@/question-types";
 import {QUESTION_NEEDS_NEWER_PLUGIN, type QuestionEnvelope, type QuestionResultsEnvelope} from "@engageed/shared";
 import {computed, onBeforeUnmount, onMounted, ref} from "vue";
 
@@ -29,11 +29,11 @@ const idPrefix = computed(() => `review-${props.question.id}`);
 
 /** Why the type's results are not drawn: still loading, failed to load or not installed. */
 const missingTypeNote = computed(() => {
-  if (readingInstalledPlugins()) {
+  if (questionTypeLoading(props.question.type)) {
     return "Loading this question type…";
   }
   return questionTypeFailed(props.question.type)
-    ? "This question type could not be loaded. Reload the page to try again."
+    ? QUESTION_TYPE_FAILED_NOTE
     : "Results for this question type cannot be shown.";
 });
 

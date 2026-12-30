@@ -30,7 +30,7 @@ import {deleteQuestion, listQuestions, reorderQuestions} from "@/api/questions";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import AddQuestionButton from "@/components/questions/AddQuestionButton.vue";
 import RichText from "@/components/RichText.vue";
-import {questionTypeFailed, questionType, readingInstalledPlugins, useInstructorComponents} from "@/question-types";
+import {QUESTION_TYPE_FAILED_NOTE, questionTypeFailed, questionTypeLoading, questionType, useInstructorComponents} from "@/question-types";
 import {editQuestionPath} from "@/router/questionPaths";
 import {type QuestionFocusTarget, takeQuestionFlash} from "@/stores/questionFlash";
 import {MAX_QUESTIONS_PER_COLLECTION, QUESTION_NEEDS_NEWER_PLUGIN, type QuestionEnvelope as Question} from "@engageed/shared";
@@ -139,11 +139,11 @@ function notInstalledNoteId(question: Question) {
 
 /** Why a question's type is not here: still loading, failed to load or not installed. */
 function missingTypeNote(question: Question): string {
-  if (readingInstalledPlugins()) {
+  if (questionTypeLoading(question.type)) {
     return "Loading this question type…";
   }
   return questionTypeFailed(question.type)
-    ? "This question type could not be loaded. Reload the page to try again."
+    ? QUESTION_TYPE_FAILED_NOTE
     : "This question type isn’t installed.";
 }
 

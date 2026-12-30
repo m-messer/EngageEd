@@ -98,6 +98,9 @@ export async function installedPluginsRead(): Promise<void> {
 	await reading;
 }
 
+/** What the shells say of a question whose type failed to load. */
+export const QUESTION_TYPE_FAILED_NOTE = "This question type could not be loaded. Reload the page to try again.";
+
 /** Whether a bundled type's part, or an installed plugin's web code at the last read of the list, failed to load. */
 export function questionTypeFailed(type: string): boolean {
 	return failedBundled.has(type) || failedPlugins.has(type);
