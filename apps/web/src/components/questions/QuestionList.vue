@@ -30,7 +30,7 @@ import {deleteQuestion, listQuestions, reorderQuestions} from "@/api/questions";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import AddQuestionButton from "@/components/questions/AddQuestionButton.vue";
 import RichText from "@/components/RichText.vue";
-import {QUESTION_TYPE_FAILED_NOTE, questionTypeFailed, questionTypeLoading, questionType, useInstructorComponents} from "@/question-types";
+import {QUESTION_TYPE_FAILED_NOTE, questionTypeFailed, questionTypeLabel, questionTypeLoading, questionType, useInstructorComponents} from "@/question-types";
 import {editQuestionPath} from "@/router/questionPaths";
 import {type QuestionFocusTarget, takeQuestionFlash} from "@/stores/questionFlash";
 import {MAX_QUESTIONS_PER_COLLECTION, QUESTION_NEEDS_NEWER_PLUGIN, type QuestionEnvelope as Question} from "@engageed/shared";
@@ -471,7 +471,7 @@ watch(knownCount, (count) => emit("count", count), { immediate: true });
           <h3 :id="headingId(question)" tabindex="-1" class="text-subtitle-1 font-weight-bold">
             Question {{ index + 1 }}
           </h3>
-          <p class="text-body-2 text-medium-emphasis mb-2">{{ questionType(question.type)?.web.label ?? "Unknown question type" }}</p>
+          <p class="text-body-2 text-medium-emphasis mb-2">{{ questionTypeLabel(question.type) ?? "Unknown question type" }}</p>
           <RichText :source="question.prompt" class="question-prompt text-break text-body-1 mb-3"></RichText>
 
           <p v-if="!questionType(question.type)" :id="notInstalledNoteId(question)" class="text-body-2">{{ missingTypeNote(question) }}</p>

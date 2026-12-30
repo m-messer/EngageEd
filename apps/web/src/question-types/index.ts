@@ -141,6 +141,15 @@ export function questionTypes(): RegisteredQuestionType[] {
 }
 
 /**
+ * A type's label: its web part's once it has loaded, otherwise a bundled
+ * type's descriptor's, so a bundled type is named while it loads or after it
+ * failed to; `undefined` for a type this app does not have.
+ */
+export function questionTypeLabel(type: string): string | undefined {
+	return registry.get(type)?.web.label ?? bundled.get(type)?.descriptor.label;
+}
+
+/**
  * What the "Add a question" menu offers: each bundled type from its entry's
  * descriptor, loaded or not, in the order of `WEB_PLUGINS`, then the
  * installed types that have loaded.

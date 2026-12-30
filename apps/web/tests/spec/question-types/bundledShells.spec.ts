@@ -120,6 +120,23 @@ describe("the question list", () => {
 		expect(items()[0].textContent, "the multiple-choice question's summary").toContain("Right 1");
 		expect(items()[0].textContent).not.toContain("could not be loaded");
 	});
+
+	test("labels a bundled type by its descriptor while it loads and once it has failed, never as unknown (F18a review)", async () => {
+		const held = registerHeld();
+		questions.listQuestions.mockResolvedValue([storedQuestion(1)] as never);
+		wrapper = await mountRoute(`/collections/${week3.id}`);
+
+		expect(items()[0].textContent, "while it loads").toContain("Held");
+		expect(items()[0].textContent, "while it loads").not.toContain("Unknown question type");
+
+		const loading = bundledRegistry().loadQuestionTypes([TYPE]);
+		held.fail();
+		await loading;
+		await settle();
+
+		expect(items()[0].textContent, "once it has failed").toContain("Held");
+		expect(items()[0].textContent, "once it has failed").not.toContain("Unknown question type");
+	});
 });
 
 describe("the student's question", () => {
@@ -165,5 +182,19 @@ describe("the student's question", () => {
 		const said = [studentStatus(), ...[...document.querySelectorAll("[role=alert]")].map((alert) => alert.textContent?.trim() ?? "")];
 		expect(said.some((text) => text === "This question can’t be shown here." || text === "This question could not be shown. Reload the page to try again."), JSON.stringify(said)).toBe(true);
 		expect(studentStatus()).not.toBe("Loading the question…");
+	});
+
+	test("tells the student to reload when their question's bundled type failed to load (F18a review)", async () => {
+		const held = registerHeld();
+		participants.currentQuestion.mockResolvedValue({ question, phase: "open", answer: null, feedback: null } as never);
+		mountStudentQuestion(question.id);
+		await settle();
+
+		const loading = bundledRegistry().loadQuestionTypes([TYPE]);
+		held.fail();
+		await loading;
+		await settle();
+
+		expect(studentStatus()).toBe("This question could not be shown. Reload the page to try again.");
 	});
 });

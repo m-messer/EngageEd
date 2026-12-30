@@ -33,7 +33,7 @@
 import {errorMessage} from "@/api/client";
 import {LazyRichText} from "@/components/LazyRichText";
 import {currentQuestion, submitResponse} from "@/api/participants";
-import {questionType, questionTypeLoading, useStudentComponents} from "@/question-types";
+import {questionType, questionTypeFailed, questionTypeLoading, useStudentComponents} from "@/question-types";
 import {
   type CurrentQuestionResponse,
   type FeedbackVerdict,
@@ -131,7 +131,8 @@ const verdict = computed(() => (feedback.value && feedback.value.verdict !== "un
 
 const statusText = computed(() => {
   if (unavailable.value) {
-    return CANNOT_SHOW;
+    // A bundled type whose part failed to load may load after a reload; one this app lacks never will.
+    return question.value && questionTypeFailed(question.value.type) ? NOT_LOADED : CANNOT_SHOW;
   }
   if (loading.value && !closedOnScreen.value && props.openQuestionId !== null) {
     return "Loading the question…";
