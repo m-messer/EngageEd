@@ -1,4 +1,5 @@
 import { defineWebPlugin } from "@engageed/plugin-sdk/web";
+import { mcqDescriptor } from "./descriptor.js";
 import { mcqPlugin, type McqTypes } from "./index.js";
 import { emptyMcqDraft, type McqDraft, mcqContentFromDraft, mcqDraftFromQuestion } from "./draft.js";
 
@@ -6,7 +7,7 @@ import { emptyMcqDraft, type McqDraft, mcqContentFromDraft, mcqDraftFromQuestion
 export const mcqWebPlugin = defineWebPlugin<McqTypes, McqDraft>({
 	...mcqPlugin,
 	web: {
-		label: "Multiple choice",
+		label: mcqDescriptor.label,
 		noun: "multiple-choice question",
 		emptyDraft: emptyMcqDraft,
 		toDraft: (content) => mcqDraftFromQuestion({ content }),

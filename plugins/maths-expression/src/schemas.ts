@@ -20,6 +20,7 @@ import {
 	summariseGrouped,
 } from "@engageed/plugin-sdk/maths";
 import { z } from "zod";
+import { MATHS_EXPRESSION_TYPE } from "./descriptor.js";
 
 /**
  * A maths expression question (ADR-013): the student types maths, and the
@@ -27,8 +28,7 @@ import { z } from "zod";
  * type's checker (ADR-012), which runs Lambda Feedback's compareExpressions.
  */
 
-/** The plugin's id, which is also its question type (ADR-015). */
-export const MATHS_EXPRESSION_TYPE = "io.github.m-messer.engageed.maths-expression";
+export { MATHS_EXPRESSION_TYPE };
 
 export const MATHS_EXPRESSION_MIN_ACCEPTED_ANSWERS = 1;
 export const MATHS_EXPRESSION_MAX_ACCEPTED_ANSWERS = 5;
