@@ -140,6 +140,14 @@ describe("loadBundledWebPlugin", () => {
 		expectRefusalNaming(await rejectionOf(bundled().loadBundledWebPlugin(entry)), SHORT_TYPE);
 	});
 
+	it("refuses a loader that resolves no plugin at all, naming the type", async () => {
+		for (const nothing of [undefined, null]) {
+			const entry: Entry = { descriptor: { type: SHORT_TYPE, label: SHORT_LABEL }, load: async () => nothing as unknown as WebQuestionPlugin };
+
+			expectRefusalNaming(await rejectionOf(bundled().loadBundledWebPlugin(entry)), SHORT_TYPE);
+		}
+	});
+
 	it("rejects with the loader's own error, the same object", async () => {
 		const failure = new Error("the chunk could not be fetched");
 		const entry: Entry = {
