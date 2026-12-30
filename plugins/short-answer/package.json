@@ -35,7 +35,7 @@
 		"dist"
 	],
 	"scripts": {
-		"build": "rm -rf dist && tsc -p tsconfig.build.json",
+		"build": "rm -rf dist && tsc -p tsconfig.build.json && vite build && vue-tsc -p tsconfig.web.json",
 		"type-check": "vue-tsc --noEmit",
 		"test": "vitest run"
 	},

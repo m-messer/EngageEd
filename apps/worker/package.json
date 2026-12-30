@@ -30,6 +30,7 @@
 	"devDependencies": {
 		"@engageed/plugin-maths-expression": "^1.0.0",
 		"@engageed/plugin-mcq": "^1.0.0",
+		"@engageed/plugin-short-answer": "^1.0.0",
 		"@engageed/plugin-stack": "^1.0.0",
 		"@types/node": "^22.20.5",
 		"@types/pg": "^8.23.1",
