@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from "node:os";
 import { gzipSync } from "node:zlib";
 import { join, resolve } from "node:path";
+import { type BundledWebPlugin, loadBundledWebPlugin } from "@engageed/plugin-sdk/web";
 import ts from "typescript";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { importMapPosition, importMapsOf, importMapTargets, withoutImportMaps } from "../../importMap";
@@ -27,22 +28,30 @@ const HOST_FOLDER = "plugin-host";
 const HOST_FILE_MAX_BYTES = 8 * 1024;
 
 /**
- * The page's first load after F15, gzipped by Node's zlib at its default
- * level: the script and the stylesheet that F15's last slice built, 160,222
- * and 143,563 bytes. F15's own limit, B5, let plugins' host modules and the
- * code that loads installed plugins add at most 20 KB to the 283,727 bytes
- * before it (main at 1e733b6); F15 ended 20,058 bytes over, inside it.
+ * The page's first load after F16, gzipped by Node's zlib at its default
+ * level: the entry script, everything it imports statically, and the
+ * stylesheet, 305,647 bytes in all, measured on main after F16 merged. F15's
+ * own limit, B5, let plugins' host modules and the code that loads installed
+ * plugins add at most 20 KB to the 283,727 bytes before it, and B6 let F16's
+ * short answer plugin add at most 3 KiB.
  *
  * Every bundled plugin's shared part, and its web part but for the
- * components, load on every page, so a new bundled type grows the first load
- * too. F16 (short answers) moved the baseline here, by a recorded decision
- * on 29 Dec 2026, and B6 lets it add at most FIRST_LOAD_GROWTH_MAX_BYTES.
- * Change either only by a recorded decision.
+ * components, used to load on every page, so each new bundled type grew the
+ * first load too. F18a ends that: it loads a bundled plugin's web part on
+ * demand, and the page holds only each plugin's descriptor. Its step 0, on
+ * 30 Dec 2026, built the app with the bundled plugins cut out and measured
+ * 300,532 bytes with none, against 305,647 with all four, so lazy loading
+ * takes out about 5 KiB less what the descriptors and the registry's new
+ * states add back. Marcus decided on 30 Dec 2026 to replace B6 with B7: the
+ * first load may be at most FIRST_LOAD_SHRINK_MIN_BYTES smaller than it was
+ * after F16, and no bundled plugin's web part may be in it. A bundled type
+ * added later then costs the first load only its descriptor. Change either
+ * constant only by a recorded decision.
  */
-const FIRST_LOAD_AFTER_F15_GZIPPED_BYTES = 303_785;
+const FIRST_LOAD_AFTER_F16_GZIPPED_BYTES = 305_647;
 
-/** B6: what F16's bundled short answer plugin may add to the first load. */
-const FIRST_LOAD_GROWTH_MAX_BYTES = 3 * 1024;
+/** B7: how much smaller than after F16 the first load must be. */
+const FIRST_LOAD_SHRINK_MIN_BYTES = 3 * 1024;
 
 let outDir: string;
 let built: { status: number | null; output: string };
@@ -221,14 +230,33 @@ describe("the web build's host modules", () => {
 	});
 });
 
-describe("the page's first load with nothing installed (B5, then B6)", () => {
-	it(`grows by at most ${FIRST_LOAD_GROWTH_MAX_BYTES / 1024} KB gzipped over the first load after F15`, () => {
+describe("the page's first load with nothing installed (B5, B6, then B7)", () => {
+	it(`is at least ${FIRST_LOAD_SHRINK_MIN_BYTES / 1024} KiB gzipped smaller than the first load after F16`, () => {
 		const loaded = firstLoad();
 		expect(loaded.length).toBeGreaterThan(0);
 		expect(loaded.filter((path) => path.startsWith(`/${HOST_FOLDER}/`)), "nothing from /plugin-host/").toEqual([]);
 
 		const sizes = loaded.map((path) => [path, gzipSync(readFileSync(builtFile(path))).length] as const);
 		const total = sizes.reduce((sum, [, size]) => sum + size, 0);
-		expect(total, `the first load gzipped: ${JSON.stringify(sizes)}`).toBeLessThanOrEqual(FIRST_LOAD_AFTER_F15_GZIPPED_BYTES + FIRST_LOAD_GROWTH_MAX_BYTES);
+		expect(total, `the first load gzipped: ${JSON.stringify(sizes)}`).toBeLessThanOrEqual(FIRST_LOAD_AFTER_F16_GZIPPED_BYTES - FIRST_LOAD_SHRINK_MIN_BYTES);
+	});
+
+	it("holds no bundled plugin's web part: none of their nouns is in a file of the first load", async () => {
+		const listEntry = "@engageed/plugins/web";
+		const { WEB_PLUGINS } = (await import(/* @vite-ignore */ listEntry)) as { WEB_PLUGINS: readonly BundledWebPlugin[] };
+		expect(WEB_PLUGINS.length).toBeGreaterThan(0);
+		const nouns = await Promise.all(WEB_PLUGINS.map(async (entry) => (await loadBundledWebPlugin(entry)).web.noun));
+		for (const noun of nouns) {
+			expect(noun.length, "a noun to look for").toBeGreaterThan(0);
+		}
+
+		const loaded = firstLoad();
+		expect(loaded.length).toBeGreaterThan(0);
+		for (const path of loaded) {
+			const code = readFileSync(builtFile(path), "utf8");
+			for (const noun of nouns) {
+				expect(code.includes(noun), `${path} holds the noun "${noun}"`).toBe(false);
+			}
+		}
 	});
 });
