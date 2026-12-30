@@ -85,10 +85,12 @@ describe("the menu and the editor", () => {
 
 		await click(link);
 		expect(held.attempts(), "picking the type loads it").toBe(1);
+		// The editor's page is a route of its own, imported when first visited, so the navigation takes longer than a settle.
+		await vi.waitFor(() => expect(pageHeading(), "the editor's page has opened").not.toBe(week3.title));
 		expect(pageHeading(), "the editor waits for the part").not.toBe("Unknown question type");
 
 		held.succeed();
 		await settle();
-		expect(pageHeading()).toBe("New held question");
+		await vi.waitFor(() => expect(pageHeading()).toBe("New held question"));
 	});
 });
