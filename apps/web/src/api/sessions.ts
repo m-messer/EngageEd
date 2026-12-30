@@ -8,7 +8,7 @@
  * Live updates come over Socket.IO instead: see `@/realtime/sessionSocket`.
  */
 
-import { type CloseQuestionRequest, type QuestionResultsResponse, questionResultsResponseSchema, type Session, type SessionPin, sessionPinsResponseSchema, sessionResponseSchema, type SetAnswerRevealedRequest, type SetCurrentQuestionRequest } from "@engageed/shared";
+import { type CloseQuestionRequest, type QuestionResultsResponse, questionResultsResponseSchema, type Session, type SessionHistoryResponse, sessionHistoryResponseSchema, type SessionPin, sessionPinsResponseSchema, type SessionQuestion, sessionQuestionsResponseSchema, sessionResponseSchema, type SetAnswerRevealedRequest, type SetCurrentQuestionRequest } from "@engageed/shared";
 import axios from "axios";
 import { JSON_READ, JSON_REQUEST } from "./client";
 import { collectionUrl } from "./collections";
@@ -26,6 +26,17 @@ export function sessionUrl(sessionId: string): string {
 export async function startSession(collectionId: string): Promise<Session> {
 	const response = await axios.post(`${collectionUrl(collectionId)}/sessions`, {}, JSON_REQUEST);
 	return sessionResponseSchema.parse(response.data).session;
+}
+
+/**
+ * `GET /api/collections/:collectionId/sessions`: one page of the collection's
+ * sessions, newest first. Pass the previous page's `nextCursor` as it came for
+ * the next page. 400 for a cursor the API did not give, 404 for a collection
+ * that does not exist or is not the instructor's.
+ */
+export async function listSessionHistory(collectionId: string, cursor?: string): Promise<SessionHistoryResponse> {
+	const response = await axios.get(`${collectionUrl(collectionId)}/sessions`, { ...JSON_READ, params: cursor === undefined ? undefined : { cursor } });
+	return sessionHistoryResponseSchema.parse(response.data);
 }
 
 /** `GET /api/sessions/:sessionId`. 404 for a session that does not exist or is not the instructor's. */
@@ -95,6 +106,19 @@ export async function getQuestionResults(sessionId: string, questionId: string):
 export async function getSessionPins(sessionId: string): Promise<SessionPin[]> {
 	const response = await axios.get(`${sessionUrl(sessionId)}/pins`, JSON_READ);
 	return sessionPinsResponseSchema.parse(response.data).pins;
+}
+
+/**
+ * `GET …/questions`: each question the session showed, in the order it first
+ * showed them (`shownOrder`; a client sorts by `positionWhenShown` for the
+ * collection's order), as it showed them, with whether it has since been deleted from
+ * the collection and how many students answered it. Kept as given, so a type
+ * this app lacks or content that needs a newer plugin stays for the page to
+ * say so. 404 for a session that does not exist or is not the instructor's.
+ */
+export async function listSessionQuestions(sessionId: string): Promise<SessionQuestion[]> {
+	const response = await axios.get(`${sessionUrl(sessionId)}/questions`, JSON_READ);
+	return sessionQuestionsResponseSchema.parse(response.data).questions;
 }
 
 /**
