@@ -47,6 +47,26 @@ function productionInstall(containerfile: string): string[] {
 	return line.slice("RUN npm ".length).split(" ");
 }
 
+/**
+ * The major version of Node an image runs, from its last FROM line, such as
+ * 24 for node:24.22.3-alpine3.24. Its npm comes with it.
+ */
+function imageNodeMajor(containerfile: string): string {
+	const line = readFileSync(join(repositoryRoot, containerfile), "utf8")
+		.split("\n")
+		.filter((candidate) => candidate.startsWith("FROM node:"))
+		.at(-1);
+	if (line === undefined) {
+		throw new Error(`${containerfile} does not run on a node image.`);
+	}
+	return line.slice("FROM node:".length).split(".")[0];
+}
+
+/** Whether this test runs on the same major version of Node, and so of npm, as the image. */
+function runsLikeImage(containerfile: string): boolean {
+	return process.versions.node.split(".")[0] === imageNodeMajor(containerfile);
+}
+
 /** A copy of what an image has when it runs npm ci: the lock file and each workspace's package.json. */
 function manifestsOnly(): string {
 	const folder = temporaryFolder();
@@ -80,7 +100,18 @@ describe("the package's entries", () => {
 });
 
 describe("the production packages", () => {
-	it.each(["apps/api/Containerfile", "apps/worker/Containerfile"])("of %s hold none of the build's tools", (containerfile) => {
+	const containerfiles = ["apps/api/Containerfile", "apps/worker/Containerfile"];
+
+	it.each(containerfiles)("of %s come from a node image whose version can be read", (containerfile) => {
+		expect(imageNodeMajor(containerfile)).not.toBe("");
+	});
+
+	it.for(containerfiles)("of %s hold none of the build's tools", (containerfile, context) => {
+		// npm 10, which comes with Node 22, installs optional peers that --omit=peer leaves out under npm 11,
+		// so the install is tried only with the npm the image itself has.
+		if (!runsLikeImage(containerfile)) {
+			context.skip(`${containerfile} runs Node ${imageNodeMajor(containerfile)}, and this run has ${process.versions.node}.`);
+		}
 		const { status, stdout, stderr } = spawnSync("npm", [...productionInstall(containerfile), "--dry-run", "--offline", "--loglevel=notice"], {
 			cwd: manifestsOnly(),
 			encoding: "utf8",
