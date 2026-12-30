@@ -36,7 +36,7 @@ describe("WEB_PLUGINS (M1)", () => {
 		const web = await webPlugins();
 
 		expect(web.map((plugin) => plugin.manifest.id)).toEqual(serverPlugins().map((plugin) => plugin.manifest.id));
-		expect(web.map((plugin) => plugin.type)).toEqual(["io.github.m-messer.engageed.mcq", "io.github.m-messer.engageed.maths-expression", "io.github.m-messer.engageed.stack"]);
+		expect(web.map((plugin) => plugin.type)).toEqual(["io.github.m-messer.engageed.mcq", "io.github.m-messer.engageed.maths-expression", "io.github.m-messer.engageed.stack", "io.github.m-messer.engageed.short-answer"]);
 	});
 
 	it("gives each entry a web part", async () => {

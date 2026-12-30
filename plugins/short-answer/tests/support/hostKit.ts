@@ -36,3 +36,32 @@ export const testHostKit: HostKit = {
 export function provideTestHostKit(): void {
 	Object.assign(config.global.provide, { [HOST_KIT]: testHostKit });
 }
+
+/** A stub that marks where the app's own component was used, so a spec can tell text that went through one. */
+function marked(name: string): Component {
+	return defineComponent({
+		props: { source: { type: String, default: "" }, latex: { type: String, default: "" } },
+		setup: (props) => () => h("span", { "data-kit": name }, props.source || props.latex),
+	});
+}
+
+/**
+ * A host kit whose rendering components all mark their output with
+ * `data-kit`, for the specs that check a student's text never goes through
+ * one (ADR-005): none of the plugin's own text may be rendered by them.
+ */
+export const markedHostKit: HostKit = {
+	...testHostKit,
+	components: {
+		RichText: marked("RichText"),
+		RichTextPreview: marked("RichTextPreview"),
+		MathsLatex: marked("MathsLatex"),
+		MathInput: marked("MathInput"),
+		MathsAnswer: marked("MathsAnswer"),
+		MathsAnswerFeedback: marked("MathsAnswerFeedback"),
+		GroupedResults: marked("GroupedResults"),
+	},
+};
+
+/** Mount options that give a component the marking kit instead of the default one. */
+export const withMarkedKit = { provide: { [HOST_KIT as symbol]: markedHostKit } };
