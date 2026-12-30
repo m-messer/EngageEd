@@ -352,7 +352,7 @@ describe("collection page: past sessions (criterion 6)", () => {
 		expect(pastSessionsSection(page).alerts().map((alert) => alert.textContent).join(" ")).toContain("Something went wrong.");
 	});
 
-	test("announces loading while the history is in flight rather than \"No sessions yet.\"", async () => {
+	test("shows loading while the history is in flight rather than \"No sessions yet.\", without a second status on the page", async () => {
 		sessionsReplies = [];
 		let release!: (value: unknown) => void;
 		mockedAxios.get.mockImplementation((url: string) => {
@@ -370,7 +370,10 @@ describe("collection page: past sessions (criterion 6)", () => {
 
 		const section = pastSessionsSection(wrapper);
 		expect(section.text()).not.toContain("No sessions yet.");
-		expect(section.element.querySelector("[role=status]")).not.toBeNull();
+		const progress = section.element.querySelector("[role=progressbar]");
+		expect(progress?.getAttribute("aria-label")).toBe("Loading past sessions");
+		// The collection page already has one live status, which says what happened to its questions.
+		expect(section.element.querySelector("[role=status]")).toBeNull();
 
 		release({ status: 200, data: { sessions: [], nextCursor: null } });
 		await settle();
