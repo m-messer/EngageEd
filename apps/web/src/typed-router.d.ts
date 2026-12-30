@@ -26,5 +26,6 @@ declare module 'vue-router/auto-routes' {
     '/join/': RouteRecordInfo<'/join/', '/join', Record<never, never>, Record<never, never>>,
     '/join/[code]': RouteRecordInfo<'/join/[code]', '/join/:code', { code: ParamValue<true> }, { code: ParamValue<false> }>,
     '/sessions/[id]': RouteRecordInfo<'/sessions/[id]', '/sessions/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
+    '/sessions/[id].review': RouteRecordInfo<'/sessions/[id].review', '/sessions/:id/review', { id: ParamValue<true> }, { id: ParamValue<false> }>,
   }
 }
