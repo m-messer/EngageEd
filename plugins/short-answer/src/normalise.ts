@@ -23,7 +23,7 @@ function isCombiningMark(character: string): boolean {
 }
 
 /** Every run of whitespace becomes one space, with none at either end. */
-function collapseWhitespace(text: string): string {
+export function collapseWhitespace(text: string): string {
 	const words: string[] = [];
 	let word = "";
 	for (const character of text) {
