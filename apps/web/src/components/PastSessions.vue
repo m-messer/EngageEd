@@ -93,10 +93,8 @@ onBeforeUnmount(() => {
 
     <p v-else-if="!loading && !loadError" class="text-body-1">No sessions yet.</p>
 
-    <div v-if="loading" role="status">
-      <p class="d-sr-only">Loading past sessions…</p>
-      <v-progress-linear indeterminate aria-hidden="true"></v-progress-linear>
-    </div>
+    <!-- Not a live status: the collection page has one already, for its questions. -->
+    <v-progress-linear v-if="loading" indeterminate aria-label="Loading past sessions"></v-progress-linear>
 
     <div v-if="loadError">
       <v-alert type="error" class="mb-2">{{ loadError }}</v-alert>
