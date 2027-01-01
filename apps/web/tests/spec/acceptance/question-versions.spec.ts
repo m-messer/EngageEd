@@ -345,6 +345,9 @@ function serve(axios: Axios, server: Server) {
 			}
 			return { status: 200, data: { pins: server.pins.map((pin) => ({ ...pin })) } };
 		}
+		if (url === `${SESSION}/qa`) {
+			return { status: 200, data: { questions: [] } };
+		}
 		if (/^\/api\/sessions\//.test(url)) {
 			throw httpError(404, { error: "Session not found." }, url);
 		}

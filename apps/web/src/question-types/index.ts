@@ -137,6 +137,15 @@ export function questionType(type: string): RegisteredQuestionType | undefined {
 }
 
 /**
+ * Whether a type is a Q&A slot (F18): its loaded plugin's shared part says it
+ * collects audience questions instead of answers. False for a type that has
+ * not loaded, or that this app does not have.
+ */
+export function isAudienceQuestionType(type: string): boolean {
+	return registry.get(type)?.shared.audienceQuestions === true;
+}
+
+/**
  * Every type that has loaded: the bundled ones in the order of their
  * entries, then the installed ones in the order they arrived, however the
  * bundled parts' loads finish.

@@ -4,7 +4,7 @@ import { mathsExpressionAnswerSchema, mathsExpressionQuestionInputSchema } from 
 import { stackAnswerSchema, stackQuestionInputSchema } from "@engageed/plugin-stack";
 import { pluginManifestSchema } from "@engageed/plugin-sdk";
 import { describe, expect, test } from "vitest";
-import { questionType, questionTypes, registerQuestionType } from "../../../src/question-types";
+import { isAudienceQuestionType, questionType, questionTypes, registerQuestionType } from "../../../src/question-types";
 import { mathsExpressionQuestion, mcqQuestion, stackQuestion } from "../../questionFixtures";
 
 // The web registry is built from the installed plugins' web entries
@@ -69,6 +69,20 @@ describe("question-type registry", () => {
 		unregister();
 		expect(questionType("org.example.essay")).toBeUndefined();
 		expect(questionTypes().map((plugin) => plugin.type)).toEqual([...INSTALLED]);
+	});
+
+	test("a type collects audience questions when its loaded plugin's shared part says so, whatever its type (F18)", () => {
+		const mcq = questionType("io.github.m-messer.engageed.mcq")!;
+		const discussion = { ...mcq, type: "org.example.discussion", shared: { ...mcq.shared, audienceQuestions: true as const } };
+		expect(isAudienceQuestionType("org.example.discussion")).toBe(false);
+		const unregister = registerQuestionType(discussion);
+		try {
+			expect(isAudienceQuestionType("org.example.discussion")).toBe(true);
+			expect(isAudienceQuestionType("io.github.m-messer.engageed.mcq")).toBe(false);
+		} finally {
+			unregister();
+		}
+		expect(isAudienceQuestionType("org.example.discussion")).toBe(false);
 	});
 });
 

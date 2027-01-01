@@ -69,6 +69,8 @@ const resultsCalls = (question: { id: string }) => mockedAxios.get.mock.calls.fi
 type Reply = () => Promise<unknown>;
 let sessionReply: Reply;
 let questionsReply: Reply;
+/** The session's audience questions (F18): none, unless a test says otherwise. */
+let qaReply: Reply;
 let resultsReplies: Map<string, Reply>;
 
 function serve() {
@@ -78,6 +80,9 @@ function serve() {
 		}
 		if (url === `/api/sessions/${SESSION_ID}/questions`) {
 			return questionsReply();
+		}
+		if (url === `/api/sessions/${SESSION_ID}/qa`) {
+			return qaReply();
 		}
 		for (const [resultsPath, reply] of resultsReplies) {
 			if (url === resultsPath) {
@@ -144,6 +149,7 @@ beforeEach(() => {
 	setUser(instructor);
 	sessionReply = async () => ({ status: 200, data: { session: sessionOf() } });
 	questionsReply = async () => ({ status: 200, data: { questions: inShownOrder(shown(planets, 3), shown(gone, 1, true), shown(sums, 0)) } });
+	qaReply = async () => ({ status: 200, data: { questions: [] } });
 	resultsReplies = new Map();
 	serve();
 	serveResults(planets, [{ optionId: jupiter.id, count: 2 }, { optionId: mars.id, count: 1 }]);
@@ -400,6 +406,20 @@ describe("review page: failures", () => {
 		expect(panelButtons()).toHaveLength(3);
 	});
 
+	test("the questions from students that fail to load say why in an alert, and Try again reads them again (F18)", async () => {
+		const asked = { id: uuid(7001), text: "Is there homework?", askedAt: "2026-11-19T10:00:05.000Z", questionId: null };
+		qaReply = () => Promise.reject(httpError(503, { error: "The service is temporarily unavailable." }));
+		await openPage();
+
+		expect([...document.querySelectorAll("[role=alert]")].some((alert) => alert.textContent?.includes("The service is temporarily unavailable."))).toBe(true);
+		expect(panelButtons(), "the questions still show").toHaveLength(3);
+
+		qaReply = async () => ({ status: 200, data: { questions: [asked] } });
+		await click(namedButtons("Try again")[0]);
+		expect(document.querySelector("[role=alert]")).toBeNull();
+		expect(document.body.textContent).toContain("Is there homework?");
+	});
+
 	test("questions that fail to load say why in an alert, keep the heading and the way back, and Try again reloads", async () => {
 		questionsReply = () => Promise.reject(networkError());
 		await openPage();
@@ -593,5 +613,67 @@ describe("review page: results that cannot be shown", () => {
 		} finally {
 			removeBroken();
 		}
+	});
+});
+
+describe("review page: questions from students asked in a slot the page cannot tell is one (F18)", () => {
+	const UNKNOWN_TYPE = "org.example.uninstalled-slot";
+	const uninstalledSlot = { ...mcqQuestion(6, { prompt: "What would you like to ask?" }), type: UNKNOWN_TYPE, content: {} };
+	const broken = { ...mcqQuestion(7, { prompt: "STORED-PROMPT-NOT-TO-SHOW" }), content: null };
+	const askedIn = (n: number, text: string, questionId: string | null) => ({ id: uuid(7100 + n), text, askedAt: "2026-11-17T10:40:00.000Z", questionId });
+
+	/** The region named "Questions from students". */
+	function studentsRegion(): HTMLElement {
+		const heading = [...document.querySelectorAll("h2")].find((element) => element.textContent?.trim() === "Questions from students");
+		expect(heading, "a Questions from students heading").toBeDefined();
+		return heading!.closest("section")!;
+	}
+
+	test("a slot whose type is not installed lists its questions in its panel, and reads no results", async () => {
+		questionsReply = async () => ({ status: 200, data: { questions: inShownOrder(shown(planets, 3), shown(uninstalledSlot as never, 0)) } });
+		qaReply = async () => ({ status: 200, data: { questions: [askedIn(1, "Can we go over question four?", uninstalledSlot.id)] } });
+		await openPage();
+		await click(panelButton(2));
+
+		expect(panelText(2)).toContain("Can we go over question four?");
+		expect(panelText(2)).toContain("1 question");
+		expect(resultsCalls(uninstalledSlot)).toHaveLength(0);
+	});
+
+	test("an unreadable slot lists its questions in its panel, beside the sentence that it cannot be read", async () => {
+		const unreadable = { ...shown(broken as never, 0), unreadable: true };
+		questionsReply = async () => ({ status: 200, data: { questions: inShownOrder(unreadable, shown(sums, 0)) } });
+		qaReply = async () => ({ status: 200, data: { questions: [askedIn(2, "Will the slides be online?", broken.id)] } });
+		await openPage();
+		await click(panelButton(1));
+
+		expect(panelText(1)).toMatch(/content cannot be read/i);
+		expect(panelText(1)).toContain("Will the slides be online?");
+		expect(text()).not.toContain("STORED-PROMPT-NOT-TO-SHOW");
+		expect(resultsCalls(broken)).toHaveLength(0);
+	});
+
+	test("questions asked in a slot with no panel are listed under Questions from students, in a group named A Q&A slot", async () => {
+		const missingSlotId = uuid(6999);
+		qaReply = async () => ({ status: 200, data: { questions: [askedIn(3, "Is there homework?", null), askedIn(4, "Why is the sky blue?", missingSlotId)] } });
+		await openPage();
+
+		const region = studentsRegion();
+		const regionText = region.textContent?.replace(/\s+/g, " ") ?? "";
+		expect(regionText).toContain("Is there homework?");
+		expect(regionText).toContain("Asked during Q&A slots");
+		expect(regionText).toContain("A Q&A slot");
+		expect(regionText).toContain("Why is the sky blue?");
+	});
+
+	test("the questions of a slot with a panel are not listed again under Questions from students", async () => {
+		questionsReply = async () => ({ status: 200, data: { questions: inShownOrder(shown(planets, 3), shown(uninstalledSlot as never, 0)) } });
+		qaReply = async () => ({ status: 200, data: { questions: [askedIn(5, "Is there homework?", null), askedIn(6, "Can we go over question four?", uninstalledSlot.id)] } });
+		await openPage();
+
+		const regionText = studentsRegion().textContent ?? "";
+		expect(regionText).toContain("Is there homework?");
+		expect(regionText).not.toContain("Can we go over question four?");
+		expect(regionText).not.toContain("Asked during Q&A slots");
 	});
 });

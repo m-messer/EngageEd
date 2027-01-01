@@ -249,6 +249,27 @@ describe("watchSession", () => {
 		expect(onResults).toHaveBeenCalledWith(results);
 	});
 
+	test("passes on qa:asked and qa:withdrawn pushes the contract accepts, and ignores the rest (F18)", () => {
+		const onQaAsked = vi.fn();
+		const onQaWithdrawn = vi.fn();
+		watchSession(SESSION_ID, { ...handlers(), onQaAsked, onQaWithdrawn });
+		const [socket] = fake.sockets;
+		socket.accept();
+		const question = { id: OTHER_ID, text: "Why?", askedAt: "2026-11-17T10:01:05.000Z", questionId: null };
+
+		socket.fire("qa:asked", { ...question, questionId: "not-an-id" });
+		socket.fire("qa:asked", { text: "No id" });
+		socket.fire("qa:withdrawn", { id: "not-an-id" });
+		socket.fire("qa:withdrawn", null);
+		expect(onQaAsked).not.toHaveBeenCalled();
+		expect(onQaWithdrawn).not.toHaveBeenCalled();
+
+		socket.fire("qa:asked", question);
+		socket.fire("qa:withdrawn", { id: OTHER_ID });
+		expect(onQaAsked).toHaveBeenCalledWith(question);
+		expect(onQaWithdrawn).toHaveBeenCalledWith({ id: OTHER_ID });
+	});
+
 	test("waits for a bundled type's part before parsing a session:results push of it, then drops one its schema refuses (F18a)", async () => {
 		const held = heldEntry("org.example.pushed");
 		const unregister = bundledRegistry().registerBundledQuestionType(held.entry);
