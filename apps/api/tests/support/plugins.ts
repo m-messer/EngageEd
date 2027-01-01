@@ -94,7 +94,7 @@ export function createPluginApp({
 	/**
 	 * Later features' options for the sessions router, beside the ones this
 	 * app gives it, built from the app's database, registry, results counter
-	 * and log: F18's screen service.
+	 * and log: F19's screen service.
 	 */
 	sessionsRouter?: (shared: { db: Database; registry: ServerRegistry; resultsQueue: ResultsQueue; log: (message: string) => void }) => object;
 }) {
