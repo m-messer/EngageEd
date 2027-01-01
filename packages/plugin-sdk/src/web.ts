@@ -215,7 +215,11 @@ export interface HostKit {
 		MathsAnswer: Component;
 		/** A maths answer's feedback with the accepted answers. */
 		MathsAnswerFeedback: Component;
-		/** Results grouped by equivalent answer (ADR-013). */
+		/**
+		 * Results grouped by equivalent answer (ADR-013). Props: `results`,
+		 * `maxGroups`, `idPrefix`, and, since contract 1.1.0, the optional
+		 * `showCorrect` and `groupLimit` a results component takes (ADR-017).
+		 */
 		GroupedResults: Component;
 	};
 	/** Turns a schema into a field rule, so a form checks exactly what the API checks. */
