@@ -23,9 +23,11 @@
  * While a Q&A slot is on screen (F18b) the page gives the slot's `prompt`,
  * its Markdown, which leads the panel as its intro, rendered the way the
  * instructor wrote it. The prompt's element takes focus when a prompt arrives
- * while focus has nowhere to be, as a question's prompt does, and the field
- * and the list are the same ones, so what was typed survives the prompt
- * coming and going.
+ * while focus has nowhere to be or is on the page's heading, as a question's
+ * prompt does, and never from a field or button the student is on. When the
+ * prompt goes from under the student's focus, focus moves the way it does when
+ * the field goes. The field and the list are the same ones, so what was typed
+ * survives the prompt coming and going.
  */
 import {errorMessage, errorStatus} from "@/api/client";
 import {askQaQuestion, listOwnQaQuestions, withdrawQaQuestion} from "@/api/participants";
@@ -149,6 +151,10 @@ function focusIsOnPageHeading(): boolean {
 // A prompt that arrives takes focus from nowhere or from the page's heading, never from a field the student is in.
 watch(() => props.prompt, async (prompt) => {
   if (!prompt) {
+    // This runs before the page updates, so it can still see whether focus is on the prompt about to go.
+    if (promptElement.value?.contains(document.activeElement)) {
+      void focusAfterRemoval();
+    }
     return;
   }
   await nextTick();

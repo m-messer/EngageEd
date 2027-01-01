@@ -1455,4 +1455,26 @@ describe("F18b review findings: focus, a racing prompt read and a slot closed be
 		expect(document.activeElement).toBe(askField());
 	});
 
+	test("when the slot goes with Q&A on, focus on its prompt moves to the panel's heading", async () => {
+		const { server } = await boot(newServer({}, { qa: QA_ON }));
+		await change(server, { currentQuestionId: slot.id, questionPhase: "open", qa: { open: true, slot: true, perMinute: 5 } });
+		await vi.waitFor(() => expect(squash(document.activeElement?.textContent)).toContain(SLOT_PROMPT));
+
+		await change(server, { currentQuestionId: null, questionPhase: null, qa: QA_ON });
+
+		expect(innermost(SLOT_PROMPT), "the prompt goes").toBeNull();
+		await vi.waitFor(() => expect(document.activeElement).toBe(heading(PANEL_HEADING)));
+	});
+
+	test("when the slot and the panel go, focus on the prompt moves to the page's heading", async () => {
+		const { server } = await boot();
+		await change(server, { currentQuestionId: slot.id, questionPhase: "open", qa: SLOT_OPEN });
+		await vi.waitFor(() => expect(squash(document.activeElement?.textContent)).toContain(SLOT_PROMPT));
+
+		await change(server, { currentQuestionId: null, questionPhase: null, qa: QA_OFF });
+
+		expect(queryHeading(PANEL_HEADING), "the panel goes").toBeUndefined();
+		await vi.waitFor(() => expect(document.activeElement).toBe(heading(PAGE_HEADING)));
+	});
+
 });
