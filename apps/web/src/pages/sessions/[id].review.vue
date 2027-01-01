@@ -13,12 +13,16 @@
  *
  * Audience questions (F18) are read beside the questions: "Questions from
  * students" lists those asked outside any Q&A slot, grouped, when there are
- * any, and each slot's panel lists its own. The text is plain text.
+ * any. Every panel lists the questions asked in it, whatever its type, and
+ * those of a slot with no panel, as when the questions could not be read,
+ * are listed under "Questions from students" too (see `QaSlotGroups`). The
+ * text is plain text.
  */
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import {getSession, listSessionQa, listSessionQuestions} from "@/api/sessions";
 import InstructorLayout from "@/components/InstructorLayout.vue";
 import QaQuestionList from "@/components/QaQuestionList.vue";
+import QaSlotGroups from "@/components/QaSlotGroups.vue";
 import RichText from "@/components/RichText.vue";
 import SessionReviewResults from "@/components/SessionReviewResults.vue";
 import {setPageTitle} from "@/router/navigation";
@@ -48,6 +52,23 @@ const qaError = ref("");
 
 /** The audience questions asked outside any slot; a slot's own show in its panel. */
 const sessionWideQa = computed(() => qaQuestions.value.filter((question) => question.questionId === null));
+
+/**
+ * The audience questions asked in a slot that has no panel. None while the
+ * questions load, as their panels are not known yet.
+ */
+const qaWithoutPanel = computed(() => {
+  if (questionsLoading.value) {
+    return [];
+  }
+  const panelIds = new Set(shownQuestions.value.map((shown) => shown.question.id));
+  return qaQuestions.value.filter((question) => question.questionId !== null && !panelIds.has(question.questionId));
+});
+
+/** The audience questions asked in that question. */
+function qaAskedIn(questionId: string): QaQuestion[] {
+  return qaQuestions.value.filter((question) => question.questionId === questionId);
+}
 
 type ReviewOrder = "shown" | "collection";
 const order = ref<ReviewOrder>("shown");
@@ -198,13 +219,16 @@ function answersText(count: number): string {
     </div>
 
     <template v-else-if="session">
-      <section v-if="sessionWideQa.length > 0 || qaError" class="mb-6" aria-labelledby="review-qa-heading">
+      <section v-if="sessionWideQa.length > 0 || qaWithoutPanel.length > 0 || qaError" class="mb-6" aria-labelledby="review-qa-heading">
         <h2 id="review-qa-heading" class="text-h5 mb-2">Questions from students</h2>
         <div v-if="qaError">
           <v-alert type="error" class="mb-4">{{ qaError }}</v-alert>
           <v-btn variant="outlined" :disabled="qaLoading" @click="loadQa()">Try again</v-btn>
         </div>
-        <QaQuestionList v-else :questions="sessionWideQa" id-prefix="review-qa"></QaQuestionList>
+        <template v-else>
+          <QaQuestionList v-if="sessionWideQa.length > 0 || qaWithoutPanel.length === 0" :questions="sessionWideQa" id-prefix="review-qa"></QaQuestionList>
+          <QaSlotGroups :questions="qaWithoutPanel" id-prefix="review-qa-slot"></QaSlotGroups>
+        </template>
       </section>
 
       <section aria-labelledby="review-questions-heading">
@@ -245,7 +269,15 @@ function answersText(count: number): string {
               </p>
               <RichText v-else :source="shown.question.prompt" class="text-body-1 text-break px-6 pb-4"></RichText>
               <v-expansion-panel-text>
-                <p v-if="shown.unreadable" class="text-body-1">Its results are not shown.</p>
+                <template v-if="shown.unreadable">
+                  <p class="text-body-1">Its results are not shown.</p>
+                  <QaQuestionList
+                    v-if="qaAskedIn(shown.question.id).length > 0"
+                    class="mt-3"
+                    :questions="qaAskedIn(shown.question.id)"
+                    :id-prefix="`review-${shown.question.id}-qa`"
+                  ></QaQuestionList>
+                </template>
                 <SessionReviewResults v-else :session-id="session.id" :question="shown.question" :qa-questions="qaQuestions"></SessionReviewResults>
               </v-expansion-panel-text>
             </v-expansion-panel>

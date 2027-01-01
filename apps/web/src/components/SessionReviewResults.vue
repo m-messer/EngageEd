@@ -10,7 +10,10 @@
  *
  * A Q&A slot (F18), known by its loaded plugin once its type has loaded, has
  * no answers to count: its panel lists the audience questions asked in it,
- * grouped, in place of the type's own view.
+ * grouped, in place of the type's own view. So does any question the session
+ * has audience questions for, whatever its type, so that a slot whose plugin
+ * is not installed, is disabled, failed to load or needs a newer version
+ * still lists them; its results are then not read.
  */
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import {getQuestionResults} from "@/api/sessions";
@@ -38,6 +41,8 @@ const components = computed(() => componentsOf(props.question.type));
 const idPrefix = computed(() => `review-${props.question.id}`);
 const isSlot = computed(() => isAudienceQuestionType(props.question.type));
 const slotQuestions = computed(() => props.qaQuestions.filter((question) => question.questionId === props.question.id));
+/** The panel lists audience questions in place of results. */
+const showsQa = computed(() => slotQuestions.value.length > 0 || (isSlot.value && !props.question.needsNewerPlugin));
 
 /** Why the type's results are not drawn: still loading, failed to load or not installed. */
 const missingTypeNote = computed(() => {
@@ -77,10 +82,11 @@ async function load() {
   }
 }
 
-// A slot's results are not read once its type is known to be one; a type
-// still loading is read, so the panel can say it is loading meanwhile.
+// A slot's results are not read once it is known to be one, by its type or
+// by its questions; a type still loading is read, so the panel can say it is
+// loading meanwhile.
 onMounted(() => {
-  if (!props.question.needsNewerPlugin && !isSlot.value) {
+  if (!props.question.needsNewerPlugin && !showsQa.value) {
     void load();
   }
 });
@@ -93,9 +99,9 @@ onBeforeUnmount(() => {
 <template>
   <p v-if="question.needsNewerPlugin" class="text-body-1">{{ QUESTION_NEEDS_NEWER_PLUGIN }}</p>
 
-  <QaQuestionList v-else-if="isSlot" :questions="slotQuestions" :id-prefix="`${idPrefix}-qa`"></QaQuestionList>
+  <QaQuestionList v-if="showsQa" :questions="slotQuestions" :id-prefix="`${idPrefix}-qa`"></QaQuestionList>
 
-  <template v-else>
+  <template v-else-if="!question.needsNewerPlugin">
     <div v-if="error" class="mb-3">
       <v-alert type="error" class="mb-2">{{ error }}</v-alert>
       <v-btn v-if="retryable" variant="outlined" @click="load">Try again</v-btn>

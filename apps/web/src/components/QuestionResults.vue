@@ -10,7 +10,10 @@
  *
  * A Q&A slot (F18), a question whose loaded web plugin says it collects
  * audience questions, has no answers to count: its results are the audience
- * questions asked in it, grouped, in place of the type's own view.
+ * questions asked in it, grouped, in place of the type's own view. So are any
+ * question's that the session has audience questions for, whatever its type,
+ * so that a slot whose plugin is not installed, is disabled or failed to load
+ * still lists them. A failed read of them shows with Try again.
  */
 import QaQuestionList from "@/components/QaQuestionList.vue";
 import RichText from "@/components/RichText.vue";
@@ -32,7 +35,7 @@ const props = withDefaults(defineProps<{
   qaError?: string
 }>(), { qaQuestions: () => [], qaError: "" });
 
-defineEmits<{ retry: [] }>();
+defineEmits<{ retry: [], retryQa: [] }>();
 
 const installed = computed(() => questionType(props.question.type) !== undefined);
 const {componentsOf, failedToLoad} = useInstructorComponents(() => [props.question.type]);
@@ -50,6 +53,8 @@ const missingTypeNote = computed(() => {
 
 const isSlot = computed(() => isAudienceQuestionType(props.question.type));
 const slotQuestions = computed(() => props.qaQuestions.filter((question) => question.questionId === props.question.id));
+/** The results list audience questions in place of the type's own view. */
+const showsQa = computed(() => isSlot.value || slotQuestions.value.length > 0);
 
 const responses = computed(() => {
   const count = props.results?.responseCount ?? 0;
@@ -69,8 +74,11 @@ const responses = computed(() => {
     </p>
     <RichText :source="question.prompt" class="text-break text-body-1 mb-3"></RichText>
 
-    <template v-if="isSlot">
-      <v-alert v-if="qaError" type="error" class="mb-3">{{ qaError }}</v-alert>
+    <template v-if="showsQa">
+      <div v-if="qaError" class="mb-3">
+        <v-alert type="error" class="mb-2">{{ qaError }}</v-alert>
+        <v-btn id="question-results-qa-retry" variant="outlined" @click="$emit('retryQa')">Try again</v-btn>
+      </div>
       <QaQuestionList :questions="slotQuestions" announce id-prefix="question-results-qa"></QaQuestionList>
     </template>
 
