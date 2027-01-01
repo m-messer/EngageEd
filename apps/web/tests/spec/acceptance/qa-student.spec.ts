@@ -876,7 +876,7 @@ describe("criterion 2: where the Q&A panel shows", () => {
 		expectClosedNote();
 	});
 
-	test("once the session ends the field goes and the student's questions stay", async () => {
+	test("once the session ends the field goes and the student's questions stay, with no Withdraw and no note that questions are closed right now", async () => {
 		const { server } = await boot(newServer({}, { qa: QA_ON }));
 		await ask("Why?");
 
@@ -884,7 +884,10 @@ describe("criterion 2: where the Q&A panel shows", () => {
 
 		expect(mainText()).toContain("ended");
 		expect(queryAskField()).toBeUndefined();
-		expect(listedQuestions(server)).toEqual(["Why?"]);
+		heading(LIST_HEADING);
+		expect(exactly("Why?"), "the question stays").toBeDefined();
+		expect(withdrawButtons(), "a withdrawal would always be refused once the session has ended").toEqual([]);
+		expect(innermost(QA_CLOSED), "the session has ended, not closed its questions for now").toBeNull();
 	});
 
 	test("after a dropped connection it shows Q&A switched on meanwhile", async () => {

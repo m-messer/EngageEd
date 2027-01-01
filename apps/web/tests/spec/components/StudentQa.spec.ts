@@ -23,9 +23,9 @@ const how: OwnQaQuestion = { id: uuid(2), text: "How?", askedAt: "2026-11-19T10:
 
 let wrapper: VueWrapper | undefined;
 
-async function mountPanel(open: boolean) {
+async function mountPanel(open: boolean, ended = false) {
 	wrapper = mount(StudentQa, {
-		props: { open, perMinute: 5 },
+		props: { open, ended, perMinute: 5 },
 		global: { plugins: [vuetify] },
 		attachTo: document.body,
 	});
@@ -36,6 +36,15 @@ async function mountPanel(open: boolean) {
 const buttonNamed = (name: string) => [...document.querySelectorAll("button")].find((button) => accessibleName(button) === name);
 const field = () => document.querySelector<HTMLInputElement>("input");
 const alertText = () => [...document.querySelectorAll("[role=alert]")].map((element) => element.textContent?.trim() ?? "").join(" ");
+const statusText = () => document.querySelector("#student-qa-status")?.textContent?.trim() ?? "";
+
+/** A page heading outside the panel, as the join page has, for focus to go to when the panel goes. */
+function addPageHeading() {
+	const pageHeading = document.createElement("h1");
+	pageHeading.textContent = "You’re in as Sam";
+	document.body.prepend(pageHeading);
+	return pageHeading;
+}
 const headingNamed = (name: string) => [...document.querySelectorAll<HTMLElement>("h2, h3")].find((heading) => heading.textContent?.trim() === name);
 
 beforeEach(() => {
@@ -154,5 +163,95 @@ describe("StudentQa", () => {
 		reply.resolve({ status: 204, data: "" });
 		await settle();
 		expect(mockedAxios.delete).toHaveBeenCalledTimes(1);
+	});
+
+	test("once the session has ended, lists the questions with no Withdraw and says the session has ended", async () => {
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { questions: [why] } });
+		await mountPanel(false, true);
+
+		expect(headingNamed("Your questions")).toBeDefined();
+		expect(document.body.textContent).toContain("Why?");
+		expect(buttonNamed("Withdraw: Why?"), "a withdrawal is always refused once the session has ended").toBeUndefined();
+		expect(document.body.textContent).toContain("This session has ended.");
+		expect(document.body.textContent).not.toContain(QA_CLOSED);
+	});
+
+	test("says politely when questions close and when they open", async () => {
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { questions: [why] } });
+		const mounted = await mountPanel(true);
+		expect(statusText()).toBe("");
+
+		await mounted.setProps({ open: false });
+		await settle();
+		expect(statusText()).toBe("Questions are closed.");
+
+		await mounted.setProps({ open: true });
+		await settle();
+		expect(statusText()).toBe("You can ask questions now.");
+	});
+
+	test("does not say questions are closed when the session ends: the page says it has ended", async () => {
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { questions: [why] } });
+		const mounted = await mountPanel(true);
+
+		await mounted.setProps({ open: false, ended: true });
+		await settle();
+		expect(statusText()).toBe("");
+	});
+
+	test("closing under a student typing in the field moves focus to the panel's heading", async () => {
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { questions: [why] } });
+		const mounted = await mountPanel(true);
+		field()!.focus();
+		expect(document.activeElement).toBe(field());
+
+		await mounted.setProps({ open: false });
+		await settle();
+		expect(document.activeElement).toBe(headingNamed("Ask a question"));
+	});
+
+	test("closing under a student on Ask moves focus to the panel's heading", async () => {
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { questions: [why] } });
+		const mounted = await mountPanel(true);
+		buttonNamed("Ask")!.focus();
+
+		await mounted.setProps({ open: false });
+		await settle();
+		expect(document.activeElement).toBe(headingNamed("Ask a question"));
+	});
+
+	test("closing leaves focus alone when it is elsewhere", async () => {
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { questions: [why] } });
+		const mounted = await mountPanel(true);
+		const withdrawButton = buttonNamed("Withdraw: Why?")!;
+		withdrawButton.focus();
+
+		await mounted.setProps({ open: false });
+		await settle();
+		expect(document.activeElement).toBe(withdrawButton);
+	});
+
+	test("closing with nothing asked, so the panel goes from under the field, moves focus to the page's heading", async () => {
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { questions: [] } });
+		const mounted = await mountPanel(true);
+		const pageHeading = addPageHeading();
+		field()!.focus();
+
+		await mounted.setProps({ open: false });
+		await settle();
+		expect(headingNamed("Ask a question")).toBeUndefined();
+		expect(document.activeElement).toBe(pageHeading);
+	});
+
+	test("withdrawing the last question while closed, so the panel goes, moves focus to the page's heading", async () => {
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { questions: [why] } });
+		mockedAxios.delete.mockResolvedValue({ status: 204, data: "" });
+		await mountPanel(false);
+		const pageHeading = addPageHeading();
+
+		buttonNamed("Withdraw: Why?")!.click();
+		await settle();
+		expect(headingNamed("Ask a question")).toBeUndefined();
+		expect(document.activeElement).toBe(pageHeading);
 	});
 });

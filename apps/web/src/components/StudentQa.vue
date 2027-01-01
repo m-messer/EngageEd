@@ -6,18 +6,23 @@
  * or not, so a reload keeps them, and again when Q&A opens after a read that
  * failed. With Q&A closed it shows the questions, if there are any, with the
  * contract's sentence that questions are closed, and nothing at all when
- * there are none.
+ * there are none. Once the session has ended it says so instead, and offers
+ * no Withdraw, which the API would always refuse.
  *
  * A question is checked with the shared schema before it is sent, and a
  * refusal keeps what was typed and shows the server's sentence at the field.
  * A withdrawal the API answers 404 to is already gone, so the question goes
  * from the list too; any other failure keeps it and says why in an alert.
  * What was sent or withdrawn is said in a polite live region that stays on
- * the page, so it is read out even when the panel goes with it. The text is
- * plain text everywhere, never `RichText`.
+ * the page, so it is read out even when the panel goes with it, and so is
+ * Q&A closing or opening while the session is live. When the field, or the
+ * whole panel, goes from under the student's focus, focus moves to the
+ * panel's heading, or to the page's heading once the panel has gone. The text
+ * is plain text everywhere, never `RichText`.
  */
 import {errorMessage, errorStatus} from "@/api/client";
 import {askQaQuestion, listOwnQaQuestions, withdrawQaQuestion} from "@/api/participants";
+import {focusPageHeading} from "@/router/navigation";
 import {qaQuestionRule} from "@/validators/QaValidator";
 import {askQaQuestionRequestSchema, type OwnQaQuestion, QA_CLOSED, QA_QUESTION_MAX_LENGTH} from "@engageed/shared";
 import {computed, nextTick, onBeforeUnmount, ref, watch} from "vue";
@@ -25,12 +30,18 @@ import {computed, nextTick, onBeforeUnmount, ref, watch} from "vue";
 const props = defineProps<{
   /** The session's Q&A is open: the student may ask. */
   open: boolean
+  /** The session has ended: nothing can be asked or withdrawn. */
+  ended: boolean
   /** How many questions a student may ask a minute, from the session's state. */
   perMinute: number
 }>();
 
 const SENT = "Your question was sent.";
 const WITHDRAWN = "Your question was withdrawn.";
+const CLOSED = "Questions are closed.";
+const OPENED = "You can ask questions now.";
+const ENDED = "This session has ended.";
+const FORM_ID = "student-qa-form";
 
 const questions = ref<OwnQaQuestion[]>([]);
 const listLoading = ref(false);
@@ -84,10 +95,31 @@ async function loadList() {
 
 void loadList();
 
-// A read that failed while Q&A was closed showed nothing: try again once the student can ask.
+/**
+ * Puts focus on the panel's heading, or on the page's once the panel has gone,
+ * when what held it has just left the page.
+ */
+async function focusAfterRemoval() {
+  await nextTick();
+  if (panelHeading.value) {
+    panelHeading.value.focus();
+  } else {
+    focusPageHeading();
+  }
+}
+
+// This runs before the page updates, so it can still see whether focus is in the form about to go.
 watch(() => props.open, (open) => {
+  // A read that failed while Q&A was closed showed nothing: try again once the student can ask.
   if (open && listError.value !== "" && !listLoading.value) {
     void loadList();
+  }
+  if (!open && document.getElementById(FORM_ID)?.contains(document.activeElement)) {
+    void focusAfterRemoval();
+  }
+  // The end of the session is said by the page.
+  if (!props.ended) {
+    void announce(open ? OPENED : CLOSED);
   }
 });
 
@@ -143,7 +175,11 @@ async function remove(id: string) {
     withdrawnDuringLoad.add(id);
   }
   await nextTick();
-  (listHeading.value ?? panelHeading.value)?.focus();
+  if (listHeading.value) {
+    listHeading.value.focus();
+  } else {
+    await focusAfterRemoval();
+  }
 }
 
 async function withdraw(question: OwnQaQuestion) {
@@ -174,7 +210,7 @@ async function withdraw(question: OwnQaQuestion) {
   <div>
     <section v-if="visible" class="mt-8" aria-labelledby="student-qa-heading">
       <h2 id="student-qa-heading" ref="panelHeading" class="text-h6 mb-2" tabindex="-1">Ask a question</h2>
-      <v-form v-if="open" ref="form" validate-on="invalid-input" @submit.prevent="ask">
+      <v-form v-if="open" :id="FORM_ID" ref="form" validate-on="invalid-input" @submit.prevent="ask">
         <v-text-field
           id="student-qa-field"
           v-model="text"
@@ -198,6 +234,7 @@ async function withdraw(question: OwnQaQuestion) {
           :loading="asking"
         >Ask</v-btn>
       </v-form>
+      <p v-else-if="ended" id="student-qa-ended" class="text-body-1">{{ ENDED }}</p>
       <p v-else id="student-qa-closed" class="text-body-1">{{ QA_CLOSED }}</p>
       <p v-if="listLoading" class="text-body-2 mt-4">Loading your questions…</p>
       <v-alert v-if="listError && !listLoading" id="student-qa-list-error" type="error" variant="tonal" class="mt-4">
@@ -213,6 +250,7 @@ async function withdraw(question: OwnQaQuestion) {
           <li v-for="question in questions" :key="question.id" class="d-flex align-center ga-2 py-2">
             <span class="flex-grow-1 text-body-1 text-break">{{ question.text }}</span>
             <v-btn
+              v-if="!ended"
               variant="outlined"
               min-height="48"
               :aria-label="`Withdraw: ${question.text}`"
