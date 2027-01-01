@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { QaQuestion, QaWithdrawn } from "./qa.js";
+import { type QaQuestion, type QaWithdrawn, sessionQaSettingsSchema, sessionQaStateSchema } from "./qa.js";
 import { idInputSchema, questionEnvelopeSchema, questionResultsEnvelopeSchema, type QuestionResultsEnvelope } from "./questions/index.js";
 
 /**
@@ -63,6 +63,8 @@ export const sessionSchema = z.object({
 	endedAt: z.iso.datetime().nullable(),
 	/** Orders changes; see `sessionStateSchema.updatedAt`. */
 	updatedAt: z.iso.datetime(),
+	/** Whether Q&A is switched on and its limit (F18), as `PUT /api/sessions/:sessionId/qa` set them. */
+	qa: sessionQaSettingsSchema,
 });
 
 export type Session = z.infer<typeof sessionSchema>;
@@ -160,6 +162,8 @@ export const sessionStateSchema = z.object({
 	 * routes, has the latest `updatedAt` and drops any older one.
 	 */
 	updatedAt: z.iso.datetime(),
+	/** Whether a student may ask the instructor a question now, and the limit (F18); never the instructor's settings. */
+	qa: sessionQaStateSchema,
 });
 
 export type SessionState = z.infer<typeof sessionStateSchema>;

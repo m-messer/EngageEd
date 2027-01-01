@@ -49,6 +49,7 @@ describe("participantSessionResponseSchema", () => {
 				questionPhase: null,
 				answerRevealed: false,
 				updatedAt: "2026-11-19T10:00:00.000Z",
+				qa: { open: false, slot: false, perMinute: 5 },
 				joinCode: "ABC234",
 				collectionTitle: "Week 3",
 			},
