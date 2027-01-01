@@ -16,10 +16,18 @@
  * no reason to stop: the question loads its type's code again when it opens.
  * A type installed while the student is here (ADR-016) is loaded the same
  * way as soon as the page has it.
+ *
+ * Under whichever view shows, a joined student has the Q&A panel (F18),
+ * which follows the session's `qa`: they may ask while it is open, and their
+ * own questions stay listed, after the session ends too. While a Q&A slot is
+ * on screen (`qa.slot`) the question shows only its prompt, so the panel
+ * comes straight after it. The panel stays one component through every view,
+ * so what a student is typing survives a question opening.
  */
 import {fetchParticipant} from "@/api/participants";
 import JoinForm from "@/components/JoinForm.vue";
 import StudentLayout from "@/components/StudentLayout.vue";
+import StudentQa from "@/components/StudentQa.vue";
 import StudentQuestion from "@/components/StudentQuestion.vue";
 import StudentWaiting from "@/components/StudentWaiting.vue";
 import {preloadQuestionTypes, questionTypes} from "@/question-types";
@@ -180,6 +188,7 @@ onBeforeUnmount(() => {
       :title="joined.session.collectionTitle"
       :name="joined.participant.displayName"
       :focus-prompt="arrived"
+      :qa-slot="joined.session.qa.slot"
     />
     <StudentWaiting
       v-else-if="joined"
@@ -188,7 +197,13 @@ onBeforeUnmount(() => {
       :ended="joined.session.status === 'ended'"
       :live-updates-error="liveUpdatesError"
     />
-    <template v-else>
+    <StudentQa
+      v-if="joined"
+      :key="joined.participant.id"
+      :open="joined.session.status === 'live' && joined.session.qa.open"
+      :per-minute="joined.session.qa.perMinute"
+    />
+    <template v-if="!joined">
       <h1 ref="joinHeading" class="text-h4 mb-2">Join a session</h1>
       <div v-if="loading" id="join-loading" role="status">
         <p class="d-sr-only">Loading…</p>
