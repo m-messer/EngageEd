@@ -8,7 +8,8 @@
  * questions are read out: a burst changes one count rather than reading
  * each question. The text is plain text, never `RichText` or maths.
  */
-import {groupQaQuestions, type QaQuestion} from "@engageed/shared";
+import type {QaQuestion} from "@engageed/shared";
+import {groupQaQuestions} from "@engageed/shared/qa-groups";
 import {computed} from "vue";
 
 const props = defineProps<{
