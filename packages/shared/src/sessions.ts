@@ -394,8 +394,11 @@ export const SESSION_SOCKET_ERRORS = {
  * Socket.IO events the server sends, for `Socket<SessionServerToClientEvents, ...>`.
  * `session:state` goes to everyone watching the session, from whichever API
  * replica made the change.
- * `session:results` goes to the instructor room only, never to students:
- * a question's tally after answers arrive, pushed by the worker (ADR-009).
+ * `session:results` goes to the instructor room, never to students: a
+ * question's tally after answers arrive, pushed by the worker (ADR-009). It
+ * also goes to the presenter room while the question's results are shown or
+ * its answer revealed, and a projector keeps it only while its latest
+ * `session:state` says so for that question (ADR-017).
  * Pushes can arrive out of order, so a client keeps the highest `version`
  * per question, and the results of `GET results`, by the same rule.
  */
