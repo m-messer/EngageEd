@@ -62,6 +62,10 @@ type Db = NodePgDatabase<typeof schema>;
 // ARGV[1]: the session's id. ARGV[2]: the code's life in ms. ARGV[3]: the new code's digest.
 // ARGV[4]: the prefix of every code's key. ARGV[5]: how many unused codes a session keeps.
 // Returns 0, changing nothing, when the new code is already in use; else 1.
+// The script also builds the keys of the session's older codes from the prefix and
+// their digests, and deletes them, without declaring those keys in KEYS. A cluster
+// would refuse or misroute that, so the store needs a single Valkey node, as the
+// rest of EngageEd does (ADR-017).
 const ISSUE_SCRIPT = `
 if redis.call("EXISTS", KEYS[1]) == 1 then return 0 end
 local unused = {}
