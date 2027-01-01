@@ -170,13 +170,7 @@ export function createResultsProcessor({
 			// A tally with a version of at least `seq` was pushed, and so counted this answer.
 			return;
 		}
-		const [stored, storedEntries, presenterSeesResults] = await Promise.all([
-			db.question(sessionId, questionId),
-			db.entries(sessionId, questionId),
-			emitToPresenters !== undefined && db.presenterSeesResults !== undefined
-				? db.presenterSeesResults(sessionId, questionId)
-				: false,
-		]);
+		const [stored, storedEntries] = await Promise.all([db.question(sessionId, questionId), db.entries(sessionId, questionId)]);
 		// Not marked done when skipped: no push covers this answer, and no later job's would either.
 		if (stored === null) {
 			log("results: no such question in the session; job skipped");
@@ -226,7 +220,9 @@ export function createResultsProcessor({
 				version,
 				responseCount: results.responseCount,
 			});
-			if (presenterSeesResults) {
+			// Read after the tally, just before the send, so a hide that landed
+			// while the answers were tallied keeps the results off the projector.
+			if (db.presenterSeesResults !== undefined && (await db.presenterSeesResults(sessionId, questionId))) {
 				emitToPresenters(sessionPresenterRoom(sessionId), "session:results", results);
 			}
 		}

@@ -64,6 +64,24 @@ describe("the results processor and the presenter room (ADR-017)", () => {
 		expect(emitted[2].payload).toEqual(emitted[0].payload);
 	});
 
+	it("does not send the presenter room results hidden while the answers were tallied", async () => {
+		const { db, emitted, process } = setup(true);
+		let hidden = false;
+		vi.mocked(db.presenterSeesResults!).mockImplementation(async () => !hidden);
+		// The groups are read after the entries, inside the tally: the hide lands there.
+		vi.mocked(db.groups).mockImplementation(async () => {
+			hidden = true;
+			return [];
+		});
+
+		await process(job);
+
+		expect(emitted.map(({ room, event }) => [room, event])).toEqual([
+			[sessionInstructorRoom(sessionId), "session:results"],
+			[sessionPresenterRoom(sessionId), "session:responseCount"],
+		]);
+	});
+
 	it("marks the version done only after every push", async () => {
 		const { counters, emitted, process } = setup(true);
 		vi.mocked(counters.markDone).mockImplementation(async () => {
