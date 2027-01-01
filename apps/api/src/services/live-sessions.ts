@@ -155,8 +155,9 @@ export type LiveSessionStore = {
 	 * Closes the open question and keeps it on screen, its answer revealed
 	 * exactly when the question's head has `revealOnClose` set (ADR-011). The
 	 * question named must be the one on screen, so a stale page never closes
-	 * another. Throws `SessionNotFoundError`, `SessionEndedError` or
-	 * `NoOpenQuestionError`, changing nothing.
+	 * another. Throws `SessionNotFoundError`, `SessionEndedError`,
+	 * `QaSlotStaysOpenError` when it is a Q&A slot (F18b), even one closed
+	 * before slots stayed open, or `NoOpenQuestionError`, changing nothing.
 	 */
 	closeQuestion(ownerId: string, sessionId: string, questionId: string): Promise<Session>;
 	/**
@@ -164,7 +165,8 @@ export type LiveSessionStore = {
 	 * asking for what is already so answers the session as it is, its
 	 * `updatedAt` moved. The question named must be the one on screen, so a
 	 * stale page never reveals another's answer. Throws `SessionNotFoundError`,
-	 * `SessionEndedError` or `NoClosedQuestionError`, changing nothing.
+	 * `SessionEndedError`, `QaSlotStaysOpenError` when it is a Q&A slot
+	 * (F18b), open or closed, or `NoClosedQuestionError`, changing nothing.
 	 */
 	setAnswerRevealed(ownerId: string, sessionId: string, questionId: string, revealed: boolean): Promise<Session>;
 	/**
@@ -874,14 +876,15 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			return attempt(
 				"reveal",
 				async () => {
-					const changed = await updated((tx) =>
-						tx
+					const changed = await updated(async (tx) => {
+						await refuseSlotOnScreen(tx, ownerId, sessionId, questionId);
+						return tx
 							.update(sessions)
 							.set({ answerRevealed: revealed, updatedAt: touchUpdatedAt(sessions) })
 							.from(collections)
 							.where(and(ownedLiveSession(ownerId, sessionId), eq(sessions.currentQuestionId, questionId), eq(sessions.questionClosed, true)))
-							.returning(sessionColumns),
-					);
+							.returning(sessionColumns);
+					});
 					if (changed) {
 						return changed;
 					}
