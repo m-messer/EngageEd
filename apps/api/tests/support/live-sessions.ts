@@ -89,7 +89,7 @@ import type { ResponseStore, ResultsQueue } from "./responses";
  * participant cookie connects; `student:watch` looks its participant up with
  * `participants.current(claims)` and joins that session's room.
  *
- * F18 "presenter view", slice presenter-realtime (ADR-017): createRealtime
+ * F19 "presenter view", slice presenter-realtime (ADR-017): createRealtime
  * also takes the option `screens`, the screen service the routers are given,
  * and names the presenter cookie from `cookie.secure`, verifying its token
  * with `participantToken.secret`. A socket that carries only a valid
@@ -124,7 +124,7 @@ export type RealtimeOptions = {
 	participants?: ParticipantStore;
 	/** F7: verifies participant tokens (only `secret` is needed to verify). */
 	participantToken?: { secret: string; ttlSeconds: number };
-	/** F18: reads the screen a paired projector's `presenter:watch` acks with. */
+	/** F19: reads the screen a paired projector's `presenter:watch` acks with. */
 	screens?: object;
 };
 
@@ -136,12 +136,12 @@ export type SessionsRouterOptions = {
 	/** F8: for GET /:sessionId/questions/:questionId/results (see tests/support/responses.ts). */
 	responses?: ResponseStore;
 	resultsQueue?: ResultsQueue;
-	/** F18: the screen service and the presenter store (see tests/support/presenters.ts). */
+	/** F19: the screen service and the presenter store (see tests/support/presenters.ts). */
 	screens?: object;
 	presenters?: PresenterStore;
 };
 
-/** F18: the presenter store, the screen service and the presenters router a replica serves projectors with. */
+/** F19: the presenter store, the screen service and the presenters router a replica serves projectors with. */
 export type PresenterReplicaOptions = {
 	presenters: PresenterStore;
 	screens: object;
@@ -240,7 +240,7 @@ export type ReplicaOptions = {
 	/** F12: the checker facade the questions router checks accepted answers through. */
 	checkers?: CheckerFacade;
 	/**
-	 * F18: with it, the replica mounts the presenters router at
+	 * F19: with it, the replica mounts the presenters router at
 	 * /api/presenters, gives the sessions router the store and the screens,
 	 * and gives createRealtime the screens and TEST_PARTICIPANT_TOKEN.
 	 */
@@ -380,7 +380,7 @@ export type Watcher = {
 	watch(sessionId: unknown, ms?: number): Promise<WatchSessionAck>;
 	/** F7: `student:watch`, which has no payload; the participant token names the session. */
 	studentWatch(ms?: number): Promise<WatchSessionAck>;
-	/** F18: `presenter:watch`, which has no payload; the presenter token names the session. */
+	/** F19: `presenter:watch`, which has no payload; the presenter token names the session. */
 	presenterWatch(ms?: number): Promise<PresenterWatchAck>;
 	close(): void;
 };

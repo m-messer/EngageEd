@@ -31,7 +31,7 @@ import {
 	servicesRequired,
 } from "../support/services";
 
-// Acceptance tests for F18 "presenter view", slice presenter-realtime
+// Acceptance tests for F19 "presenter view", slice presenter-realtime
 // (criteria 2, 3, 7 and 9 as the API's sockets serve them), written from
 // ADR-017 ("Live updates", "Disconnecting") and packages/shared before any
 // implementation. Two replicas share Valkey through the Redis adapter, each

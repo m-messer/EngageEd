@@ -166,7 +166,7 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 			realtimeRedis: true,
 			participants,
 			results: { responses, resultsQueue },
-			// F18: the presenter routes and the presenter room, as src/index.ts wires them.
+			// F19: the presenter routes and the presenter room, as src/index.ts wires them.
 			presenter: {
 				presenters: createPresenterStore(postgres.db, { redis: producerRedis, keyPrefix }),
 				screens: createPresenterScreenService(postgres.db, { registry: installedRegistry(), resultsQueue, log: () => undefined }),
@@ -610,7 +610,7 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 		});
 	});
 
-	describe("F18 criterion 9: what each room receives through a session (ADR-017)", () => {
+	describe("F19 criterion 9: what each room receives through a session (ADR-017)", () => {
 		type Received = { step: string; event: string; payload: QuestionResults & { responseCount: number } };
 
 		it("gives the presenter room session:state, session:responseCount after every tally, and session:results only while shown or revealed; the shared room neither; no names", async () => {
