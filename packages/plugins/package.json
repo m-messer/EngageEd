@@ -28,6 +28,7 @@
 	"dependencies": {
 		"@engageed/plugin-maths-expression": "*",
 		"@engageed/plugin-mcq": "*",
+		"@engageed/plugin-qa": "*",
 		"@engageed/plugin-sdk": "*",
 		"@engageed/plugin-short-answer": "*",
 		"@engageed/plugin-stack": "*"
