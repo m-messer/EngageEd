@@ -30,7 +30,7 @@ import {deleteQuestion, listQuestions, reorderQuestions} from "@/api/questions";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import AddQuestionButton from "@/components/questions/AddQuestionButton.vue";
 import RichText from "@/components/RichText.vue";
-import {installedPluginFailed, questionType, readingInstalledPlugins, useInstructorComponents} from "@/question-types";
+import {questionTypeFailed, questionType, readingInstalledPlugins, useInstructorComponents} from "@/question-types";
 import {editQuestionPath} from "@/router/questionPaths";
 import {type QuestionFocusTarget, takeQuestionFlash} from "@/stores/questionFlash";
 import {MAX_QUESTIONS_PER_COLLECTION, QUESTION_NEEDS_NEWER_PLUGIN, type QuestionEnvelope as Question} from "@engageed/shared";
@@ -142,7 +142,7 @@ function missingTypeNote(question: Question): string {
   if (readingInstalledPlugins()) {
     return "Loading this question type…";
   }
-  return installedPluginFailed(question.type)
+  return questionTypeFailed(question.type)
     ? "This question type could not be loaded. Reload the page to try again."
     : "This question type isn’t installed.";
 }

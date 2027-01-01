@@ -10,13 +10,14 @@
  * (`preloadQuestionTypes`); the instructor's (summary, editor, results) when
  * one first shows in the list, the editor or the results. A student's page
  * never loads the instructor's. The bundled types are `WEB_PLUGINS` from
- * `@engageed/plugins/web`; the plugins installed while the app runs follow
- * them (ADR-016), read by `refreshInstalledPlugins`. The registry is
+ * `@engageed/plugins/web`, entries known by their descriptors and loaded on
+ * demand (`loadQuestionTypes`); the plugins installed while the app runs
+ * follow them (ADR-016), read by `refreshInstalledPlugins`. The registry is
  * reactive, so the menu and the shells see a type as soon as it arrives.
  */
 
 import type { PluginTypes } from "@engageed/plugin-sdk";
-import { createWebRegistry, type InstructorComponents, type StudentComponents, type WebQuestionPlugin } from "@engageed/plugin-sdk/web";
+import { type BundledWebPlugin, createWebRegistry, type InstructorComponents, loadBundledWebPlugin, type StudentComponents, type WebQuestionPlugin } from "@engageed/plugin-sdk/web";
 import { preloadInstructorKitComponents } from "@/components/kitComponents";
 import { preloadHostKit } from "@/content/preload";
 import { WEB_PLUGINS } from "@engageed/plugins/web";
@@ -33,18 +34,26 @@ export interface RegisteredTypes extends PluginTypes {
 /** A registered plugin, its types erased. */
 export type RegisteredQuestionType = WebQuestionPlugin<RegisteredTypes>;
 
-/** The installed types, in the order instructors are offered them. */
-const INSTALLED: readonly RegisteredQuestionType[] = WEB_PLUGINS.map(
-	// Each plugin is typed by its own types; the registry only hands a plugin's own values back to it.
-	(plugin) => plugin as unknown as RegisteredQuestionType,
-);
+/**
+ * The bundled types' entries, in the order instructors are offered them. An
+ * entry names its type and label at once and gives its web part only when
+ * loaded, so a page pays for the parts it uses.
+ */
+const bundled = shallowReactive(new Map<string, BundledWebPlugin>(WEB_PLUGINS.map((entry) => [entry.descriptor.type, entry])));
+
+/** The bundled types whose part failed to load, which a later call to load them tries again. */
+const failedBundled = shallowReactive(new Set<string>());
+
+/** Each bundled type's load while it is pending and after it has succeeded. */
+const bundledLoads = new Map<string, Promise<void>>();
 
 /**
- * Built through the SDK's registry, whose boot checks (manifests, parts,
- * duplicate types) and refusal of a plugin with no web part stop the app's
- * start, naming the plugin, instead of failing the first view of a question.
+ * The types that have loaded: the bundled ones as their parts arrive, then
+ * the installed ones. A part joins only once the SDK's registry checks
+ * (manifest, parts, duplicate types) accept it beside the types registered,
+ * so a malformed plugin is left out and logged, never half registered.
  */
-const registry = shallowReactive(new Map<string, RegisteredQuestionType>(createWebRegistry(INSTALLED).plugins.map((plugin) => [plugin.type, plugin as RegisteredQuestionType])));
+const registry = shallowReactive(new Map<string, RegisteredQuestionType>());
 
 /** `GET /api/plugins`, the installed list: public, as students never sign in. */
 export const INSTALLED_PLUGINS_URL = "/api/plugins";
@@ -89,9 +98,21 @@ export async function installedPluginsRead(): Promise<void> {
 	await reading;
 }
 
-/** Whether an installed plugin's web code failed to load at the last read of the list. */
-export function installedPluginFailed(type: string): boolean {
-	return failedPlugins.has(type);
+/** Whether a bundled type's part, or an installed plugin's web code at the last read of the list, failed to load. */
+export function questionTypeFailed(type: string): boolean {
+	return failedBundled.has(type) || failedPlugins.has(type);
+}
+
+/**
+ * Whether `type` may still arrive: a bundled type that has neither loaded
+ * nor failed, or any type the registry lacks while the installed list is
+ * being read.
+ */
+export function questionTypeLoading(type: string): boolean {
+	if (registry.has(type)) {
+		return false;
+	}
+	return (bundled.has(type) && !failedBundled.has(type)) || readingList.value;
 }
 
 /**
@@ -111,9 +132,85 @@ export function questionType(type: string): RegisteredQuestionType | undefined {
 	return registry.get(type);
 }
 
-/** Every registered type, in registration order. */
+/** Every type that has loaded, in the order it did. */
 export function questionTypes(): RegisteredQuestionType[] {
 	return [...registry.values()];
+}
+
+/**
+ * What the "Add a question" menu offers: each bundled type from its entry's
+ * descriptor, loaded or not, in the order of `WEB_PLUGINS`, then the
+ * installed types that have loaded.
+ */
+export function offeredQuestionTypes(): { type: string, label: string }[] {
+	const offered = [...bundled.values()].map(({ descriptor }) => ({ type: descriptor.type, label: descriptor.label }));
+	const installed = questionTypes().filter((plugin) => !bundled.has(plugin.type)).map((plugin) => ({ type: plugin.type, label: plugin.web.label }));
+	return [...offered, ...installed];
+}
+
+/** Loads one bundled type's part and registers it, or marks the type failed. It never rejects. */
+async function loadBundledType(entry: BundledWebPlugin): Promise<void> {
+	const type = entry.descriptor.type;
+	try {
+		const plugin = (await loadBundledWebPlugin(entry)) as unknown as RegisteredQuestionType;
+		createWebRegistry([...registry.values(), plugin] as unknown as WebQuestionPlugin[]);
+		if (bundled.get(type) === entry) {
+			registry.set(type, plugin);
+			failedBundled.delete(type);
+		}
+	} catch (error) {
+		console.error(`The bundled question type ${type} could not be loaded.`, error);
+		if (bundled.get(type) === entry) {
+			failedBundled.add(type);
+			bundledLoads.delete(type);
+		}
+	}
+}
+
+/**
+ * Loads the bundled parts of `types`, each at most once while it is pending
+ * or after it has succeeded, and settles once they have all finished. A
+ * type that is unknown is ignored; one that fails is marked failed and
+ * tried again by a later call. It never rejects.
+ */
+export async function loadQuestionTypes(types: readonly string[]): Promise<void> {
+	const loads: Promise<void>[] = [];
+	for (const type of new Set(types)) {
+		const entry = bundled.get(type);
+		if (!entry) {
+			continue;
+		}
+		let load = bundledLoads.get(type);
+		if (!load) {
+			load = loadBundledType(entry);
+			bundledLoads.set(type, load);
+		}
+		loads.push(load);
+	}
+	await Promise.all(loads);
+}
+
+/** Whether any of `types` is a bundled type whose part has not loaded, so a parse of its data must wait. */
+export function awaitsBundledPart(types: readonly string[]): boolean {
+	return types.some((type) => bundled.has(type) && !registry.has(type));
+}
+
+/**
+ * Adds a bundled entry after the built-in ones and returns a function that
+ * removes it again, with what it loaded and its failure. It exists so tests
+ * can prove the registry loads a part on demand.
+ */
+export function registerBundledQuestionType(entry: BundledWebPlugin): () => void {
+	const type = entry.descriptor.type;
+	bundled.set(type, entry);
+	return () => {
+		if (bundled.get(type) === entry) {
+			bundled.delete(type);
+			registry.delete(type);
+			failedBundled.delete(type);
+			bundledLoads.delete(type);
+		}
+	};
 }
 
 /**
@@ -204,22 +301,26 @@ const studentCache = roleCache<StudentComponents>((plugin) => plugin.web.loadStu
 const instructorCache = roleCache<InstructorComponents>((plugin) => plugin.web.loadInstructorComponents());
 
 /**
- * Loads every registered type's student components, and the host kit's code
- * they use, so a student's page fetches nothing while a question opens. It
- * never loads a type's instructor components. The kit never fails this; a
- * type that fails to load rejects it.
+ * Loads every bundled part, then every registered type's student components,
+ * and the host kit's code they use, so a student's page fetches nothing
+ * while a question opens. It never loads a type's instructor components. The
+ * kit never fails this; a type whose components fail to load rejects it,
+ * while a bundled part that fails is left out and marked failed.
  */
 export async function preloadQuestionTypes(): Promise<void> {
+	await loadQuestionTypes([...bundled.keys()]);
 	await Promise.all([preloadHostKit(), ...questionTypes().map((plugin) => studentCache.load(plugin))]);
 }
 
 /**
- * Loads every registered type's instructor components, and the host kit's
- * components only they use. No page needs them ahead of time; the specs'
- * setup uses it so a spec that renders a type's instructor component finds
- * it whole at once, as a student's page finds its own.
+ * Loads every bundled part, then every registered type's instructor
+ * components, and the host kit's components only they use. No page needs
+ * them ahead of time; the specs' setup uses it so a spec that renders a
+ * type's instructor component finds it whole at once, as a student's page
+ * finds its own.
  */
 export async function preloadInstructorComponents(): Promise<void> {
+	await loadQuestionTypes([...bundled.keys()]);
 	await Promise.all([preloadInstructorKitComponents(), ...questionTypes().map((plugin) => instructorCache.load(plugin))]);
 }
 

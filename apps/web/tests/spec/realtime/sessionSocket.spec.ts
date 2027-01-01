@@ -1,5 +1,7 @@
+import { flushPromises } from "@vue/test-utils";
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { bundledRegistry, heldEntry } from "../../bundledEntries";
 import { httpError, instructor, networkError } from "../../utils";
 
 // A minimal stand-in for socket.io-client's Socket: tests drive its events by hand.
@@ -244,6 +246,52 @@ describe("watchSession", () => {
 
 		socket.fire("session:results", results);
 		expect(onResults).toHaveBeenCalledWith(results);
+	});
+
+	test("waits for a bundled type's part before parsing a session:results push of it, then drops one its schema refuses (F18a)", async () => {
+		const held = heldEntry("org.example.pushed");
+		const unregister = bundledRegistry().registerBundledQuestionType(held.entry);
+		try {
+			const onResults = vi.fn();
+			watchSession(SESSION_ID, { ...handlers(), onResults });
+			const [socket] = fake.sockets;
+			socket.accept();
+			const results = { sessionId: SESSION_ID, questionId: QUESTION_ID, version: 2, responseCount: 1, type: "org.example.pushed", answers: [{ text: "42", count: 1 }] };
+
+			socket.fire("session:results", { ...results, answers: 5 });
+			socket.fire("session:results", results);
+			await vi.waitFor(() => expect(held.attempts(), "the push asked for the type's part").toBeGreaterThan(0));
+			expect(onResults, "nothing is passed on while the part loads").not.toHaveBeenCalled();
+			held.succeed();
+
+			await vi.waitFor(() => expect(onResults).toHaveBeenCalledTimes(1));
+			expect(onResults).toHaveBeenCalledWith(results);
+		} finally {
+			unregister();
+		}
+	});
+
+	test("passes nothing on from a push held for a bundled type's part once the watch has stopped (F18a review)", async () => {
+		const held = heldEntry("org.example.pushed");
+		const unregister = bundledRegistry().registerBundledQuestionType(held.entry);
+		try {
+			const onResults = vi.fn();
+			const stop = watchSession(SESSION_ID, { ...handlers(), onResults });
+			const [socket] = fake.sockets;
+			socket.accept();
+			const results = { sessionId: SESSION_ID, questionId: QUESTION_ID, version: 2, responseCount: 1, type: "org.example.pushed", answers: [{ text: "42", count: 1 }] };
+
+			socket.fire("session:results", results);
+			await vi.waitFor(() => expect(held.attempts(), "the push asked for the type's part").toBeGreaterThan(0));
+			stop();
+			held.succeed();
+			await flushPromises();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(onResults, "a stopped watch passes on nothing").not.toHaveBeenCalled();
+		} finally {
+			unregister();
+		}
 	});
 
 	test("passes on a session:results push of a type this app does not have, parsed as an envelope (B7, ADR-015)", () => {

@@ -21,13 +21,44 @@ import {
 	type StudentQuestionEnvelope,
 	studentQuestionEnvelopeSchema,
 } from "@engageed/shared";
-import { questionType } from "@/question-types";
+import { awaitsBundledPart, loadQuestionTypes, questionType } from "@/question-types";
 
 type Schemas = SharedPart["schemas"];
 
 /** The installed plugin's schema of a kind for a type, or undefined when the type is not installed. */
 function schemaFor(type: string, kind: keyof Schemas): Schemas[keyof Schemas] | undefined {
 	return questionType(type)?.shared.schemas[kind];
+}
+
+/** The `type` of each value that has one, so the types a response names can be loaded before it is parsed. */
+export function typesOf(...values: unknown[]): string[] {
+	const types: string[] = [];
+	for (const value of values) {
+		const type = (value as { type?: unknown } | null | undefined)?.type;
+		if (typeof type === "string") {
+			types.push(type);
+		}
+	}
+	return types;
+}
+
+/** Settles once the bundled parts of the types of `values` have loaded, so their schemas parse the values. */
+export async function loadTypesOf(...values: unknown[]): Promise<void> {
+	await loadQuestionTypes(typesOf(...values));
+}
+
+/**
+ * Calls `parsed` with `values` once the bundled parts of their types have
+ * loaded, at once when they all have. The synchronous path keeps pushes in
+ * the order they arrive while nothing needs loading.
+ */
+export function whenTypesLoaded(values: unknown[], parsed: () => void): void {
+	const types = typesOf(...values);
+	if (awaitsBundledPart(types)) {
+		void loadQuestionTypes(types).then(parsed);
+	} else {
+		parsed();
+	}
 }
 
 /** A copy of `value` without the keys an envelope owns: what is left is the type's own part. */

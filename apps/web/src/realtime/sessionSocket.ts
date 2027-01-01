@@ -31,7 +31,7 @@ import {
 	watchSessionAckSchema,
 } from "@engageed/shared";
 import { fetchCurrentUser } from "@/api/auth";
-import { parseResults, safely } from "@/api/envelopes";
+import { parseResults, safely, whenTypesLoaded } from "@/api/envelopes";
 import { isNewer } from "@/api/sessions";
 import { io, type Socket } from "socket.io-client";
 
@@ -249,10 +249,17 @@ export function followSession(
 	});
 
 	socket.on("session:results", (pushed) => {
-		const parsed = safely(parseResults, pushed);
-		if (parsed.success && parsed.data.sessionId === sessionId) {
-			handlers.onResults?.(parsed.data);
-		}
+		// A bundled type's part may still be loading; its schema must parse the push.
+		whenTypesLoaded([pushed], () => {
+			// The part may arrive after the watch stopped, when nothing may be passed on.
+			if (stopped) {
+				return;
+			}
+			const parsed = safely(parseResults, pushed);
+			if (parsed.success && parsed.data.sessionId === sessionId) {
+				handlers.onResults?.(parsed.data);
+			}
+		});
 	});
 
 	function stop() {
