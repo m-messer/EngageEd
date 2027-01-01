@@ -312,7 +312,6 @@ const TOO_LONG_MESSAGE = `Your question must be at most ${QA_QUESTION_MAX_LENGTH
 const QA_OFF: QaState = { open: false, slot: false, perMinute: 5 };
 const QA_ON: QaState = { open: true, slot: false, perMinute: 5 };
 const SLOT_OPEN: QaState = { open: true, slot: true, perMinute: 5 };
-const SLOT_CLOSED: QaState = { open: false, slot: true, perMinute: 5 };
 
 /** As the API does on every change: moves updatedAt forward. */
 const later = (iso: string, ms = 1000) => new Date(Date.parse(iso) + ms).toISOString();
@@ -1001,7 +1000,7 @@ describe("F18b criteria 2, 3 and 7: a Q&A slot shows the panel, not a question",
 	});
 
 	test("a slot on screen at reload shows the panel and no question card", async () => {
-		await boot(newServer({}, { currentQuestionId: slot.id, questionPhase: "open", qa: { open: false, slot: true, perMinute: 5 } }));
+		await boot(newServer({}, { currentQuestionId: slot.id, questionPhase: "open", qa: SLOT_OPEN }));
 
 		await vi.waitFor(() => expect(innermost(SLOT_PROMPT)).not.toBeNull());
 		expectNoQuestionCard();
