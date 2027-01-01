@@ -38,7 +38,7 @@ import {
 	servicesRequired,
 } from "../../support/services";
 
-// Acceptance tests for F18 "presenter view", slice presenter-access (criteria
+// Acceptance tests for F19 "presenter view", slice presenter-access (criteria
 // 7 and 8 as the HTTP routes serve them), written from ADR-017 and
 // packages/shared/src/presenters.ts before any implementation. The owner
 // disconnects every projector paired with a session at once with

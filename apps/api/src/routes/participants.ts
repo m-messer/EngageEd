@@ -143,7 +143,7 @@ export function createParticipantsRouter({
 
 	router.post("/", async (req, res) => {
 		const { joinCode, displayName } = parseBody(joinSessionRequestSchema, req);
-		await countJoinAttempt(req, { limiter, limits, keyPrefix, counter: "join", message: TOO_MANY_JOINS });
+		await countJoinAttempt(req, { limiter, limits, keyPrefix, message: TOO_MANY_JOINS });
 		// A token that does not verify is replaced, not refused.
 		const joined = await participants.join(joinCode, displayName, readToken(req).claims);
 		if (!joined) {

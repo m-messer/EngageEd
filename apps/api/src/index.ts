@@ -156,7 +156,7 @@ const app = createApp({
 				limits: config.rateLimits,
 				participantToken: config.participantToken,
 				cookie,
-				// Beside the join limit's keys (engageed:ratelimit:join:ip:...).
+				// The participants router's, so pairing counts on the join limit's keys (engageed:ratelimit:join:ip:...).
 				keyPrefix: "engageed:ratelimit:",
 			}),
 		},

@@ -1,5 +1,5 @@
 import { createHash, randomInt } from "node:crypto";
-import { and, count, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, count, eq, isNull, ne } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Redis } from "ioredis";
 import {
@@ -43,14 +43,21 @@ export type PresenterStore = {
 	 * Uses up `code`, as the pairing schema normalises it, and pairs a new
 	 * projector with its session: the claims of its presenter token. Undefined
 	 * for a code that was never given, has been used or has expired, or whose
-	 * session is no longer live, without saying which.
+	 * session is no longer live, without saying which. `replacing`, the
+	 * verified claims of the device's old presenter token, of any session,
+	 * has its row revoked in the same transaction, so a device that pairs
+	 * again counts once; a pairing that fails revokes nothing.
 	 */
-	pair(code: string): Promise<PresenterClaims | undefined>;
+	pair(code: string, replacing?: PresenterClaims): Promise<PresenterClaims | undefined>;
 	/**
 	 * Revokes every projector paired with the owner's session, live or ended,
 	 * and gives the ids of the rows it revoked, so their sockets can be
 	 * dropped; a row already revoked keeps its time and is not among them.
-	 * Throws SessionNotFoundError as createCode does.
+	 * It holds the session row while it revokes, so a pairing under way either
+	 * finishes first and is revoked with the rest or waits, and then deletes
+	 * the session's unused codes. Throws SessionNotFoundError as createCode
+	 * does, and DependencyUnavailableError when Valkey fails to delete the
+	 * codes, after the revocation has committed: calling it again deletes them.
 	 */
 	disconnect(ownerId: string, sessionId: string): Promise<string[]>;
 	/** How many projectors are paired with the owner's session now. Throws SessionNotFoundError as createCode does. */
@@ -68,6 +75,10 @@ type Db = NodePgDatabase<typeof schema>;
 // ARGV[1]: the session's id. ARGV[2]: the code's life in ms. ARGV[3]: the new code's digest.
 // ARGV[4]: the prefix of every code's key. ARGV[5]: how many unused codes a session keeps.
 // Returns 0, changing nothing, when the new code is already in use; else 1.
+// The script also builds the keys of the session's older codes from the prefix and
+// their digests, and deletes them, without declaring those keys in KEYS. A cluster
+// would refuse or misroute that, so the store needs a single Valkey node, as the
+// rest of EngageEd does (ADR-017).
 const ISSUE_SCRIPT = `
 if redis.call("EXISTS", KEYS[1]) == 1 then return 0 end
 local unused = {}
@@ -84,6 +95,17 @@ redis.call("DEL", KEYS[2])
 redis.call("RPUSH", KEYS[2], unpack(unused))
 redis.call("SET", KEYS[1], ARGV[1], "PX", ARGV[2])
 redis.call("PEXPIRE", KEYS[2], ARGV[2])
+return 1
+`;
+
+// KEYS[1]: the session's list of its codes' digests. ARGV[1]: the prefix of every code's key.
+// Deletes every code of the list, used or not, and the list, keeping to ISSUE_SCRIPT's layout
+// and, like it, building the codes' keys without declaring them, so on a single Valkey node.
+const DELETE_CODES_SCRIPT = `
+for _, digest in ipairs(redis.call("LRANGE", KEYS[1], 0, -1)) do
+	redis.call("DEL", ARGV[1] .. digest)
+end
+redis.call("DEL", KEYS[1])
 return 1
 `;
 
@@ -157,7 +179,7 @@ export function createPresenterStore(
 			throw new Error(`${STORE}: every code drawn was already in use`);
 		},
 
-		async pair(code) {
+		async pair(code, replacing) {
 			const sessionId = await redis.getdel(`${codeKeyPrefix}${digestOf(code)}`).catch(valkeyUnavailable);
 			if (sessionId === null) {
 				return undefined;
@@ -174,6 +196,12 @@ export function createPresenterStore(
 					if (live === undefined) {
 						return undefined;
 					}
+					if (replacing !== undefined) {
+						await tx
+							.update(sessionPresenters)
+							.set({ revokedAt: databaseNow() })
+							.where(and(eq(sessionPresenters.id, replacing.presenterId), isNull(sessionPresenters.revokedAt)));
+					}
 					const [row] = await tx
 						.insert(sessionPresenters)
 						.values({ sessionId: live.id })
@@ -186,19 +214,21 @@ export function createPresenterStore(
 		},
 
 		async disconnect(ownerId, sessionId) {
-			let revoked: string[] | undefined;
+			let revoked: { sessionId: string; ids: string[] } | undefined;
 			try {
 				revoked = await db.transaction(async (tx) => {
+					// The lock a pairing shares: one that holds it commits first and its
+					// row is revoked below; one that comes after waits for this commit.
+					const [owned] = await ownedSession(tx, ownerId, sessionId).for("update");
+					if (owned === undefined) {
+						return undefined;
+					}
 					const rows = await tx
 						.update(sessionPresenters)
 						.set({ revokedAt: databaseNow() })
-						.where(and(inArray(sessionPresenters.sessionId, ownedSession(tx, ownerId, sessionId)), isNull(sessionPresenters.revokedAt)))
+						.where(and(eq(sessionPresenters.sessionId, owned.id), isNull(sessionPresenters.revokedAt)))
 						.returning({ id: sessionPresenters.id });
-					if (rows.length > 0) {
-						return rows.map((row) => row.id);
-					}
-					const [owned] = await ownedSession(tx, ownerId, sessionId);
-					return owned === undefined ? undefined : [];
+					return { sessionId: owned.id, ids: rows.map((row) => row.id) };
 				});
 			} catch (error) {
 				if (!isMalformedId(error)) {
@@ -208,7 +238,10 @@ export function createPresenterStore(
 			if (revoked === undefined) {
 				throw new SessionNotFoundError();
 			}
-			return revoked;
+			// After the commit, so a Valkey failure leaves the rows revoked; it is
+			// still a 503, as a code left working is what disconnecting is for.
+			await redis.eval(DELETE_CODES_SCRIPT, 1, codesKey(revoked.sessionId), codeKeyPrefix).catch(valkeyUnavailable);
+			return revoked.ids;
 		},
 
 		async count(ownerId, sessionId) {
