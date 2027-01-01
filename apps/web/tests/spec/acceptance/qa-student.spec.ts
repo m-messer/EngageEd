@@ -1477,4 +1477,24 @@ describe("F18b review findings: focus, a racing prompt read and a slot closed be
 		await vi.waitFor(() => expect(document.activeElement).toBe(heading(PAGE_HEADING)));
 	});
 
+	test("a prompt read that answers with another question is not shown as the slot's intro", async () => {
+		const { axios, server } = await boot();
+		const gate = deferred<void>();
+		const served = axios.get.getMockImplementation() as (...args: unknown[]) => Promise<unknown>;
+		axios.get.mockImplementation(async (...args: unknown[]) => {
+			if (args[0] === ME_QUESTION) {
+				await gate.promise;
+			}
+			return served(...args);
+		});
+
+		await change(server, { currentQuestionId: slot.id, questionPhase: "open", qa: SLOT_OPEN });
+		// The instructor has moved on, and the student's page has not heard yet.
+		server.state = { ...server.state, currentQuestionId: mcq.id, questionPhase: "open" };
+		gate.resolve();
+		await settle();
+
+		expect(innermost(mcq.prompt), "another question's prompt is not the slot's intro").toBeNull();
+	});
+
 });

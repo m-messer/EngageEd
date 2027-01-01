@@ -21,8 +21,8 @@
  * which follows the session's `qa`: they may ask while it is open, and their
  * own questions stay listed, after the session ends too. While a Q&A slot is
  * on screen (`qa.slot`, F18b) there is no question card: the panel is led by
- * the slot's prompt, which the page reads from the student's question and
- * passes down, and the panel is open whether or not the session's Q&A is on.
+ * the slot's prompt, which the page reads from the student's question, only
+ * when that question is the slot, and passes down, and the panel is open whether or not the session's Q&A is on.
  * When the slot goes, the prompt goes with it, and the waiting view shows
  * unless a question replaced it. The panel stays one component through every
  * view, so what a student is typing survives a question opening or a slot
@@ -193,7 +193,8 @@ watch(() => (slotOnScreen.value ? joined.value?.session.currentQuestionId : null
   try {
     const current = await currentQuestion();
     if (thisRead === latestPromptRead) {
-      slotPrompt.value = current.question?.prompt;
+      // The student's question is whatever is on screen when it is read, which may already be the next one.
+      slotPrompt.value = current.question?.id === id ? current.question.prompt : undefined;
     }
   } catch {
     // The panel still works without its prompt.
