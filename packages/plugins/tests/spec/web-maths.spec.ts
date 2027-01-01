@@ -1,3 +1,4 @@
+import { type BundledWebPlugin, loadBundledWebPlugin } from "@engageed/plugin-sdk/web";
 import { describe, expect, it } from "vitest";
 
 /*
@@ -14,8 +15,8 @@ async function importByName(name: string): Promise<Record<string, unknown>> {
 
 async function webPlugins(): Promise<readonly unknown[]> {
 	const entry = "../../src/web.js";
-	const loaded = (await import(/* @vite-ignore */ entry)) as { WEB_PLUGINS: readonly unknown[] };
-	return loaded.WEB_PLUGINS;
+	const loaded = (await import(/* @vite-ignore */ entry)) as { WEB_PLUGINS: readonly BundledWebPlugin[] };
+	return Promise.all(loaded.WEB_PLUGINS.map((entry) => loadBundledWebPlugin(entry)));
 }
 
 describe("WEB_PLUGINS' maths entries (M1)", () => {

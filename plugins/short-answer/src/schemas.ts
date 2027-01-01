@@ -8,6 +8,7 @@ import {
 } from "@engageed/plugin-sdk";
 import { DEFAULT_MAX_GROUPS, maxGroupsSchema } from "@engageed/plugin-sdk/maths";
 import { z } from "zod";
+import { SHORT_ANSWER_TYPE } from "./descriptor.js";
 import { normaliseShortAnswer } from "./normalise.js";
 
 /**
@@ -17,8 +18,7 @@ import { normaliseShortAnswer } from "./normalise.js";
  * groups answers itself.
  */
 
-/** The plugin's id, which is also its question type (ADR-015). */
-export const SHORT_ANSWER_TYPE = "io.github.m-messer.engageed.short-answer";
+export { SHORT_ANSWER_TYPE };
 
 /** The longest answer, and the longest accepted answer, after trimming. */
 export const SHORT_ANSWER_MAX_LENGTH = 60;

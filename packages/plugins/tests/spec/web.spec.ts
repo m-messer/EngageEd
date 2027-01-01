@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { type BundledWebPlugin, checkBundledWebPlugins, loadBundledWebPlugin } from "@engageed/plugin-sdk/web";
 import * as list from "../../src/index.js";
 
 /*
  * F14, slice move-maths (M1): @engageed/plugins/web lists the installed
  * types' web plugins in the same order, with the same ids, as PLUGINS. Each
  * entry is its plugin package's own web plugin.
+ *
+ * The list holds bundled entries (F18a): each spec reads an entry's plugin
+ * through `loadBundledWebPlugin`.
  *
  * The web entry is looked up at run time, by path, so that before it exists
  * each test fails on what it checks instead of the file failing to load.
@@ -16,7 +20,7 @@ interface WebListed {
 	web: unknown;
 }
 
-async function webPlugins(): Promise<readonly WebListed[]> {
+async function webEntries(): Promise<readonly BundledWebPlugin[]> {
 	const entry = "../../src/web.js";
 	const loaded = (await import(/* @vite-ignore */ entry).catch(() => {
 		throw new Error("packages/plugins/src/web.ts does not exist yet");
@@ -24,7 +28,12 @@ async function webPlugins(): Promise<readonly WebListed[]> {
 	if (!Array.isArray(loaded.WEB_PLUGINS)) {
 		throw new Error("@engageed/plugins/web exports no WEB_PLUGINS array yet");
 	}
-	return loaded.WEB_PLUGINS as WebListed[];
+	return loaded.WEB_PLUGINS as readonly BundledWebPlugin[];
+}
+
+async function webPlugins(): Promise<readonly WebListed[]> {
+	const entries = await webEntries();
+	return Promise.all(entries.map((entry) => loadBundledWebPlugin(entry) as unknown as Promise<WebListed>));
 }
 
 function serverPlugins(): readonly WebListed[] {
@@ -46,7 +55,7 @@ describe("WEB_PLUGINS (M1)", () => {
 	});
 
 	it("is frozen, so a type cannot be added at run time", async () => {
-		expect(Object.isFrozen(await webPlugins())).toBe(true);
+		expect(Object.isFrozen(await webEntries())).toBe(true);
 	});
 
 	it("has the mcq plugin package's mcqWebPlugin as its mcq entry", async () => {
@@ -57,5 +66,11 @@ describe("WEB_PLUGINS (M1)", () => {
 		})) as Record<string, unknown>;
 
 		expect(web[0]).toBe(mcqPackage.mcqWebPlugin);
+	});
+
+	it("passes checkBundledWebPlugins, with the types in the order of PLUGINS", async () => {
+		const registry = await checkBundledWebPlugins(await webEntries());
+
+		expect(registry.plugins.map((plugin) => plugin.type)).toEqual(serverPlugins().map((plugin) => (plugin as unknown as { type: string }).type));
 	});
 });

@@ -93,6 +93,87 @@ export function createWebRegistry(plugins: readonly WebQuestionPlugin[]): WebReg
 	return registry;
 }
 
+/**
+ * What the web app knows of a bundled plugin before its web part has loaded:
+ * plain data, with no code behind it, so the "add" menu can list the type
+ * ahead of the fetch.
+ */
+export interface WebPluginDescriptor {
+	/** The plugin's type, which is its id. */
+	type: string;
+	/** The web part's `label`, as the "add" menu shows it. */
+	label: string;
+}
+
+/** A bundled plugin as the web app holds it: its descriptor and the function that loads its web part. */
+export interface BundledWebPlugin {
+	descriptor: WebPluginDescriptor;
+	/** Loads the plugin as the browser sees it. The app calls it when the type is first needed. */
+	load(): Promise<WebQuestionPlugin>;
+}
+
+/**
+ * Declares a bundled plugin's entry from its descriptor and its loader.
+ * Returns the entry, frozen, without calling the loader.
+ */
+export function defineBundledWebPlugin(descriptor: WebPluginDescriptor, load: () => Promise<WebQuestionPlugin>): BundledWebPlugin {
+	return Object.freeze({ descriptor, load });
+}
+
+/**
+ * Loads a bundled plugin and holds it to its descriptor: its type and its web
+ * part's label must be the ones the descriptor gave, and it must have a web
+ * part. A plugin that does not throws `PluginRegistryError` naming the
+ * descriptor's type, so a descriptor that has drifted from its plugin fails
+ * where it can be seen. A loader that rejects rejects with its own error,
+ * untouched.
+ */
+export async function loadBundledWebPlugin(entry: BundledWebPlugin): Promise<WebQuestionPlugin> {
+	const { type, label } = entry.descriptor;
+	const loaded: unknown = await entry.load();
+	if (typeof loaded !== "object" || loaded === null) {
+		throw new PluginRegistryError(`The question type plugin ${type} cannot be installed in the web app: its loader gave no plugin.`, type);
+	}
+	const plugin = loaded as WebQuestionPlugin;
+	if (plugin.type !== type) {
+		throw new PluginRegistryError(
+			`The question type plugin ${type} cannot be installed in the web app: its descriptor names the type ${type}, but the plugin loaded has the type ${String(plugin.type)}.`,
+			type,
+		);
+	}
+	const web: unknown = ownProperty(plugin, "web");
+	if (typeof web !== "object" || web === null) {
+		throw new PluginRegistryError(`The question type plugin ${type} cannot be installed in the web app: it has no web part.`, type);
+	}
+	if (plugin.web.label !== label) {
+		throw new PluginRegistryError(
+			`The question type plugin ${type} cannot be installed in the web app: its descriptor's label is "${label}", but its web part's label is "${String(plugin.web.label)}".`,
+			type,
+		);
+	}
+	return plugin;
+}
+
+/**
+ * Checks every bundled plugin as the web app's registry would, for a test to
+ * run, since the app loads them one at a time. Refuses two entries with one
+ * type before loading anything, loads every entry through
+ * `loadBundledWebPlugin`, then resolves `createWebRegistry` of the plugins in
+ * the entries' order, so the registry's own checks run too.
+ */
+export async function checkBundledWebPlugins(entries: readonly BundledWebPlugin[]): Promise<WebRegistry> {
+	const seenTypes = new Set<string>();
+	for (const entry of entries) {
+		const { type } = entry.descriptor;
+		if (seenTypes.has(type)) {
+			throw new PluginRegistryError(`The question type plugin ${type} cannot be installed in the web app: more than one bundled entry has the type ${type}.`, type);
+		}
+		seenTypes.add(type);
+	}
+	const plugins = await Promise.all(entries.map((entry) => loadBundledWebPlugin(entry)));
+	return createWebRegistry(plugins);
+}
+
 /** A Vuetify field rule: `true` when valid, otherwise the message to show. */
 export type ValidationRule = (value: unknown) => true | string;
 
