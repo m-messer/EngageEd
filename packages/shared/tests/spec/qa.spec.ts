@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
 	askQaQuestionRequestSchema,
-	groupQaQuestions,
 	ownQaQuestionResponseSchema,
 	ownQaQuestionsResponseSchema,
 	QA_MAX_PER_SESSION,
@@ -20,6 +19,7 @@ import {
 	withdrawQaQuestionRequestSchema,
 	type QaQuestion,
 } from "../../src/qa.js";
+import { groupQaQuestions } from "../../src/qa-groups.js";
 
 /*
  * F18: audience questions (Q&A). A student asks questions while a live
