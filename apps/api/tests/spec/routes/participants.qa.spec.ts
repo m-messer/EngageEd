@@ -174,6 +174,30 @@ describe("POST /api/participants/me/qa", () => {
 		}
 	});
 
+	it("gives back the place of an ask the store refuses, so a full session never uses up the student's minute", async () => {
+		for (const error of [new QaSessionFullError(), new QaClosedError(), new ParticipantNotFoundError()]) {
+			const { qa } = fakeQa({ asking: { open: true, perMinute: 2 } });
+			let refusing = true;
+			const storing = qa.ask;
+			qa.ask = async (askedBy, text) => {
+				if (refusing) {
+					throw error;
+				}
+				return storing(askedBy, text);
+			};
+			const target = app(qa);
+
+			for (let attempt = 0; attempt < 3; attempt++) {
+				expect((await ask(target)).status, error.name).not.toBe(429);
+			}
+			refusing = false;
+
+			expect((await ask(target)).status, error.name).toBe(201);
+			expect((await ask(target)).status, error.name).toBe(201);
+			expect((await ask(target)).status, error.name).toBe(429);
+		}
+	});
+
 	it("answers 401 NOT_JOINED and clears the cookie for a participant who is gone, before or during the write", async () => {
 		const gone = app(fakeQa({}).qa);
 		const before = await ask(gone);
