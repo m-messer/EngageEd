@@ -48,7 +48,7 @@ import {
 	servicesRequired,
 } from "../../support/services";
 
-// Acceptance tests for F18 "presenter view", slice presenter-pairing
+// Acceptance tests for F19 "presenter view", slice presenter-pairing
 // (criteria 6 and 8 as far as pairing goes), written from ADR-017 and
 // packages/shared/src/presenters.ts before any implementation. The owner asks
 // for a single-use code; a device that is not signed in pairs with it and gets
