@@ -15,6 +15,7 @@ import {
 	type SessionPinsResponse,
 	type SessionResponse,
 	type SessionState,
+	QA_SLOT_STAYS_OPEN,
 	QUESTION_TYPE_UNAVAILABLE,
 	type QuestionResultsResponse,
 } from "@engageed/shared";
@@ -28,6 +29,7 @@ import {
 	InvalidSessionHistoryCursorError,
 	NoClosedQuestionError,
 	NoOpenQuestionError,
+	QaSlotStaysOpenError,
 	QuestionNotFoundError,
 	SessionEndedError,
 	SessionNotFoundError,
@@ -83,6 +85,9 @@ function toSessionApiError(error: unknown): unknown {
 	}
 	if (error instanceof NoClosedQuestionError) {
 		return new ApiError(409, NO_CLOSED_QUESTION);
+	}
+	if (error instanceof QaSlotStaysOpenError) {
+		return new ApiError(409, QA_SLOT_STAYS_OPEN);
 	}
 	if (error instanceof CollectionHasNoQuestionsError) {
 		return new ApiError(409, COLLECTION_HAS_NO_QUESTIONS);
