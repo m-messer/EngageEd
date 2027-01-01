@@ -9,6 +9,9 @@
 	"types": "./dist/index.d.ts",
 	"typesVersions": {
 		"*": {
+			"descriptor": [
+				"dist/descriptor.d.ts"
+			],
 			"server": [
 				"dist/server.d.ts"
 			],
@@ -21,6 +24,10 @@
 		".": {
 			"types": "./dist/index.d.ts",
 			"default": "./dist/index.js"
+		},
+		"./descriptor": {
+			"types": "./dist/descriptor.d.ts",
+			"default": "./dist/descriptor.js"
 		},
 		"./server": {
 			"types": "./dist/server.d.ts",

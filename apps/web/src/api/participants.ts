@@ -23,7 +23,7 @@ import {
 } from "@engageed/shared";
 import axios from "axios";
 import { errorStatus, JSON_READ, JSON_REQUEST } from "./client";
-import { parseAnswer, parseFeedback, parseStudentQuestion } from "./envelopes";
+import { loadTypesOf, parseAnswer, parseFeedback, parseStudentQuestion } from "./envelopes";
 
 export const PARTICIPANTS_URL = "/api/participants";
 export const PARTICIPANT_ME_URL = `${PARTICIPANTS_URL}/me`;
@@ -73,6 +73,7 @@ function nullable<Parsed>(parse: (value: unknown) => Parsed, value: unknown): Pa
 export async function currentQuestion(): Promise<CurrentQuestionResponse> {
 	const response = await axios.get(PARTICIPANT_QUESTION_URL, JSON_READ);
 	const body = currentQuestionResponseSchema.parse(response.data);
+	await loadTypesOf(body.question, body.answer, body.feedback);
 	return {
 		question: nullable(parseStudentQuestion, body.question),
 		phase: body.phase,
@@ -91,6 +92,7 @@ export async function currentQuestion(): Promise<CurrentQuestionResponse> {
 export async function submitResponse(request: SubmitResponseEnvelope): Promise<SubmitResponseResponse> {
 	const response = await axios.put(PARTICIPANT_RESPONSE_URL, request, JSON_REQUEST);
 	const body = submitResponseResponseSchema.parse(response.data);
+	await loadTypesOf(body.answer);
 	return { answer: parseAnswer(body.answer), updatedAt: body.updatedAt };
 }
 
