@@ -1,5 +1,5 @@
 import { createHash, randomInt } from "node:crypto";
-import { and, eq, ne } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, ne } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Redis } from "ioredis";
 import {
@@ -8,7 +8,7 @@ import {
 	PRESENTER_CODE_TTL_SECONDS,
 	PRESENTER_CODES_PER_SESSION,
 } from "@engageed/shared";
-import { schema, sessionPresenters, sessions } from "@engageed/db";
+import { databaseNow, schema, sessionPresenters, sessions } from "@engageed/db";
 import { DependencyUnavailableError } from "./errors";
 import { SessionEndedError, SessionNotFoundError } from "./live-sessions";
 import { driverError, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
@@ -46,6 +46,15 @@ export type PresenterStore = {
 	 * session is no longer live, without saying which.
 	 */
 	pair(code: string): Promise<PresenterClaims | undefined>;
+	/**
+	 * Revokes every projector paired with the owner's session, live or ended,
+	 * and gives the ids of the rows it revoked, so their sockets can be
+	 * dropped; a row already revoked keeps its time and is not among them.
+	 * Throws SessionNotFoundError as createCode does.
+	 */
+	disconnect(ownerId: string, sessionId: string): Promise<string[]>;
+	/** How many projectors are paired with the owner's session now. Throws SessionNotFoundError as createCode does. */
+	count(ownerId: string, sessionId: string): Promise<number>;
 };
 
 const STORE = "presenters";
@@ -89,6 +98,9 @@ function newPresenterCode(): string {
 
 const digestOf = (code: string) => createHash("sha256").update(code).digest("hex");
 
+/** The owner's session `sessionId`, unless it is a draft: drafts are no one's session here. */
+const ownedBy = (ownerId: string, sessionId: string) => and(eq(sessions.id, sessionId), eq(sessions.ownerId, ownerId), ne(sessions.status, "draft"));
+
 const isMalformedId = (error: unknown) => driverError(error).code === INVALID_TEXT_REPRESENTATION;
 
 export function createPresenterStore(
@@ -107,7 +119,7 @@ export function createPresenterStore(
 			const [row] = await db
 				.select({ id: sessions.id, status: sessions.status })
 				.from(sessions)
-				.where(and(eq(sessions.id, sessionId), eq(sessions.ownerId, ownerId), ne(sessions.status, "draft")));
+				.where(ownedBy(ownerId, sessionId));
 			return row;
 		} catch (error) {
 			if (isMalformedId(error)) {
@@ -116,6 +128,10 @@ export function createPresenterStore(
 			throw queryFailure(STORE, "lookup", error);
 		}
 	}
+
+	/** The id of the owner's session, as a subquery or a read, or nothing. */
+	const ownedSession = (database: Pick<Db, "select">, ownerId: string, sessionId: string) =>
+		database.select({ id: sessions.id }).from(sessions).where(ownedBy(ownerId, sessionId));
 
 	return {
 		async createCode(ownerId, sessionId) {
@@ -167,6 +183,52 @@ export function createPresenterStore(
 			} catch (error) {
 				throw queryFailure(STORE, "pair", error);
 			}
+		},
+
+		async disconnect(ownerId, sessionId) {
+			let revoked: string[] | undefined;
+			try {
+				revoked = await db.transaction(async (tx) => {
+					const rows = await tx
+						.update(sessionPresenters)
+						.set({ revokedAt: databaseNow() })
+						.where(and(inArray(sessionPresenters.sessionId, ownedSession(tx, ownerId, sessionId)), isNull(sessionPresenters.revokedAt)))
+						.returning({ id: sessionPresenters.id });
+					if (rows.length > 0) {
+						return rows.map((row) => row.id);
+					}
+					const [owned] = await ownedSession(tx, ownerId, sessionId);
+					return owned === undefined ? undefined : [];
+				});
+			} catch (error) {
+				if (!isMalformedId(error)) {
+					throw queryFailure(STORE, "disconnect", error);
+				}
+			}
+			if (revoked === undefined) {
+				throw new SessionNotFoundError();
+			}
+			return revoked;
+		},
+
+		async count(ownerId, sessionId) {
+			let row: { paired: number } | undefined;
+			try {
+				[row] = await db
+					.select({ paired: count(sessionPresenters.id) })
+					.from(sessions)
+					.leftJoin(sessionPresenters, and(eq(sessionPresenters.sessionId, sessions.id), isNull(sessionPresenters.revokedAt)))
+					.where(ownedBy(ownerId, sessionId))
+					.groupBy(sessions.id);
+			} catch (error) {
+				if (!isMalformedId(error)) {
+					throw queryFailure(STORE, "count", error);
+				}
+			}
+			if (row === undefined) {
+				throw new SessionNotFoundError();
+			}
+			return row.paired;
 		},
 	};
 }
