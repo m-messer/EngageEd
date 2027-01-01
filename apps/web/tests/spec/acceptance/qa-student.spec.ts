@@ -1138,6 +1138,7 @@ describe("criterion 6: the student's own questions", () => {
 
 	test("withdrawing sends DELETE with the id as a JSON body, removes the question and says so politely", async () => {
 		const own = [ownQuestion(1, "Why?"), ownQuestion(2, "How?")];
+		const whyId = own[0].id;
 		const { axios, server } = await boot(newServer({ own }, { qa: QA_ON }));
 		const before = politeTexts();
 
@@ -1146,7 +1147,7 @@ describe("criterion 6: the student's own questions", () => {
 
 		expect(withdrawCalls(axios)).toHaveLength(1);
 		const [, options] = withdrawCalls(axios)[0] as [string, { data?: unknown, headers?: Record<string, string> }];
-		expect(withdrawQaQuestionRequestSchema.parse(options?.data)).toEqual({ id: own[0].id });
+		expect(withdrawQaQuestionRequestSchema.parse(options?.data)).toEqual({ id: whyId });
 		expect(options?.headers?.["Content-Type"]).toBe("application/json");
 		expect(listedQuestions(server)).toEqual(["How?"]);
 		expectNewPoliteAnnouncement(before, "the withdrawal is announced");
