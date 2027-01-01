@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from "express";
 import {
 	closeQuestionRequestSchema,
 	createPresenterCodeRequestSchema,
+	disconnectPresentersRequestSchema,
 	endSessionRequestSchema,
 	SESSION_SOCKET_ERRORS,
 	setAnswerRevealedRequestSchema,
@@ -11,6 +12,7 @@ import {
 	startSessionRequestSchema,
 	INVALID_SESSION_HISTORY_CURSOR,
 	type PresenterCodeResponse,
+	type PresenterCountResponse,
 	type PresenterScreenResponse,
 	type SessionHistoryResponse,
 	type SessionQuestionsResponse,
@@ -171,7 +173,7 @@ export type SessionsRouterOptions = {
 	registry?: ServerRegistry;
 	/** What a projector shows (ADR-017); the screen route answers 404 without it. */
 	screens?: PresenterScreenService;
-	/** Pairing codes for projectors (ADR-017); the code route answers 404 without it. */
+	/** Pairing codes for projectors and their disconnecting (ADR-017); those routes answer 404 without it. */
 	presenters?: PresenterStore;
 };
 
@@ -232,6 +234,44 @@ export function createSessionsRouter({
 				throw toSessionApiError(error);
 			}
 			res.status(201).json({ code: issued.code, expiresAt: issued.expiresAt.toISOString() } satisfies PresenterCodeResponse);
+		}),
+	);
+
+	router.get(
+		"/:sessionId/presenters",
+		instructorHandler<SessionParams>(async (req, res) => {
+			const sessionId = sessionIdParam(req.params.sessionId).toLowerCase();
+			if (presenters === undefined) {
+				throw sessionNotFound();
+			}
+			let paired;
+			try {
+				paired = await presenters.count(req.instructor.id, sessionId);
+			} catch (error) {
+				throw toSessionApiError(error);
+			}
+			res.status(200).json({ count: paired } satisfies PresenterCountResponse);
+		}),
+	);
+
+	router.delete(
+		"/:sessionId/presenters",
+		instructorHandler<SessionParams>(async (req, res) => {
+			// The id first: an unknown session is a 404 whatever the body says.
+			const sessionId = sessionIdParam(req.params.sessionId).toLowerCase();
+			parseBody(disconnectPresentersRequestSchema, req);
+			if (presenters === undefined) {
+				throw sessionNotFound();
+			}
+			try {
+				// The store gives the ids of the rows it revoked, which is what the
+				// realtime slice needs to drop those projectors' sockets; nothing
+				// else here uses them yet.
+				await presenters.disconnect(req.instructor.id, sessionId);
+			} catch (error) {
+				throw toSessionApiError(error);
+			}
+			res.status(204).end();
 		}),
 	);
 
