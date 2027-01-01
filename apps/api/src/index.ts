@@ -23,6 +23,7 @@ import { createOpenIdClient } from "./services/oidc";
 import { createParticipantStore } from "./services/participants";
 import { createPluginFileStore, createPluginVersionRows } from "./services/plugin-files";
 import { createPostgres } from "./services/postgres";
+import { createQaStore } from "./services/qa";
 import { createQuestionStore } from "./services/questions";
 import { createRedisRateLimiter } from "./services/rate-limit";
 import { createRedisConnection, createRedisProbe, createRequestRedisConnection } from "./services/redis";
@@ -87,6 +88,8 @@ const auth = createAuthService({
 });
 const liveSessions = createLiveSessionStore(postgres.db, { registry });
 const participants = createParticipantStore(postgres.db);
+// Audience questions (F18), which the student routes and the instructor's list share.
+const qa = createQaStore(postgres.db);
 // A plugin's refused student content is logged by plugin and path, never the content.
 const responses = createResponseStore(postgres.db, { registry, log: console.error });
 // Live results (ADR-009): the seq counters and the BullMQ queue the worker
@@ -133,7 +136,7 @@ const app = createApp({
 			path: "/api/collections/:collectionId/sessions",
 			router: createCollectionSessionsRouter({ sessions: liveSessions }),
 		},
-		{ path: "/api/sessions", router: createSessionsRouter({ sessions: liveSessions, events: realtime, responses, resultsQueue, registry }) },
+		{ path: "/api/sessions", router: createSessionsRouter({ sessions: liveSessions, events: realtime, responses, resultsQueue, registry, qa }) },
 		{
 			path: "/api/participants",
 			router: createParticipantsRouter({
@@ -157,6 +160,9 @@ const app = createApp({
 					log: console.log,
 					registry,
 				}),
+				// qa:asked and qa:withdrawn reach only the instructor room.
+				qa,
+				events: realtime,
 			}),
 		},
 	],

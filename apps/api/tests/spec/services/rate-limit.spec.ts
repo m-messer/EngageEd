@@ -111,6 +111,27 @@ describe.skipIf(!reachable)("createRedisRateLimiter against a live Valkey", () =
 		expect((await a.attempt([{ key: counter, limit: 1 }], 200)).allowed).toBe(true);
 	});
 
+	// F18: a session's Q&A limit can change while students ask, and the new
+	// limit holds from the next question, so each attempt is judged by the
+	// limit it is given, against the count the window already holds.
+	it("judges each attempt by the limit it is given, so a raised or lowered limit holds from the next attempt", async () => {
+		const raised = key();
+		await a.attempt([{ key: raised, limit: 2 }], 10_000);
+		await a.attempt([{ key: raised, limit: 2 }], 10_000);
+		expect((await a.attempt([{ key: raised, limit: 2 }], 10_000)).allowed).toBe(false);
+		expect(await b.attempt([{ key: raised, limit: 4 }], 10_000)).toEqual({ allowed: true });
+		expect(await b.attempt([{ key: raised, limit: 4 }], 10_000)).toEqual({ allowed: true });
+		expect((await a.attempt([{ key: raised, limit: 4 }], 10_000)).allowed).toBe(false);
+		expect(await first.get(raised)).toBe("4");
+
+		const lowered = key();
+		await a.attempt([{ key: lowered, limit: 5 }], 10_000);
+		await a.attempt([{ key: lowered, limit: 5 }], 10_000);
+		const refused = await b.attempt([{ key: lowered, limit: 1 }], 10_000);
+		expect(refused).toEqual({ allowed: false, retryAfterMs: expect.any(Number) });
+		expect(await first.get(lowered)).toBe("2");
+	});
+
 	it("forgives: deletes reset counters and decrements refunded ones", async () => {
 		const reset = key();
 		const refund = key();
