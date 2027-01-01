@@ -1491,10 +1491,18 @@ describe("F18b review findings: focus, a racing prompt read and a slot closed be
 		await change(server, { currentQuestionId: slot.id, questionPhase: "open", qa: SLOT_OPEN });
 		// The instructor has moved on, and the student's page has not heard yet.
 		server.state = { ...server.state, currentQuestionId: mcq.id, questionPhase: "open" };
-		gate.resolve();
+		gate.resolve(undefined);
 		await settle();
 
 		expect(innermost(mcq.prompt), "another question's prompt is not the slot's intro").toBeNull();
 	});
 
+	test("a slot closed before F18b shows its prompt and the closed note, and no ask field", async () => {
+		await boot(newServer({}, { currentQuestionId: slot.id, questionPhase: "open", qa: { open: false, slot: true, perMinute: 5 } }));
+
+		await vi.waitFor(() => expect(innermost(SLOT_PROMPT)).not.toBeNull());
+		expectClosedNote();
+		expect(queryAskField()).toBeUndefined();
+		expectNoQuestionCard();
+	});
 });

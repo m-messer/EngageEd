@@ -6,7 +6,8 @@
  * or not, so a reload keeps them, and again when Q&A opens after a read that
  * failed. With Q&A closed it shows the questions, if there are any, with the
  * contract's sentence that questions are closed, and nothing at all when
- * there are none. Once the session has ended it says so instead, and offers
+ * there are none, unless a slot's prompt leads it, as it does for a slot
+ * closed before F18b that is still on screen. Once the session has ended it says so instead, and offers
  * no Withdraw, which the API would always refuse.
  *
  * A question is checked with the shared schema before it is sent, and a
@@ -71,7 +72,7 @@ const panelHeading = ref<HTMLElement | null>(null);
 const listHeading = ref<HTMLElement | null>(null);
 const promptElement = ref<HTMLElement | null>(null);
 
-const visible = computed(() => props.open || questions.value.length > 0);
+const visible = computed(() => props.open || questions.value.length > 0 || Boolean(props.prompt));
 const limitHint = computed(() => `You can ask ${props.perMinute} ${props.perMinute === 1 ? "question" : "questions"} a minute.`);
 
 let latestLoad = 0;

@@ -22,7 +22,8 @@
  * own questions stay listed, after the session ends too. While a Q&A slot is
  * on screen (`qa.slot`, F18b) there is no question card: the panel is led by
  * the slot's prompt, which the page reads from the student's question, only
- * when that question is the slot, and passes down, and the panel is open whether or not the session's Q&A is on.
+ * when that question is the slot, and passes down, and the panel is open
+ * whether or not the session's Q&A is on.
  * When the slot goes, the prompt goes with it, and the waiting view shows
  * unless a question replaced it. The panel stays one component through every
  * view, so what a student is typing survives a question opening or a slot
