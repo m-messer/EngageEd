@@ -117,6 +117,7 @@ const realtime = createRealtime({
 	participants,
 	participantToken: config.participantToken,
 	screens,
+	pluginHost,
 	redisUrl: config.redisUrl,
 });
 

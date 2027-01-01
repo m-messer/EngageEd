@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { SHORT_TYPE } from "@engageed/plugin-sdk/testing";
 import {
 	PRESENTER_SOCKET_ERRORS,
 	type PresenterScreen,
@@ -16,6 +17,15 @@ import { createTestApp, TEST_COOKIE } from "../support/auth";
 import { client, connectResult, listen, quietPeriod, type Replica, type SessionSocket, watcher, type Watcher } from "../support/live-sessions";
 import { PRESENTER_COOKIE_NAME } from "../support/presenters";
 import { TEST_PARTICIPANT_TOKEN } from "../support/participants";
+import {
+	hostOver,
+	idsIn,
+	InstalledPlugins,
+	pluginArchive,
+	type TestArchive,
+	TICK,
+	TOCK,
+} from "../../../../packages/plugin-host/tests/support/plugins";
 
 // The presenter's side of createRealtime (ADR-017) on one process and the
 // in-memory adapter, with a stand-in screen service. Two replicas on Valkey
@@ -169,6 +179,58 @@ describe("presenter:watch", () => {
 
 		expect(await projector.watch(sessionId)).toMatchObject({ ok: false });
 		expect(await projector.studentWatch()).toMatchObject({ ok: false });
+	});
+});
+
+describe("presenter:watch and the plugins (ADR-016)", () => {
+	let tick: TestArchive;
+	let tock: TestArchive;
+
+	beforeAll(async () => {
+		tick = await pluginArchive(TICK);
+		tock = await pluginArchive(TOCK);
+	});
+
+	it("reads the screen on the plugins newest when the watch starts, both reads included, though they change between them", async () => {
+		const [presenterId, sessionId] = [randomUUID(), randomUUID()];
+		const installed = new InstalledPlugins([tick]);
+		const { host } = hostOver(installed);
+		await host.refresh();
+		const seen: string[][] = [];
+		const screens: PresenterScreenService = {
+			screen: async (screenSessionId) => {
+				seen.push(idsIn(host));
+				if (seen.length === 1) {
+					installed.set(tick, tock);
+					await host.refresh();
+				}
+				return screenOf(screenSessionId);
+			},
+		};
+		const test = createTestApp();
+		const realtime = createRealtime({
+			auth: test.auth,
+			cookie: TEST_COOKIE,
+			sessions: { state: async () => undefined } as never,
+			screens,
+			participantToken: TEST_PARTICIPANT_TOKEN,
+			pluginHost: host,
+		});
+		const server = await listen(test.app, realtime);
+		servers.push(server);
+		const projector = await watching(server, presenterCookie(presenterId, sessionId));
+
+		expect(await projector.presenterWatch()).toMatchObject({ ok: true });
+		expect(seen).toEqual([
+			[SHORT_TYPE, TICK],
+			[SHORT_TYPE, TICK],
+		]);
+
+		expect(await projector.presenterWatch()).toMatchObject({ ok: true });
+		expect(seen.slice(2)).toEqual([
+			[SHORT_TYPE, TICK, TOCK],
+			[SHORT_TYPE, TICK, TOCK],
+		]);
 	});
 });
 

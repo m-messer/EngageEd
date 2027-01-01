@@ -3,6 +3,7 @@ import type { Server as HttpServer } from "node:http";
 import { createAdapter } from "@socket.io/redis-adapter";
 import type { Redis, RedisOptions } from "ioredis";
 import { Server } from "socket.io";
+import type { PluginHost } from "@engageed/plugin-host";
 import {
 	PARTICIPANT_SOCKET_ERRORS,
 	PRESENTER_SOCKET_ERRORS,
@@ -58,6 +59,12 @@ export type RealtimeOptions = {
 	 * it and `participantToken`, the presenter cookie is ignored.
 	 */
 	screens?: PresenterScreenService;
+	/**
+	 * Runs each `presenter:watch` on the plugins that are newest when it
+	 * starts, until its reads end, as a request is (ADR-016). Left out, the
+	 * plugins never change.
+	 */
+	pluginHost?: Pick<PluginHost<unknown>, "run">;
 	/** With it, the Redis adapter on Valkey, so every replica shares rooms; without, one process. */
 	redisUrl?: string;
 	/** Opens the adapter's Valkey connections; defaults to `createRedisConnection`. Tests watch them through it. */
@@ -222,6 +229,7 @@ export function createRealtime({
 	participants,
 	participantToken,
 	screens,
+	pluginHost = { run: (work) => work() },
 	redisUrl,
 	openValkey = createRedisConnection,
 	log = console.error,
@@ -434,14 +442,18 @@ export function createRealtime({
 			}
 			const sessionId = claims.sessionId.toLowerCase();
 			const rooms = [sessionPresenterRoom(sessionId), presenterRowRoom(claims.presenterId)];
-			joinAndRead(() => screens.screen(sessionId, { presenterId: claims.presenterId }), {
-				join: () => socket.join(rooms),
-				leave: async () => {
-					for (const room of rooms) {
-						await socket.leave(room);
-					}
-				},
-			})
+			// Both reads on one set of plugins, as a request's are.
+			pluginHost
+				.run(() =>
+					joinAndRead(() => screens.screen(sessionId, { presenterId: claims.presenterId }), {
+						join: () => socket.join(rooms),
+						leave: async () => {
+							for (const room of rooms) {
+								await socket.leave(room);
+							}
+						},
+					}),
+				)
 				// Before the ack, so a client that watches again on it is not turned away.
 				.finally(() => presenterWatches.settle())
 				.then((screen) => ack(screen ? { ok: true, screen } : { ok: false, error: NOT_PAIRED }))
