@@ -198,3 +198,17 @@ describe("groupQaQuestions", () => {
 		expect(groupQaQuestions([])).toEqual([]);
 	});
 });
+
+describe("ANSWERS_NOT_TAKEN (F18, api-slot slice)", () => {
+	// Looked up at run time so that, before it exists, this test fails on the
+	// missing sentence instead of the whole file failing to compile.
+	const exported = (module: object, name: string): unknown => (module as Record<string, unknown>)[name];
+
+	it("is the 400 sentence of answering a Q&A slot, from the Q&A module and the package's entry", async () => {
+		const qaModule = await import("../../src/qa.js");
+		const entry = await import("../../src/index.js");
+
+		expect(exported(qaModule, "ANSWERS_NOT_TAKEN")).toBe("This question takes questions, not answers.");
+		expect(exported(entry, "ANSWERS_NOT_TAKEN")).toBe("This question takes questions, not answers.");
+	});
+});
