@@ -191,6 +191,10 @@ function checkWebPart(pluginId: string, plugin: Record<string, unknown>): void {
 	if (unavailableMessage !== undefined && typeof unavailableMessage !== "string") {
 		refuse(pluginId, "its web part's unavailableMessage must be text when it is given.");
 	}
+	const resultsHideCorrect = ownProperty(web, "resultsHideCorrect");
+	if (resultsHideCorrect !== undefined && resultsHideCorrect !== true) {
+		refuse(pluginId, "its web part's resultsHideCorrect must be true when it is given.");
+	}
 	checkFunctions(
 		pluginId,
 		"web part",

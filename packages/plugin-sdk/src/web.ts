@@ -26,7 +26,18 @@ export interface InstructorComponents {
 	summary: Component;
 	/** Edits a draft. Props: `modelValue` (v-model), `idPrefix`, `readonly`. */
 	editor: Component;
-	/** The class's results on the session page. Props: `question`, `results`. */
+	/**
+	 * The class's results on the session page and the projector. Props:
+	 * `question`, `results`, `idPrefix`, and two that are optional since
+	 * contract 1.1.0 (ADR-017). `showCorrect`, absent meaning true: when false,
+	 * nothing says which answer is correct, in text, to a screen reader or by
+	 * style. `groupLimit`, absent meaning every group: when given, a type that
+	 * groups what students typed shows at most the smaller of it and the
+	 * question's own number of groups, the largest first, folds the rest into
+	 * Other and offers no field to change it; a type with fixed options
+	 * ignores it. A plugin that honours both says so with its web part's
+	 * `resultsHideCorrect`.
+	 */
 	results: Component;
 }
 
@@ -46,6 +57,14 @@ export interface WebPart<Types extends PluginTypes = PluginTypes, Draft = unknow
 	emptyAnswer?(): Types["Answer"];
 	/** What to tell the instructor when saving fails because the type's checker is unavailable. */
 	unavailableMessage?: string;
+	/**
+	 * Since contract 1.1.0 (ADR-017): true when the `results` component
+	 * honours `showCorrect: false` and `groupLimit`, so the projector may draw
+	 * its results before the answer is revealed. Left out, the projector shows
+	 * a sentence in their place until then. A plugin that sets it requires
+	 * `^1.1.0`; any value but true is refused.
+	 */
+	resultsHideCorrect?: true;
 	/**
 	 * Loads the student's components. The browser calls it at most once per
 	 * page: ahead of time when a student joins, so nothing is fetched while a
