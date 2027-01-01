@@ -19,11 +19,16 @@ afterEach(() => {
 
 function mountControls(props: Record<string, unknown>) {
 	wrapper = mount(OnScreenQuestionControls, {
-		props: { phase: "open", answerRevealed: false, disabled: false, ...props },
+		props: { phase: "open", answerRevealed: false, resultsShown: false, disabled: false, ...props },
 		global: { plugins: [vuetify] },
 		attachTo: document.body,
 	});
 	return wrapper;
+}
+
+/** The checkboxes and switches named "Show results on the projector". */
+function resultsSwitches(): HTMLInputElement[] {
+	return [...document.querySelectorAll<HTMLInputElement>("input[type=\"checkbox\"], [role=\"switch\"]")].filter((control) => control.getAttribute("aria-label") === "Show results on the projector" || document.querySelector(`label[for="${control.id}"]`)?.textContent?.trim() === "Show results on the projector");
 }
 
 function buttonNames(): string[] {
@@ -70,5 +75,36 @@ describe("the on-screen question's controls", () => {
 		mountControls({ phase: "closed", disabled: true });
 
 		expect([...document.querySelectorAll("button")].every((button) => button.disabled)).toBe(true);
+	});
+});
+
+describe("the on-screen question's controls: Show results on the projector (F19)", () => {
+	test("while open and while closed, a labelled switch reflects whether the session shows results", () => {
+		const controls = mountControls({ phase: "open", resultsShown: false });
+		expect(resultsSwitches()).toHaveLength(1);
+		expect(resultsSwitches()[0].checked).toBe(false);
+		controls.unmount();
+		wrapper = undefined;
+
+		mountControls({ phase: "closed", resultsShown: true });
+		expect(resultsSwitches()).toHaveLength(1);
+		expect(resultsSwitches()[0].checked).toBe(true);
+	});
+
+	test("the switch follows a change of the session's resultsShown", async () => {
+		const controls = mountControls({ phase: "open", resultsShown: false });
+		expect(resultsSwitches()).toHaveLength(1);
+
+		await controls.setProps({ resultsShown: true });
+		expect(resultsSwitches()[0].checked).toBe(true);
+		await controls.setProps({ resultsShown: false });
+		expect(resultsSwitches()[0].checked).toBe(false);
+	});
+
+	test("disabled, the switch is disabled too", () => {
+		mountControls({ phase: "open", disabled: true });
+
+		expect(resultsSwitches()).toHaveLength(1);
+		expect(resultsSwitches()[0].disabled).toBe(true);
 	});
 });
