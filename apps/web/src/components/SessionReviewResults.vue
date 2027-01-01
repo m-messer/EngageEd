@@ -7,14 +7,24 @@
  * registry (ADR-015), against the question as the session showed it (ADR-010).
  * A question that needs a newer plugin is not read or shown, and a type that
  * is not installed or a read that fails says so here, in its own panel.
+ *
+ * A Q&A slot (F18), known by its loaded plugin once its type has loaded, has
+ * no answers to count: its panel lists the audience questions asked in it,
+ * grouped, in place of the type's own view.
  */
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import {getQuestionResults} from "@/api/sessions";
-import {QUESTION_TYPE_FAILED_NOTE, questionTypeFailed, questionTypeLoading, questionType, useInstructorComponents} from "@/question-types";
-import {QUESTION_NEEDS_NEWER_PLUGIN, type QuestionEnvelope, type QuestionResultsEnvelope} from "@engageed/shared";
+import QaQuestionList from "@/components/QaQuestionList.vue";
+import {isAudienceQuestionType, QUESTION_TYPE_FAILED_NOTE, questionTypeFailed, questionTypeLoading, questionType, useInstructorComponents} from "@/question-types";
+import {type QaQuestion, QUESTION_NEEDS_NEWER_PLUGIN, type QuestionEnvelope, type QuestionResultsEnvelope} from "@engageed/shared";
 import {computed, onBeforeUnmount, onMounted, ref} from "vue";
 
-const props = defineProps<{ sessionId: string, question: QuestionEnvelope }>();
+const props = withDefaults(defineProps<{
+  sessionId: string
+  question: QuestionEnvelope
+  /** The session's audience questions, of which a Q&A slot shows its own. */
+  qaQuestions?: readonly QaQuestion[]
+}>(), { qaQuestions: () => [] });
 
 const results = ref<QuestionResultsEnvelope | null>(null);
 const shownQuestion = ref<QuestionEnvelope>(props.question);
@@ -26,6 +36,8 @@ const retryable = ref(true);
 const {componentsOf, failedToLoad} = useInstructorComponents(() => [props.question.type]);
 const components = computed(() => componentsOf(props.question.type));
 const idPrefix = computed(() => `review-${props.question.id}`);
+const isSlot = computed(() => isAudienceQuestionType(props.question.type));
+const slotQuestions = computed(() => props.qaQuestions.filter((question) => question.questionId === props.question.id));
 
 /** Why the type's results are not drawn: still loading, failed to load or not installed. */
 const missingTypeNote = computed(() => {
@@ -65,8 +77,10 @@ async function load() {
   }
 }
 
+// A slot's results are not read once its type is known to be one; a type
+// still loading is read, so the panel can say it is loading meanwhile.
 onMounted(() => {
-  if (!props.question.needsNewerPlugin) {
+  if (!props.question.needsNewerPlugin && !isSlot.value) {
     void load();
   }
 });
@@ -78,6 +92,8 @@ onBeforeUnmount(() => {
 
 <template>
   <p v-if="question.needsNewerPlugin" class="text-body-1">{{ QUESTION_NEEDS_NEWER_PLUGIN }}</p>
+
+  <QaQuestionList v-else-if="isSlot" :questions="slotQuestions" :id-prefix="`${idPrefix}-qa`"></QaQuestionList>
 
   <template v-else>
     <div v-if="error" class="mb-3">

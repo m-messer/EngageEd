@@ -69,6 +69,8 @@ const resultsCalls = (question: { id: string }) => mockedAxios.get.mock.calls.fi
 type Reply = () => Promise<unknown>;
 let sessionReply: Reply;
 let questionsReply: Reply;
+/** The session's audience questions (F18): none, unless a test says otherwise. */
+let qaReply: Reply;
 let resultsReplies: Map<string, Reply>;
 
 function serve() {
@@ -78,6 +80,9 @@ function serve() {
 		}
 		if (url === `/api/sessions/${SESSION_ID}/questions`) {
 			return questionsReply();
+		}
+		if (url === `/api/sessions/${SESSION_ID}/qa`) {
+			return qaReply();
 		}
 		for (const [resultsPath, reply] of resultsReplies) {
 			if (url === resultsPath) {
@@ -144,6 +149,7 @@ beforeEach(() => {
 	setUser(instructor);
 	sessionReply = async () => ({ status: 200, data: { session: sessionOf() } });
 	questionsReply = async () => ({ status: 200, data: { questions: inShownOrder(shown(planets, 3), shown(gone, 1, true), shown(sums, 0)) } });
+	qaReply = async () => ({ status: 200, data: { questions: [] } });
 	resultsReplies = new Map();
 	serve();
 	serveResults(planets, [{ optionId: jupiter.id, count: 2 }, { optionId: mars.id, count: 1 }]);
@@ -398,6 +404,20 @@ describe("review page: failures", () => {
 		sessionReply = async () => ({ status: 200, data: { session: sessionOf() } });
 		await click(namedButtons("Try again")[0]);
 		expect(panelButtons()).toHaveLength(3);
+	});
+
+	test("the questions from students that fail to load say why in an alert, and Try again reads them again (F18)", async () => {
+		const asked = { id: uuid(7001), text: "Is there homework?", askedAt: "2026-11-19T10:00:05.000Z", questionId: null };
+		qaReply = () => Promise.reject(httpError(503, { error: "The service is temporarily unavailable." }));
+		await openPage();
+
+		expect([...document.querySelectorAll("[role=alert]")].some((alert) => alert.textContent?.includes("The service is temporarily unavailable."))).toBe(true);
+		expect(panelButtons(), "the questions still show").toHaveLength(3);
+
+		qaReply = async () => ({ status: 200, data: { questions: [asked] } });
+		await click(namedButtons("Try again")[0]);
+		expect(document.querySelector("[role=alert]")).toBeNull();
+		expect(document.body.textContent).toContain("Is there homework?");
 	});
 
 	test("questions that fail to load say why in an alert, keep the heading and the way back, and Try again reloads", async () => {
