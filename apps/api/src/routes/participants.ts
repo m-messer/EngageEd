@@ -17,7 +17,6 @@ import {
 	QA_SESSION_FULL,
 	QUESTION_CLOSED,
 	QUESTION_TYPE_UNAVAILABLE,
-	type SessionServerToClientEvents,
 	type SubmitResponseResponse,
 	submitResponseEnvelopeSchema,
 	TOO_MANY_PREVIEWS,
@@ -29,6 +28,7 @@ import {
 import { baseCookieOptions, readCookie } from "../middleware/auth";
 import { ApiError } from "../middleware/errors";
 import { parseBody } from "../middleware/validation";
+import type { Realtime } from "../realtime";
 import { installedRegistry, type ServerRegistry } from "../registry";
 import { type AnswerPreviewService, PreviewNotSupportedError } from "../services/answer-preview";
 import { rateLimitAddress, retryAfterSeconds } from "../services/auth";
@@ -61,13 +61,7 @@ type ParticipantCookieOptions = { secure: boolean };
 const QA_WINDOW_MS = 60_000;
 
 /** Told of each audience question asked or withdrawn (F18): the realtime, whose `toInstructors` reaches only the instructor room. */
-export type QaEvents = {
-	toInstructors<E extends keyof SessionServerToClientEvents>(
-		sessionId: string,
-		event: E,
-		...args: Parameters<SessionServerToClientEvents[E]>
-	): void;
-};
+export type QaEvents = Pick<Realtime, "toInstructors">;
 
 export function participantCookieName({ secure }: ParticipantCookieOptions): string {
 	return secure ? SECURE_PARTICIPANT_COOKIE_NAME : PARTICIPANT_COOKIE_NAME;
@@ -388,10 +382,8 @@ export function createParticipantsRouter({
 			throw new ApiError(409, QA_CLOSED);
 		}
 		// The session's current limit, so a new one holds from the next question.
-		const decision = await limiter.attempt(
-			[{ key: `${keyPrefix}qa:participant:${claims.participantId}`, limit: asking.perMinute }],
-			QA_WINDOW_MS,
-		);
+		const limitKey = `${keyPrefix}qa:participant:${claims.participantId}`;
+		const decision = await limiter.attempt([{ key: limitKey, limit: asking.perMinute }], QA_WINDOW_MS);
 		if (!decision.allowed) {
 			throw new ApiError(429, tooManyQaQuestions(asking.perMinute), {
 				"Retry-After": String(retryAfterSeconds(decision.retryAfterMs)),
@@ -402,6 +394,14 @@ export function createParticipantsRouter({
 		try {
 			stored = await store.ask(claims, text);
 		} catch (error) {
+			// A question the store refused was never asked, so it gives its place back.
+			if (
+				error instanceof QaClosedError ||
+				error instanceof QaSessionFullError ||
+				error instanceof ParticipantNotFoundError
+			) {
+				await limiter.forgive([], [limitKey]);
+			}
 			throw toQaApiError(error, res);
 		}
 		const { id, askedAt } = stored;

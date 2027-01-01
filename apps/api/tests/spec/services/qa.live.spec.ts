@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { count, eq } from "drizzle-orm";
+import { count, eq, sql } from "drizzle-orm";
 import { QA_MAX_PER_SESSION } from "@engageed/shared";
 import { createServerRegistry } from "@engageed/plugin-sdk/server";
 import { shortManifest, shortPlugin } from "@engageed/plugin-sdk/testing";
@@ -24,6 +24,8 @@ import { createMigratedTestDatabase, postgresAnswers, resolveTestDatabaseUrl, se
 // directly, as the participant routes do after verifying the token. Creates
 // and drops a throwaway database; skipped when Postgres does not answer,
 // unless REQUIRE_TEST_SERVICES=1.
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const resolved = resolveTestDatabaseUrl();
 const reachable = resolved.url !== undefined && (await postgresAnswers(resolved.url));
 
@@ -128,6 +130,28 @@ describe.skipIf(!reachable && !servicesRequired)("the audience question store, a
 		expect(await store.forSession(ownerId, sessionId)).toHaveLength(stored.length);
 	});
 
+	it("times an ask that waited for the session's lock after the question it waited for", async () => {
+		const { ownerId, sessionId, claims } = await liveSession(2);
+		let waiting: Promise<Awaited<ReturnType<QaStore["ask"]>>> | undefined;
+
+		// Holds the session's lock as another ask would, and stores that ask's
+		// question only once the store's ask has begun and is waiting for it.
+		await postgres.db.transaction(async (tx) => {
+			await tx.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).for("no key update");
+			waiting = store.ask(claims[1], "Waited");
+			await sleep(300);
+			await tx
+				.insert(audienceQuestions)
+				.values({ sessionId, participantId: claims[0].participantId, text: "Held the lock", createdAt: sql`clock_timestamp()` });
+			await sleep(20);
+		});
+		const waited = await waiting!;
+
+		const listed = await store.forSession(ownerId, sessionId);
+		expect(listed?.map(({ text }) => text)).toEqual(["Held the lock", "Waited"]);
+		expect(Date.parse(waited.askedAt)).toBeGreaterThan(Date.parse(listed![0].askedAt));
+	});
+
 	it("refuses asking while Q&A is off", async () => {
 		const { sessionId, claims } = await liveSession(1, false);
 
@@ -176,6 +200,13 @@ describe.skipIf(!reachable && !servicesRequired)("the audience question store, a
 		await postgres.db.update(sessions).set({ status: "ended", endedAt: databaseNow() }).where(eq(sessions.id, sessionId));
 		await expect(store.withdraw(claims[1], theirs.id)).rejects.toBeInstanceOf(QaClosedError);
 		expect(await rowCount(sessionId)).toBe(1);
+	});
+
+	it("lists no draft session, as the rest of the session routes know none", async () => {
+		const { ownerId, sessionId } = await liveSession(0);
+		await postgres.db.update(sessions).set({ status: "draft", startedAt: null }).where(eq(sessions.id, sessionId));
+
+		expect(await store.forSession(ownerId, sessionId)).toBeUndefined();
 	});
 
 	it("lists a session only for its owner, and the student's own questions oldest first", async () => {
