@@ -31,11 +31,15 @@
  * Pins: while live, the session's pins are fetched on load and whenever the
  * open question changes, and a question edited since the session pinned it
  * says beside its Open button what reopening shows (see `useSessionPins`).
+ *
+ * Projector: while live, Open presenter view opens the presenter view in a
+ * window of its own, the same one each time, and the on-screen question's
+ * controls show or hide its results there (ADR-017).
  */
 import {signInUrl} from "@/api/auth";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
 import {listQuestions} from "@/api/questions";
-import {closeQuestion, endSession, getSession, isNewer, setAnswerRevealed, setCurrentQuestion} from "@/api/sessions";
+import {closeQuestion, endSession, getSession, isNewer, setAnswerRevealed, setCurrentQuestion, setResultsShown} from "@/api/sessions";
 import InstructorLayout from "@/components/InstructorLayout.vue";
 import OnScreenQuestionControls from "@/components/OnScreenQuestionControls.vue";
 import QuestionResults from "@/components/QuestionResults.vue";
@@ -45,7 +49,7 @@ import {useSessionPins} from "@/realtime/sessionPins";
 import {type LiveUpdatesStop, watchSession} from "@/realtime/sessionSocket";
 import {setPageTitle} from "@/router/navigation";
 import {collectionPath} from "@/router/questionPaths";
-import {sessionReviewPath} from "@/router/sessionPaths";
+import {sessionPresenterPath, sessionReviewPath} from "@/router/sessionPaths";
 import {DEFAULT_RETURN_TO as INSTRUCTOR_HOME_PATH, joinPath, type QuestionEnvelope as Question, type Session, type SessionState} from "@engageed/shared";
 import QRCode from "qrcode";
 import {computed, nextTick, onBeforeUnmount, ref, watch} from "vue";
@@ -65,7 +69,7 @@ const loadError = ref("");
 const questionsError = ref("");
 /** An action that failed; announced assertively. */
 const actionError = ref("");
-/** An open, close, reveal, clear or end request in flight. */
+/** An open, close, reveal, results, clear or end request in flight. */
 const busy = ref(false);
 /**
  * "connecting" until the first connect, or "unreachable" if that fails;
@@ -178,6 +182,7 @@ function applyState(state: SessionState) {
     currentQuestionId: state.currentQuestionId,
     questionPhase: state.questionPhase,
     answerRevealed: state.answerRevealed,
+    resultsShown: state.resultsShown,
     updatedAt: state.updatedAt,
   };
 }
@@ -479,6 +484,18 @@ function reveal(revealed: boolean) {
   void change((sessionId) => setAnswerRevealed(sessionId, questionId, revealed), revealed ? "hide-answer" : "reveal-answer");
 }
 
+/** Shows or hides the results on the projector, naming the question on screen as closing does. */
+function showResults(shown: boolean) {
+  const questionId = session.value?.currentQuestionId;
+  if (!questionId) {
+    return;
+  }
+  void change((sessionId) => setResultsShown(sessionId, questionId, shown), "results-shown");
+}
+
+/** The presenter view's window: named for the session, so pressing again brings back the one already open. */
+const presenterWindow = computed(() => (session.value ? `engageed-presenter-${session.value.id}` : undefined));
+
 function clear(question: Question) {
   void change((sessionId) => setCurrentQuestion(sessionId, null), openId(question));
 }
@@ -620,7 +637,15 @@ async function confirmEnd() {
 
       <v-alert v-if="actionError" id="session-action-error" type="error" class="mb-4">{{ actionError }}</v-alert>
 
-      <div v-if="isLive" class="mb-6">
+      <div v-if="isLive" class="d-flex flex-wrap ga-3 mb-6">
+        <v-btn
+          id="open-presenter-view"
+          :href="sessionPresenterPath(session.id)"
+          :target="presenterWindow"
+          variant="outlined"
+          size="large"
+          prepend-icon="mdi-projector-screen-outline"
+        >Open presenter view</v-btn>
         <v-btn
           id="end-session"
           color="error"
@@ -670,9 +695,11 @@ async function confirmEnd() {
                 v-if="isOnScreen(question) && session.questionPhase"
                 :phase="session.questionPhase"
                 :answer-revealed="session.answerRevealed"
+                :results-shown="session.resultsShown"
                 :disabled="busy"
                 @close="close"
                 @reveal="reveal"
+                @results-shown="showResults"
                 @clear="clear(question)"
               >
                 <v-btn
