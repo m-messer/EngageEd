@@ -7,7 +7,9 @@
  * or "Closed" with "Answer revealed" beside it while students can see the
  * answer. While open it offers Close question; while closed, Reveal answer
  * or Hide answer, and Clear question. The page sends the requests: this only
- * emits what the instructor chose. Anything in the default slot, such as the
+ * emits what the instructor chose. A Q&A slot (`slot`) is not a question
+ * to close or reveal: it says "Q&A open now" whatever the phase and offers
+ * only Clear question. Anything in the default slot, such as the
  * page's button that reopens the question, joins the row of buttons.
  */
 import type { QuestionPhase } from "@engageed/shared";
@@ -15,6 +17,8 @@ import type { QuestionPhase } from "@engageed/shared";
 defineProps<{
   phase: QuestionPhase
   answerRevealed: boolean
+  /** Whether the question is a Q&A slot, which offers only Clear question. */
+  slot?: boolean
   /** While a change is in flight. */
   disabled: boolean
 }>();
@@ -28,7 +32,20 @@ const emit = defineEmits<{
 
 <template>
   <div>
-    <template v-if="phase === 'open'">
+    <template v-if="slot">
+      <p class="text-body-1 font-weight-bold mb-2">
+        <v-icon icon="mdi-access-point" size="small" class="me-1" aria-hidden="true"></v-icon>Q&amp;A open now
+      </p>
+      <v-btn
+        id="clear-question"
+        variant="outlined"
+        prepend-icon="mdi-close"
+        :disabled="disabled"
+        @click="emit('clear')"
+      >Clear question</v-btn>
+    </template>
+
+    <template v-else-if="phase === 'open'">
       <p class="text-body-1 font-weight-bold mb-2">
         <v-icon icon="mdi-access-point" size="small" class="me-1" aria-hidden="true"></v-icon>Open now
       </p>

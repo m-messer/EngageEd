@@ -118,6 +118,13 @@ describe("QaQuestionList", () => {
 			expect(item.split("What would you like to ask about week three?")).toHaveLength(2);
 		});
 
+		test("a slot the prompts do not know, as one deleted from the collection, is named as a Q&A slot", () => {
+			mountList([asked(1, "Why?", uuid(599)), asked(2, "Is it on the exam?")], false, prompts);
+
+			expect(items()[0]).toContain("Asked during: a Q&A slot");
+			expect(items()[1]).not.toContain("Asked during");
+		});
+
 		test("a prompt of markup or maths shows as plain text", () => {
 			mountList([asked(1, "Why?", SLOT_ONE), asked(2, "How?", SLOT_TWO)], false, new Map([[SLOT_ONE, "<img src=x onerror=alert(1)>"], [SLOT_TWO, "$x$"]]));
 

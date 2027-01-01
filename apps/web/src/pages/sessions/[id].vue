@@ -38,12 +38,18 @@
  * follow it; while one is, `qa.open` is the slot's and only the limit is
  * taken. The audience questions are read after every watch (on load once
  * ended), with the instructor room's pushes laid over them (see `useLiveQa`).
- * "Questions from students" lists those asked outside any slot, and, grouped
- * by slot, those asked in a slot that is not the question whose results are
- * shown (see `QaSlotGroups`); the results question's own show in its
- * results. The list shows once Q&A has been on in this page's lifetime, when
- * there are questions to show, or when they could not be read, and stays
- * after Q&A is switched off.
+ * "Questions from students" is one list of every audience question of the
+ * session, asked in a slot or not, grouped alike, each group asked in a slot
+ * saying "Asked during: <the slot's prompt>" in plain text. The list shows
+ * once Q&A has been on or a slot has been on screen in this page's lifetime,
+ * when there are questions to show, or when they could not be read, and
+ * stays after Q&A is switched off or the slot is cleared.
+ *
+ * A Q&A slot (F18b) works like session Q&A, not like a question: its item
+ * says "Q&A open now" and offers only Clear question, and it has no results
+ * section, live or cleared. While one is on screen the Q&A switch is
+ * disabled, with a note saying why (see `SessionQaControls`). A slot is known
+ * by its loaded plugin, never by its type.
  */
 import {signInUrl} from "@/api/auth";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
@@ -52,10 +58,10 @@ import {closeQuestion, endSession, getSession, isNewer, setAnswerRevealed, setCu
 import InstructorLayout from "@/components/InstructorLayout.vue";
 import OnScreenQuestionControls from "@/components/OnScreenQuestionControls.vue";
 import QaQuestionList from "@/components/QaQuestionList.vue";
-import QaSlotGroups from "@/components/QaSlotGroups.vue";
 import QuestionResults from "@/components/QuestionResults.vue";
 import RichText from "@/components/RichText.vue";
 import SessionQaControls from "@/components/SessionQaControls.vue";
+import {isAudienceQuestionType, useInstructorComponents} from "@/question-types";
 import {useLiveQa} from "@/realtime/liveQa";
 import {useLiveResults} from "@/realtime/liveResults";
 import {useSessionPins} from "@/realtime/sessionPins";
@@ -102,6 +108,7 @@ const sessionPins = useSessionPins(() => session.value?.id ?? null);
 const liveQa = useLiveQa(() => session.value?.id ?? null);
 /** Q&A has been on at some point while this page was open: the list stays from then on. */
 const qaEverOn = ref(false);
+const slotEverOnScreen = ref(false);
 
 let latestLoad = 0;
 let stopWatching: (() => void) | null = null;
@@ -126,6 +133,7 @@ async function load() {
   sessionPins.reset();
   liveQa.reset();
   qaEverOn.value = false;
+  slotEverOnScreen.value = false;
   try {
     const loaded = await getSession(id);
     if (thisLoad !== latestLoad) {
@@ -320,10 +328,15 @@ const resultsQuestion = computed(() => {
   if (index === -1) {
     return null;
   }
-  return { question: liveResults.question.value ?? questions.value[index], number: index + 1 };
+  const shown = liveResults.question.value ?? questions.value[index];
+  // A slot has no results, live or cleared.
+  return isSlot(questions.value[index]) ? null : { question: shown, number: index + 1 };
 });
 
 const isLive = computed(() => session.value?.status === "live");
+
+// A question's type is loaded to know whether it is a Q&A slot.
+useInstructorComponents(() => questions.value.map((question) => question.type));
 
 watch(() => session.value?.qa.enabled, (enabled) => {
   if (enabled) {
@@ -331,25 +344,31 @@ watch(() => session.value?.qa.enabled, (enabled) => {
   }
 }, { immediate: true });
 
-/** The audience questions asked outside any slot. */
-const sessionWideQa = computed(() => liveQa.questions.value.filter((question) => question.questionId === null));
-
-/** The audience questions asked in a slot other than the question whose results are shown, which lists its own. */
-const qaInOtherSlots = computed(() => {
-  const resultsId = resultsQuestion.value?.question.id ?? null;
-  return liveQa.questions.value.filter((question) => question.questionId !== null && question.questionId !== resultsId);
-});
-
-/** The collection's prompts, which name the slots in `QaSlotGroups`. */
+/** The collection's prompts by question id, which name the slots a question was asked in. */
 const promptsById = computed(() => new Map(questions.value.map((question) => [question.id, question.prompt])));
 
+/** Whether the question is a Q&A slot, as its loaded plugin says. */
+function isSlot(question: Question): boolean {
+  return isAudienceQuestionType(question.type);
+}
+
+/** Whether a Q&A slot is on students' screens. */
+const slotOnScreen = computed(() => questions.value.some((question) => isOnScreen(question) && isSlot(question)));
+
+watch(slotOnScreen, (onScreen) => {
+  if (onScreen) {
+    slotEverOnScreen.value = true;
+  }
+}, { immediate: true });
+
 /**
- * With Q&A never on and nothing to list the page says nothing of a feature
- * not in use, unless the read failed, which could be hiding questions.
+ * With Q&A never on, no slot shown and nothing to list the page says nothing
+ * of a feature not in use, unless the read failed, which could be hiding
+ * questions.
  */
 const showQaList = computed(() => qaEverOn.value
-  || sessionWideQa.value.length > 0
-  || qaInOtherSlots.value.length > 0
+  || slotEverOnScreen.value
+  || liveQa.questions.value.length > 0
   || liveQa.error.value !== "");
 
 /** Takes the session a Q&A save answers with. */
@@ -719,6 +738,7 @@ async function confirmEnd() {
         :session-id="session.id"
         :settings="session.qa"
         :disabled="!isLive"
+        :slot-on-screen="slotOnScreen"
         @saved="takeQaSaved"
       ></SessionQaControls>
 
@@ -729,10 +749,13 @@ async function confirmEnd() {
           <p class="d-sr-only">Loading the questions from students…</p>
           <v-progress-linear indeterminate aria-hidden="true"></v-progress-linear>
         </div>
-        <template v-else-if="liveQa.loaded.value || sessionWideQa.length > 0 || qaInOtherSlots.length > 0">
-          <QaQuestionList :questions="sessionWideQa" announce id-prefix="session-qa"></QaQuestionList>
-          <QaSlotGroups :questions="qaInOtherSlots" :prompts="promptsById" id-prefix="session-qa-slot"></QaSlotGroups>
-        </template>
+        <QaQuestionList
+          v-else-if="liveQa.loaded.value || liveQa.questions.value.length > 0"
+          :questions="liveQa.questions.value"
+          :prompts="promptsById"
+          announce
+          id-prefix="session-qa"
+        ></QaQuestionList>
         <v-btn v-if="liveQa.error.value" id="session-qa-questions-retry" variant="outlined" @click="liveQa.refetch()">Try again</v-btn>
       </section>
 
@@ -745,10 +768,7 @@ async function confirmEnd() {
         :results="shownResults"
         :loading="resultsLoading"
         :error="resultsError"
-        :qa-questions="liveQa.questions.value"
-        :qa-error="liveQa.error.value"
         @retry="liveResults.refetch()"
-        @retry-qa="liveQa.refetch()"
       ></QuestionResults>
 
       <section id="session-questions" aria-labelledby="session-questions-heading">
@@ -777,6 +797,7 @@ async function confirmEnd() {
                 v-if="isOnScreen(question) && session.questionPhase"
                 :phase="session.questionPhase"
                 :answer-revealed="session.answerRevealed"
+                :slot="isSlot(question)"
                 :disabled="busy"
                 @close="close"
                 @reveal="reveal"

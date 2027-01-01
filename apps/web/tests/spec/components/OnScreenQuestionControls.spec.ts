@@ -71,4 +71,18 @@ describe("the on-screen question's controls", () => {
 
 		expect([...document.querySelectorAll("button")].every((button) => button.disabled)).toBe(true);
 	});
+
+	test("a Q&A slot says \"Q&A open now\" and offers only Clear question, whatever the phase", async () => {
+		for (const phase of ["open", "closed"]) {
+			const controls = mountControls({ phase, slot: true });
+
+			expect(controls.text()).toContain("Q&A open now");
+			expect(controls.text()).not.toContain("Closed");
+			expect(buttonNames()).toEqual(["Clear question"]);
+
+			await controls.get("#clear-question").trigger("click");
+			expect(controls.emitted("clear")).toEqual([[]]);
+			wrapper?.unmount();
+		}
+	});
 });

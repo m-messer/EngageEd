@@ -1,15 +1,12 @@
 <script setup lang="ts">
 /**
  * The audience questions asked in Q&A slots that have no panel of their own
- * on the page (F18), under "Asked during Q&A slots": one group for each slot,
- * in the order its first question was asked, named by the slot's prompt when
- * the page knows it and "A Q&A slot" otherwise, each listed as
- * `QaQuestionList` lists them. A slot can lack a panel because the page
- * cannot tell it is one (its type is unknown, disabled, failed to load, or its
- * content cannot be read), because it was deleted from the collection, or
- * because it is no longer the question whose results are shown; its
- * questions are listed here so that none is listed nowhere. Nothing is
- * shown when there are none.
+ * on the review page (F18), under "Asked during Q&A slots": one group for each
+ * slot, in the order its first question was asked, named by the slot's prompt
+ * when the page knows it and "A Q&A slot" otherwise, each listed as
+ * `QaQuestionList` lists them. The live session page no longer uses it: there
+ * every audience question is in one list (F18b). Nothing is shown when there
+ * are none.
  */
 import QaQuestionList from "@/components/QaQuestionList.vue";
 import RichText from "@/components/RichText.vue";
