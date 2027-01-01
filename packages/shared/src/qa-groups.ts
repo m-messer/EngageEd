@@ -3,8 +3,9 @@ import type { QaQuestion } from "./qa.js";
 
 /*
  * Grouping audience questions (F18), kept apart from the rest of the Q&A
- * contract so a bundler can leave it, and the normaliser it uses, out of
- * the web app's first load: only the instructor's lazily loaded pages group
+ * contract and out of the package's main entry, as `@engageed/shared/qa-groups`:
+ * the web build keeps whatever its page reaches through a static import in
+ * the first load, and only the instructor's lazily loaded pages group
  * questions, while the session and its state need the Q&A schemas at boot.
  */
 
