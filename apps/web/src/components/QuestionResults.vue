@@ -7,13 +7,18 @@
  * While the first results load it says so; a failed fetch shows the
  * server's message with Try again, beside any results already held. A type
  * not registered shows as loading while the installed list is read (ADR-016).
+ *
+ * A Q&A slot (F18), a question whose loaded web plugin says it collects
+ * audience questions, has no answers to count: its results are the audience
+ * questions asked in it, grouped, in place of the type's own view.
  */
+import QaQuestionList from "@/components/QaQuestionList.vue";
 import RichText from "@/components/RichText.vue";
-import {QUESTION_TYPE_FAILED_NOTE, questionTypeFailed, questionTypeLoading, questionType, useInstructorComponents} from "@/question-types";
-import type {QuestionEnvelope, QuestionResultsEnvelope} from "@engageed/shared";
+import {isAudienceQuestionType, QUESTION_TYPE_FAILED_NOTE, questionTypeFailed, questionTypeLoading, questionType, useInstructorComponents} from "@/question-types";
+import type {QaQuestion, QuestionEnvelope, QuestionResultsEnvelope} from "@engageed/shared";
 import {computed} from "vue";
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   question: QuestionEnvelope
   /** Its number in the collection, from 1. */
   number: number
@@ -21,7 +26,11 @@ const props = defineProps<{
   results: QuestionResultsEnvelope | null
   loading: boolean
   error: string
-}>();
+  /** The session's audience questions, of which a Q&A slot shows its own. */
+  qaQuestions?: readonly QaQuestion[]
+  /** Why the audience questions could not be read, shown for a Q&A slot; "" when they could. */
+  qaError?: string
+}>(), { qaQuestions: () => [], qaError: "" });
 
 defineEmits<{ retry: [] }>();
 
@@ -38,6 +47,9 @@ const missingTypeNote = computed(() => {
     ? QUESTION_TYPE_FAILED_NOTE
     : "Results for this question type cannot be shown.";
 });
+
+const isSlot = computed(() => isAudienceQuestionType(props.question.type));
+const slotQuestions = computed(() => props.qaQuestions.filter((question) => question.questionId === props.question.id));
 
 const responses = computed(() => {
   const count = props.results?.responseCount ?? 0;
@@ -57,27 +69,34 @@ const responses = computed(() => {
     </p>
     <RichText :source="question.prompt" class="text-break text-body-1 mb-3"></RichText>
 
-    <div v-if="error" class="mb-3">
-      <v-alert type="error" class="mb-2">{{ error }}</v-alert>
-      <v-btn id="question-results-retry" variant="outlined" @click="$emit('retry')">Try again</v-btn>
-    </div>
+    <template v-if="isSlot">
+      <v-alert v-if="qaError" type="error" class="mb-3">{{ qaError }}</v-alert>
+      <QaQuestionList :questions="slotQuestions" announce id-prefix="question-results-qa"></QaQuestionList>
+    </template>
 
-    <div v-if="!results && loading" role="status">
-      <p class="d-sr-only">Loading the results…</p>
-      <v-progress-linear indeterminate aria-hidden="true"></v-progress-linear>
-    </div>
+    <template v-else>
+      <div v-if="error" class="mb-3">
+        <v-alert type="error" class="mb-2">{{ error }}</v-alert>
+        <v-btn id="question-results-retry" variant="outlined" @click="$emit('retry')">Try again</v-btn>
+      </div>
 
-    <template v-else-if="results">
-      <p id="question-results-count" class="text-h6 mb-3">{{ responses }}</p><span class="d-sr-only">.</span>
-      <component
-        :is="components.results"
-        v-if="components"
-        :question="question"
-        :results="results"
-        id-prefix="question-results"
-      ></component>
-      <p v-else-if="!installed" role="status" class="text-body-1">{{ missingTypeNote }}</p>
-      <p v-else-if="failedToLoad(question.type)" role="alert" class="text-body-1">The results could not be shown. Reload the page to try again.</p>
+      <div v-if="!results && loading" role="status">
+        <p class="d-sr-only">Loading the results…</p>
+        <v-progress-linear indeterminate aria-hidden="true"></v-progress-linear>
+      </div>
+
+      <template v-else-if="results">
+        <p id="question-results-count" class="text-h6 mb-3">{{ responses }}</p><span class="d-sr-only">.</span>
+        <component
+          :is="components.results"
+          v-if="components"
+          :question="question"
+          :results="results"
+          id-prefix="question-results"
+        ></component>
+        <p v-else-if="!installed" role="status" class="text-body-1">{{ missingTypeNote }}</p>
+        <p v-else-if="failedToLoad(question.type)" role="alert" class="text-body-1">The results could not be shown. Reload the page to try again.</p>
+      </template>
     </template>
   </section>
 </template>
