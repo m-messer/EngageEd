@@ -2,6 +2,7 @@ import { QA_TYPE } from "@engageed/plugin-qa/descriptor";
 import type { VueWrapper } from "@vue/test-utils";
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { preloadQuestionTypes, questionType, registerQuestionType } from "../../../../src/question-types";
 import type { SessionWatchHandlers } from "../../../../src/realtime/sessionSocket";
 import { resetAuth, setUser } from "../../../../src/stores/auth";
 import { accessibleName, byId, click, mcqQuestion, type MockedAxios, mountRoute, openDialog, router, settle, stubVisualViewport, uuid, week3 } from "../../../questions";
@@ -909,6 +910,27 @@ describe("session page: questions from students (F18)", () => {
 		await settle();
 		expect(qaSwitch().disabled).toBe(false);
 		expect(qaSwitch().checked).toBe(true);
+	});
+
+	test("the page knows a slot by its registered type without loading any type's instructor components", async () => {
+		await preloadQuestionTypes();
+		const probeType = "org.example.probe-slot";
+		const probeSlot = { ...slot, type: probeType };
+		questionsReply = async () => ({ status: 200, data: { questions: [q1, q2, probeSlot] } });
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: probeSlot.id, questionPhase: "open" }) } });
+		await openPage();
+		const qaPlugin = questionType(QA_TYPE)!;
+		const loadInstructor = vi.fn(qaPlugin.web.loadInstructorComponents);
+		const unregister = registerQuestionType({ ...qaPlugin, type: probeType, web: { ...qaPlugin.web, loadInstructorComponents: loadInstructor } } as never);
+		try {
+			await settle();
+
+			expect(document.getElementById("clear-question"), "recognised as a slot once registered").not.toBeNull();
+			expect(document.getElementById("close-question")).toBeNull();
+			expect(loadInstructor).not.toHaveBeenCalled();
+		} finally {
+			unregister();
+		}
 	});
 
 	describe("a slot whose type this page has not registered", () => {

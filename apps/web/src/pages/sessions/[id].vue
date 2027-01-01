@@ -61,7 +61,7 @@ import QaQuestionList from "@/components/QaQuestionList.vue";
 import QuestionResults from "@/components/QuestionResults.vue";
 import RichText from "@/components/RichText.vue";
 import SessionQaControls from "@/components/SessionQaControls.vue";
-import {isAudienceQuestionType, useInstructorComponents} from "@/question-types";
+import {isAudienceQuestionType} from "@/question-types";
 import {useLiveQa} from "@/realtime/liveQa";
 import {useLiveResults} from "@/realtime/liveResults";
 import {useSessionPins} from "@/realtime/sessionPins";
@@ -342,9 +342,6 @@ const resultsQuestion = computed(() => {
 });
 
 const isLive = computed(() => session.value?.status === "live");
-
-// A question's type is loaded to know whether it is a Q&A slot.
-useInstructorComponents(() => questions.value.map((question) => question.type));
 
 watch(() => session.value?.qa.enabled, (enabled) => {
   if (enabled) {
