@@ -209,5 +209,3 @@ export const qaWithdrawnSchema = z.object({
 });
 
 export type QaWithdrawn = z.infer<typeof qaWithdrawnSchema>;
-
-export { groupQaQuestions, type QaQuestionGroup } from "./qa-groups.js";
