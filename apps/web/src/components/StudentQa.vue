@@ -19,9 +19,17 @@
  * whole panel, goes from under the student's focus, focus moves to the
  * panel's heading, or to the page's heading once the panel has gone. The text
  * is plain text everywhere, never `RichText`.
+ *
+ * While a Q&A slot is on screen (F18b) the page gives the slot's `prompt`,
+ * its Markdown, which leads the panel as its intro, rendered the way the
+ * instructor wrote it. The prompt's element takes focus when a prompt arrives
+ * while focus has nowhere to be, as a question's prompt does, and the field
+ * and the list are the same ones, so what was typed survives the prompt
+ * coming and going.
  */
 import {errorMessage, errorStatus} from "@/api/client";
 import {askQaQuestion, listOwnQaQuestions, withdrawQaQuestion} from "@/api/participants";
+import {LazyRichText} from "@/components/LazyRichText";
 import {focusPageHeading} from "@/router/navigation";
 import {qaQuestionRule} from "@/validators/QaValidator";
 import {askQaQuestionRequestSchema, type OwnQaQuestion, QA_CLOSED, QA_QUESTION_MAX_LENGTH} from "@engageed/shared";
@@ -34,6 +42,8 @@ const props = defineProps<{
   ended: boolean
   /** How many questions a student may ask a minute, from the session's state. */
   perMinute: number
+  /** The prompt of the Q&A slot on screen, in Markdown, which leads the panel. */
+  prompt?: string
 }>();
 
 const SENT = "Your question was sent.";
@@ -57,6 +67,7 @@ const announcement = ref("");
 const form = ref<{ validate: () => Promise<{ valid: boolean }>, resetValidation: () => void } | null>(null);
 const panelHeading = ref<HTMLElement | null>(null);
 const listHeading = ref<HTMLElement | null>(null);
+const promptElement = ref<HTMLElement | null>(null);
 
 const visible = computed(() => props.open || questions.value.length > 0);
 const limitHint = computed(() => `You can ask ${props.perMinute} ${props.perMinute === 1 ? "question" : "questions"} a minute.`);
@@ -120,6 +131,23 @@ watch(() => props.open, (open) => {
   // The end of the session is said by the page.
   if (!props.ended) {
     void announce(open ? OPENED : CLOSED);
+  }
+});
+
+/** Focus has fallen to the body, as it does when the element holding it is removed. */
+function focusIsNowhere(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body || !active.isConnected;
+}
+
+// A prompt that arrives takes focus only from nowhere, never from a field the student is in.
+watch(() => props.prompt, async (prompt) => {
+  if (!prompt) {
+    return;
+  }
+  await nextTick();
+  if (props.prompt === prompt && focusIsNowhere()) {
+    promptElement.value?.focus();
   }
 });
 
@@ -210,6 +238,9 @@ async function withdraw(question: OwnQaQuestion) {
   <div>
     <section v-if="visible" class="mt-8" aria-labelledby="student-qa-heading">
       <h2 id="student-qa-heading" ref="panelHeading" class="text-h6 mb-2" tabindex="-1">Ask a question</h2>
+      <div v-if="prompt" id="student-qa-prompt" ref="promptElement" class="text-body-1 text-break mb-4" tabindex="-1">
+        <LazyRichText :source="prompt"></LazyRichText>
+      </div>
       <v-form v-if="open" :id="FORM_ID" ref="form" validate-on="invalid-input" @submit.prevent="ask">
         <v-text-field
           id="student-qa-field"

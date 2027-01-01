@@ -20,11 +20,15 @@
  * Under whichever view shows, a joined student has the Q&A panel (F18),
  * which follows the session's `qa`: they may ask while it is open, and their
  * own questions stay listed, after the session ends too. While a Q&A slot is
- * on screen (`qa.slot`) the question shows only its prompt, so the panel
- * comes straight after it. The panel stays one component through every view,
- * so what a student is typing survives a question opening.
+ * on screen (`qa.slot`, F18b) there is no question card: the panel is led by
+ * the slot's prompt, which the page reads from the student's question and
+ * passes down, and the panel is open whether or not the session's Q&A is on.
+ * When the slot goes, the prompt goes with it, and the waiting view shows
+ * unless a question replaced it. The panel stays one component through every
+ * view, so what a student is typing survives a question opening or a slot
+ * coming and going.
  */
-import {fetchParticipant} from "@/api/participants";
+import {currentQuestion, fetchParticipant} from "@/api/participants";
 import JoinForm from "@/components/JoinForm.vue";
 import StudentLayout from "@/components/StudentLayout.vue";
 import StudentQa from "@/components/StudentQa.vue";
@@ -58,6 +62,8 @@ const earlierEnded = ref(false);
 const questionSeen = ref(false);
 /** Set while the page shows a student who has just joined, so an open question's prompt takes focus. */
 const arrived = ref(false);
+/** The prompt of the Q&A slot on screen, once read from the student's question. */
+const slotPrompt = ref<string | undefined>(undefined);
 /** The join view's heading, which the router focuses while `me` loads. */
 const joinHeading = ref<HTMLElement | null>(null);
 
@@ -162,13 +168,40 @@ async function joinedHere(participant: ParticipantSessionResponse) {
   await focusOnArrival();
 }
 
-const showQuestion = computed(() => joined.value?.session.status === "live" && questionSeen.value);
+/** A Q&A slot is on screen in a live session: the panel shows, led by its prompt, in place of a question. */
+const slotOnScreen = computed(() => joined.value?.session.status === "live" && joined.value.session.qa.slot);
+const showQuestion = computed(() => joined.value?.session.status === "live" && questionSeen.value && !slotOnScreen.value);
 
-watch(() => joined.value?.session.currentQuestionId, (id) => {
-  if (id) {
+// A slot is not a question: it takes the question away, and clearing it leaves the waiting view.
+watch(() => [joined.value?.session.currentQuestionId, slotOnScreen.value] as const, ([id, slot]) => {
+  if (slot) {
+    questionSeen.value = false;
+  } else if (id) {
     questionSeen.value = true;
   }
 });
+
+let latestPromptRead = 0;
+
+// The slot's prompt is read again whenever the question on screen changes, and goes with the slot.
+watch(() => (slotOnScreen.value ? joined.value?.session.currentQuestionId : null), async (id) => {
+  const thisRead = ++latestPromptRead;
+  if (!id) {
+    slotPrompt.value = undefined;
+    return;
+  }
+  try {
+    const current = await currentQuestion();
+    if (thisRead === latestPromptRead) {
+      slotPrompt.value = current.question?.prompt;
+    }
+  } catch {
+    // The panel still works without its prompt.
+    if (thisRead === latestPromptRead) {
+      slotPrompt.value = undefined;
+    }
+  }
+}, { immediate: true });
 
 watch(() => route.params.code, load, { immediate: true });
 
@@ -188,7 +221,6 @@ onBeforeUnmount(() => {
       :title="joined.session.collectionTitle"
       :name="joined.participant.displayName"
       :focus-prompt="arrived"
-      :qa-slot="joined.session.qa.slot"
     />
     <StudentWaiting
       v-else-if="joined"
@@ -196,6 +228,7 @@ onBeforeUnmount(() => {
       :title="joined.session.collectionTitle"
       :ended="joined.session.status === 'ended'"
       :live-updates-error="liveUpdatesError"
+      :in-slot="slotOnScreen"
     />
     <StudentQa
       v-if="joined"
@@ -203,6 +236,7 @@ onBeforeUnmount(() => {
       :open="joined.session.status === 'live' && joined.session.qa.open"
       :ended="joined.session.status === 'ended'"
       :per-minute="joined.session.qa.perMinute"
+      :prompt="slotPrompt"
     />
     <template v-if="!joined">
       <h1 ref="joinHeading" class="text-h4 mb-2">Join a session</h1>
