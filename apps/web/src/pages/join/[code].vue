@@ -201,6 +201,7 @@ onBeforeUnmount(() => {
       v-if="joined"
       :key="joined.participant.id"
       :open="joined.session.status === 'live' && joined.session.qa.open"
+      :ended="joined.session.status === 'ended'"
       :per-minute="joined.session.qa.perMinute"
     />
     <template v-if="!joined">
