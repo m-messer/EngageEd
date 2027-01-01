@@ -1,20 +1,29 @@
 import { Router, type Request, type RequestHandler, type Response } from "express";
 import { AnswerError } from "@engageed/plugin-sdk";
 import {
+	askQaQuestionRequestSchema,
 	type CurrentQuestionResponse,
 	joinSessionRequestSchema,
+	type OwnQaQuestionResponse,
+	type OwnQaQuestionsResponse,
 	PARTICIPANT_SOCKET_ERRORS,
 	type ParticipantSessionResponse,
 	PREVIEW_NOT_SUPPORTED,
 	previewAnswerRequestSchema,
 	type PreviewAnswerResponse,
+	QA_CLOSED,
+	QA_QUESTION_NOT_FOUND,
+	QA_SESSION_FULL,
 	QUESTION_CLOSED,
 	QUESTION_TYPE_UNAVAILABLE,
+	type SessionServerToClientEvents,
 	type SubmitResponseResponse,
 	submitResponseEnvelopeSchema,
 	TOO_MANY_PREVIEWS,
 	TOO_MANY_RESPONSES,
+	tooManyQaQuestions,
 	UNKNOWN_ANSWER_TYPE,
+	withdrawQaQuestionRequestSchema,
 } from "@engageed/shared";
 import { baseCookieOptions, readCookie } from "../middleware/auth";
 import { ApiError } from "../middleware/errors";
@@ -30,6 +39,7 @@ import {
 } from "../services/participant-tokens";
 import type { EvaluateQueue } from "../services/evaluate-queue";
 import type { ParticipantStore } from "../services/participants";
+import { QaClosedError, QaQuestionNotFoundError, QaSessionFullError, type QaStore } from "../services/qa";
 import type { RateLimiter } from "../services/rate-limit";
 import { QuestionTypeUnavailableError } from "../services/questions";
 import { ParticipantNotFoundError, QuestionClosedError, type ResponseStore, type StoredAnswer } from "../services/responses";
@@ -44,6 +54,18 @@ export const NOT_JOINED = PARTICIPANT_SOCKET_ERRORS.notJoined;
 export const TOO_MANY_JOINS = "Too many attempts to join from this network. Try again in a few minutes.";
 
 type ParticipantCookieOptions = { secure: boolean };
+
+/** The window a session's Q&A limit counts questions over: a minute (F18). */
+const QA_WINDOW_MS = 60_000;
+
+/** Told of each audience question asked or withdrawn (F18): the realtime, whose `toInstructors` reaches only the instructor room. */
+export type QaEvents = {
+	toInstructors<E extends keyof SessionServerToClientEvents>(
+		sessionId: string,
+		event: E,
+		...args: Parameters<SessionServerToClientEvents[E]>
+	): void;
+};
 
 export function participantCookieName({ secure }: ParticipantCookieOptions): string {
 	return secure ? SECURE_PARTICIPANT_COOKIE_NAME : PARTICIPANT_COOKIE_NAME;
@@ -87,6 +109,13 @@ export type ParticipantsRouterOptions = {
 	answerPreviews?: AnswerPreviewService;
 	/** The installed plugins; the registry of the bundled `PLUGINS` when left out. */
 	registry?: ServerRegistry;
+	/**
+	 * Every session's audience questions (F18), and who is told of each one
+	 * asked or withdrawn. The app always passes both; only tests of the other
+	 * routes leave them out, and a Q&A route without them is a 500.
+	 */
+	qa?: QaStore;
+	events?: QaEvents;
 };
 
 /** Answers name one participant; no shared cache may keep them. */
@@ -98,9 +127,10 @@ const noStore: RequestHandler = (_req, res, next) => {
 /**
  * `/api/participants`: students join a live session by its code (`POST /`),
  * read who they are (`GET /me`), read the open question (`GET /me/question`)
- * answer it (`PUT /me/response`) and preview a maths answer
- * (`POST /me/preview`, ADR-014) with the participant token in their
- * cookie (ADR-008, ADR-009). All are in `PUBLIC_API_ROUTES`: nobody signs in.
+ * answer it (`PUT /me/response`), preview a maths answer
+ * (`POST /me/preview`, ADR-014), and ask, list and withdraw audience
+ * questions (`POST`, `GET` and `DELETE /me/qa`, F18) with the participant
+ * token in their cookie (ADR-008, ADR-009). All are in `PUBLIC_API_ROUTES`: nobody signs in.
  */
 export function createParticipantsRouter({
 	participants,
@@ -114,6 +144,8 @@ export function createParticipantsRouter({
 	evaluateQueue,
 	answerPreviews,
 	registry = installedRegistry(),
+	qa,
+	events,
 }: ParticipantsRouterOptions): Router {
 	const router = Router();
 	router.use(noStore);
@@ -300,6 +332,87 @@ export function createParticipantsRouter({
 			throw error;
 		}
 		res.status(200).json(outcome satisfies PreviewAnswerResponse);
+	});
+
+	/** The Q&A store and its events, or the 500 of a router built without them. */
+	function requireQa(): { qa: QaStore; events: QaEvents } {
+		if (qa === undefined || events === undefined) {
+			throw new Error("participants: a Q&A route was reached with no Q&A store or events");
+		}
+		return { qa, events };
+	}
+
+	/** The API's answer to a Q&A store's refusal, or the error itself. */
+	function toQaApiError(error: unknown, res: Response): unknown {
+		if (error instanceof ParticipantNotFoundError) {
+			return notJoined(res);
+		}
+		if (error instanceof QaClosedError) {
+			return new ApiError(409, QA_CLOSED);
+		}
+		if (error instanceof QaSessionFullError) {
+			return new ApiError(409, QA_SESSION_FULL);
+		}
+		if (error instanceof QaQuestionNotFoundError) {
+			return new ApiError(404, QA_QUESTION_NOT_FOUND);
+		}
+		return error;
+	}
+
+	router.get("/me/qa", async (req, res) => {
+		const claims = requireClaims(req, res);
+		const own = await requireQa().qa.own(claims);
+		if (!own) {
+			throw notJoined(res);
+		}
+		res.status(200).json({ questions: own } satisfies OwnQaQuestionsResponse);
+	});
+
+	router.post("/me/qa", async (req, res) => {
+		const claims = requireClaims(req, res);
+		const { text } = parseBody(askQaQuestionRequestSchema, req);
+		const { qa: store, events: told } = requireQa();
+		// Closed is refused before counting, so asking while closed never uses up the limit.
+		const asking = await store.askingState(claims);
+		if (!asking) {
+			throw notJoined(res);
+		}
+		if (!asking.open) {
+			throw new ApiError(409, QA_CLOSED);
+		}
+		// The session's current limit, so a new one holds from the next question.
+		const decision = await limiter.attempt(
+			[{ key: `${keyPrefix}qa:participant:${claims.participantId}`, limit: asking.perMinute }],
+			QA_WINDOW_MS,
+		);
+		if (!decision.allowed) {
+			throw new ApiError(429, tooManyQaQuestions(asking.perMinute), {
+				"Retry-After": String(retryAfterSeconds(decision.retryAfterMs)),
+			});
+		}
+		// The store decides open and full again under its lock: the check above only spares the limit.
+		let stored;
+		try {
+			stored = await store.ask(claims, text);
+		} catch (error) {
+			throw toQaApiError(error, res);
+		}
+		const { id, askedAt } = stored;
+		res.status(201).json({ question: { id, text: stored.text, askedAt } } satisfies OwnQaQuestionResponse);
+		told.toInstructors(claims.sessionId, "qa:asked", stored);
+	});
+
+	router.delete("/me/qa", async (req, res) => {
+		const claims = requireClaims(req, res);
+		const { id } = parseBody(withdrawQaQuestionRequestSchema, req);
+		const { qa: store, events: told } = requireQa();
+		try {
+			await store.withdraw(claims, id);
+		} catch (error) {
+			throw toQaApiError(error, res);
+		}
+		res.status(204).end();
+		told.toInstructors(claims.sessionId, "qa:withdrawn", { id });
 	});
 
 	return router;
