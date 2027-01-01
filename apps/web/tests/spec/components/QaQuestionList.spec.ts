@@ -12,15 +12,18 @@ global.ResizeObserver = require("resize-observer-polyfill");
 
 const STARTED = Date.parse("2026-11-19T10:00:00.000Z");
 
-function asked(n: number, text: string): QaQuestion {
-	return { id: uuid(n), text, askedAt: new Date(STARTED + n * 1000).toISOString(), questionId: null };
+function asked(n: number, text: string, questionId: string | null = null): QaQuestion {
+	return { id: uuid(n), text, askedAt: new Date(STARTED + n * 1000).toISOString(), questionId };
 }
+
+const SLOT_ONE = uuid(501);
+const SLOT_TWO = uuid(502);
 
 let wrapper: VueWrapper | undefined;
 
-function mountList(questions: QaQuestion[], announce = false) {
+function mountList(questions: QaQuestion[], announce = false, prompts?: Map<string, string>) {
 	wrapper = mount(QaQuestionList, {
-		props: { questions, announce, idPrefix: "test-qa" },
+		props: { questions, announce, idPrefix: "test-qa", ...(prompts ? { prompts } : {}) },
 		global: { plugins: [vuetify] },
 		attachTo: document.body,
 	});
@@ -77,5 +80,51 @@ describe("QaQuestionList", () => {
 		expect(document.querySelector(".katex, math")).toBeNull();
 		expect(document.body.textContent).toContain("<img src=x onerror=alert(1)>");
 		expect(document.body.textContent).toContain("$x$");
+	});
+
+	// F18b: a new optional prop, `prompts` (a ReadonlyMap of question id to
+	// prompt), names where a group was asked, as QaSlotGroups took it.
+	describe("where a group was asked (F18b)", () => {
+		const prompts = new Map([[SLOT_ONE, "What would you like to ask about week three?"], [SLOT_TWO, "Anything unclear from the lecture?"]]);
+
+		test("a group asked in a slot says Asked during and its prompt; one asked outside any slot says nothing of the kind", () => {
+			mountList([asked(1, "Why?", SLOT_ONE), asked(2, "Is it on the exam?")], false, prompts);
+
+			expect(items()[0]).toContain("Why?");
+			expect(items()[0]).toContain("Asked during: What would you like to ask about week three?");
+			expect(items()[1]).toContain("Is it on the exam?");
+			expect(items()[1]).not.toContain("Asked during");
+		});
+
+		test("without prompts nothing says Asked during, as on the review page's lists", () => {
+			mountList([asked(1, "Why?", SLOT_ONE)]);
+
+			expect(items()[0]).not.toContain("Asked during");
+		});
+
+		test("the same text asked in two slots, and outside any, is one group naming both slots", () => {
+			mountList([asked(1, "Why?", SLOT_ONE), asked(2, "why", SLOT_TWO), asked(3, "WHY?")], false, prompts);
+
+			expect(items()).toHaveLength(1);
+			expect(items()[0]).toContain("Asked by 3 students");
+			expect(items()[0]).toContain("What would you like to ask about week three?");
+			expect(items()[0]).toContain("Anything unclear from the lecture?");
+		});
+
+		test("a slot named twice in one group is named once", () => {
+			mountList([asked(1, "Why?", SLOT_ONE), asked(2, "why", SLOT_ONE)], false, prompts);
+
+			const item = items()[0];
+			expect(item.split("What would you like to ask about week three?")).toHaveLength(2);
+		});
+
+		test("a prompt of markup or maths shows as plain text", () => {
+			mountList([asked(1, "Why?", SLOT_ONE), asked(2, "How?", SLOT_TWO)], false, new Map([[SLOT_ONE, "<img src=x onerror=alert(1)>"], [SLOT_TWO, "$x$"]]));
+
+			expect(document.querySelector("img")).toBeNull();
+			expect(document.querySelector(".katex, math")).toBeNull();
+			expect(document.body.textContent).toContain("Asked during: <img src=x onerror=alert(1)>");
+			expect(document.body.textContent).toContain("Asked during: $x$");
+		});
 	});
 });

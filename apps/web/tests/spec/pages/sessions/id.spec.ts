@@ -831,6 +831,49 @@ describe("session page: questions from students (F18)", () => {
 		return found[0];
 	}
 
+	test("a slot's questions are listed with the session-wide ones, each group asked in the slot labelled by its prompt", async () => {
+		questionsReply = async () => ({ status: 200, data: { questions: [q1, q2, slot] } });
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: slot.id, questionPhase: "open" }) } });
+		qaReply = async () => ({ status: 200, data: { questions: [askedIn(1, "Is there homework?", null), askedIn(2, "Can we go over question four?", slot.id)] } });
+		await openPage();
+		lastWatch().handlers.onWatched?.();
+		await settle();
+
+		const onScreen = sectionText("Questions from students");
+		expect(onScreen).toContain("Is there homework?");
+		expect(onScreen).toContain("Can we go over question four?");
+		expect(onScreen).toContain("Asked during: What would you like to ask about week three?");
+
+		lastWatch().handlers.onState(stateOf({ currentQuestionId: q1.id, questionPhase: "open" }));
+		await settle();
+
+		const listed = sectionText("Questions from students");
+		expect(listed).toContain("Is there homework?");
+		expect(listed).toContain("Asked during: What would you like to ask about week three?");
+		expect(listed).toContain("Can we go over question four?");
+		expect(listed).not.toContain("Asked during Q&A slots");
+	});
+
+	test("with a slot on screen a failed read shows in the list with Try again, and there is no Results section", async () => {
+		questionsReply = async () => ({ status: 200, data: { questions: [q1, q2, slot] } });
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: slot.id, questionPhase: "open" }) } });
+		qaReply = () => Promise.reject(httpError(503, { error: "The service is temporarily unavailable." }));
+		await openPage();
+		lastWatch().handlers.onWatched?.();
+		await settle();
+
+		expect(sectionHeaded("Results"), "a slot has no results").toBeUndefined();
+		const section = sectionHeaded("Questions from students");
+		expect(section, "the list shows to say the read failed").toBeDefined();
+		expect(section!.textContent).toContain("The service is temporarily unavailable.");
+
+		qaReply = async () => ({ status: 200, data: { questions: [askedIn(5, "Can we go over question four?", slot.id)] } });
+		buttonIn(section!, "Try again").click();
+		await settle();
+		expect(sectionText("Questions from students")).toContain("Can we go over question four?");
+		expect(sectionText("Questions from students")).toContain("Asked during: What would you like to ask about week three?");
+	});
+
 	test("a failed read shows with Try again even with Q&A off and nothing held", async () => {
 		const ended = { status: "ended", endedAt: "2026-11-17T11:00:00.000Z", updatedAt: "2026-11-17T11:00:00.000Z" };
 		sessionReply = async () => ({ status: 200, data: { session: sessionOf(ended) } });
