@@ -74,3 +74,22 @@ describe("WEB_PLUGINS (M1)", () => {
 		expect(registry.plugins.map((plugin) => plugin.type)).toEqual(serverPlugins().map((plugin) => (plugin as unknown as { type: string }).type));
 	});
 });
+
+describe("WEB_PLUGINS and the results flag (F19)", () => {
+	// Every bundled type's results component honours showCorrect: false and
+	// groupLimit, so the projector may draw its results before the answer is
+	// revealed (ADR-017). The flag sits on the loaded web part, never on the
+	// descriptor, which stays plain data of a type and a label (F18a).
+
+	it("gives every bundled plugin's loaded web part resultsHideCorrect: true", async () => {
+		const flags = (await webPlugins()).map((plugin) => [plugin.type, (plugin.web as { resultsHideCorrect?: unknown }).resultsHideCorrect]);
+
+		expect(flags).toEqual(serverPlugins().map((plugin) => [plugin.type, true]));
+	});
+
+	it("keeps the flag off every descriptor", async () => {
+		for (const entry of await webEntries()) {
+			expect(Object.keys(entry.descriptor).sort(), entry.descriptor.type).toEqual(["label", "type"]);
+		}
+	});
+});

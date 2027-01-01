@@ -341,3 +341,184 @@ describe("GroupedResults", () => {
 		});
 	});
 });
+
+// F19 "presenter view": the projector draws these results before the answer
+// is revealed, so the panel takes showCorrect (absent means true) and, there,
+// says nothing of which groups are correct. It also takes groupLimit: the
+// projector shows only the largest groups, at most the question's own number,
+// folds the rest into Other and offers no field to change it (ADR-017).
+
+/** Whether the text, in any case, speaks of correctness: "correct", "correctly", "incorrect". */
+function saysCorrect(text: string): boolean {
+	return text.toLowerCase().includes("correct");
+}
+
+/** The kinds of element in a row, outside its maths, each with its classes: what styles it. */
+function stylingOf(row: HTMLElement): string[] {
+	const kinds = new Set<string>();
+	for (const element of row.querySelectorAll("*")) {
+		if (element.closest(".katex") !== null) {
+			continue;
+		}
+		kinds.add([element.tagName, ...[...element.classList].sort()].join("."));
+	}
+	return [...kinds].sort();
+}
+
+/** Every accessible label or title in the panel that speaks of correctness. */
+function correctnessLabels(wrapper: VueWrapper): string[] {
+	const labels: string[] = [];
+	for (const element of wrapper.element.querySelectorAll("*")) {
+		for (const attribute of ["aria-label", "aria-description", "title", "alt"]) {
+			const value = element.getAttribute(attribute);
+			if (value !== null && saysCorrect(value)) {
+				labels.push(value);
+			}
+		}
+	}
+	return labels;
+}
+
+/** Whether the panel has a control named Groups to show. */
+function hasGroupsControl(wrapper: VueWrapper): boolean {
+	return ([...wrapper.element.querySelectorAll("input")] as HTMLInputElement[]).some((input) => accessibleName(input).toLowerCase() === "groups to show");
+}
+
+describe("GroupedResults on the projector (F19)", () => {
+	describe("showCorrect", () => {
+		test("false: no group says Correct, in text or to a screen reader", async () => {
+			const wrapper = mountResults({ maxGroups: 5, showCorrect: false });
+
+			await waitForMaths(wrapper, 5);
+			expect(saysCorrect(textOf(wrapper.element))).toBe(false);
+			expect(correctnessLabels(wrapper)).toEqual([]);
+		});
+
+		test("false: no group has a mark or an icon the others lack", async () => {
+			const wrapper = mountResults({ maxGroups: 5, showCorrect: false });
+
+			await waitForMaths(wrapper, 5);
+			expect(wrapper.element.querySelectorAll(".v-icon").length).toBe(0);
+			expect(wrapper.element.querySelectorAll(".v-chip").length).toBe(0);
+		});
+
+		test("false: a correct group is styled exactly as one that is not", async () => {
+			const wrapper = mountResults({ maxGroups: 5, showCorrect: false });
+
+			await waitForMaths(wrapper, 5);
+			expect(stylingOf(rowOf(wrapper, "a"))).toEqual(stylingOf(rowOf(wrapper, "b")));
+			expect(stylingOf(rowOf(wrapper, "d"))).toEqual(stylingOf(rowOf(wrapper, "e")));
+		});
+
+		test("true: marks the correct groups in words, as the instructor's page does", async () => {
+			const wrapper = mountResults({ maxGroups: 5, showCorrect: true });
+
+			await waitForMaths(wrapper, 5);
+			expect(textOf(rowOf(wrapper, "a"))).toMatch(/Correct\b/);
+			expect(textOf(rowOf(wrapper, "d"))).toMatch(/Correct\b/);
+			expect(textOf(rowOf(wrapper, "b"))).not.toMatch(/Correct\b/);
+		});
+
+		test("marks the correct groups once it turns true, as when the instructor reveals the answer", async () => {
+			const wrapper = mountResults({ maxGroups: 5, showCorrect: false });
+			await waitForMaths(wrapper, 5);
+			expect(saysCorrect(textOf(wrapper.element))).toBe(false);
+
+			await wrapper.setProps({ showCorrect: true } as never);
+			await waitForMaths(wrapper, 5);
+			expect(textOf(rowOf(wrapper, "a"))).toMatch(/Correct\b/);
+		});
+
+		test("false: still gives every group its count and names every bar", async () => {
+			const wrapper = mountResults({ maxGroups: 5, showCorrect: false });
+
+			await waitForMaths(wrapper, 5);
+			for (const group of fiveGroups()) {
+				expect(textOf(rowOf(wrapper, group.latex))).toMatch(new RegExp(`\\b${group.count}\\b`));
+			}
+			expect(countAfter(wrapper, "Other")).toBe(1);
+		});
+	});
+
+	describe("groupLimit", () => {
+		test("shows no Groups to show field, since the projector is not where the instructor changes it", async () => {
+			const wrapper = mountResults({ maxGroups: 4, groupLimit: 2 });
+
+			await waitForMaths(wrapper, 2);
+			expect(hasGroupsControl(wrapper)).toBe(false);
+			expect(wrapper.element.querySelectorAll("input").length).toBe(0);
+		});
+
+		test("below the question's number: shows only that many of the largest groups and folds the rest into Other", async () => {
+			const wrapper = mountResults({ maxGroups: 4, groupLimit: 2 });
+
+			await waitForMaths(wrapper, 2);
+			expect(shownMaths(wrapper)).toEqual(["a", "b"]);
+			// c, d and e (3 + 2 + 1) and the 1 answer beyond the cap of groups.
+			expect(countAfter(wrapper, "Other")).toBe(7);
+		});
+
+		test("of one: shows the largest group alone, with every other answer in Other", async () => {
+			const wrapper = mountResults({ maxGroups: 5, groupLimit: 1 });
+
+			await waitForMaths(wrapper, 1);
+			expect(shownMaths(wrapper)).toEqual(["a"]);
+			expect(countAfter(wrapper, "Other")).toBe(12);
+		});
+
+		test("above the question's number: shows no more groups than the question's own", async () => {
+			const wrapper = mountResults({ maxGroups: 3, groupLimit: 5 });
+
+			await waitForMaths(wrapper, 3);
+			expect(shownMaths(wrapper)).toEqual(["a", "b", "c"]);
+			expect(countAfter(wrapper, "Other")).toBe(4);
+			expect(hasGroupsControl(wrapper)).toBe(false);
+		});
+
+		test("above the number of groups: shows every group, and only the answers in no group as Other", async () => {
+			const wrapper = mountResults({ maxGroups: 10, groupLimit: 8 });
+
+			await waitForMaths(wrapper, 5);
+			expect(shownMaths(wrapper)).toEqual(["a", "b", "c", "d", "e"]);
+			expect(countAfter(wrapper, "Other")).toBe(1);
+			expect(hasGroupsControl(wrapper)).toBe(false);
+		});
+
+		test("keeps to the limit when new results arrive", async () => {
+			const wrapper = mountResults({ maxGroups: 4, groupLimit: 2 });
+			await waitForMaths(wrapper, 2);
+
+			const groups = fiveGroups().map((group) => ({ ...group, count: group.count + 1 }));
+			await wrapper.setProps({ results: groupedResults({ groups }) });
+			await waitForMaths(wrapper, 2);
+			expect(shownMaths(wrapper)).toEqual(["a", "b"]);
+			// c, d and e (4 + 3 + 2) and the 1 answer beyond the cap of groups.
+			expect(countAfter(wrapper, "Other")).toBe(10);
+		});
+
+		test("still counts the answers being checked and those that could not be checked", async () => {
+			const wrapper = mountResults({ maxGroups: 4, groupLimit: 2 });
+
+			await waitForMaths(wrapper, 2);
+			expect(countAfter(wrapper, "Checking")).toBe(4);
+			expect(countAfter(wrapper, "Could not check")).toBe(2);
+		});
+
+		test("absent: the Groups to show field is there, starting at the question's number, as on the instructor's page", async () => {
+			const wrapper = mountResults({ maxGroups: 3 });
+
+			await waitForMaths(wrapper, 3);
+			expect(groupsControl(wrapper).value).toBe("3");
+		});
+	});
+
+	test("as the projector mounts it before reveal: the largest groups, none marked correct, no field", async () => {
+		const wrapper = mountResults({ maxGroups: 5, groupLimit: 3, showCorrect: false });
+
+		await waitForMaths(wrapper, 3);
+		expect(shownMaths(wrapper)).toEqual(["a", "b", "c"]);
+		expect(countAfter(wrapper, "Other")).toBe(4);
+		expect(saysCorrect(textOf(wrapper.element))).toBe(false);
+		expect(hasGroupsControl(wrapper)).toBe(false);
+	});
+});

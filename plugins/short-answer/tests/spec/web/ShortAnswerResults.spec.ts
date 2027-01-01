@@ -139,3 +139,157 @@ describe("a short answer question's results", () => {
 		expect(document.body.querySelector("img")).toBeNull();
 	});
 });
+
+/*
+ * F19 "presenter view": the projector draws these results before the answer
+ * is revealed, so they take showCorrect (absent means true) and, when it is
+ * false, say nothing of which group is accepted. They also take groupLimit:
+ * the projector shows at most that many of the largest groups, and never more
+ * than the question's own number, folds the rest into Other and offers no
+ * "Groups to show" field (ADR-017).
+ */
+
+async function mountOnProjector(results: unknown, maxGroups: number, extra: Record<string, unknown>) {
+	const component = await instructorComponent("results");
+	const wrapper = keep(
+		mount(component, {
+			props: { question: storedQuestion({ acceptedAnswers: ["Paris"], maxGroups }), results, idPrefix: "short", ...extra } as Record<string, unknown>,
+			global: { plugins: [createVuetify()] },
+			attachTo: place(),
+		}),
+	);
+	const rowText = () => wrapper.findAll("ul > li").map((row) => plainText(row.text()));
+	const field = () => wrapper.findAll<HTMLInputElement>("input").find((input) => nameOf(input.element) === "Groups to show");
+	return { wrapper, rowText, field, text: () => plainText(wrapper.text()) };
+}
+
+/** Whether the text, in any case, speaks of an accepted or correct answer. */
+function saysAccepted(text: string): boolean {
+	const lower = text.toLowerCase();
+	return lower.includes("accepted") || lower.includes("correct");
+}
+
+/** The kinds of element in a row, each with its classes: what styles it. */
+function stylingOf(row: Element): string[] {
+	const kinds = new Set<string>();
+	for (const element of row.querySelectorAll("*")) {
+		kinds.add([element.tagName, ...[...element.classList].sort()].join("."));
+	}
+	return [...kinds].sort();
+}
+
+/** Every accessible label or title that speaks of an accepted or correct answer. */
+function acceptanceLabels(root: Element): string[] {
+	const labels: string[] = [];
+	for (const element of root.querySelectorAll("*")) {
+		for (const attribute of ["aria-label", "aria-description", "title", "alt"]) {
+			const value = element.getAttribute(attribute);
+			if (value !== null && saysAccepted(value)) {
+				labels.push(value);
+			}
+		}
+	}
+	return labels;
+}
+
+describe("a short answer question's results on the projector (F19)", () => {
+	describe("showCorrect", () => {
+		it("false: no group says it is accepted, in text or to a screen reader", async () => {
+			const { wrapper } = await mountOnProjector(resultsOf(GROUPS), 10, { showCorrect: false });
+
+			expect(saysAccepted(wrapper.element.textContent ?? "")).toBe(false);
+			expect(acceptanceLabels(wrapper.element)).toEqual([]);
+		});
+
+		it("false: no group has an icon or a chip the others lack, and the accepted one is styled as the rest", async () => {
+			const { wrapper } = await mountOnProjector(resultsOf(GROUPS), 10, { showCorrect: false });
+
+			expect(wrapper.findAll(".v-icon")).toHaveLength(0);
+			expect(wrapper.findAll(".v-chip")).toHaveLength(0);
+			const [paris, lyon] = wrapper.findAll("ul > li");
+			expect(stylingOf(paris.element)).toEqual(stylingOf(lyon.element));
+		});
+
+		it("false: still gives every group its text, count and percentage", async () => {
+			const { rowText } = await mountOnProjector(resultsOf(GROUPS), 10, { showCorrect: false });
+
+			const rows = rowText();
+			expect(rows[0]).toContain("Paris");
+			expect(rows[0]).toContain("6 (50%)");
+			expect(rows[1]).toContain("3 (25%)");
+		});
+
+		it("true: says \"Accepted answer\" for the groups that match, as on the instructor's page", async () => {
+			const { rowText } = await mountOnProjector(resultsOf(GROUPS), 10, { showCorrect: true });
+
+			expect(rowText()[0]).toContain("Accepted answer");
+			expect(rowText()[1]).not.toContain("Accepted answer");
+		});
+
+		it("says \"Accepted answer\" once it turns true, as when the instructor reveals the answer", async () => {
+			const { wrapper, rowText } = await mountOnProjector(resultsOf(GROUPS), 10, { showCorrect: false });
+			expect(saysAccepted(wrapper.element.textContent ?? "")).toBe(false);
+
+			await wrapper.setProps({ showCorrect: true });
+			expect(rowText()[0]).toContain("Accepted answer");
+		});
+	});
+
+	describe("groupLimit", () => {
+		it("shows no \"Groups to show\" field", async () => {
+			const { wrapper, field } = await mountOnProjector(resultsOf(GROUPS), 3, { groupLimit: 2 });
+
+			expect(field()).toBeUndefined();
+			expect(wrapper.findAll("input")).toHaveLength(0);
+		});
+
+		it("below the question's number: shows that many of the largest groups and folds the rest into Other", async () => {
+			const { rowText } = await mountOnProjector(resultsOf(GROUPS, 1), 3, { groupLimit: 2 });
+
+			const rows = rowText();
+			expect(rows.map((row) => row.split(" ")[0])).toEqual(["Paris", "Lyon", "Other"]);
+			// Nice and Lille (2 + 1) and the 1 answer in no group, of 13.
+			expect(rows[2]).toContain("4 (31%)");
+		});
+
+		it("above the question's number: shows no more groups than the question's own", async () => {
+			const { rowText, field } = await mountOnProjector(resultsOf(GROUPS), 2, { groupLimit: 4 });
+
+			expect(rowText().map((row) => row.split(" ")[0])).toEqual(["Paris", "Lyon", "Other"]);
+			expect(rowText()[2]).toContain("3 (25%)");
+			expect(field()).toBeUndefined();
+		});
+
+		it("above the number of groups: shows every group, and only the answers in no group as Other", async () => {
+			const { rowText, field } = await mountOnProjector(resultsOf(GROUPS, 1), 10, { groupLimit: 8 });
+
+			expect(rowText().map((row) => row.split(" ")[0])).toEqual(["Paris", "Lyon", "Nice", "Lille", "Other"]);
+			expect(rowText()[4]).toContain("1 (8%)");
+			expect(field()).toBeUndefined();
+		});
+
+		it("keeps to the limit when new results arrive", async () => {
+			const { wrapper, rowText } = await mountOnProjector(resultsOf(GROUPS), 3, { groupLimit: 1 });
+
+			await wrapper.setProps({ results: resultsOf([{ ...GROUPS[0], count: 7 }, ...GROUPS.slice(1)]) });
+			await nextTick();
+
+			expect(rowText().map((row) => row.split(" ")[0])).toEqual(["Paris", "Other"]);
+			expect(rowText()[1]).toContain("6 (46%)");
+		});
+
+		it("absent: the \"Groups to show\" field is there, starting at the question's number", async () => {
+			const { field } = await mountOnProjector(resultsOf(GROUPS), 3, {});
+
+			expect(field()?.element.value).toBe("3");
+		});
+	});
+
+	it("as the projector mounts it before reveal: the largest groups, none accepted, no field", async () => {
+		const { wrapper, rowText, field } = await mountOnProjector(resultsOf(GROUPS), 10, { groupLimit: 2, showCorrect: false });
+
+		expect(rowText().map((row) => row.split(" ")[0])).toEqual(["Paris", "Lyon", "Other"]);
+		expect(saysAccepted(wrapper.element.textContent ?? "")).toBe(false);
+		expect(field()).toBeUndefined();
+	});
+});
