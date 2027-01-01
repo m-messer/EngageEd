@@ -1,8 +1,9 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import type { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { collections, databaseNow, sessionPresenters, sessions, users } from "@engageed/db";
+import { collections, databaseNow, schema, sessionPresenters, sessions, users } from "@engageed/db";
 import { PRESENTER_CODE_ALPHABET, PRESENTER_CODE_LENGTH, PRESENTER_CODE_TTL_SECONDS } from "@engageed/shared";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { SessionEndedError, SessionNotFoundError } from "../../../src/services/live-sessions";
@@ -348,6 +349,72 @@ describe.skipIf(!reachable && !servicesRequired)("createPresenterStore against l
 				await expect(store().disconnect(caller, id)).rejects.toBeInstanceOf(SessionNotFoundError);
 			}
 			expect(await revokedAtOf(sessionId)).toEqual({ [presenterId]: null });
+		});
+		it("deletes the session's unused codes and its list of them, so none pairs after; another session's codes still pair", async () => {
+			const { ownerId, sessionId } = await session();
+			const neighbour = await session();
+			const presenters = store();
+			const { code: used } = await presenters.createCode(ownerId, sessionId);
+			const { code: unused } = await presenters.createCode(ownerId, sessionId);
+			const { code: neighbours } = await presenters.createCode(neighbour.ownerId, neighbour.sessionId);
+			expect(await presenters.pair(used)).toBeDefined();
+
+			await presenters.disconnect(ownerId, sessionId);
+
+			expect(await redis.exists(`${keyPrefix}presenter:code:${sha256Hex(unused)}`)).toBe(0);
+			expect(await redis.exists(`${keyPrefix}presenter:codes:${sessionId}`)).toBe(0);
+			expect(await presenters.pair(unused)).toBeUndefined();
+			expect(await presenters.pair(neighbours)).toBeDefined();
+		});
+
+		it("keeps the revocation and throws DependencyUnavailableError when Valkey fails as the codes are deleted", async () => {
+			const { ownerId, sessionId } = await session();
+			const [presenterId] = await pairMany(ownerId, sessionId, 1);
+			const failingEval = new Proxy(redis, {
+				get: (target, property, receiver) =>
+					property === "eval" ? () => Promise.reject(new Error("valkey is down")) : Reflect.get(target, property, receiver),
+			});
+			const presenters = createPresenterStore(postgres.db, { redis: failingEval, keyPrefix });
+
+			const error = await presenters.disconnect(ownerId, sessionId).catch((failure: unknown) => failure);
+
+			expect(error).toBeInstanceOf(DependencyUnavailableError);
+			expect((error as DependencyUnavailableError).dependency).toBe("valkey");
+			expect((await revokedAtOf(sessionId))[presenterId]).not.toBeNull();
+		});
+
+		it("waits for a pairing that holds the session row, then revokes the row it inserted", async () => {
+			const { ownerId, sessionId } = await session();
+			const pairing = await postgres.db.$client.connect();
+			const pairingDb = drizzle(pairing, { schema });
+			try {
+				// What pair does once it has used up a code, held open across the
+				// disconnect below, so it cannot be a db.transaction callback.
+				await pairingDb.execute(sql`begin`);
+				await pairingDb.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).for("share");
+				let settled = false;
+				const disconnecting = store()
+					.disconnect(ownerId, sessionId)
+					.finally(() => {
+						settled = true;
+					});
+				// Let the disconnect reach the session row the pairing holds.
+				await new Promise((resolve) => setTimeout(resolve, 200));
+				expect(settled).toBe(false);
+				const [inserted] = await pairingDb.insert(sessionPresenters).values({ sessionId }).returning({ id: sessionPresenters.id });
+				await pairingDb.execute(sql`commit`);
+
+				expect(await disconnecting).toEqual([inserted.id]);
+				const unrevoked = await postgres.db
+					.select({ id: sessionPresenters.id })
+					.from(sessionPresenters)
+					.where(and(eq(sessionPresenters.sessionId, sessionId), isNull(sessionPresenters.revokedAt)));
+				expect(unrevoked).toEqual([]);
+			} finally {
+				// Never hand the pool a connection still holding the session row, had an expectation failed before the commit.
+				await pairingDb.execute(sql`rollback`).catch(() => undefined);
+				pairing.release();
+			}
 		});
 	});
 
