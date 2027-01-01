@@ -1,6 +1,6 @@
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { installedPluginFailed, questionType } from "../../../src/question-types";
+import { questionTypeFailed, questionType } from "../../../src/question-types";
 import {
 	installedPlugin,
 	loadEveryStylesheet,
@@ -53,7 +53,7 @@ describe("an installed plugin's identity", () => {
 		expect(questionType("org.example.other")).toBeUndefined();
 		expect(questionType("org.example.listed")).toBeUndefined();
 		expect(linkedStylesheets()).not.toContain("/plugins/org.example.listed/1.0.0/h1/web.css");
-		expect(installedPluginFailed("org.example.listed")).toBe(true);
+		expect(questionTypeFailed("org.example.listed")).toBe(true);
 	});
 
 	test("counts a plugin the registry's checks refuse as one that could not be loaded", async () => {
@@ -63,6 +63,6 @@ describe("an installed plugin's identity", () => {
 		await refreshInstalledPlugins();
 
 		expect(questionType("org.example.refused")).toBeUndefined();
-		expect(installedPluginFailed("org.example.refused")).toBe(true);
+		expect(questionTypeFailed("org.example.refused")).toBe(true);
 	});
 });

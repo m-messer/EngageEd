@@ -10,9 +10,9 @@ import {
 	type ResponseEntry,
 } from "@engageed/plugin-sdk";
 import { z } from "zod";
+import { MCQ_TYPE } from "./descriptor.js";
 
-/** The plugin's id, which is also its question type (ADR-015). */
-export const MCQ_TYPE = "io.github.m-messer.engageed.mcq";
+export { MCQ_TYPE };
 
 export const MCQ_MIN_OPTIONS = 2;
 export const MCQ_MAX_OPTIONS = 10;

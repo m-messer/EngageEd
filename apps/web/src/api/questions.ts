@@ -21,19 +21,23 @@ import {
 import axios from "axios";
 import { JSON_READ, JSON_REQUEST } from "./client";
 import { collectionUrl } from "./collections";
-import { parseQuestion } from "./envelopes";
+import { loadTypesOf, parseQuestion } from "./envelopes";
 
 type Question = QuestionResponse["question"];
 type QuestionList = QuestionListResponse["questions"];
 
-/** Every question in a list, parsed with the shared response schema and then each by its type. */
-function parseQuestionList(data: unknown): QuestionList {
-	return questionListResponseSchema.parse(data).questions.map(parseQuestion);
+/** Every question in a list, parsed with the shared response schema and then each by its type, once the types' parts have loaded. */
+async function parseQuestionList(data: unknown): Promise<QuestionList> {
+	const { questions } = questionListResponseSchema.parse(data);
+	await loadTypesOf(...questions);
+	return questions.map(parseQuestion);
 }
 
-/** One question, parsed with the shared response schema and then by its type. */
-function parseQuestionBody(data: unknown): Question {
-	return parseQuestion(questionResponseSchema.parse(data).question);
+/** One question, parsed with the shared response schema and then by its type, once the type's part has loaded. */
+async function parseQuestionBody(data: unknown): Promise<Question> {
+	const { question } = questionResponseSchema.parse(data);
+	await loadTypesOf(question);
+	return parseQuestion(question);
 }
 
 /** `/api/collections/:collectionId/questions`. */
@@ -49,19 +53,19 @@ export function questionUrl(collectionId: string, questionId: string): string {
 /** `GET …/questions`: every question in the collection, in position order. 404 when the collection is not the instructor's. */
 export async function listQuestions(collectionId: string): Promise<QuestionList> {
 	const response = await axios.get(questionsUrl(collectionId), JSON_READ);
-	return parseQuestionList(response.data);
+	return await parseQuestionList(response.data);
 }
 
 /** `POST …/questions`: the new question goes last. 409 when the collection is full. */
 export async function createQuestion(collectionId: string, body: QuestionInputEnvelope): Promise<Question> {
 	const response = await axios.post(questionsUrl(collectionId), body, JSON_REQUEST);
-	return parseQuestionBody(response.data);
+	return await parseQuestionBody(response.data);
 }
 
 /** `GET …/questions/:questionId`. */
 export async function getQuestion(collectionId: string, questionId: string): Promise<Question> {
 	const response = await axios.get(questionUrl(collectionId, questionId), JSON_READ);
-	return parseQuestionBody(response.data);
+	return await parseQuestionBody(response.data);
 }
 
 /**
@@ -70,7 +74,7 @@ export async function getQuestion(collectionId: string, questionId: string): Pro
  */
 export async function updateQuestion(collectionId: string, questionId: string, body: QuestionInputEnvelope): Promise<Question> {
 	const response = await axios.put(questionUrl(collectionId, questionId), body, JSON_REQUEST);
-	return parseQuestionBody(response.data);
+	return await parseQuestionBody(response.data);
 }
 
 /**
@@ -90,5 +94,5 @@ export async function deleteQuestion(collectionId: string, questionId: string): 
 export async function reorderQuestions(collectionId: string, questionIds: ReorderQuestionsRequest["questionIds"]): Promise<QuestionList> {
 	const body: ReorderQuestionsRequest = { questionIds: [...questionIds] };
 	const response = await axios.put(`${questionsUrl(collectionId)}/order`, body, JSON_REQUEST);
-	return parseQuestionList(response.data);
+	return await parseQuestionList(response.data);
 }
