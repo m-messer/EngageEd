@@ -116,6 +116,7 @@ const realtime = createRealtime({
 	sessions: liveSessions,
 	participants,
 	participantToken: config.participantToken,
+	screens,
 	redisUrl: config.redisUrl,
 });
 
