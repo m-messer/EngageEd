@@ -43,9 +43,12 @@ export type PresenterStore = {
 	 * Uses up `code`, as the pairing schema normalises it, and pairs a new
 	 * projector with its session: the claims of its presenter token. Undefined
 	 * for a code that was never given, has been used or has expired, or whose
-	 * session is no longer live, without saying which.
+	 * session is no longer live, without saying which. `replacing`, the
+	 * verified claims of the device's old presenter token, of any session,
+	 * has its row revoked in the same transaction, so a device that pairs
+	 * again counts once; a pairing that fails revokes nothing.
 	 */
-	pair(code: string): Promise<PresenterClaims | undefined>;
+	pair(code: string, replacing?: PresenterClaims): Promise<PresenterClaims | undefined>;
 	/**
 	 * Revokes every projector paired with the owner's session, live or ended,
 	 * and gives the ids of the rows it revoked, so their sockets can be
@@ -68,6 +71,10 @@ type Db = NodePgDatabase<typeof schema>;
 // ARGV[1]: the session's id. ARGV[2]: the code's life in ms. ARGV[3]: the new code's digest.
 // ARGV[4]: the prefix of every code's key. ARGV[5]: how many unused codes a session keeps.
 // Returns 0, changing nothing, when the new code is already in use; else 1.
+// The script also builds the keys of the session's older codes from the prefix and
+// their digests, and deletes them, without declaring those keys in KEYS. A cluster
+// would refuse or misroute that, so the store needs a single Valkey node, as the
+// rest of EngageEd does (ADR-017).
 const ISSUE_SCRIPT = `
 if redis.call("EXISTS", KEYS[1]) == 1 then return 0 end
 local unused = {}
@@ -157,7 +164,7 @@ export function createPresenterStore(
 			throw new Error(`${STORE}: every code drawn was already in use`);
 		},
 
-		async pair(code) {
+		async pair(code, replacing) {
 			const sessionId = await redis.getdel(`${codeKeyPrefix}${digestOf(code)}`).catch(valkeyUnavailable);
 			if (sessionId === null) {
 				return undefined;
@@ -173,6 +180,12 @@ export function createPresenterStore(
 						.for("share");
 					if (live === undefined) {
 						return undefined;
+					}
+					if (replacing !== undefined) {
+						await tx
+							.update(sessionPresenters)
+							.set({ revokedAt: databaseNow() })
+							.where(and(eq(sessionPresenters.id, replacing.presenterId), isNull(sessionPresenters.revokedAt)));
 					}
 					const [row] = await tx
 						.insert(sessionPresenters)

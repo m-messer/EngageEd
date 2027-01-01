@@ -31,7 +31,7 @@ const ALLOWED_PUBLIC = [
 	"POST /api/participants/me/preview",
 	// F15: anyone's browser lists the installed plugins, as students never sign in and a plugin's browser code holds no secret (ADR-016).
 	"GET /api/plugins",
-	// F18: a projector pairs with a single-use code and reads its session's screen with the presenter token, never a sign-in (ADR-017).
+	// F19: a projector pairs with a single-use code and reads its session's screen with the presenter token, never a sign-in (ADR-017).
 	"POST /api/presenters",
 	"GET /api/presenters/me/screen",
 ];
@@ -95,14 +95,14 @@ const app = createApp({
 				events: { sessionChanged: () => undefined },
 				responses: {},
 				resultsQueue: unusedResultsQueue,
-				// F18: never reached, as nobody signs in here.
+				// F19: never reached, as nobody signs in here.
 				screens: {},
 				presenters: {},
 			}),
 		},
 		{
 			path: "/api/presenters",
-			// F18: never reached past the token check, as nobody has a presenter token here.
+			// F19: never reached past the token check, as nobody has a presenter token here.
 			router: presenterSeams.createPresentersRouter({
 				presenters: {},
 				screens: {},

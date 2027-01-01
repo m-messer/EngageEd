@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { signParticipantToken, verifyParticipantToken } from "../../../src/services/participant-tokens";
 import { loadPresenterTokenSeams, presenterSeamProblems } from "../../support/presenters";
 
-// F18 slice presenter-pairing (ADR-017): the presenter token is built as the
+// F19 slice presenter-pairing (ADR-017): the presenter token is built as the
 // participant token is and kept apart from it. `pr1.<payload>.<signature>`,
 // the payload base64url JSON `{ r: presenterId, s: sessionId, e: expiry }`,
 // the signature HMAC-SHA256 over `pr1.<payload>` under a key derived from

@@ -101,7 +101,7 @@ export function createPluginApp({
 	 * and log: F19's screen service.
 	 */
 	sessionsRouter?: (shared: { db: Database; registry: ServerRegistry; resultsQueue: ResultsQueue; log: (message: string) => void }) => object;
-	/** Later features' routers, mounted after these and built from the same shared services: F18's presenters router. */
+	/** Later features' routers, mounted after these and built from the same shared services: F19's presenters router. */
 	routers?: (shared: { db: Database; registry: ServerRegistry; resultsQueue: ResultsQueue; log: (message: string) => void }) => AppRouters;
 	/** As TRUST_PROXY gives it, for tests that count requests per address. */
 	trustProxy?: number;

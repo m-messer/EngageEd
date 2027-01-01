@@ -6,7 +6,7 @@ import { schema } from "@engageed/db";
 import type { RateLimiter } from "../../src/services/rate-limit";
 
 /*
- * F18 "presenter view", slice presenter-pairing (ADR-017): the seams the
+ * F19 "presenter view", slice presenter-pairing (ADR-017): the seams the
  * acceptance tests pair a projector through. The implementation must export
  * exactly these names and shapes.
  *
