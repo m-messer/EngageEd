@@ -21,7 +21,7 @@ import { ApiError } from "../middleware/errors";
 import { parseBody } from "../middleware/validation";
 import { installedRegistry, type ServerRegistry } from "../registry";
 import { type AnswerPreviewService, PreviewNotSupportedError } from "../services/answer-preview";
-import { rateLimitAddress, retryAfterSeconds } from "../services/auth";
+import { retryAfterSeconds } from "../services/auth";
 import {
 	signParticipantToken,
 	verifyParticipantToken,
@@ -34,6 +34,7 @@ import type { RateLimiter } from "../services/rate-limit";
 import { QuestionTypeUnavailableError } from "../services/questions";
 import { ParticipantNotFoundError, QuestionClosedError, type ResponseStore, type StoredAnswer } from "../services/responses";
 import type { ResultsQueue } from "../services/results-queue";
+import { countJoinAttempt } from "./join-limit";
 
 export const PARTICIPANT_COOKIE_NAME = "engageed_participant";
 /** With Secure, the __Host- prefix also pins the cookie to this host and Path=/. */
@@ -142,13 +143,7 @@ export function createParticipantsRouter({
 
 	router.post("/", async (req, res) => {
 		const { joinCode, displayName } = parseBody(joinSessionRequestSchema, req);
-		const decision = await limiter.attempt(
-			[{ key: `${keyPrefix}join:ip:${rateLimitAddress(req.ip)}`, limit: limits.joinMaxPerIp }],
-			limits.joinWindowSeconds * 1000,
-		);
-		if (!decision.allowed) {
-			throw new ApiError(429, TOO_MANY_JOINS, { "Retry-After": String(retryAfterSeconds(decision.retryAfterMs)) });
-		}
+		await countJoinAttempt(req, { limiter, limits, keyPrefix, counter: "join", message: TOO_MANY_JOINS });
 		// A token that does not verify is replaced, not refused.
 		const joined = await participants.join(joinCode, displayName, readToken(req).claims);
 		if (!joined) {

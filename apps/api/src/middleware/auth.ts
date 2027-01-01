@@ -174,6 +174,9 @@ export const PUBLIC_API_ROUTES: readonly string[] = [
 	"POST /api/participants/me/preview",
 	// Anyone's browser lists the installed plugins: students never sign in, and a plugin's browser code holds no secret (ADR-016).
 	"GET /api/plugins",
+	// A projector pairs with a single-use code and reads its session's screen with the presenter token, never a sign-in (ADR-017).
+	"POST /api/presenters",
+	"GET /api/presenters/me/screen",
 ];
 
 /**

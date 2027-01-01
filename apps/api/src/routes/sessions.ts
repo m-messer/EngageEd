@@ -1,6 +1,7 @@
 import { Router, type RequestHandler } from "express";
 import {
 	closeQuestionRequestSchema,
+	createPresenterCodeRequestSchema,
 	endSessionRequestSchema,
 	SESSION_SOCKET_ERRORS,
 	setAnswerRevealedRequestSchema,
@@ -9,6 +10,7 @@ import {
 	sessionHistoryQuerySchema,
 	startSessionRequestSchema,
 	INVALID_SESSION_HISTORY_CURSOR,
+	type PresenterCodeResponse,
 	type PresenterScreenResponse,
 	type SessionHistoryResponse,
 	type SessionQuestionsResponse,
@@ -36,6 +38,7 @@ import {
 } from "../services/live-sessions";
 import { CollectionNotFoundError } from "../services/collections";
 import type { PresenterScreenService } from "../services/presenter-screen";
+import type { PresenterStore } from "../services/presenters";
 import { tallyQuestionResults } from "../services/question-results";
 import { QuestionTypeUnavailableError } from "../services/questions";
 import type { ResponseStore } from "../services/responses";
@@ -168,6 +171,8 @@ export type SessionsRouterOptions = {
 	registry?: ServerRegistry;
 	/** What a projector shows (ADR-017); the screen route answers 404 without it. */
 	screens?: PresenterScreenService;
+	/** Pairing codes for projectors (ADR-017); the code route answers 404 without it. */
+	presenters?: PresenterStore;
 };
 
 /**
@@ -183,6 +188,7 @@ export function createSessionsRouter({
 	resultsQueue,
 	registry = installedRegistry(),
 	screens,
+	presenters,
 }: SessionsRouterOptions): Router {
 	const router = Router();
 	router.use(noStore);
@@ -207,6 +213,25 @@ export function createSessionsRouter({
 				throw sessionNotFound();
 			}
 			res.status(200).json({ screen } satisfies PresenterScreenResponse);
+		}),
+	);
+
+	router.post(
+		"/:sessionId/presenter-codes",
+		instructorHandler<SessionParams>(async (req, res) => {
+			// The id first: an unknown session is a 404 whatever the body says.
+			const sessionId = sessionIdParam(req.params.sessionId).toLowerCase();
+			parseBody(createPresenterCodeRequestSchema, req);
+			if (presenters === undefined) {
+				throw sessionNotFound();
+			}
+			let issued;
+			try {
+				issued = await presenters.createCode(req.instructor.id, sessionId);
+			} catch (error) {
+				throw toSessionApiError(error);
+			}
+			res.status(201).json({ code: issued.code, expiresAt: issued.expiresAt.toISOString() } satisfies PresenterCodeResponse);
 		}),
 	);
 
