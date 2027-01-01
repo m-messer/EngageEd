@@ -1429,3 +1429,80 @@ describe("criterion 10: accessibility of the student's Q&A", () => {
 		expect(tooWide.map((element) => element.outerHTML.slice(0, 80))).toEqual([]);
 	});
 });
+
+describe("F18b review findings: focus, a racing prompt read and a slot closed before F18b", () => {
+	const PAGE_HEADING = "You’re in as Sam";
+
+	test("a slot that arrives while the page's heading holds focus moves focus to the slot's prompt", async () => {
+		const { server } = await boot();
+		heading(PAGE_HEADING).focus();
+		expect(document.activeElement).toBe(heading(PAGE_HEADING));
+
+		await change(server, { currentQuestionId: slot.id, questionPhase: "open", qa: SLOT_OPEN });
+
+		await vi.waitFor(() => expect(innermost(SLOT_PROMPT)).not.toBeNull());
+		await vi.waitFor(() => expect(squash(document.activeElement?.textContent), "focus is on the prompt").toContain(SLOT_PROMPT));
+		expect(panelRegion().contains(document.activeElement)).toBe(true);
+	});
+
+	test("a slot that arrives does not take focus from the ask field", async () => {
+		const { server } = await boot(newServer({}, { qa: QA_ON }));
+		askField().focus();
+
+		await change(server, { currentQuestionId: slot.id, questionPhase: "open", qa: { open: true, slot: true, perMinute: 5 } });
+		await vi.waitFor(() => expect(innermost(SLOT_PROMPT)).not.toBeNull());
+
+		expect(document.activeElement).toBe(askField());
+	});
+
+	test("when the slot goes with Q&A on, focus on its prompt moves to the panel's heading", async () => {
+		const { server } = await boot(newServer({}, { qa: QA_ON }));
+		await change(server, { currentQuestionId: slot.id, questionPhase: "open", qa: { open: true, slot: true, perMinute: 5 } });
+		await vi.waitFor(() => expect(squash(document.activeElement?.textContent)).toContain(SLOT_PROMPT));
+
+		await change(server, { currentQuestionId: null, questionPhase: null, qa: QA_ON });
+
+		expect(innermost(SLOT_PROMPT), "the prompt goes").toBeNull();
+		await vi.waitFor(() => expect(document.activeElement).toBe(heading(PANEL_HEADING)));
+	});
+
+	test("when the slot and the panel go, focus on the prompt moves to the page's heading", async () => {
+		const { server } = await boot();
+		await change(server, { currentQuestionId: slot.id, questionPhase: "open", qa: SLOT_OPEN });
+		await vi.waitFor(() => expect(squash(document.activeElement?.textContent)).toContain(SLOT_PROMPT));
+
+		await change(server, { currentQuestionId: null, questionPhase: null, qa: QA_OFF });
+
+		expect(queryHeading(PANEL_HEADING), "the panel goes").toBeUndefined();
+		await vi.waitFor(() => expect(document.activeElement).toBe(heading(PAGE_HEADING)));
+	});
+
+	test("a prompt read that answers with another question is not shown as the slot's intro", async () => {
+		const { axios, server } = await boot();
+		const gate = deferred<void>();
+		const served = axios.get.getMockImplementation() as (...args: unknown[]) => Promise<unknown>;
+		axios.get.mockImplementation(async (...args: unknown[]) => {
+			if (args[0] === ME_QUESTION) {
+				await gate.promise;
+			}
+			return served(...args);
+		});
+
+		await change(server, { currentQuestionId: slot.id, questionPhase: "open", qa: SLOT_OPEN });
+		// The instructor has moved on, and the student's page has not heard yet.
+		server.state = { ...server.state, currentQuestionId: mcq.id, questionPhase: "open" };
+		gate.resolve(undefined);
+		await settle();
+
+		expect(innermost(mcq.prompt), "another question's prompt is not the slot's intro").toBeNull();
+	});
+
+	test("a slot closed before F18b shows its prompt and the closed note, and no ask field", async () => {
+		await boot(newServer({}, { currentQuestionId: slot.id, questionPhase: "open", qa: { open: false, slot: true, perMinute: 5 } }));
+
+		await vi.waitFor(() => expect(innermost(SLOT_PROMPT)).not.toBeNull());
+		expectClosedNote();
+		expect(queryAskField()).toBeUndefined();
+		expectNoQuestionCard();
+	});
+});
