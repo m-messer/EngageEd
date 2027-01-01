@@ -8,7 +8,7 @@
  * Live updates come over Socket.IO instead: see `@/realtime/sessionSocket`.
  */
 
-import { type CloseQuestionRequest, type QuestionResultsResponse, questionResultsResponseSchema, type Session, type SessionHistoryResponse, sessionHistoryResponseSchema, type SessionPin, sessionPinsResponseSchema, type SessionQuestion, sessionQuestionsResponseSchema, sessionResponseSchema, type SetAnswerRevealedRequest, type SetCurrentQuestionRequest } from "@engageed/shared";
+import { type CloseQuestionRequest, type QaQuestion, type QuestionResultsResponse, questionResultsResponseSchema, type Session, type SessionHistoryResponse, sessionHistoryResponseSchema, type SessionPin, sessionPinsResponseSchema, type SessionQuestion, sessionQuestionsResponseSchema, sessionQaResponseSchema, sessionResponseSchema, type SetAnswerRevealedRequest, type SetCurrentQuestionRequest, type SetSessionQaRequest } from "@engageed/shared";
 import axios from "axios";
 import { JSON_READ, JSON_REQUEST } from "./client";
 import { collectionUrl } from "./collections";
@@ -83,6 +83,27 @@ export async function setAnswerRevealed(sessionId: string, questionId: string, r
 export async function endSession(sessionId: string): Promise<Session> {
 	const response = await axios.post(`${sessionUrl(sessionId)}/end`, {}, JSON_REQUEST);
 	return sessionResponseSchema.parse(response.data).session;
+}
+
+/**
+ * `PUT …/qa`: switches the session's Q&A on or off and sets how many
+ * questions a student may ask a minute, both at once (F18). 409 once the
+ * session has ended.
+ */
+export async function setSessionQa(sessionId: string, settings: SetSessionQaRequest): Promise<Session> {
+	const body: SetSessionQaRequest = { enabled: settings.enabled, perMinute: settings.perMinute };
+	const response = await axios.put(`${sessionUrl(sessionId)}/qa`, body, JSON_REQUEST);
+	return sessionResponseSchema.parse(response.data).session;
+}
+
+/**
+ * `GET …/qa`: every audience question of the session not withdrawn, oldest
+ * first, live or ended, each with the Q&A slot it was asked in, if any. 404
+ * for a session that does not exist or is not the instructor's.
+ */
+export async function listSessionQa(sessionId: string): Promise<QaQuestion[]> {
+	const response = await axios.get(`${sessionUrl(sessionId)}/qa`, JSON_READ);
+	return sessionQaResponseSchema.parse(response.data).questions;
 }
 
 /**
