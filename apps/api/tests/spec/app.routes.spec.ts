@@ -202,6 +202,8 @@ describe("the /api route audit", () => {
 				"GET /api/sessions/:sessionId",
 				"GET /api/sessions/:sessionId/questions/:questionId/results",
 				"POST /api/sessions/:sessionId/presenter-codes",
+				"GET /api/sessions/:sessionId/presenters",
+				"DELETE /api/sessions/:sessionId/presenters",
 				"POST /api/presenters/",
 				"GET /api/presenters/me/screen",
 			]),
