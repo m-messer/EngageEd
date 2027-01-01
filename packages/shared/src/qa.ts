@@ -46,6 +46,13 @@ export const QA_SESSION_FULL = "This session can't take any more questions.";
  */
 export const ANSWERS_NOT_TAKEN = "This question takes questions, not answers.";
 
+/**
+ * The 409 sentence of closing a Q&A slot, or revealing or hiding its answer
+ * (F18b): a slot has neither phase nor answer, and stays open until the
+ * instructor clears it or puts another question on screen.
+ */
+export const QA_SLOT_STAYS_OPEN = "A Q&A slot stays open until you clear it.";
+
 /** The 404 sentence of withdrawing a question that is not one of this student's, or no longer exists. */
 export const QA_QUESTION_NOT_FOUND = "That question could not be found.";
 

@@ -100,7 +100,8 @@ export type SetCurrentQuestionRequest = z.infer<typeof setCurrentQuestionRequest
  * screens; its answer is revealed at once when the question's `revealOnClose`
  * is set. The question named must be the one on screen, so a stale page never
  * closes another question: 409 when it is not, when no question is open (none
- * on screen, or it is already closed) or when the session has ended.
+ * on screen, or it is already closed) or when the session has ended. A Q&A
+ * slot on screen is never closed (F18b): 409 `QA_SLOT_STAYS_OPEN`.
  */
 export const closeQuestionRequestSchema = z
 	.object({
@@ -115,7 +116,8 @@ export type CloseQuestionRequest = z.infer<typeof closeQuestionRequestSchema>;
  * hides the answer of the closed question on students' screens. The question
  * named must be the one on screen, so a stale page never reveals another
  * question's answer: 409 unless that question is on screen closed in a live
- * session.
+ * session. A Q&A slot on screen has no answer (F18b): 409 `QA_SLOT_STAYS_OPEN`,
+ * even for a slot closed before slots stopped closing.
  */
 export const setAnswerRevealedRequestSchema = z.object({
 	questionId: idInputSchema,
