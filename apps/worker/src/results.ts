@@ -2,18 +2,20 @@ import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import type { Redis } from "ioredis";
-import { answerGroups, questionVersions, responses, schema, sessionQuestions } from "@engageed/db";
+import { answerGroups, questionVersions, responses, schema, sessionQuestions, sessions } from "@engageed/db";
 import type { Typed } from "@engageed/plugin-sdk";
 import {
 	type AnswerEvaluation,
 	answerEvaluationSchema,
 	type AnswerGroup,
 	type QuestionResultsEnvelope,
+	type ResponseCountUpdate,
 	RESULTS_KEY_TTL_SECONDS,
 	resultsDoneKey,
 	resultsJobSchema,
 	resultsSeqKey,
 	sessionInstructorRoom,
+	sessionPresenterRoom,
 	type ResponseEntry,
 } from "@engageed/shared";
 import { callPlugin } from "@engageed/plugin-host";
@@ -22,7 +24,8 @@ import { installedRegistry, readsContentOf, type ServerRegistry } from "./regist
 /*
  * Live results (ADR-009): tallies a question's answers in a session and
  * pushes them, versioned by the question's `seq` counter, to the session's
- * instructor room. The processor takes its database, counters and emitter as
+ * instructor room, and their answer count, and the results while projectors
+ * may see them, to its presenter room (ADR-017). The processor takes its database, counters and emitter as
  * arguments so tests can call it directly.
  */
 
@@ -38,6 +41,12 @@ export type ResultsDatabase = {
 	entries(sessionId: string, questionId: string): Promise<StoredEntry[]>;
 	/** The question's answer groups in that session, on the version the session pins, in position order. */
 	groups(sessionId: string, questionId: string): Promise<AnswerGroup[]>;
+	/**
+	 * Whether the session's projectors may see the question's results now
+	 * (ADR-017): it is on screen, and its results are shown or its answer
+	 * revealed. Left out, they never may.
+	 */
+	presenterSeesResults?(sessionId: string, questionId: string): Promise<boolean>;
 };
 
 /** A stored answer and its stored check, as the columns hold them. */
@@ -60,10 +69,18 @@ export type ResultsCounters = {
 
 export type ResultsEmit = (room: string, event: "session:results", results: QuestionResultsEnvelope) => void;
 
+/** What goes to the presenter room: the answer count after every tally, and the results while projectors may see them. */
+export type PresenterEmit = {
+	(room: string, event: "session:responseCount", update: ResponseCountUpdate): void;
+	(room: string, event: "session:results", results: QuestionResultsEnvelope): void;
+};
+
 export type ResultsProcessorDeps = {
 	db: ResultsDatabase;
 	counters: ResultsCounters;
 	emit: ResultsEmit;
+	/** Pushes to the session's presenter room (ADR-017); left out, nothing goes there. */
+	emitToPresenters?: PresenterEmit;
 	log?: (message: string) => void;
 	/** The installed plugins every type-dependent step goes through; the registry of the bundled `PLUGINS` when left out. */
 	registry?: ServerRegistry;
@@ -139,6 +156,7 @@ export function createResultsProcessor({
 	db,
 	counters,
 	emit,
+	emitToPresenters,
 	log = console.log,
 	registry = installedRegistry(),
 	catchUp,
@@ -152,7 +170,13 @@ export function createResultsProcessor({
 			// A tally with a version of at least `seq` was pushed, and so counted this answer.
 			return;
 		}
-		const [stored, storedEntries] = await Promise.all([db.question(sessionId, questionId), db.entries(sessionId, questionId)]);
+		const [stored, storedEntries, presenterSeesResults] = await Promise.all([
+			db.question(sessionId, questionId),
+			db.entries(sessionId, questionId),
+			emitToPresenters !== undefined && db.presenterSeesResults !== undefined
+				? db.presenterSeesResults(sessionId, questionId)
+				: false,
+		]);
 		// Not marked done when skipped: no push covers this answer, and no later job's would either.
 		if (stored === null) {
 			log("results: no such question in the session; job skipped");
@@ -186,13 +210,26 @@ export function createResultsProcessor({
 			log("results: no such question in the session; job skipped");
 			return;
 		}
-		emit(sessionInstructorRoom(sessionId), "session:results", {
+		const results = {
 			sessionId,
 			questionId,
 			version,
 			// The stored checks and groups, never a checker (ADR-013).
 			...summary.value,
-		} as QuestionResultsEnvelope);
+		} as QuestionResultsEnvelope;
+		emit(sessionInstructorRoom(sessionId), "session:results", results);
+		if (emitToPresenters !== undefined) {
+			// Exactly the contract's fields: the count, never who answered or what.
+			emitToPresenters(sessionPresenterRoom(sessionId), "session:responseCount", {
+				sessionId,
+				questionId,
+				version,
+				responseCount: results.responseCount,
+			});
+			if (presenterSeesResults) {
+				emitToPresenters(sessionPresenterRoom(sessionId), "session:results", results);
+			}
+		}
 		if (countersReset) {
 			await counters.resetDone(sessionId, questionId, version);
 		} else {
@@ -201,7 +238,7 @@ export function createResultsProcessor({
 	};
 }
 
-/** The two reads, through the Drizzle schema the API writes with. */
+/** The reads, through the Drizzle schema the API writes with. */
 export function createResultsDatabase(pool: Pool): ResultsDatabase {
 	const db = drizzle(pool, { schema });
 	return {
@@ -255,6 +292,14 @@ export function createResultsDatabase(pool: Pool): ResultsDatabase {
 				)
 				.where(and(eq(answerGroups.sessionId, sessionId), eq(answerGroups.questionId, questionId)))
 				.orderBy(asc(answerGroups.position));
+		},
+		async presenterSeesResults(sessionId, questionId) {
+			const rows = await db
+				.select({ resultsShown: sessions.resultsShown, answerRevealed: sessions.answerRevealed })
+				.from(sessions)
+				.where(and(eq(sessions.id, sessionId), eq(sessions.status, "live"), eq(sessions.currentQuestionId, questionId)));
+			const [session] = rows;
+			return session !== undefined && (session.resultsShown || session.answerRevealed);
 		},
 	};
 }
