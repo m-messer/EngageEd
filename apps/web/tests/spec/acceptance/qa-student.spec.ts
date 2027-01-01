@@ -1429,3 +1429,30 @@ describe("criterion 10: accessibility of the student's Q&A", () => {
 		expect(tooWide.map((element) => element.outerHTML.slice(0, 80))).toEqual([]);
 	});
 });
+
+describe("F18b review findings: focus, a racing prompt read and a slot closed before F18b", () => {
+	const PAGE_HEADING = "You’re in as Sam";
+
+	test("a slot that arrives while the page's heading holds focus moves focus to the slot's prompt", async () => {
+		const { server } = await boot();
+		heading(PAGE_HEADING).focus();
+		expect(document.activeElement).toBe(heading(PAGE_HEADING));
+
+		await change(server, { currentQuestionId: slot.id, questionPhase: "open", qa: SLOT_OPEN });
+
+		await vi.waitFor(() => expect(innermost(SLOT_PROMPT)).not.toBeNull());
+		await vi.waitFor(() => expect(squash(document.activeElement?.textContent), "focus is on the prompt").toContain(SLOT_PROMPT));
+		expect(panelRegion().contains(document.activeElement)).toBe(true);
+	});
+
+	test("a slot that arrives does not take focus from the ask field", async () => {
+		const { server } = await boot(newServer({}, { qa: QA_ON }));
+		askField().focus();
+
+		await change(server, { currentQuestionId: slot.id, questionPhase: "open", qa: { open: true, slot: true, perMinute: 5 } });
+		await vi.waitFor(() => expect(innermost(SLOT_PROMPT)).not.toBeNull());
+
+		expect(document.activeElement).toBe(askField());
+	});
+
+});

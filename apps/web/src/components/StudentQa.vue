@@ -140,13 +140,19 @@ function focusIsNowhere(): boolean {
   return active === null || active === document.body || !active.isConnected;
 }
 
-// A prompt that arrives takes focus only from nowhere, never from a field the student is in.
+/** Focus is on the page's heading, where the page put it on arrival and nothing the student chose. */
+function focusIsOnPageHeading(): boolean {
+  const heading = document.querySelector("h1");
+  return heading !== null && document.activeElement === heading;
+}
+
+// A prompt that arrives takes focus from nowhere or from the page's heading, never from a field the student is in.
 watch(() => props.prompt, async (prompt) => {
   if (!prompt) {
     return;
   }
   await nextTick();
-  if (props.prompt === prompt && focusIsNowhere()) {
+  if (props.prompt === prompt && (focusIsNowhere() || focusIsOnPageHeading())) {
     promptElement.value?.focus();
   }
 });
