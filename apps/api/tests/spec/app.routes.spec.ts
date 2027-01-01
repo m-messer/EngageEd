@@ -36,6 +36,10 @@ const ALLOWED_PUBLIC = [
 	"PUT /api/participants/me/response",
 	// F13: ... and ask how the open question's checker reads the maths they are typing (ADR-014).
 	"POST /api/participants/me/preview",
+	// F18: ... and ask, list and withdraw their audience questions with the same participant token.
+	"POST /api/participants/me/qa",
+	"GET /api/participants/me/qa",
+	"DELETE /api/participants/me/qa",
 	// F15: anyone's browser lists the installed plugins, as students never sign in and a plugin's browser code holds no secret (ADR-016).
 	"GET /api/plugins",
 ];
