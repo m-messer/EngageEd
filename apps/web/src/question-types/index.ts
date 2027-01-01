@@ -98,6 +98,9 @@ export async function installedPluginsRead(): Promise<void> {
 	await reading;
 }
 
+/** What the shells say of a question whose type failed to load. */
+export const QUESTION_TYPE_FAILED_NOTE = "This question type could not be loaded. Reload the page to try again.";
+
 /** Whether a bundled type's part, or an installed plugin's web code at the last read of the list, failed to load. */
 export function questionTypeFailed(type: string): boolean {
 	return failedBundled.has(type) || failedPlugins.has(type);
@@ -135,6 +138,15 @@ export function questionType(type: string): RegisteredQuestionType | undefined {
 /** Every type that has loaded, in the order it did. */
 export function questionTypes(): RegisteredQuestionType[] {
 	return [...registry.values()];
+}
+
+/**
+ * A type's label: its web part's once it has loaded, otherwise a bundled
+ * type's descriptor's, so a bundled type is named while it loads or after it
+ * failed to; `undefined` for a type this app does not have.
+ */
+export function questionTypeLabel(type: string): string | undefined {
+	return registry.get(type)?.web.label ?? bundled.get(type)?.descriptor.label;
 }
 
 /**
