@@ -13,7 +13,7 @@ import { mathsExpressionQuestion, mcqQuestion, stackQuestion } from "../../quest
 // its web part's two loaders: the student's or the instructor's.
 
 /** The installed types, in the order instructors are offered them. */
-const INSTALLED = ["io.github.m-messer.engageed.mcq", "io.github.m-messer.engageed.maths-expression", "io.github.m-messer.engageed.stack", "io.github.m-messer.engageed.short-answer"] as const;
+const INSTALLED = ["io.github.m-messer.engageed.mcq", "io.github.m-messer.engageed.maths-expression", "io.github.m-messer.engageed.stack", "io.github.m-messer.engageed.short-answer", "io.github.m-messer.engageed.qa"] as const;
 
 /** The component kinds every type's student loader gives. */
 const STUDENT_KINDS = ["answer", "feedback"] as const;

@@ -1,6 +1,7 @@
 import { Router, type Request, type RequestHandler, type Response } from "express";
 import { AnswerError } from "@engageed/plugin-sdk";
 import {
+	ANSWERS_NOT_TAKEN,
 	askQaQuestionRequestSchema,
 	type CurrentQuestionResponse,
 	joinSessionRequestSchema,
@@ -43,6 +44,7 @@ import { QaClosedError, QaQuestionNotFoundError, QaSessionFullError, type QaStor
 import type { RateLimiter } from "../services/rate-limit";
 import { QuestionTypeUnavailableError } from "../services/questions";
 import { ParticipantNotFoundError, QuestionClosedError, type ResponseStore, type StoredAnswer } from "../services/responses";
+import { isQaSlotType } from "../services/session-qa";
 import type { ResultsQueue } from "../services/results-queue";
 
 export const PARTICIPANT_COOKIE_NAME = "engageed_participant";
@@ -243,6 +245,11 @@ export function createParticipantsRouter({
 	router.put("/me/response", async (req, res) => {
 		const claims = requireClaims(req, res);
 		const { questionId, answer: sent } = parseBody(submitResponseEnvelopeSchema, req);
+		// A Q&A slot takes questions, not answers, open or closed (F18): refused
+		// by its type before anything is looked up or counted.
+		if (isQaSlotType(registry, sent.type)) {
+			throw new ApiError(400, ANSWERS_NOT_TAKEN);
+		}
 		// Its own fields by its type's plugin, before anything is looked up or counted.
 		const parsed = registry.parseAnswer(sent);
 		if (parsed.status === "invalid") {

@@ -7,7 +7,7 @@ import { z } from "zod";
  * written for an earlier one, a major version breaks some. A plugin says
  * which versions it works with in its manifest's `requires`.
  */
-export const PLUGIN_API_VERSION = "1.0.0";
+export const PLUGIN_API_VERSION = "1.1.0";
 
 /** The longest plugin id; a stored question's `type` holds it, so it bounds that too. */
 export const PLUGIN_ID_MAX_LENGTH = 120;

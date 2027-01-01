@@ -5,7 +5,7 @@ import { type AnswerEnvelope as Answer, type QuestionEnvelope as Question, type 
 import { createCollectionSessionsRouter, createSessionsRouter, SESSION_NOT_FOUND } from "../../../src/routes/sessions";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { CollectionNotFoundError } from "../../../src/services/collections";
-import { InvalidSessionHistoryCursorError, SessionNotFoundError, type LiveSessionStore } from "../../../src/services/live-sessions";
+import { InvalidSessionHistoryCursorError, SessionNotFoundError, type LiveSessionStore, toSessionState } from "../../../src/services/live-sessions";
 import type { ResponseStore } from "../../../src/services/responses";
 import type { ResultsQueue } from "../../../src/services/results-queue";
 import { createTestApp } from "../../support/auth";
@@ -158,6 +158,8 @@ const store: LiveSessionStore = {
 		return session;
 	},
 	state: async () => undefined,
+	// Nothing this fake answers has a Q&A slot on screen.
+	stateOf: (given) => toSessionState(given, false),
 	pins: async (_ownerId, sessionId) => {
 		if (sessionId !== session.id) {
 			throw new SessionNotFoundError();
@@ -613,5 +615,26 @@ describe("GET /api/sessions/:sessionId/questions", () => {
 		expect(found.headers["cache-control"]).toBe("no-store");
 		expect(missing.status).toBe(404);
 		expect(missing.body).toEqual({ error: SESSION_NOT_FOUND });
+	});
+});
+
+describe("the session:state each change pushes (F18)", () => {
+	it("is the store's state of the session it answered, so whether a Q&A slot is on screen comes from the store", async () => {
+		const told: SessionState[] = [];
+		const slotStore: LiveSessionStore = { ...store, stateOf: (given) => toSessionState(given, true) };
+		const test = createTestApp({
+			routers: [
+				{
+					path: "/api/sessions",
+					router: createSessionsRouter({ sessions: slotStore, events: { sessionChanged: (state) => told.push(state) }, ...results().options }),
+				},
+			],
+		});
+		const ada = await signIn(test.app, test.oidc, "Ada");
+
+		const res = await request(test.app).post(`/api/sessions/${session.id}/close-question`).set("Cookie", ada.cookie).send({ questionId: question.id });
+
+		expect(res.status, res.text).toBe(200);
+		expect(told.map((state) => state.qa.slot)).toEqual([true]);
 	});
 });

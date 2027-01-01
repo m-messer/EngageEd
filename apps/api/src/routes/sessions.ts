@@ -31,7 +31,6 @@ import {
 	QuestionNotFoundError,
 	SessionEndedError,
 	SessionNotFoundError,
-	toSessionState,
 	type LiveSessionStore,
 } from "../services/live-sessions";
 import { CollectionNotFoundError } from "../services/collections";
@@ -268,7 +267,7 @@ export function createSessionsRouter({
 			}
 			res.status(200).json({ session } satisfies SessionResponse);
 			// After the answer is on its way, so the caller hears it first.
-			events.sessionChanged(toSessionState(session));
+			events.sessionChanged(sessions.stateOf(session));
 		}),
 	);
 
@@ -285,7 +284,7 @@ export function createSessionsRouter({
 			}
 			res.status(200).json({ session } satisfies SessionResponse);
 			// After the answer is on its way, so the caller hears it first.
-			events.sessionChanged(toSessionState(session));
+			events.sessionChanged(sessions.stateOf(session));
 		}),
 	);
 
@@ -303,7 +302,7 @@ export function createSessionsRouter({
 			}
 			res.status(200).json({ session } satisfies SessionResponse);
 			// After the answer is on its way, so the caller hears it first.
-			events.sessionChanged(toSessionState(session));
+			events.sessionChanged(sessions.stateOf(session));
 		}),
 	);
 
@@ -337,7 +336,7 @@ export function createSessionsRouter({
 			}
 			res.status(200).json({ session } satisfies SessionResponse);
 			// After the answer is on its way, so the caller hears it first.
-			events.sessionChanged(toSessionState(session));
+			events.sessionChanged(sessions.stateOf(session));
 		}),
 	);
 
@@ -354,7 +353,7 @@ export function createSessionsRouter({
 			}
 			res.status(200).json({ session } satisfies SessionResponse);
 			// After the answer is on its way, so the caller hears it first.
-			events.sessionChanged(toSessionState(session));
+			events.sessionChanged(sessions.stateOf(session));
 		}),
 	);
 

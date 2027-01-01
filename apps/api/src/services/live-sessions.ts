@@ -42,7 +42,7 @@ import {
 	toListedQuestion,
 	toQuestionWithoutContent,
 } from "./questions";
-import { toSessionQaSettings, toSessionQaState } from "./session-qa";
+import { isQaSlotType, toSessionQaSettings, toSessionQaState } from "./session-qa";
 import {
 	decodeSessionHistoryCursor,
 	encodeSessionHistoryCursor,
@@ -168,6 +168,13 @@ export type LiveSessionStore = {
 	/** What watchers are told: undefined if there is no such session of this owner. */
 	state(ownerId: string, sessionId: string): Promise<SessionState | undefined>;
 	/**
+	 * What watchers are told of a session this store has just given, from any
+	 * of its methods: whether the question on screen is a Q&A slot (F18) comes
+	 * from the statement that read or changed the session, so the state and the
+	 * session always agree. Throws for a session object it did not give.
+	 */
+	stateOf(session: Session): SessionState;
+	/**
 	 * Each visible question the session has pinned, in collection order, with
 	 * whether its head differs from the pinned version and whether anyone in
 	 * the session has answered it (ADR-010). Throws `SessionNotFoundError`.
@@ -265,7 +272,12 @@ function toSession(row: Row): Session {
 	};
 }
 
-export function toSessionState(session: Session): SessionState {
+/**
+ * What watchers are told of a session (F18: with its Q&A state), given
+ * whether the question on screen is a Q&A slot, as `isQaSlotType` decides
+ * from the type of the version the session pinned for it.
+ */
+export function toSessionState(session: Session, onScreenSlot: boolean): SessionState {
 	return {
 		sessionId: session.id,
 		status: session.status,
@@ -273,8 +285,43 @@ export function toSessionState(session: Session): SessionState {
 		questionPhase: session.questionPhase,
 		answerRevealed: session.answerRevealed,
 		updatedAt: session.updatedAt,
-		qa: toSessionQaState(session),
+		qa: toSessionQaState(session, { slot: onScreenSlot, phase: session.questionPhase }),
 	};
+}
+
+/**
+ * The type of the version a session pinned for the question it has on
+ * screen, as a column of a select from `sessions`: null when nothing is on
+ * screen. One statement reads the session and the pin from one snapshot, so
+ * use it only in a read that locks nothing; a locked read follows up with
+ * `pinnedType`, which then sees the pin committed while it waited.
+ */
+export const onScreenType = sql<string | null>`(${new QueryBuilder()
+	.select({ type: questionVersions.type })
+	.from(sessionQuestions)
+	.innerJoin(questionVersions, eq(questionVersions.id, sessionQuestions.questionVersionId))
+	.where(and(eq(sessionQuestions.sessionId, sessions.id), eq(sessionQuestions.questionId, sessions.currentQuestionId)))})`;
+
+/**
+ * The type of the version the session pinned for `questionId`, or null when
+ * it is null or the session never pinned it. Run after the statement that
+ * locked or changed the session row, in its transaction: nothing can then
+ * move the question on screen or its pin.
+ */
+export async function pinnedType(
+	executor: Pick<Db, "select">,
+	sessionId: string,
+	questionId: string | null,
+): Promise<string | null> {
+	if (questionId === null) {
+		return null;
+	}
+	const [pin] = await executor
+		.select({ type: questionVersions.type })
+		.from(sessionQuestions)
+		.innerJoin(questionVersions, eq(questionVersions.id, sessionQuestions.questionVersionId))
+		.where(and(eq(sessionQuestions.sessionId, sessionId), eq(sessionQuestions.questionId, questionId)));
+	return pin?.type ?? null;
 }
 
 function requireOwner(ownerId: string): void {
@@ -372,6 +419,9 @@ export const versionMatchesHead = and(
  * collection then; a reopen never changes either. The update that opened the
  * question holds the session row until the transaction ends, so two opens in
  * one session take their turns and the second reads the first one's pin.
+ *
+ * Gives the type of the version it pins, or keeps pinned, for the Q&A state
+ * (F18).
  */
 async function pinVersion(
 	tx: Transaction,
@@ -379,7 +429,7 @@ async function pinVersion(
 	ownerId: string,
 	session: Row,
 	questionId: string,
-): Promise<void> {
+): Promise<string> {
 	const [found] = await tx
 		.select({
 			position: questions.position,
@@ -419,6 +469,7 @@ async function pinVersion(
 			current: versionMatchesHead.mapWith(Boolean),
 			answered: answered.mapWith(Boolean),
 			contentVersion: questionVersions.contentVersion,
+			type: questionVersions.type,
 		})
 		.from(sessionQuestions)
 		.innerJoin(questionVersions, eq(questionVersions.id, sessionQuestions.questionVersionId))
@@ -429,7 +480,7 @@ async function pinVersion(
 		throw new StoredQuestionNeedsNewerPluginError(questionId);
 	}
 	if (isPinKept) {
-		return;
+		return pin.type;
 	}
 	const [latest] = await tx
 		.select({ id: questionVersions.id, number: questionVersions.number, current: versionMatchesHead.mapWith(Boolean) })
@@ -464,11 +515,26 @@ async function pinVersion(
 			positionWhenShown: position,
 		});
 	}
+	// The latest version matched the head, or a new one was made from it.
+	return head.type;
 }
 
 export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions = {}): LiveSessionStore {
 	const drawJoinCode = options.newJoinCode ?? newJoinCode;
 	const registry = options.registry ?? installedRegistry();
+	/**
+	 * The type of the version each session this store gave has on screen,
+	 * read by the statement that gave it, for `stateOf` (F18). Keyed by the
+	 * object, so it goes when the request that holds it does.
+	 */
+	const onScreenTypes = new WeakMap<Session, string | null>();
+
+	/** The session of a row, remembered with the type of what it has on screen. */
+	function given(row: Row, type: string | null): Session {
+		const session = toSession(row);
+		onScreenTypes.set(session, type);
+		return session;
+	}
 
 	/** `run`, with a malformed id as `onMalformed` and every unexpected failure safe to log (or a 503). */
 	async function attempt<T>(operation: string, run: () => Promise<T>, onMalformed: () => T): Promise<T> {
@@ -522,6 +588,14 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 		}
 	}
 
+	/** What watchers are told of a session this store gave (F18), asking the registry now whether its question on screen is a slot. */
+	function toSessionStateOf(session: Session): SessionState {
+		if (!onScreenTypes.has(session)) {
+			throw new Error(`${STORE}: asked for the state of a session this store did not give`);
+		}
+		return toSessionState(session, isQaSlotType(registry, onScreenTypes.get(session) ?? null));
+	}
+
 	/** A correlated count of this session's responses to the question of the row. */
 	function countPerQuestion() {
 		return sql<number>`(${new QueryBuilder()
@@ -534,12 +608,30 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 
 	/** The owner's session `sessionId`, with its collection's title. A draft (never written by this store) is no session. */
 	async function get(ownerId: string, sessionId: string): Promise<Session | undefined> {
-		const [row] = await db
-			.select(sessionColumns)
+		const [found] = await db
+			.select({ ...sessionColumns, onScreenType })
 			.from(sessions)
 			.innerJoin(collections, eq(collections.id, sessions.collectionId))
 			.where(and(eq(sessions.id, sessionId), eq(sessions.ownerId, ownerId), ne(sessions.status, "draft")));
-		return row && toSession(row);
+		if (!found) {
+			return undefined;
+		}
+		const { onScreenType: type, ...row } = found;
+		return given(row, type);
+	}
+
+	/**
+	 * Runs an UPDATE of the owner's session and gives the session it returns,
+	 * with the type its question on screen pinned, read in the same
+	 * transaction after the update: the row is then locked, so nothing can
+	 * move the question or its pin, and a pin committed while the update
+	 * waited is seen (F18). Undefined when the update matched nothing.
+	 */
+	async function updated(update: (tx: Transaction) => Promise<Row[]>): Promise<Session | undefined> {
+		return db.transaction(async (tx) => {
+			const [row] = await update(tx);
+			return row && given(row, await pinnedType(tx, row.id, row.currentQuestionId));
+		});
 	}
 
 	/**
@@ -569,7 +661,8 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 						.values({ ownerId, collectionId, joinCode, status: "live", startedAt: databaseNow() })
 						.onConflictDoNothing({ target: sessions.collectionId, where: ne(sessions.status, "ended") })
 						.returning();
-					return row && toSession({ ...row, collectionTitle: collection.title });
+					// A new session has nothing on screen.
+					return row && given({ ...row, collectionTitle: collection.title }, null);
 				});
 			} catch (error) {
 				if (isCode(error, UNIQUE_VIOLATION, SESSIONS_JOIN_CODE_INDEX)) {
@@ -597,7 +690,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			throw new CollectionNotFoundError();
 		}
 		const [live] = await db
-			.select(sessionColumns)
+			.select({ ...sessionColumns, onScreenType })
 			.from(sessions)
 			.innerJoin(collections, eq(collections.id, sessions.collectionId))
 			.where(and(eq(sessions.collectionId, collectionId), ne(sessions.status, "ended"), eq(collections.ownerId, ownerId)));
@@ -607,7 +700,8 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			throw new Error(`${STORE}: a draft session blocks starting this collection`);
 		}
 		if (live) {
-			return toSession(live);
+			const { onScreenType: type, ...row } = live;
+			return given(row, type);
 		}
 		if (!found.hasQuestions) {
 			throw new CollectionHasNoQuestionsError();
@@ -674,10 +768,10 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 										.from(questions)
 										.where(and(eq(questions.id, questionId), eq(questions.collectionId, sessions.collectionId), visible)),
 								);
-					const row = await db.transaction(async (tx) => {
-						let updated: Row | undefined;
+					const opened = await db.transaction(async (tx) => {
+						let row: Row | undefined;
 						try {
-							[updated] = await tx
+							[row] = await tx
 								.update(sessions)
 								.set({ currentQuestionId: questionId, ...screenReset, updatedAt: touchUpdatedAt(sessions) })
 								.from(collections)
@@ -690,13 +784,14 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 							}
 							throw error;
 						}
-						if (updated && questionId !== null) {
-							await pinVersion(tx, registry, ownerId, updated, questionId);
+						if (!row) {
+							return undefined;
 						}
-						return updated;
+						// What the session now shows: the version just pinned, or nothing.
+						return given(row, questionId === null ? null : await pinVersion(tx, registry, ownerId, row, questionId));
 					});
-					if (row) {
-						return toSession(row);
+					if (opened) {
+						return opened;
 					}
 					const session = await whyNotUpdated(ownerId, sessionId);
 					if (session.status === "ended") {
@@ -716,14 +811,16 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			return attempt(
 				"close",
 				async () => {
-					const [row] = await db
-						.update(sessions)
-						.set({ questionClosed: true, answerRevealed: revealsOnClose, updatedAt: touchUpdatedAt(sessions) })
-						.from(collections)
-						.where(and(ownedLiveSession(ownerId, sessionId), eq(sessions.currentQuestionId, questionId), eq(sessions.questionClosed, false)))
-						.returning(sessionColumns);
-					if (row) {
-						return toSession(row);
+					const closed = await updated((tx) =>
+						tx
+							.update(sessions)
+							.set({ questionClosed: true, answerRevealed: revealsOnClose, updatedAt: touchUpdatedAt(sessions) })
+							.from(collections)
+							.where(and(ownedLiveSession(ownerId, sessionId), eq(sessions.currentQuestionId, questionId), eq(sessions.questionClosed, false)))
+							.returning(sessionColumns),
+					);
+					if (closed) {
+						return closed;
 					}
 					const session = await whyNotUpdated(ownerId, sessionId);
 					if (session.status === "ended") {
@@ -743,14 +840,16 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			return attempt(
 				"reveal",
 				async () => {
-					const [row] = await db
-						.update(sessions)
-						.set({ answerRevealed: revealed, updatedAt: touchUpdatedAt(sessions) })
-						.from(collections)
-						.where(and(ownedLiveSession(ownerId, sessionId), eq(sessions.currentQuestionId, questionId), eq(sessions.questionClosed, true)))
-						.returning(sessionColumns);
-					if (row) {
-						return toSession(row);
+					const changed = await updated((tx) =>
+						tx
+							.update(sessions)
+							.set({ answerRevealed: revealed, updatedAt: touchUpdatedAt(sessions) })
+							.from(collections)
+							.where(and(ownedLiveSession(ownerId, sessionId), eq(sessions.currentQuestionId, questionId), eq(sessions.questionClosed, true)))
+							.returning(sessionColumns),
+					);
+					if (changed) {
+						return changed;
 					}
 					const session = await whyNotUpdated(ownerId, sessionId);
 					if (session.status === "ended") {
@@ -767,14 +866,16 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			return attempt(
 				"qa",
 				async () => {
-					const [row] = await db
-						.update(sessions)
-						.set({ qaEnabled: enabled, qaPerMinute: perMinute, updatedAt: touchUpdatedAt(sessions) })
-						.from(collections)
-						.where(ownedLiveSession(ownerId, sessionId))
-						.returning(sessionColumns);
-					if (row) {
-						return toSession(row);
+					const changed = await updated((tx) =>
+						tx
+							.update(sessions)
+							.set({ qaEnabled: enabled, qaPerMinute: perMinute, updatedAt: touchUpdatedAt(sessions) })
+							.from(collections)
+							.where(ownedLiveSession(ownerId, sessionId))
+							.returning(sessionColumns),
+					);
+					if (changed) {
+						return changed;
 					}
 					const session = await whyNotUpdated(ownerId, sessionId);
 					if (session.status === "ended") {
@@ -801,7 +902,8 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 						.where(ownedLiveSession(ownerId, sessionId))
 						.returning(sessionColumns);
 					// Ending an ended session changes nothing and answers it as it is.
-					return row ? toSession(row) : whyNotUpdated(ownerId, sessionId);
+					// Ending clears the screen, so nothing is on it.
+					return row ? given(row, null) : whyNotUpdated(ownerId, sessionId);
 				},
 				() => {
 					throw new SessionNotFoundError();
@@ -961,10 +1063,14 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 				"lookup",
 				async () => {
 					const session = await get(ownerId, sessionId);
-					return session && toSessionState(session);
+					return session && toSessionStateOf(session);
 				},
 				() => undefined,
 			);
+		},
+
+		stateOf(session) {
+			return toSessionStateOf(session);
 		},
 	};
 }

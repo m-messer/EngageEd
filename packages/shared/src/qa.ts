@@ -40,6 +40,12 @@ export const QA_CLOSED = "Questions are closed right now.";
 /** The 409 sentence of asking once a session holds `QA_MAX_PER_SESSION` questions. */
 export const QA_SESSION_FULL = "This session can't take any more questions.";
 
+/**
+ * The 400 sentence of answering a Q&A slot with `PUT /api/participants/me/response`:
+ * a slot takes audience questions, never answers, open or closed.
+ */
+export const ANSWERS_NOT_TAKEN = "This question takes questions, not answers.";
+
 /** The 404 sentence of withdrawing a question that is not one of this student's, or no longer exists. */
 export const QA_QUESTION_NOT_FOUND = "That question could not be found.";
 

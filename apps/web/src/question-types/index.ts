@@ -48,8 +48,9 @@ const failedBundled = shallowReactive(new Set<string>());
 const bundledLoads = new Map<string, Promise<void>>();
 
 /**
- * The types that have loaded: the bundled ones as their parts arrive, then
- * the installed ones. A part joins only once the SDK's registry checks
+ * The types that have loaded, bundled and installed, by type, held in the
+ * order they arrived; `questionTypes` gives them in the order instructors
+ * are offered them. A part joins only once the SDK's registry checks
  * (manifest, parts, duplicate types) accept it beside the types registered,
  * so a malformed plugin is left out and logged, never half registered.
  */
@@ -135,9 +136,21 @@ export function questionType(type: string): RegisteredQuestionType | undefined {
 	return registry.get(type);
 }
 
-/** Every type that has loaded, in the order it did. */
+/**
+ * Every type that has loaded: the bundled ones in the order of their
+ * entries, then the installed ones in the order they arrived, however the
+ * bundled parts' loads finish.
+ */
 export function questionTypes(): RegisteredQuestionType[] {
-	return [...registry.values()];
+	const loadedBundled: RegisteredQuestionType[] = [];
+	for (const type of bundled.keys()) {
+		const plugin = registry.get(type);
+		if (plugin) {
+			loadedBundled.push(plugin);
+		}
+	}
+	const installed = [...registry.values()].filter((plugin) => !bundled.has(plugin.type));
+	return [...loadedBundled, ...installed];
 }
 
 /**

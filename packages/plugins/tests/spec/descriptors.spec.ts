@@ -73,6 +73,10 @@ describe("the bundled plugins' descriptors (F18a)", () => {
 		expect(pluginFolders.map((plugin) => plugin.folder)).toEqual(expect.arrayContaining(["maths-expression", "mcq", "short-answer", "stack"]));
 	});
 
+	it("finds the Q&A slot's plugin in plugins/qa as @engageed/plugin-qa (F18)", () => {
+		expect(pluginFolders).toContainEqual(expect.objectContaining({ folder: "qa", packageName: "@engageed/plugin-qa" }));
+	});
+
 	for (const plugin of pluginFolders) {
 		describe(plugin.packageName, () => {
 			it("exports ./descriptor from its package.json", () => {
