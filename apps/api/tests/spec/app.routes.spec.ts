@@ -9,6 +9,7 @@ import { createSessionsRouter } from "../../src/routes/sessions";
 import { createMemoryRateLimiter, createTestApp, signIn, TEST_COOKIE, unusedAuth } from "../support/auth";
 import { unusedCollections } from "../support/collections";
 import { loadParticipantSeams, TEST_PARTICIPANT_TOKEN } from "../support/participants";
+import { loadPresenterSeams } from "../support/presenters";
 import { unusedQuestions } from "../support/questions";
 import { TEST_RESPONSE_LIMITS, unusedResultsQueue } from "../support/responses";
 
@@ -30,6 +31,9 @@ const ALLOWED_PUBLIC = [
 	"POST /api/participants/me/preview",
 	// F15: anyone's browser lists the installed plugins, as students never sign in and a plugin's browser code holds no secret (ADR-016).
 	"GET /api/plugins",
+	// F18: a projector pairs with a single-use code and reads its session's screen with the presenter token, never a sign-in (ADR-017).
+	"POST /api/presenters",
+	"GET /api/presenters/me/screen",
 ];
 
 type Layer = {
@@ -59,6 +63,7 @@ function thingsRouter() {
 
 // Loaded dynamically so that, before it exists, the audit fails on the missing routes, not on an import.
 const participantSeams = await loadParticipantSeams();
+const presenterSeams = await loadPresenterSeams();
 
 const app = createApp({
 	health: async () => ({ healthy: true, body: { status: "ok", checks: { postgres: "ok", redis: "ok" } } }),
@@ -90,6 +95,21 @@ const app = createApp({
 				events: { sessionChanged: () => undefined },
 				responses: {},
 				resultsQueue: unusedResultsQueue,
+				// F18: never reached, as nobody signs in here.
+				screens: {},
+				presenters: {},
+			}),
+		},
+		{
+			path: "/api/presenters",
+			// F18: never reached past the token check, as nobody has a presenter token here.
+			router: presenterSeams.createPresentersRouter({
+				presenters: {},
+				screens: {},
+				limiter: createMemoryRateLimiter(),
+				limits: { joinMaxPerIp: 1000, joinWindowSeconds: 300 },
+				participantToken: TEST_PARTICIPANT_TOKEN,
+				cookie: TEST_COOKIE,
 			}),
 		},
 	],
@@ -181,6 +201,9 @@ describe("the /api route audit", () => {
 				"POST /api/participants/me/preview",
 				"GET /api/sessions/:sessionId",
 				"GET /api/sessions/:sessionId/questions/:questionId/results",
+				"POST /api/sessions/:sessionId/presenter-codes",
+				"POST /api/presenters/",
+				"GET /api/presenters/me/screen",
 			]),
 		);
 	});
@@ -249,6 +272,24 @@ describe("the /api route audit", () => {
 		for (const method of ["post", "put", "patch", "delete"] as const) {
 			await request(app)[method]("/api/plugins").send({}).expect(401);
 		}
+	});
+
+	it("matches the presenter routes exactly too, and lets them through the guard without a session", async () => {
+		for (const path of ["/api/presenters/", "/API/PRESENTERS", "/api/Presenters", "/api/presenters/me"]) {
+			await request(app).post(path).send({}).expect(401);
+		}
+		for (const path of ["/api/presenters/me/screen/", "/API/PRESENTERS/ME/SCREEN", "/api/presenters/me/Screen", "/api/presenters/me"]) {
+			await request(app).get(path).expect(401);
+		}
+		await request(app).get("/api/presenters").expect(401);
+		await request(app).delete("/api/presenters/me/screen").send({}).expect(401);
+		// The router answers: a body that fails the contract is its 400, and a cookie that is not a token its own 401.
+		const pair = await request(app).post("/api/presenters").send({});
+		expect(pair.status, pair.text).toBe(400);
+		expect(pair.body.error).not.toBe("Not signed in.");
+		const screen = await request(app).get("/api/presenters/me/screen").set("Cookie", "engageed_presenter=garbage");
+		expect(screen.status, screen.text).toBe(401);
+		expect(screen.body.error).not.toBe("Not signed in.");
 	});
 
 	it("lets the participant routes through the guard without a session", async () => {
