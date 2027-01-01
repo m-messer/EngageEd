@@ -134,7 +134,7 @@ type VersionRow = { type: string; prompt: string; content: unknown; contentVersi
  * head's `updatedAt`, so later edits of the head, and the bumps from
  * reordering or hiding, leave a past session's results unchanged.
  */
-const shownVersionColumns = { ...versionColumns, updatedAt: questionVersions.createdAt };
+export const shownVersionColumns = { ...versionColumns, updatedAt: questionVersions.createdAt };
 
 /**
  * Read by its type's plugin, so unvalidated content never reaches a student

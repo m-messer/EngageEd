@@ -9,6 +9,7 @@ import {
 	sessionHistoryQuerySchema,
 	startSessionRequestSchema,
 	INVALID_SESSION_HISTORY_CURSOR,
+	type PresenterScreenResponse,
 	type SessionHistoryResponse,
 	type SessionQuestionsResponse,
 	type SessionPinsResponse,
@@ -17,7 +18,6 @@ import {
 	QUESTION_TYPE_UNAVAILABLE,
 	type QuestionResultsResponse,
 } from "@engageed/shared";
-import { callPlugin } from "@engageed/plugin-host";
 import { instructorHandler } from "../middleware/auth";
 import { ApiError } from "../middleware/errors";
 import { parseBody } from "../middleware/validation";
@@ -35,6 +35,8 @@ import {
 	type LiveSessionStore,
 } from "../services/live-sessions";
 import { CollectionNotFoundError } from "../services/collections";
+import type { PresenterScreenService } from "../services/presenter-screen";
+import { tallyQuestionResults } from "../services/question-results";
 import { QuestionTypeUnavailableError } from "../services/questions";
 import type { ResponseStore } from "../services/responses";
 import type { ResultsQueue } from "../services/results-queue";
@@ -164,6 +166,8 @@ export type SessionsRouterOptions = {
 	resultsQueue: ResultsQueue;
 	/** The installed plugins; the registry of the bundled `PLUGINS` when left out. */
 	registry?: ServerRegistry;
+	/** What a projector shows (ADR-017); the screen route answers 404 without it. */
+	screens?: PresenterScreenService;
 };
 
 /**
@@ -178,6 +182,7 @@ export function createSessionsRouter({
 	responses,
 	resultsQueue,
 	registry = installedRegistry(),
+	screens,
 }: SessionsRouterOptions): Router {
 	const router = Router();
 	router.use(noStore);
@@ -190,6 +195,18 @@ export function createSessionsRouter({
 				throw sessionNotFound();
 			}
 			res.status(200).json({ session } satisfies SessionResponse);
+		}),
+	);
+
+	router.get(
+		"/:sessionId/screen",
+		instructorHandler<SessionParams>(async (req, res) => {
+			const sessionId = sessionIdParam(req.params.sessionId);
+			const screen = await screens?.screen(sessionId, { ownerId: req.instructor.id });
+			if (screen === undefined) {
+				throw sessionNotFound();
+			}
+			res.status(200).json({ screen } satisfies PresenterScreenResponse);
 		}),
 	);
 
@@ -209,15 +226,10 @@ export function createSessionsRouter({
 			if (registry.plugin(question.type) === undefined) {
 				throw new ApiError(409, QUESTION_TYPE_UNAVAILABLE);
 			}
-			// The version before the answers: the tally then covers every answer up to it (ADR-009).
-			const version = await resultsQueue.version(sessionId, questionId);
-			// The stored checks and groups, never a checker (ADR-013).
-			const { entries, groups } = await responses.answers(req.instructor.id, sessionId, questionId);
-			const summary = callPlugin(question.type, "tallying answers", () => registry.summarise(question, entries, groups));
-			if (summary.status !== "ok") {
+			const results = await tallyQuestionResults({ registry, responses, resultsQueue }, req.instructor.id, sessionId, question);
+			if (results === undefined) {
 				throw new ApiError(409, QUESTION_TYPE_UNAVAILABLE);
 			}
-			const results = { ...summary.value, sessionId, questionId, version };
 			res.status(200).json({ results, question } satisfies QuestionResultsResponse);
 		}),
 	);
