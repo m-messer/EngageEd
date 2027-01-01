@@ -264,4 +264,14 @@ describe("the page's first load with nothing installed (B5, B6, then B7)", () =>
 			}
 		}
 	});
+
+	// F19 (ADR-017): the projector page is a chunk of its own, fetched only when it opens, so its sentences stay out of the first load.
+	it("holds nothing of the projector page", () => {
+		const loaded = firstLoad();
+		expect(loaded.length).toBeGreaterThan(0);
+		for (const path of loaded) {
+			const code = readFileSync(builtFile(path), "utf8");
+			expect(code.includes("Results show here once the answer is revealed."), `${path} holds the projector's sentence`).toBe(false);
+		}
+	});
 });
