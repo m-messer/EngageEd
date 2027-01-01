@@ -2,8 +2,11 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { pgTable, timestamp, uuid } from "drizzle-orm/pg-core";
 import { Router as emptyRouter, type Router } from "express";
 import type { Redis } from "ioredis";
+import request from "supertest";
+import { presenterCodeResponseSchema } from "@engageed/shared";
 import { schema } from "@engageed/db";
 import type { RateLimiter } from "../../src/services/rate-limit";
+import { participantToken } from "./participants";
 
 /*
  * F18 "presenter view", slice presenter-pairing (ADR-017): the seams the
@@ -133,4 +136,22 @@ export type SessionPresentersTable = ReturnType<typeof expectedSessionPresenters
 export function sessionPresentersTable(): SessionPresentersTable | undefined {
 	const tables = schema as Record<string, unknown>;
 	return tables.sessionPresenters as SessionPresentersTable | undefined;
+}
+
+/**
+ * Pairs a new projector with the owner's live session through the pairing
+ * routes of `target` (an app, or a listening replica's URL), and gives its
+ * `name=value` presenter cookie. Throws with the response when a step fails.
+ */
+export async function pairProjector(target: Parameters<typeof request>[0], ownerCookie: string, sessionId: string): Promise<string> {
+	const issued = await request(target).post(`/api/sessions/${sessionId}/presenter-codes`).set("Cookie", ownerCookie).send({});
+	if (issued.status !== 201) {
+		throw new Error(`POST presenter-codes answered ${issued.status}: ${issued.text}`);
+	}
+	const paired = await request(target).post("/api/presenters").send({ code: presenterCodeResponseSchema.parse(issued.body).code });
+	const token = participantToken(paired, PRESENTER_COOKIE_NAME);
+	if (paired.status !== 204 || token === undefined) {
+		throw new Error(`POST /api/presenters answered ${paired.status} without a presenter cookie: ${paired.text}`);
+	}
+	return `${PRESENTER_COOKIE_NAME}=${token}`;
 }
