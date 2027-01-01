@@ -1,6 +1,6 @@
 # ADR-015: Question types are plugins on a frozen contract
 
-Status: Accepted (2026-12-11). Amended by ADR-016 (2026-12-26), which installs plugins live.
+Status: Accepted (2026-12-11). Amended by ADR-016 (2026-12-26), which installs plugins live, and by a note on 2026-12-30 (F18a), which loads bundled plugins' web parts on demand.
 
 ## Decision
 
@@ -81,6 +81,8 @@ F14 writes no signing or verifying code; F15 does.
 - ADR-012: each adapter lives in its plugin's checker part, not in `packages/checkers/src/<type>.ts`; `CheckedQuestionType` is the plugins with a checker part; each checker's configuration is its plugin's `CHECKER_<envName>_*` variables; the contract's payload is the type's own, no longer LaTeX by name.
 - ADR-013: an answer group and a stored check hold the answer as `canonical`, and the worker builds a check with the plugin's `toCheckRequest`.
 - ADR-014: the preview's read-back is `reading`; a type without a checker answers `PREVIEW_NOT_SUPPORTED` (`PreviewNotMathsError` becomes `PreviewNotSupportedError`), and a type that is not installed answers 409 like a closed question.
+
+**Note, 2026-12-30 (F18a).** The web app loads each bundled plugin's web part on demand. Every bundled web part used to be imported statically, and with it the plugin's shared part, so each new bundled type grew every page's first load, students' included. The four bundled types came to 5,115 bytes gzipped, and the first-load budget (B6) had no room for more. Each bundled plugin now has a `./descriptor` export, its type and label as plain data, and `WEB_PLUGINS` holds the descriptor beside a dynamic import of the web part. A bundled type then costs the first load only its descriptor (budget B7). The registry's checks on a bundled web part moved from the page's boot to `npm test`: `checkBundledWebPlugins` loads every entry and builds the registry from them, so a malformed bundled plugin fails CI by name.
 
 ## Why
 

@@ -20,6 +20,9 @@ import {
 	summariseGrouped,
 } from "@engageed/plugin-sdk/maths";
 import { z } from "zod";
+import { STACK_TYPE } from "./descriptor.js";
+
+export { STACK_TYPE };
 
 /**
  * A STACK question (ADR-013): the student types maths, and the worker checks
@@ -31,9 +34,6 @@ import { z } from "zod";
  * The STACK answer tests an instructor can choose: algebraic equivalence,
  * equal up to commutativity and associativity, factorised, and expanded.
  */
-/** The plugin's id, which is also its question type (ADR-015). */
-export const STACK_TYPE = "io.github.m-messer.engageed.stack";
-
 export const STACK_ANSWER_TESTS = ["AlgEquiv", "EqualComAss", "FacForm", "Expanded"] as const;
 
 export const stackAnswerTestSchema = z.enum(STACK_ANSWER_TESTS, { error: "You must choose an answer test." });

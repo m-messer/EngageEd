@@ -1,4 +1,5 @@
 import { defineWebPlugin } from "@engageed/plugin-sdk/web";
+import { shortAnswerDescriptor } from "./descriptor.js";
 import { shortAnswerPlugin, type ShortAnswerTypes } from "./index.js";
 import { emptyShortAnswerDraft, shortAnswerContentFromDraft, type ShortAnswerDraft, shortAnswerDraftFromContent } from "./draft.js";
 
@@ -6,7 +7,7 @@ import { emptyShortAnswerDraft, shortAnswerContentFromDraft, type ShortAnswerDra
 export const shortAnswerWebPlugin = defineWebPlugin<ShortAnswerTypes, ShortAnswerDraft>({
 	...shortAnswerPlugin,
 	web: {
-		label: "Short answer",
+		label: shortAnswerDescriptor.label,
 		noun: "short answer question",
 		emptyDraft: emptyShortAnswerDraft,
 		toDraft: shortAnswerDraftFromContent,
