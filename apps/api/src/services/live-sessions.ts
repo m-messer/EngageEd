@@ -10,6 +10,7 @@ import {
 	type Session,
 	type SessionHistoryResponse,
 	type SessionPin,
+	type SessionQaSettings,
 	type SessionQuestion,
 	type SessionState,
 } from "@engageed/shared";
@@ -41,6 +42,7 @@ import {
 	toListedQuestion,
 	toQuestionWithoutContent,
 } from "./questions";
+import { toSessionQaSettings, toSessionQaState } from "./session-qa";
 import {
 	decodeSessionHistoryCursor,
 	encodeSessionHistoryCursor,
@@ -154,6 +156,13 @@ export type LiveSessionStore = {
 	 * `SessionEndedError` or `NoClosedQuestionError`, changing nothing.
 	 */
 	setAnswerRevealed(ownerId: string, sessionId: string, questionId: string, revealed: boolean): Promise<Session>;
+	/**
+	 * Switches the live session's Q&A on or off and sets its limit (F18),
+	 * leaving the question on screen as it is; setting what is already set
+	 * answers the session with its `updatedAt` moved. Throws
+	 * `SessionNotFoundError` or `SessionEndedError`, changing nothing.
+	 */
+	setQa(ownerId: string, sessionId: string, settings: SessionQaSettings): Promise<Session>;
 	/** Ends the session and clears its screen; an ended session comes back unchanged. Throws `SessionNotFoundError`. */
 	end(ownerId: string, sessionId: string): Promise<Session>;
 	/** What watchers are told: undefined if there is no such session of this owner. */
@@ -252,6 +261,7 @@ function toSession(row: Row): Session {
 		endedAt: row.endedAt === null ? null : row.endedAt.toISOString(),
 		// Milliseconds, as touchUpdatedAt moves it: every change shows in the string.
 		updatedAt: row.updatedAt.toISOString(),
+		qa: toSessionQaSettings(row),
 	};
 }
 
@@ -263,6 +273,7 @@ export function toSessionState(session: Session): SessionState {
 		questionPhase: session.questionPhase,
 		answerRevealed: session.answerRevealed,
 		updatedAt: session.updatedAt,
+		qa: toSessionQaState(session),
 	};
 }
 
@@ -748,6 +759,33 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 					throw new NoClosedQuestionError();
 				},
 				notFound,
+			);
+		},
+
+		async setQa(ownerId, sessionId, { enabled, perMinute }) {
+			requireOwner(ownerId);
+			return attempt(
+				"qa",
+				async () => {
+					const [row] = await db
+						.update(sessions)
+						.set({ qaEnabled: enabled, qaPerMinute: perMinute, updatedAt: touchUpdatedAt(sessions) })
+						.from(collections)
+						.where(ownedLiveSession(ownerId, sessionId))
+						.returning(sessionColumns);
+					if (row) {
+						return toSession(row);
+					}
+					const session = await whyNotUpdated(ownerId, sessionId);
+					if (session.status === "ended") {
+						throw new SessionEndedError();
+					}
+					// Only a live session of another owner's collection, which its foreign key rules out.
+					throw new SessionNotFoundError();
+				},
+				() => {
+					throw new SessionNotFoundError();
+				},
 			);
 		},
 
