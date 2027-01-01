@@ -874,6 +874,43 @@ describe("session page: questions from students (F18)", () => {
 		expect(sectionText("Questions from students")).toContain("Asked during: What would you like to ask about week three?");
 	});
 
+	test("a save answered with the change a slot's state already brought is taken, so the switch shows saved on", async () => {
+		questionsReply = async () => ({ status: 200, data: { questions: [q1, q2, slot] } });
+		await openPage();
+		const qaSwitch = () => [...document.querySelectorAll("input")].find((input) => accessibleName(input) === "Let students ask questions") as HTMLInputElement;
+		const saved = deferred<unknown>();
+		mockedAxios.put.mockReturnValueOnce(saved.promise);
+
+		qaSwitch().click();
+		await settle();
+		expect(mockedAxios.put).toHaveBeenCalledTimes(1);
+
+		// The slot's own state says nothing of whether Q&A is on, and comes first.
+		const slotUpdatedAt = "2026-11-17T10:01:00.000Z";
+		lastWatch().handlers.onState(stateOf({ currentQuestionId: slot.id, questionPhase: "open", updatedAt: slotUpdatedAt, qa: { open: true, slot: true, perMinute: 5 } }));
+		await settle();
+		expect(qaSwitch().disabled).toBe(true);
+
+		saved.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: slot.id, questionPhase: "open", updatedAt: slotUpdatedAt, qa: { enabled: true, perMinute: 5 } }) } });
+		await settle();
+		expect(qaSwitch().checked, "saved on, shown while the slot is on screen").toBe(true);
+
+		// A refused save puts back what the page holds as saved, which shows whether it took the response's qa.
+		mockedAxios.put.mockRejectedValueOnce(httpError(503, { error: "The service is temporarily unavailable." }));
+		const limit = [...document.querySelectorAll("input")].find((input) => accessibleName(input) === "Questions a minute per student") as HTMLInputElement;
+		limit.focus();
+		limit.value = "9";
+		limit.dispatchEvent(new Event("input", { bubbles: true }));
+		limit.blur();
+		await settle();
+		expect(qaSwitch().checked, "the page holds Q&A as saved on").toBe(true);
+
+		lastWatch().handlers.onState(stateOf({ currentQuestionId: null, questionPhase: null, updatedAt: "2026-11-17T10:02:00.000Z", qa: { open: true, slot: false, perMinute: 5 } }));
+		await settle();
+		expect(qaSwitch().disabled).toBe(false);
+		expect(qaSwitch().checked).toBe(true);
+	});
+
 	describe("a slot whose type this page has not registered", () => {
 		const unregisteredSlot = { ...mcqQuestion(4, { prompt: "Ask us anything." }), type: "not-installed-here", content: {} };
 		const NOTE = "Q&A is open for the slot on screen. Questions asked now belong to it.";
