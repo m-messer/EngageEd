@@ -7,10 +7,12 @@ import { hasBidiControls, hasControlCharacters, hasVisibleCharacter } from "./te
  * a live session, as opposed to the questions of a collection that students
  * answer. A session's Q&A is open while the session is live and either its
  * instructor has switched Q&A on, which keeps it open through every question
- * and between them, or a Q&A slot is on screen and open: a question whose
- * type's plugin says it collects audience questions instead of answers. A
- * question asked while a Q&A slot is on screen and open belongs to that slot,
- * whether or not Q&A is also switched on.
+ * and between them, or a Q&A slot is on screen: a question whose type's
+ * plugin says it collects audience questions instead of answers. A slot
+ * stays open until the instructor clears it or shows another question
+ * (F18b); only a slot closed before F18b can be on screen closed, and then
+ * it takes no questions. A question asked while a Q&A slot is on screen and
+ * open belongs to that slot, whether or not Q&A is also switched on.
  *
  * Core stores every question, one row each, so a student asks as many as
  * the session's rate limit lets them. The instructor sees each question and
@@ -112,8 +114,8 @@ export type SetSessionQaRequest = z.infer<typeof setSessionQaRequestSchema>;
 /**
  * A session's Q&A as everyone watching it is told, students included:
  * `open` while a student may ask (see the top of this module), `slot` while
- * the question on screen is a Q&A slot, open or closed, so a student's page
- * shows the Q&A up front in place of an answer, and the limit, so a student's
+ * the question on screen is a Q&A slot, so a student's page shows the Q&A
+ * panel in place of the question card (F18b), and the limit, so a student's
  * page can say it. All false, beside the limit, once the session has ended.
  */
 export const sessionQaStateSchema = z.object({
