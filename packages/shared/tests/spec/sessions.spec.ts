@@ -116,7 +116,7 @@ describe("setAnswerRevealedRequestSchema", () => {
 });
 
 /*
- * F18, slice results-shown (ADR-017): whether the session's projectors show
+ * F19, slice results-shown (ADR-017): whether the session's projectors show
  * the class's results travels in the session and in its state, which
  * students watch too, as it is not something a student must not know.
  */
