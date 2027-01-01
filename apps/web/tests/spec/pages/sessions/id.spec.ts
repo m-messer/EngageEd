@@ -874,6 +874,34 @@ describe("session page: questions from students (F18)", () => {
 		expect(sectionText("Questions from students")).toContain("Asked during: What would you like to ask about week three?");
 	});
 
+	describe("a slot whose type this page has not registered", () => {
+		const unregisteredSlot = { ...mcqQuestion(4, { prompt: "Ask us anything." }), type: "not-installed-here", content: {} };
+		const NOTE = "Q&A is open for the slot on screen. Questions asked now belong to it.";
+		const qaSwitch = () => [...document.querySelectorAll("input")].find((input) => accessibleName(input) === "Let students ask questions")!;
+
+		test("the state says it is a slot: the switch is disabled with its note, and there is no Close question and no Results", async () => {
+			questionsReply = async () => ({ status: 200, data: { questions: [q1, q2, unregisteredSlot] } });
+			sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: unregisteredSlot.id, questionPhase: "open" }) } });
+			await openPage();
+			expect(qaSwitch().disabled, "before any state the registry alone decides").toBe(false);
+
+			// The watch's ack carries the same stamp as the session read.
+			lastWatch().handlers.onState(stateOf({ currentQuestionId: unregisteredSlot.id, questionPhase: "open", updatedAt: "2026-11-17T10:00:00.000Z", qa: { open: true, slot: true, perMinute: 5 } }));
+			await settle();
+
+			expect(qaSwitch().disabled).toBe(true);
+			expect(text()).toContain(NOTE);
+			expect(document.getElementById("close-question")).toBeNull();
+			expect(document.getElementById("clear-question")).not.toBeNull();
+			expect(sectionHeaded("Results")).toBeUndefined();
+
+			lastWatch().handlers.onState(stateOf({ currentQuestionId: null, questionPhase: null, updatedAt: "2026-11-17T10:02:00.000Z" }));
+			await settle();
+			expect(qaSwitch().disabled).toBe(false);
+			expect(text()).not.toContain(NOTE);
+		});
+	});
+
 	test("a failed read shows with Try again even with Q&A off and nothing held", async () => {
 		const ended = { status: "ended", endedAt: "2026-11-17T11:00:00.000Z", updatedAt: "2026-11-17T11:00:00.000Z" };
 		sessionReply = async () => ({ status: 200, data: { session: sessionOf(ended) } });

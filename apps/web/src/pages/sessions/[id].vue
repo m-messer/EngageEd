@@ -49,7 +49,7 @@
  * says "Q&A open now" and offers only Clear question, and it has no results
  * section, live or cleared. While one is on screen the Q&A switch is
  * disabled, with a note saying why (see `SessionQaControls`). A slot is known
- * by its loaded plugin, never by its type.
+ * by its loaded plugin or by the newest state saying so, never by its type.
  */
 import {signInUrl} from "@/api/auth";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
@@ -109,6 +109,8 @@ const liveQa = useLiveQa(() => session.value?.id ?? null);
 /** Q&A has been on at some point while this page was open: the list stays from then on. */
 const qaEverOn = ref(false);
 const slotEverOnScreen = ref(false);
+/** Whether the newest state said a slot is on screen, with that state's stamp. */
+const stateSlot = ref<{ updatedAt: string, slot: boolean } | null>(null);
 
 let latestLoad = 0;
 let stopWatching: (() => void) | null = null;
@@ -134,6 +136,7 @@ async function load() {
   liveQa.reset();
   qaEverOn.value = false;
   slotEverOnScreen.value = false;
+  stateSlot.value = null;
   try {
     const loaded = await getSession(id);
     if (thisLoad !== latestLoad) {
@@ -202,6 +205,11 @@ function applyState(state: SessionState) {
   const current = session.value;
   if (!current || state.sessionId !== current.id) {
     return;
+  }
+  // An ack of the change already held says the same things again, a slot among them.
+  const held = stateSlot.value;
+  if (!held || !isNewer(held.updatedAt, state.updatedAt)) {
+    stateSlot.value = { updatedAt: state.updatedAt, slot: state.qa.slot };
   }
   if (!supersedes(current, state.status, state.updatedAt)) {
     return;
@@ -347,13 +355,24 @@ watch(() => session.value?.qa.enabled, (enabled) => {
 /** The collection's prompts by question id, which name the slots a question was asked in. */
 const promptsById = computed(() => new Map(questions.value.map((question) => [question.id, question.prompt])));
 
-/** Whether the question is a Q&A slot, as its loaded plugin says. */
+/**
+ * Whether the state held says a Q&A slot is on screen. It is the server's
+ * word, so it holds for a slot whose type this page has not registered, but
+ * only while it is the state of the session as held.
+ */
+const slotFromState = computed(() => {
+  const held = stateSlot.value;
+  const current = session.value;
+  return held !== null && held.slot && current !== null && isLive.value && Date.parse(held.updatedAt) === Date.parse(current.updatedAt);
+});
+
+/** Whether the question is a Q&A slot: as its loaded plugin says, or as the state says of the one on screen. */
 function isSlot(question: Question): boolean {
-  return isAudienceQuestionType(question.type);
+  return isAudienceQuestionType(question.type) || (slotFromState.value && isOnScreen(question));
 }
 
 /** Whether a Q&A slot is on students' screens. */
-const slotOnScreen = computed(() => questions.value.some((question) => isOnScreen(question) && isSlot(question)));
+const slotOnScreen = computed(() => slotFromState.value || questions.value.some((question) => isOnScreen(question) && isSlot(question)));
 
 watch(slotOnScreen, (onScreen) => {
   if (onScreen) {
