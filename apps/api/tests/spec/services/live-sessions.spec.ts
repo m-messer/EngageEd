@@ -804,6 +804,18 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			return { id, slot: slot.id, other: other.id };
 		}
 
+		/**
+		 * Closes the question on screen, revealed or not, as closeQuestion and
+		 * setAnswerRevealed did for a slot before F18b, when a slot still closed.
+		 * The row is written through Drizzle, as it stands in a database that
+		 * upgrades with a closed slot on screen.
+		 */
+		const closedBeforeSlotsStayedOpen = (sessionId: string, revealed: boolean) =>
+			postgres.db
+				.update(sessions)
+				.set({ questionClosed: true, answerRevealed: revealed, updatedAt: touchUpdatedAt(sessions) })
+				.where(eq(sessions.id, sessionId));
+
 		it("tells watchers of a slot on screen and open that Q&A is open, with it switched off", async () => {
 			const store = slotStore();
 			const { id, slot } = await slotCollection();
@@ -816,16 +828,17 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			expect((await store.state(ada, session.id))?.qa).toEqual({ open: true, slot: true, perMinute: 5 });
 		});
 
-		it("keeps the slot but closes Q&A when the slot closes, and opens it again when Q&A is switched on", async () => {
+		it("keeps the slot but closes Q&A for a slot closed before slots stayed open, and opens it again when Q&A is switched on", async () => {
 			const store = slotStore();
 			const { id, slot } = await slotCollection();
 			const { session } = await store.start(ada, id);
 			await store.setCurrentQuestion(ada, session.id, slot);
 
-			const closed = await store.closeQuestion(ada, session.id, slot);
-			expect(store.stateOf(closed).qa).toEqual({ open: false, slot: true, perMinute: 5 });
-			const revealed = await store.setAnswerRevealed(ada, session.id, slot, true);
-			expect(store.stateOf(revealed).qa).toEqual({ open: false, slot: true, perMinute: 5 });
+			// As the store closed and revealed a slot before F18b; nothing closes one now.
+			await closedBeforeSlotsStayedOpen(session.id, false);
+			expect((await store.state(ada, session.id))?.qa).toEqual({ open: false, slot: true, perMinute: 5 });
+			await closedBeforeSlotsStayedOpen(session.id, true);
+			expect((await store.state(ada, session.id))?.qa).toEqual({ open: false, slot: true, perMinute: 5 });
 
 			const switchedOn = await store.setQa(ada, session.id, { enabled: true, perMinute: 8 });
 			expect(store.stateOf(switchedOn).qa).toEqual({ open: true, slot: true, perMinute: 8 });

@@ -31,6 +31,7 @@ import {
 	questions as questionsTable,
 	responses as responsesTable,
 	sessions as sessionsTable,
+	touchUpdatedAt,
 	users as usersTable,
 } from "@engageed/db";
 import { QUESTION_NOT_FOUND } from "../../../src/routes/questions";
@@ -81,7 +82,9 @@ import {
 //
 // - session:state's `qa.slot` is true, open or closed;
 // - `qa.open` is true while the session is live and Q&A is switched on, or
-//   the slot is open, so closing the slot stops asking unless Q&A is on;
+//   the slot is open, so a slot closed before F18b, when slots still
+//   closed, stops asking unless Q&A is on (F18b: no route closes a slot
+//   now, so these tests write that row through Drizzle);
 // - a question asked while the slot is open carries the slot's question id
 //   as `questionId`, in the row, in GET /api/sessions/:id/qa and in
 //   qa:asked, whether or not Q&A is also on; otherwise it is null;
@@ -90,7 +93,8 @@ import {
 //   packages/shared/src/qa.ts) and stores nothing, and previewing one answers
 //   400 PREVIEW_NOT_SUPPORTED;
 // - its results are the plugin's empty results with responseCount 0, and
-//   revealing it gives each student the verdict ungraded.
+//   a slot closed and revealed before F18b gives each student the verdict
+//   ungraded.
 //
 // audience_questions.(session_id, question_id) refers to
 // session_questions.(session_id, question_id), so a row naming a question the
@@ -331,6 +335,21 @@ describe.skipIf(!reachable)("Q&A slot acceptance against live Postgres and Valke
 		expect(res.status, res.text).toBe(200);
 	}
 
+	/**
+	 * Closes the slot on screen, and reveals its answer when asked, as the
+	 * routes did before F18b, when a slot still closed. No route closes a slot
+	 * any more, so the row is written through Drizzle, as it stands in a
+	 * database that upgrades with a closed slot on screen.
+	 */
+	async function closedBeforeSlotsStayedOpen(sessionId: string, slotId: string, revealed = false) {
+		const updated = await postgres.db
+			.update(sessionsTable)
+			.set({ questionClosed: true, answerRevealed: revealed, updatedAt: touchUpdatedAt(sessionsTable) })
+			.where(and(eq(sessionsTable.id, sessionId), eq(sessionsTable.currentQuestionId, slotId)))
+			.returning({ id: sessionsTable.id });
+		expect(updated, "the slot is on screen").toHaveLength(1);
+	}
+
 	/** Joins `session` through `target` as `name`. */
 	async function joined(session: Pick<Session, "joinCode">, name: string, target: Replica = one): Promise<Student> {
 		const res = await http(target).post("/api/participants").send({ joinCode: session.joinCode, displayName: name });
@@ -540,27 +559,24 @@ describe.skipIf(!reachable)("Q&A slot acceptance against live Postgres and Valke
 			expect(await qaStateOf(one, sam)).toEqual({ open: true, slot: true, perMinute: session.qa.perMinute });
 		});
 
-		it("keeps qa.slot but closes Q&A when the slot closes with Q&A off", async () => {
+		it("keeps qa.slot but says Q&A is closed for a slot closed before slots stayed open, with Q&A off", async () => {
 			const ada = await instructor("Ada");
 			const { session, slot } = await started(ada);
 			const sam = await joined(session, "Sam");
 			await shown(one, session.id, ada, slot.id);
-			const student = await studentWatching(two, sam);
 
-			const state = await stateAfter(student, () => closed(one, session.id, ada, slot.id));
+			await closedBeforeSlotsStayedOpen(session.id, slot.id);
 
-			expect(state).toMatchObject({ currentQuestionId: slot.id, questionPhase: "closed" });
-			expect(state.qa).toEqual({ open: false, slot: true, perMinute: session.qa.perMinute });
 			expect(await qaStateOf(two, sam)).toEqual({ open: false, slot: true, perMinute: session.qa.perMinute });
 		});
 
-		it("keeps Q&A open when the slot closes with Q&A on", async () => {
+		it("keeps Q&A open for a slot closed before slots stayed open, with Q&A on", async () => {
 			const ada = await instructor("Ada");
 			const { session, slot } = await started(ada, { enabled: true, perMinute: 7 });
 			const sam = await joined(session, "Sam");
 			await shown(one, session.id, ada, slot.id);
 
-			await closed(two, session.id, ada, slot.id);
+			await closedBeforeSlotsStayedOpen(session.id, slot.id);
 
 			expect(await qaStateOf(one, sam)).toEqual({ open: true, slot: true, perMinute: 7 });
 		});
@@ -570,7 +586,7 @@ describe.skipIf(!reachable)("Q&A slot acceptance against live Postgres and Valke
 			const { session, slot } = await started(ada);
 			const sam = await joined(session, "Sam");
 			await shown(one, session.id, ada, slot.id);
-			await closed(one, session.id, ada, slot.id);
+			await closedBeforeSlotsStayedOpen(session.id, slot.id);
 			const student = await studentWatching(two, sam);
 
 			const on = await stateAfter(student, () => setQa(one, session.id, ada, { enabled: true, perMinute: 5 }));
@@ -615,7 +631,7 @@ describe.skipIf(!reachable)("Q&A slot acceptance against live Postgres and Valke
 			const { session, slot } = await started(ada);
 			const sam = await joined(session, "Sam");
 			await shown(one, session.id, ada, slot.id);
-			await closed(one, session.id, ada, slot.id);
+			await closedBeforeSlotsStayedOpen(session.id, slot.id);
 			expect((await qaStateOf(one, sam)).open).toBe(false);
 
 			await shown(two, session.id, ada, slot.id);
@@ -729,12 +745,12 @@ describe.skipIf(!reachable)("Q&A slot acceptance against live Postgres and Valke
 			expect(await sessionList(two, session.id, ada)).toEqual([{ ...question, questionId: slot.id }]);
 		});
 
-		it("refuses a question once the slot closes with Q&A off, 409 QA_CLOSED, storing nothing", async () => {
+		it("refuses a question in a slot closed before slots stayed open, with Q&A off, 409 QA_CLOSED, storing nothing", async () => {
 			const ada = await instructor("Ada");
 			const { session, slot } = await started(ada);
 			const sam = await joined(session, "Sam");
 			await shown(one, session.id, ada, slot.id);
-			await closed(two, session.id, ada, slot.id);
+			await closedBeforeSlotsStayedOpen(session.id, slot.id);
 			const teacher = await instructorWatching(one, ada, session.id);
 
 			expectJsonError(await ask(one, sam.cookie, { text: "Too late?" }), 409, QA_CLOSED);
@@ -744,12 +760,12 @@ describe.skipIf(!reachable)("Q&A slot acceptance against live Postgres and Valke
 			expect(teacher.asked).toEqual([]);
 		});
 
-		it("takes a question with a null questionId once the slot closes with Q&A on", async () => {
+		it("takes a question with a null questionId in a slot closed before slots stayed open, with Q&A on", async () => {
 			const ada = await instructor("Ada");
 			const { session, slot } = await started(ada, { enabled: true, perMinute: 30 });
 			const sam = await joined(session, "Sam");
 			await shown(one, session.id, ada, slot.id);
-			await closed(one, session.id, ada, slot.id);
+			await closedBeforeSlotsStayedOpen(session.id, slot.id);
 
 			const question = await asked(two, sam, "Asked after the slot closed");
 
@@ -858,12 +874,12 @@ describe.skipIf(!reachable)("Q&A slot acceptance against live Postgres and Valke
 			expect(shownToStudent.answer).toBeNull();
 		});
 
-		it("refuses an answer to a closed slot, storing nothing", async () => {
+		it("refuses an answer to a slot closed before slots stayed open, storing nothing", async () => {
 			const ada = await instructor("Ada");
 			const { session, slot } = await started(ada);
 			const sam = await joined(session, "Sam");
 			await shown(one, session.id, ada, slot.id);
-			await closed(one, session.id, ada, slot.id);
+			await closedBeforeSlotsStayedOpen(session.id, slot.id);
 
 			const res = await answer(one, sam.cookie, { questionId: slot.id, answer: { type: QA_TYPE } });
 
@@ -945,17 +961,15 @@ describe.skipIf(!reachable)("Q&A slot acceptance against live Postgres and Valke
 			expect(snapshot(bobs)).toEqual(snapshot(unknown));
 		});
 
-		it("gives a student the verdict ungraded, with the slot's explanation, once a closed slot's answer is revealed", async () => {
+		it("gives a student the verdict ungraded, with the slot's explanation, for a slot closed and revealed before slots stayed open", async () => {
 			const ada = await instructor("Ada");
 			const { session, slot } = await started(ada);
 			const sam = await joined(session, "Sam");
 			await shown(one, session.id, ada, slot.id);
 			await asked(one, sam, "Is there a right answer?");
-			await closed(one, session.id, ada, slot.id);
 
-			const revealed = await setRevealed(two, session.id, ada, slot.id, true);
+			await closedBeforeSlotsStayedOpen(session.id, slot.id, true);
 
-			expect(revealed.status, revealed.text).toBe(200);
 			const res = await currentQuestion(one, sam.cookie);
 			expect(res.status, res.text).toBe(200);
 			const body = currentQuestionResponseSchema.parse(res.body);
