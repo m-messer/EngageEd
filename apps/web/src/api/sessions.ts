@@ -12,7 +12,7 @@ import { type CloseQuestionRequest, type QuestionResultsResponse, questionResult
 import axios from "axios";
 import { JSON_READ, JSON_REQUEST } from "./client";
 import { collectionUrl } from "./collections";
-import { parseQuestion, parseResults } from "./envelopes";
+import { loadTypesOf, parseQuestion, parseResults } from "./envelopes";
 
 /** `/api/sessions/:sessionId`. */
 export function sessionUrl(sessionId: string): string {
@@ -96,6 +96,7 @@ export async function endSession(sessionId: string): Promise<Session> {
 export async function getQuestionResults(sessionId: string, questionId: string): Promise<QuestionResultsResponse> {
 	const response = await axios.get(`${sessionUrl(sessionId)}/questions/${encodeURIComponent(questionId)}/results`, JSON_READ);
 	const body = questionResultsResponseSchema.parse(response.data);
+	await loadTypesOf(body.results, body.question);
 	return { results: parseResults(body.results), question: parseQuestion(body.question) };
 }
 

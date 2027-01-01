@@ -1,4 +1,5 @@
 import { defineWebPlugin } from "@engageed/plugin-sdk/web";
+import { stackDescriptor } from "./descriptor.js";
 import { stackPlugin, type StackTypes } from "./index.js";
 import { emptyStackDraft, stackContentFromDraft, type StackDraft, stackDraftFromContent } from "./draft.js";
 
@@ -11,7 +12,7 @@ import { emptyStackDraft, stackContentFromDraft, type StackDraft, stackDraftFrom
 export const stackWebPlugin = defineWebPlugin<StackTypes, StackDraft>({
 	...stackPlugin,
 	web: {
-		label: "STACK question",
+		label: stackDescriptor.label,
 		noun: "STACK question",
 		emptyDraft: emptyStackDraft,
 		toDraft: stackDraftFromContent,
