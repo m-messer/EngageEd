@@ -990,7 +990,7 @@ describe("F18b criteria 2, 3 and 7: a Q&A slot shows the panel, not a question",
 		const own = [ownQuestion(1, "What is a monad?")];
 		const { server } = await boot(newServer({ own }));
 
-		await change(server, { currentQuestionId: slot.id, questionPhase: "open", qa: { open: false, slot: true, perMinute: 5 } });
+		await change(server, { currentQuestionId: slot.id, questionPhase: "open", qa: { open: true, slot: true, perMinute: 5 } });
 
 		await vi.waitFor(() => expect(innermost(SLOT_PROMPT)).not.toBeNull());
 		expectNoQuestionCard();
