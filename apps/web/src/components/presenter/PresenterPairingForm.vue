@@ -4,7 +4,9 @@
  * shows, checked here by the contract's schema, then sent to
  * `POST /api/presenters`. Emits `paired` once the API accepts. A refusal
  * keeps the code, shows the API's sentence in an alert and puts focus back
- * on the field; one request is in flight at a time.
+ * on the field; one request is in flight at a time. The field's details,
+ * which Vuetify marks as an alert, show only while it has a message, so the
+ * API's sentence is the page's one alert.
  */
 import {errorMessage as toErrorMessage} from "@/api/client";
 import {pairPresenter} from "@/api/presenters";
@@ -60,6 +62,7 @@ async function submit() {
       v-model="code"
       label="Enter the code shown on your screen"
       :rules="[presenterCodeRule]"
+      hide-details="auto"
       autocapitalize="characters"
       autocomplete="off"
       spellcheck="false"
