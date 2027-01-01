@@ -571,8 +571,9 @@ async function change(send: (sessionId: string) => Promise<Session>, focusAfter:
   }
 }
 
+/** Focus goes to the new control: Close question, or for a slot, which cannot be closed, Clear question. */
 function open(question: Question) {
-  void change((sessionId) => setCurrentQuestion(sessionId, question.id), "close-question");
+  void change((sessionId) => setCurrentQuestion(sessionId, question.id), isAudienceQuestionType(question.type) ? "clear-question" : "close-question");
 }
 
 /**

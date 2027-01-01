@@ -236,6 +236,16 @@ describe("session page: focus", () => {
 		expect(activeId()).toBe(`open-question-${q2.id}`);
 	});
 
+	test("opening a Q&A slot moves focus to Clear question, the slot's only control", async () => {
+		const slot = { ...mcqQuestion(3, { prompt: "What would you like to ask?" }), type: QA_TYPE, content: {} };
+		questionsReply = async () => ({ status: 200, data: { questions: [q1, q2, slot] } });
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ currentQuestionId: slot.id, updatedAt: "2026-11-17T10:01:00.000Z" }) } });
+		await openPage();
+
+		await click(`open-question-${slot.id}`);
+		expect(activeId()).toBe("clear-question");
+	});
+
 	test("controls are disabled while a change is in flight", async () => {
 		const pending = deferred();
 		mockedAxios.put.mockImplementationOnce(() => pending.promise);
