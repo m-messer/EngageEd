@@ -13,6 +13,7 @@ export const shortAnswerWebPlugin = defineWebPlugin<ShortAnswerTypes, ShortAnswe
 		toDraft: shortAnswerDraftFromContent,
 		toContent: shortAnswerContentFromDraft,
 		emptyAnswer: () => ({ text: "" }),
+		resultsHideCorrect: true,
 		async loadStudentComponents() {
 			const [answer, feedback] = await Promise.all([
 				import("./components/ShortAnswerAnswer.vue"),

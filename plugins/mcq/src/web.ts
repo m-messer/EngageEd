@@ -13,6 +13,7 @@ export const mcqWebPlugin = defineWebPlugin<McqTypes, McqDraft>({
 		toDraft: (content) => mcqDraftFromQuestion({ content }),
 		toContent: mcqContentFromDraft,
 		emptyAnswer: () => ({ optionIds: [] }),
+		resultsHideCorrect: true,
 		async loadStudentComponents() {
 			const [answer, feedback] = await Promise.all([
 				import("./components/McqAnswer.vue"),
