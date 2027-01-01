@@ -27,7 +27,12 @@ import {
 	type SessionState,
 	sessionResponseSchema,
 } from "@engageed/shared";
-import { questions as questionsTable, responses as responsesTable } from "@engageed/db";
+import {
+	questions as questionsTable,
+	responses as responsesTable,
+	sessions as sessionsTable,
+	users as usersTable,
+} from "@engageed/db";
 import { QUESTION_NOT_FOUND } from "../../../src/routes/questions";
 import { SESSION_NOT_FOUND } from "../../../src/routes/sessions";
 import { createAnswerPreviewService } from "../../../src/services/answer-preview";
@@ -999,6 +1004,50 @@ describe.skipIf(!reachable)("Q&A slot acceptance against live Postgres and Valke
 			expect(await failureCode(() => insertRow({ ...row, questionId: slot.id }))).toBeUndefined();
 			expect(await failureCode(() => insertRow({ ...row, questionId: null }))).toBeUndefined();
 			expect((await rowsOf(session.id)).map((stored) => stored.questionId)).toEqual([slot.id, null]);
+		});
+	});
+
+	describe("storage: a slot's questions go with their session by the usual delete paths", () => {
+		/** An ended session of `who`'s with one question asked in its slot and one asked with none open. */
+		async function endedWithSlotQuestions(who: SignedInInstructor) {
+			const running = await started(who, { enabled: true, perMinute: 5 });
+			const sam = await joined(running.session, "Sam");
+			await shown(one, running.session.id, who, running.slot.id);
+			await asked(one, sam, "In the slot");
+			await shown(one, running.session.id, who, null);
+			await asked(two, sam, "With none open");
+			expect((await end(one, running.session.id, who)).status).toBe(200);
+			expect((await rowsOf(running.session.id)).map((row) => row.questionId)).toEqual([running.slot.id, null]);
+			return running;
+		}
+
+		/** How many session rows have this id: 0 once it is deleted. */
+		async function sessionRowCount(sessionId: string): Promise<number> {
+			const [row] = await postgres.db.select({ total: count() }).from(sessionsTable).where(eq(sessionsTable.id, sessionId));
+			return row.total;
+		}
+
+		it("deletes the collection, 204, and its ended session's audience questions with the session", async () => {
+			const ada = await instructor("Ada");
+			const { collection, session } = await endedWithSlotQuestions(ada);
+
+			const res = await http(two).delete(`/api/collections/${collection.id}`).set("Cookie", ada.cookie).send({});
+
+			expect(res.status, res.text).toBe(204);
+			expect(await sessionRowCount(session.id)).toBe(0);
+			expect(await rowsOf(session.id)).toEqual([]);
+			expectJsonError(await listSession(one, session.id, ada.cookie), 404, SESSION_NOT_FOUND);
+		});
+
+		it("deletes the instructor, and with them their sessions and the audience questions asked in their slots", async () => {
+			const ada = await instructor("Ada");
+			const { session } = await endedWithSlotQuestions(ada);
+
+			// No route deletes an account: the users row cascades, as removing an instructor does.
+			await postgres.db.delete(usersTable).where(eq(usersTable.id, ada.id));
+
+			expect(await sessionRowCount(session.id)).toBe(0);
+			expect(await rowsOf(session.id)).toEqual([]);
 		});
 	});
 });
