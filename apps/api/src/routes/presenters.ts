@@ -77,7 +77,10 @@ export function createPresentersRouter({
 		const { code } = parseBody(pairPresenterRequestSchema, req);
 		// Every attempt counts, before the code is looked at, so a refused one uses no code up.
 		await countJoinAttempt(req, { limiter, limits, keyPrefix, message: TOO_MANY_PAIRINGS });
-		const claims = await presenters.pair(code);
+		// A device already paired replaces its old row, of whichever session, rather than adding to the count.
+		const token = readCookie(req, cookieName);
+		const replacing = token === undefined ? undefined : verifyPresenterToken(token, participantToken.secret);
+		const claims = await presenters.pair(code, replacing);
 		if (claims === undefined) {
 			throw new ApiError(400, INVALID_PRESENTER_CODE);
 		}

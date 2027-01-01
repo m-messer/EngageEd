@@ -1,5 +1,5 @@
 import { createHash, randomInt } from "node:crypto";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Redis } from "ioredis";
 import {
@@ -8,7 +8,7 @@ import {
 	PRESENTER_CODE_TTL_SECONDS,
 	PRESENTER_CODES_PER_SESSION,
 } from "@engageed/shared";
-import { schema, sessionPresenters, sessions } from "@engageed/db";
+import { databaseNow, schema, sessionPresenters, sessions } from "@engageed/db";
 import { DependencyUnavailableError } from "./errors";
 import { SessionEndedError, SessionNotFoundError } from "./live-sessions";
 import { driverError, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
@@ -43,9 +43,12 @@ export type PresenterStore = {
 	 * Uses up `code`, as the pairing schema normalises it, and pairs a new
 	 * projector with its session: the claims of its presenter token. Undefined
 	 * for a code that was never given, has been used or has expired, or whose
-	 * session is no longer live, without saying which.
+	 * session is no longer live, without saying which. `replacing`, the
+	 * verified claims of the device's old presenter token, of any session,
+	 * has its row revoked in the same transaction, so a device that pairs
+	 * again counts once; a pairing that fails revokes nothing.
 	 */
-	pair(code: string): Promise<PresenterClaims | undefined>;
+	pair(code: string, replacing?: PresenterClaims): Promise<PresenterClaims | undefined>;
 };
 
 const STORE = "presenters";
@@ -141,7 +144,7 @@ export function createPresenterStore(
 			throw new Error(`${STORE}: every code drawn was already in use`);
 		},
 
-		async pair(code) {
+		async pair(code, replacing) {
 			const sessionId = await redis.getdel(`${codeKeyPrefix}${digestOf(code)}`).catch(valkeyUnavailable);
 			if (sessionId === null) {
 				return undefined;
@@ -157,6 +160,12 @@ export function createPresenterStore(
 						.for("share");
 					if (live === undefined) {
 						return undefined;
+					}
+					if (replacing !== undefined) {
+						await tx
+							.update(sessionPresenters)
+							.set({ revokedAt: databaseNow() })
+							.where(and(eq(sessionPresenters.id, replacing.presenterId), isNull(sessionPresenters.revokedAt)));
 					}
 					const [row] = await tx
 						.insert(sessionPresenters)

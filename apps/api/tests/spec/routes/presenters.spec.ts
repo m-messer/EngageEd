@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import type { ParticipantSessionResponse } from "@engageed/shared";
+import { INVALID_PRESENTER_CODE, type ParticipantSessionResponse } from "@engageed/shared";
 import { createParticipantsRouter } from "../../../src/routes/participants";
-import { createPresentersRouter } from "../../../src/routes/presenters";
+import { createPresentersRouter, PRESENTER_COOKIE_NAME } from "../../../src/routes/presenters";
 import type { ParticipantStore } from "../../../src/services/participants";
 import type { PresenterScreenService } from "../../../src/services/presenter-screen";
+import { signPresenterToken, type PresenterClaims } from "../../../src/services/presenter-tokens";
 import type { PresenterStore } from "../../../src/services/presenters";
 import type { RateLimiter } from "../../../src/services/rate-limit";
 import type { ResponseStore } from "../../../src/services/responses";
@@ -21,14 +22,14 @@ const KEY_PREFIX = "engageed:ratelimit:";
 
 /** Pairs GOOD_CODE, any number of times, and records what each pairing was asked. */
 function fakePresenters() {
-	const calls: { code: string }[] = [];
+	const calls: { code: string; replacing: PresenterClaims | undefined }[] = [];
 	const sessionId = randomUUID();
 	const presenters: PresenterStore = {
 		createCode: async () => {
 			throw new Error("not used here");
 		},
-		async pair(code) {
-			calls.push({ code });
+		async pair(code, replacing) {
+			calls.push({ code, replacing });
 			return code === GOOD_CODE ? { presenterId: randomUUID(), sessionId } : undefined;
 		},
 	};
@@ -115,8 +116,13 @@ function app(options: { joinMaxPerIp?: number; limiter?: RateLimiter; presenters
 
 const join = (test: ReturnType<typeof app>, address: string) =>
 	request(test).post("/api/participants").set("X-Forwarded-For", address).send({ joinCode: "ABC234", displayName: "Sam" });
-const pair = (test: ReturnType<typeof app>, address: string) =>
-	request(test).post("/api/presenters").set("X-Forwarded-For", address).send({ code: GOOD_CODE });
+const pair = (test: ReturnType<typeof app>, address: string, cookie?: string) => {
+	const req = request(test).post("/api/presenters").set("X-Forwarded-For", address);
+	if (cookie !== undefined) {
+		req.set("Cookie", cookie);
+	}
+	return req.send({ code: GOOD_CODE });
+};
 
 describe("POST /api/presenters and the join limit", () => {
 	it("counts pairings on the join route's counter: two joins, then two pairings, refuses the second pairing", async () => {
@@ -152,5 +158,50 @@ describe("POST /api/presenters and the join limit", () => {
 		expect((await pair(test, "198.51.100.42")).status).toBe(429);
 
 		expect(calls).toHaveLength(1);
+	});
+});
+
+describe("POST /api/presenters from a device that is already paired", () => {
+	it("hands the store the claims of a valid presenter cookie, to be revoked when the pairing succeeds", async () => {
+		const { presenters, calls } = fakePresenters();
+		const test = app({ presenters });
+		const old = { presenterId: randomUUID(), sessionId: randomUUID() };
+
+		const res = await pair(test, "198.51.100.43", `${PRESENTER_COOKIE_NAME}=${signPresenterToken(old, TOKEN)}`);
+
+		expect(res.status, res.text).toBe(204);
+		expect(calls).toEqual([{ code: GOOD_CODE, replacing: old }]);
+	});
+
+	it("hands it nothing for no cookie, a bad one, an expired one or one signed under another secret", async () => {
+		const { presenters, calls } = fakePresenters();
+		const test = app({ presenters });
+		const old = { presenterId: randomUUID(), sessionId: randomUUID() };
+		const longAgo = Math.floor(Date.now() / 1000) - 10 * TOKEN.ttlSeconds;
+
+		for (const cookie of [
+			undefined,
+			`${PRESENTER_COOKIE_NAME}=garbage`,
+			`${PRESENTER_COOKIE_NAME}=${signPresenterToken(old, TOKEN, longAgo)}`,
+			`${PRESENTER_COOKIE_NAME}=${signPresenterToken(old, { ...TOKEN, secret: "another-secret-that-is-long-enough-0123456789" })}`,
+		]) {
+			expect((await pair(test, "198.51.100.44", cookie)).status).toBe(204);
+		}
+
+		expect(calls.map((call) => call.replacing)).toEqual([undefined, undefined, undefined, undefined]);
+	});
+
+	it("still answers a wrong code with the one 400 sentence", async () => {
+		const { presenters } = fakePresenters();
+		const test = app({ presenters });
+		const old = { presenterId: randomUUID(), sessionId: randomUUID() };
+
+		const res = await request(test)
+			.post("/api/presenters")
+			.set("Cookie", `${PRESENTER_COOKIE_NAME}=${signPresenterToken(old, TOKEN)}`)
+			.send({ code: "WXYZ2345" });
+
+		expect(res.status).toBe(400);
+		expect(res.body.error).toBe(INVALID_PRESENTER_CODE);
 	});
 });

@@ -195,5 +195,68 @@ describe.skipIf(!reachable && !servicesRequired)("createPresenterStore against l
 		it("refuses a code no one was given", async () => {
 			expect(await store().pair("ABCDEFGH")).toBeUndefined();
 		});
+
+		/** Each row of the session, as id and whether it is revoked. */
+		const rowsOf = async (sessionId: string) =>
+			(await postgres.db.select().from(sessionPresenters).where(eq(sessionPresenters.sessionId, sessionId))).map((row) => ({
+				id: row.id,
+				revoked: row.revokedAt !== null,
+			}));
+
+		it("revokes the row a device replaces when it pairs again, so the session counts the device once", async () => {
+			const { ownerId, sessionId } = await session();
+			const presenters = store();
+			const first = await presenters.pair((await presenters.createCode(ownerId, sessionId)).code);
+
+			const second = await presenters.pair((await presenters.createCode(ownerId, sessionId)).code, first);
+
+			expect(second?.sessionId).toBe(sessionId);
+			const rows = await rowsOf(sessionId);
+			expect(rows).toHaveLength(2);
+			expect(rows).toEqual(
+				expect.arrayContaining([
+					{ id: first?.presenterId, revoked: true },
+					{ id: second?.presenterId, revoked: false },
+				]),
+			);
+		});
+
+		it("revokes the replaced row of another session too: it is the same device", async () => {
+			const before = await session();
+			const after = await session();
+			const presenters = store();
+			const first = await presenters.pair((await presenters.createCode(before.ownerId, before.sessionId)).code);
+
+			await presenters.pair((await presenters.createCode(after.ownerId, after.sessionId)).code, first);
+
+			expect(await rowsOf(before.sessionId)).toEqual([{ id: first?.presenterId, revoked: true }]);
+		});
+
+		it("revokes nothing when the pairing fails: a wrong code, or one whose session has ended", async () => {
+			const { ownerId, sessionId } = await session();
+			const ending = await session();
+			const presenters = store();
+			const first = await presenters.pair((await presenters.createCode(ownerId, sessionId)).code);
+			const { code: ofEnded } = await presenters.createCode(ending.ownerId, ending.sessionId);
+			await postgres.db.update(sessions).set({ status: "ended", endedAt: databaseNow() }).where(eq(sessions.id, ending.sessionId));
+
+			expect(await presenters.pair("ABCDEFGH", first)).toBeUndefined();
+			expect(await presenters.pair(ofEnded, first)).toBeUndefined();
+
+			expect(await rowsOf(sessionId)).toEqual([{ id: first?.presenterId, revoked: false }]);
+		});
+
+		it("leaves an already revoked row's revocation time as it was", async () => {
+			const { ownerId, sessionId } = await session();
+			const presenters = store();
+			const first = await presenters.pair((await presenters.createCode(ownerId, sessionId)).code);
+			const revokedAt = new Date("2026-12-01T10:00:00.000Z");
+			await postgres.db.update(sessionPresenters).set({ revokedAt }).where(eq(sessionPresenters.id, first?.presenterId ?? ""));
+
+			await presenters.pair((await presenters.createCode(ownerId, sessionId)).code, first);
+
+			const [row] = await postgres.db.select().from(sessionPresenters).where(eq(sessionPresenters.id, first?.presenterId ?? ""));
+			expect(row.revokedAt).toEqual(revokedAt);
+		});
 	});
 });
