@@ -40,6 +40,7 @@ type State = {
 	currentQuestionId: string | null
 	questionPhase: "open" | "closed" | null
 	answerRevealed: boolean
+	resultsShown: boolean
 	updatedAt: string
 };
 
@@ -58,6 +59,7 @@ const realtime = vi.hoisted(() => {
 		currentQuestionId: string | null
 		questionPhase: "open" | "closed" | null
 		answerRevealed: boolean
+		resultsShown: boolean
 		updatedAt: string
 	};
 
@@ -311,6 +313,7 @@ const stateOf = (s: LiveSession): State => ({
 	currentQuestionId: null,
 	questionPhase: null,
 	answerRevealed: false,
+	resultsShown: false,
 	updatedAt: s.updatedAt,
 });
 
@@ -337,6 +340,7 @@ function instructorSession(s: LiveSession) {
 		currentQuestionId: null,
 		questionPhase: null,
 		answerRevealed: false,
+		resultsShown: false,
 		startedAt: STARTED,
 		endedAt: s.status === "ended" ? later(STARTED) : null,
 		updatedAt: s.updatedAt,
@@ -821,6 +825,7 @@ describe("criterion 14: the session ends while the student waits", () => {
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: later(STARTED),
 		});
 		await settle();
@@ -854,6 +859,7 @@ describe("criterion 14: the session ends while the student waits", () => {
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: later(STARTED),
 		});
 		realtime.server.reconnect();

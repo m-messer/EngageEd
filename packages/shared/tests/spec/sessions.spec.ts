@@ -11,7 +11,10 @@ import {
 	sessionPinsResponseSchema,
 	sessionQuestionsResponseSchema,
 	sessionRoom,
+	sessionSchema,
+	sessionStateSchema,
 	setAnswerRevealedRequestSchema,
+	watchSessionAckSchema,
 } from "../../src/sessions.js";
 
 const SESSION_ID = "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
@@ -109,6 +112,54 @@ describe("setAnswerRevealedRequestSchema", () => {
 		expect(setAnswerRevealedRequestSchema.safeParse({ revealed: true }).success).toBe(false);
 		expect(setAnswerRevealedRequestSchema.safeParse({ questionId: "not-a-uuid", revealed: true }).success).toBe(false);
 		expect(setAnswerRevealedRequestSchema.safeParse({ questionId: QUESTION_ID }).success).toBe(false);
+	});
+});
+
+/*
+ * F18, slice results-shown (ADR-017): whether the session's projectors show
+ * the class's results travels in the session and in its state, which
+ * students watch too, as it is not something a student must not know.
+ */
+describe("resultsShown on the session and its state", () => {
+	const session = {
+		id: SESSION_ID,
+		collectionId: "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+		collectionTitle: "Week 6",
+		joinCode: "ABCDEF",
+		status: "live",
+		currentQuestionId: QUESTION_ID,
+		questionPhase: "open",
+		answerRevealed: false,
+		resultsShown: true,
+		startedAt: "2026-12-30T10:00:00.000Z",
+		endedAt: null,
+		updatedAt: "2026-12-30T10:01:00.000Z",
+	};
+	const state = {
+		sessionId: SESSION_ID,
+		status: "live",
+		currentQuestionId: QUESTION_ID,
+		questionPhase: "open",
+		answerRevealed: false,
+		resultsShown: true,
+		updatedAt: "2026-12-30T10:01:00.000Z",
+	};
+
+	it("carries resultsShown on a session and a session's state, as given", () => {
+		expect(sessionSchema.strict().parse(session)).toEqual(session);
+		expect(sessionStateSchema.strict().parse(state)).toEqual(state);
+		expect(watchSessionAckSchema.parse({ ok: true, state })).toEqual({ ok: true, state });
+	});
+
+	it("requires resultsShown as a boolean on both", () => {
+		const { resultsShown: _sessionFlag, ...sessionWithout } = session;
+		const { resultsShown: _stateFlag, ...stateWithout } = state;
+		expect(sessionSchema.safeParse(sessionWithout).success).toBe(false);
+		expect(sessionStateSchema.safeParse(stateWithout).success).toBe(false);
+		for (const value of ["true", 1, null]) {
+			expect(sessionSchema.safeParse({ ...session, resultsShown: value }).success).toBe(false);
+			expect(sessionStateSchema.safeParse({ ...state, resultsShown: value }).success).toBe(false);
+		}
 	});
 });
 

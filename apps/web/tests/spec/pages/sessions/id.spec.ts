@@ -54,6 +54,7 @@ function sessionOf(overrides: Record<string, unknown> = {}) {
 		currentQuestionId: null,
 		questionPhase: (overrides.currentQuestionId ?? null) === null ? null : "open",
 		answerRevealed: false,
+		resultsShown: false,
 		startedAt: "2026-11-17T10:00:00.000Z",
 		endedAt: null,
 		updatedAt: "2026-11-17T10:00:00.000Z",
@@ -201,6 +202,7 @@ describe("session page: join link and QR code", () => {
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-17T10:02:00.000Z",
 		});
 		await settle();
@@ -285,6 +287,7 @@ describe("session page: focus", () => {
 			currentQuestionId: q1.id,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-17T10:01:00.000Z",
 		});
 		await settle();
@@ -325,6 +328,7 @@ describe("session page: live updates", () => {
 			currentQuestionId: q1.id,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-17T10:01:00.000Z",
 		});
 		await settle();
@@ -336,6 +340,7 @@ describe("session page: live updates", () => {
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-17T10:02:00.000Z",
 		});
 		handlers.onState({
@@ -344,6 +349,7 @@ describe("session page: live updates", () => {
 			currentQuestionId: q1.id,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-17T10:03:00.000Z",
 		});
 		await settle();
@@ -395,6 +401,7 @@ describe("session page: live updates", () => {
 			currentQuestionId: q2.id,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-17T10:05:00.000Z",
 		});
 		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, collectionTitle: "Renamed", updatedAt: "2026-11-17T10:04:00.000Z" }) } });
@@ -414,6 +421,7 @@ describe("session page: live updates", () => {
 			currentQuestionId: q2.id,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-17T10:05:00.000Z",
 		});
 		handlers.onState({
@@ -422,6 +430,7 @@ describe("session page: live updates", () => {
 			currentQuestionId: q1.id,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-17T10:04:00.000Z",
 		});
 		await settle();
@@ -439,6 +448,7 @@ describe("session page: live updates", () => {
 			currentQuestionId: q1.id,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-17T10:04:00.000Z",
 		});
 		await settle();
@@ -458,6 +468,7 @@ describe("session page: live updates", () => {
 			currentQuestionId: q2.id,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-17T10:05:00.000Z",
 		});
 		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, updatedAt: "2026-11-17T10:04:00.000Z" }) } });
@@ -479,6 +490,7 @@ describe("session page: live updates", () => {
 			currentQuestionId: q2.id,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-17T10:05:00.000Z",
 		});
 		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, updatedAt: "2026-11-17T10:06:00.000Z" }) } });
@@ -634,6 +646,7 @@ describe("session page: pins", () => {
 			currentQuestionId: q1.id,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-17T10:01:00.000Z",
 		});
 		await settle();
@@ -643,6 +656,7 @@ describe("session page: pins", () => {
 			currentQuestionId: q1.id,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-17T10:02:00.000Z",
 		});
 		await settle();
@@ -654,6 +668,7 @@ describe("session page: pins", () => {
 			currentQuestionId: q2.id,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-17T10:03:00.000Z",
 		});
 		await settle();
@@ -676,7 +691,7 @@ describe("session page: results of a closed question", () => {
 		expect(resultsText()).toContain("Closed");
 		expect(resultsText()).not.toContain("Open now");
 
-		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false, updatedAt: "2026-11-17T10:01:00.000Z" });
+		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false, resultsShown: false, updatedAt: "2026-11-17T10:01:00.000Z" });
 		await settle();
 		expect(resultsText()).toContain("Open now");
 	});
@@ -686,7 +701,7 @@ describe("session page: phase changes are announced", () => {
 	const announcement = () => byId("session-announcements").textContent?.replace(/\s+/g, " ").trim() ?? "";
 
 	function push(overrides: Record<string, unknown>, updatedAt: string) {
-		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, updatedAt, ...overrides });
+		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false, updatedAt, ...overrides });
 	}
 
 	test("nothing is announced on load", async () => {
@@ -769,6 +784,7 @@ describe("session page: the review of an ended session (F17, criterion 7)", () =
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-17T10:02:00.000Z",
 		});
 		await settle();

@@ -36,6 +36,7 @@ type State = {
 	currentQuestionId: string | null
 	questionPhase: "open" | "closed" | null
 	answerRevealed: boolean
+	resultsShown: boolean
 	updatedAt: string
 };
 
@@ -53,6 +54,7 @@ const realtime = vi.hoisted(() => {
 		currentQuestionId: string | null
 		questionPhase: "open" | "closed" | null
 		answerRevealed: boolean
+		resultsShown: boolean
 		updatedAt: string
 	};
 
@@ -297,6 +299,7 @@ function serve(axios: Axios, server: Server) {
 		currentQuestionId: question.id,
 		questionPhase: "open" as const,
 		answerRevealed: false,
+		resultsShown: false,
 		updatedAt: STARTED,
 	};
 	realtime.server.states.set(SESSION_ID, { ...state });

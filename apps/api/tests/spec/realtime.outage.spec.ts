@@ -45,6 +45,7 @@ describe("createRealtime when Valkey is unreachable", () => {
 				currentQuestionId: null,
 				questionPhase: null,
 				answerRevealed: false,
+				resultsShown: false,
 				updatedAt: new Date().toISOString(),
 			})).not.toThrow();
 

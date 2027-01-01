@@ -96,6 +96,7 @@ function participantOf(sessionId = randomUUID(), name = "Sam"): ParticipantSessi
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:00.000Z",
 			joinCode: "ABC234",
 			collectionTitle: "Week 7",
@@ -103,7 +104,7 @@ function participantOf(sessionId = randomUUID(), name = "Sam"): ParticipantSessi
 	};
 }
 
-/** Exactly the six fields of the contract's state, from a participant's session. */
+/** Exactly the seven fields of the contract's state, from a participant's session. */
 function stateOf({ session }: ParticipantSessionResponse): SessionState {
 	return {
 		sessionId: session.sessionId,
@@ -111,6 +112,7 @@ function stateOf({ session }: ParticipantSessionResponse): SessionState {
 		currentQuestionId: session.currentQuestionId,
 		questionPhase: session.questionPhase,
 		answerRevealed: session.answerRevealed,
+		resultsShown: session.resultsShown,
 		updatedAt: session.updatedAt,
 	};
 }
@@ -153,6 +155,7 @@ const anySession = {
 		currentQuestionId: null,
 		questionPhase: null,
 		answerRevealed: false,
+		resultsShown: false,
 		updatedAt: "2026-11-19T20:00:00.000Z",
 	}),
 };
@@ -269,6 +272,7 @@ describe("rule 10: a socket carrying only a participant cookie", () => {
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:00.500Z",
 		});
 		let next = w.nextState();
@@ -278,6 +282,7 @@ describe("rule 10: a socket carrying only a participant cookie", () => {
 			currentQuestionId: questionId,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:01.000Z",
 		});
 		expect(await next).toEqual({
@@ -286,6 +291,7 @@ describe("rule 10: a socket carrying only a participant cookie", () => {
 			currentQuestionId: questionId,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:01.000Z",
 		});
 
@@ -296,6 +302,7 @@ describe("rule 10: a socket carrying only a participant cookie", () => {
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:02.000Z",
 		});
 		expect(await next).toEqual({
@@ -304,6 +311,7 @@ describe("rule 10: a socket carrying only a participant cookie", () => {
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:02.000Z",
 		});
 		await quietPeriod(200);
@@ -500,6 +508,7 @@ describe("an instructor whose browser also holds a participant cookie", () => {
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:03.000Z",
 		});
 		expect((await next).sessionId).toBe(ownSession);

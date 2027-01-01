@@ -201,6 +201,7 @@ describe("the results of a STACK question", () => {
 							currentQuestionId: question.id,
 							questionPhase: "open",
 							answerRevealed: false,
+							resultsShown: false,
 							startedAt: "2026-11-17T10:00:00.000Z",
 							endedAt: null,
 							updatedAt: "2026-11-17T10:00:00.000Z",

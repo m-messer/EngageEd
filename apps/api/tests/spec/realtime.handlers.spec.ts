@@ -57,7 +57,7 @@ const signedIn: AuthService = {
 };
 
 function liveState(sessionId: string, updatedAt = "2026-11-17T20:00:00.000Z"): SessionState {
-	return { sessionId, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, updatedAt };
+	return { sessionId, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false, updatedAt };
 }
 
 /** A store whose `state` answers the given state for every session. */
@@ -116,6 +116,7 @@ describe("sessionChanged", () => {
 			currentQuestionId: sessionId,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-17T20:00:01.234Z",
 		});
 	});
@@ -322,6 +323,7 @@ describe("session:watch reads the state again after joining", () => {
 				currentQuestionId: sessionId,
 				questionPhase: "open",
 				answerRevealed: false,
+				resultsShown: false,
 				updatedAt: "2026-11-17T20:00:00.001Z",
 			},
 		});

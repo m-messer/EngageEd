@@ -45,6 +45,7 @@ type State = {
 	currentQuestionId: string | null
 	questionPhase: "open" | "closed" | null
 	answerRevealed: boolean
+	resultsShown: boolean
 	updatedAt: string
 };
 
@@ -105,6 +106,7 @@ const realtime = vi.hoisted(() => {
 			currentQuestionId: string | null
 			questionPhase: "open" | "closed" | null
 			answerRevealed: boolean
+			resultsShown: boolean
 			updatedAt: string
 		}>(),
 		/** Every session:watch payload received, in order, with whether the socket was connected. */
@@ -116,6 +118,7 @@ const realtime = vi.hoisted(() => {
 			currentQuestionId: string | null
 			questionPhase: "open" | "closed" | null
 			answerRevealed: boolean
+			resultsShown: boolean
 			updatedAt: string
 		}) {
 			server.states.set(state.sessionId, state);
@@ -283,6 +286,7 @@ type SessionFixture = {
 	currentQuestionId: string | null
 	questionPhase: "open" | "closed" | null
 	answerRevealed: boolean
+	resultsShown: boolean
 	startedAt: string
 	endedAt: string | null
 	updatedAt: string
@@ -349,6 +353,7 @@ function liveSession(overrides: Partial<SessionFixture> = {}): SessionFixture {
 		currentQuestionId: null,
 		questionPhase: (overrides.currentQuestionId ?? null) === null ? null : "open",
 		answerRevealed: false,
+		resultsShown: false,
 		startedAt: "2026-11-17T10:00:00.000Z",
 		endedAt: null,
 		updatedAt: "2026-11-17T10:00:00.000Z",
@@ -362,6 +367,7 @@ const stateOf = (s: SessionFixture): State => ({
 	currentQuestionId: s.currentQuestionId,
 	questionPhase: s.questionPhase,
 	answerRevealed: s.answerRevealed,
+	resultsShown: s.resultsShown,
 	updatedAt: s.updatedAt,
 });
 

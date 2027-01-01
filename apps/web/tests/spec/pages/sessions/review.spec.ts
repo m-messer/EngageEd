@@ -44,6 +44,7 @@ function sessionOf(overrides: Record<string, unknown> = {}) {
 		currentQuestionId: null,
 		questionPhase: null,
 		answerRevealed: false,
+		resultsShown: false,
 		startedAt: STARTED_AT,
 		endedAt: "2026-11-17T11:15:00.000Z",
 		updatedAt: "2026-11-17T11:15:00.000Z",

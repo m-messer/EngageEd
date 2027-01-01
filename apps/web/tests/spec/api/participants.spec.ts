@@ -14,6 +14,7 @@ const joined = {
 		currentQuestionId: null,
 		questionPhase: null,
 		answerRevealed: false,
+		resultsShown: false,
 		updatedAt: "2026-11-19T10:00:00.000Z",
 		joinCode: "K7PX3M",
 		collectionTitle: "Week 3 quiz",

@@ -155,13 +155,14 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 	const end = (r: Replica, sessionId: string, who: SignedInInstructor) =>
 		http(r).post(`/api/sessions/${sessionId}/end`).set("Cookie", who.cookie).send({});
 
-	/** The payload is exactly the contract's state: these six keys and nothing else. */
+	/** The payload is exactly the contract's state: these seven keys and nothing else. */
 	function expectExactState(received: unknown, expected: SessionState) {
 		expect(sessionStateSchema.strict().parse(received)).toEqual(expected);
 		expect(Object.keys(received as object).sort()).toEqual([
 			"answerRevealed",
 			"currentQuestionId",
 			"questionPhase",
+			"resultsShown",
 			"sessionId",
 			"status",
 			"updatedAt",
@@ -192,6 +193,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 				currentQuestionId: null,
 				questionPhase: null,
 				answerRevealed: false,
+				resultsShown: false,
 				updatedAt: session.updatedAt,
 			});
 
@@ -206,6 +208,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 					currentQuestionId: q1.id,
 					questionPhase: "open",
 					answerRevealed: false,
+					resultsShown: false,
 					updatedAt: opened.updatedAt,
 				},
 			});
@@ -225,6 +228,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 					currentQuestionId: null,
 					questionPhase: null,
 					answerRevealed: false,
+					resultsShown: false,
 					updatedAt: ended.updatedAt,
 				},
 			});
@@ -279,6 +283,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 					currentQuestionId: null,
 					questionPhase: null,
 					answerRevealed: false,
+					resultsShown: false,
 					updatedAt: session.updatedAt,
 				},
 			});
@@ -299,23 +304,23 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 			const steps: [() => ReturnType<typeof end>, Omit<SessionState, "updatedAt">][] = [
 				[
 					() => setCurrent(single, session.id, ada, q1.id),
-					{ sessionId: session.id, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false },
+					{ sessionId: session.id, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false, resultsShown: false },
 				],
 				[
 					() => setCurrent(single, session.id, ada, q2.id),
-					{ sessionId: session.id, status: "live", currentQuestionId: q2.id, questionPhase: "open", answerRevealed: false },
+					{ sessionId: session.id, status: "live", currentQuestionId: q2.id, questionPhase: "open", answerRevealed: false, resultsShown: false },
 				],
 				[
 					() => setCurrent(single, session.id, ada, null),
-					{ sessionId: session.id, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false },
+					{ sessionId: session.id, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false },
 				],
 				[
 					() => setCurrent(single, session.id, ada, q1.id),
-					{ sessionId: session.id, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false },
+					{ sessionId: session.id, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false, resultsShown: false },
 				],
 				[
 					() => end(single, session.id, ada),
-					{ sessionId: session.id, status: "ended", currentQuestionId: null, questionPhase: null, answerRevealed: false },
+					{ sessionId: session.id, status: "ended", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false },
 				],
 			];
 			let previous = session.updatedAt;
@@ -359,6 +364,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 				currentQuestionId: q1.id,
 				questionPhase: "open",
 				answerRevealed: false,
+				resultsShown: false,
 				updatedAt: opened.updatedAt,
 			});
 			expectExactState(await r, {
@@ -367,6 +373,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 				currentQuestionId: q1.id,
 				questionPhase: "open",
 				answerRevealed: false,
+				resultsShown: false,
 				updatedAt: opened.updatedAt,
 			});
 
@@ -379,6 +386,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 				currentQuestionId: null,
 				questionPhase: null,
 				answerRevealed: false,
+				resultsShown: false,
 				updatedAt: ended.updatedAt,
 			});
 			expectExactState(await r, {
@@ -387,6 +395,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 				currentQuestionId: null,
 				questionPhase: null,
 				answerRevealed: false,
+				resultsShown: false,
 				updatedAt: ended.updatedAt,
 			});
 		});
@@ -523,6 +532,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 				currentQuestionId: q1.id,
 				questionPhase: "open",
 				answerRevealed: false,
+				resultsShown: false,
 				updatedAt: opened.updatedAt,
 			});
 		});
@@ -537,19 +547,19 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 			const steps: [() => ReturnType<typeof end>, Omit<SessionState, "updatedAt">][] = [
 				[
 					() => setCurrent(single, session.id, ada, q1.id),
-					{ sessionId: session.id, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false },
+					{ sessionId: session.id, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false, resultsShown: false },
 				],
 				[
 					() => setCurrent(single, session.id, ada, q2.id),
-					{ sessionId: session.id, status: "live", currentQuestionId: q2.id, questionPhase: "open", answerRevealed: false },
+					{ sessionId: session.id, status: "live", currentQuestionId: q2.id, questionPhase: "open", answerRevealed: false, resultsShown: false },
 				],
 				[
 					() => setCurrent(single, session.id, ada, null),
-					{ sessionId: session.id, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false },
+					{ sessionId: session.id, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false },
 				],
 				[
 					() => end(single, session.id, ada),
-					{ sessionId: session.id, status: "ended", currentQuestionId: null, questionPhase: null, answerRevealed: false },
+					{ sessionId: session.id, status: "ended", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false },
 				],
 			];
 			for (const [change, expected] of steps) {
@@ -579,6 +589,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 					currentQuestionId: q1.id,
 					questionPhase: "open",
 					answerRevealed: false,
+					resultsShown: false,
 					updatedAt: opened.updatedAt,
 				});
 			}
@@ -592,6 +603,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 					currentQuestionId: null,
 					questionPhase: null,
 					answerRevealed: false,
+					resultsShown: false,
 					updatedAt: ended.updatedAt,
 				});
 			}
@@ -633,6 +645,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 					currentQuestionId: q1.id,
 					questionPhase: "open",
 					answerRevealed: false,
+					resultsShown: false,
 					updatedAt: opened.updatedAt,
 				},
 			});
@@ -647,6 +660,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 					currentQuestionId: null,
 					questionPhase: null,
 					answerRevealed: false,
+					resultsShown: false,
 					updatedAt: ended.updatedAt,
 				},
 			});
@@ -714,6 +728,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 					currentQuestionId: null,
 					questionPhase: null,
 					answerRevealed: false,
+					resultsShown: false,
 					updatedAt: session.updatedAt,
 				},
 			});
@@ -726,6 +741,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 				currentQuestionId: q1.id,
 				questionPhase: "open",
 				answerRevealed: false,
+				resultsShown: false,
 				updatedAt: opened.updatedAt,
 			});
 		});
@@ -747,6 +763,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 				currentQuestionId: null,
 				questionPhase: null,
 				answerRevealed: false,
+				resultsShown: false,
 				updatedAt: "2026-11-19T21:00:00.000Z",
 			} as const;
 			const next = instructor.nextState();

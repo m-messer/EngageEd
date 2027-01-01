@@ -43,6 +43,7 @@ const participant = {
 		currentQuestionId: null,
 		questionPhase: null,
 		answerRevealed: false,
+		resultsShown: false,
 		updatedAt: "2026-12-27T10:00:00.000Z",
 		joinCode: CODE,
 		collectionTitle: "Week 3 quiz",

@@ -67,6 +67,7 @@ const state = {
 	currentQuestionId: null,
 	questionPhase: null,
 	answerRevealed: false,
+	resultsShown: false,
 	updatedAt: "2026-11-19T10:00:00.000Z",
 };
 const ended = { ...state, status: "ended", updatedAt: "2026-11-19T10:05:00.000Z" };

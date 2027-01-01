@@ -55,6 +55,7 @@ function participant(overrides: { status?: "live" | "ended", joinCode?: string, 
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T10:00:00.000Z",
 			joinCode: overrides.joinCode ?? CODE,
 			collectionTitle: "Week 3 quiz",
@@ -257,6 +258,7 @@ describe("when the live updates stop", () => {
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T10:05:00.000Z",
 		});
 		await settle();
@@ -279,6 +281,7 @@ describe("when a question opens", () => {
 			currentQuestionId: QUESTION.id,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T10:01:00.000Z",
 		});
 		await settle();
