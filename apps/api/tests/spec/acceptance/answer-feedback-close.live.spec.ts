@@ -130,12 +130,13 @@ function parsedSession(res: Response, status = 200): Session {
 	return session;
 }
 
-/** The payload is exactly the contract's state: these six keys and nothing else. */
+/** The payload is exactly the contract's state: these seven keys and nothing else. */
 function expectExactState(received: unknown, expected: SessionState) {
 	expect(sessionStateSchema.strict().parse(received)).toEqual(expected);
 	expect(Object.keys(received as object).sort()).toEqual([
 		"answerRevealed",
 		"currentQuestionId",
+		"qa",
 		"questionPhase",
 		"sessionId",
 		"status",
@@ -151,6 +152,7 @@ const stateOf = (session: Session): SessionState => ({
 	questionPhase: session.questionPhase,
 	answerRevealed: session.answerRevealed,
 	updatedAt: session.updatedAt,
+	qa: { open: false, slot: false, perMinute: 5 },
 });
 
 /**
@@ -1068,6 +1070,7 @@ describe.skipIf(!reachable)("answer feedback close acceptance against live Postg
 					questionPhase: "closed",
 					answerRevealed: false,
 					updatedAt: closedSession.updatedAt,
+					qa: { open: false, slot: false, perMinute: 5 },
 				});
 			}
 		});
@@ -1144,6 +1147,7 @@ describe.skipIf(!reachable)("answer feedback close acceptance against live Postg
 				questionPhase: "closed",
 				answerRevealed: false,
 				updatedAt: closedSession.updatedAt,
+				qa: { open: false, slot: false, perMinute: 5 },
 			};
 
 			const teacher = await watching(right, ada.cookie);

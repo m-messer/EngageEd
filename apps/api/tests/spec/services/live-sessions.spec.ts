@@ -772,6 +772,7 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 				questionPhase: "open",
 				answerRevealed: false,
 				updatedAt: opened.updatedAt,
+				qa: { open: false, slot: false, perMinute: 5 },
 			});
 			expect(await store.state(bob, session.id)).toBeUndefined();
 			expect(await store.state(ada, "abc")).toBeUndefined();
