@@ -464,7 +464,7 @@ export const audienceQuestions = pgTable(
 		index("audience_questions_session_id_created_at_id_idx").on(table.sessionId, table.createdAt, table.id),
 		// For deleting a participant's questions with them, and listing a student's own.
 		index("audience_questions_participant_id_idx").on(table.participantId),
-		// QA_QUESTION_MAX_LENGTH in @engageed/shared is 200.
+		// QA_QUESTION_MAX_LENGTH in @engageed/shared is 200; apps/api/tests/spec/db/qa-schema.spec.ts holds them together.
 		lengthBetween("audience_questions_text_length", table.text, 1, 200),
 	],
 );
