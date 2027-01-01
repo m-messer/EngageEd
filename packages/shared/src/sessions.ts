@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { QaQuestion, QaWithdrawn } from "./qa.js";
 import { idInputSchema, questionEnvelopeSchema, questionResultsEnvelopeSchema, type QuestionResultsEnvelope } from "./questions/index.js";
 
 /**
@@ -374,10 +375,17 @@ export const SESSION_SOCKET_ERRORS = {
  * a question's tally after answers arrive, pushed by the worker (ADR-009).
  * Pushes can arrive out of order, so a client keeps the highest `version`
  * per question, and the results of `GET results`, by the same rule.
+ * `qa:asked` and `qa:withdrawn` go to the instructor room only, from the API
+ * replica that stored the change (F18): one audience question asked, or
+ * withdrawn. A client lays them over `GET /api/sessions/:sessionId/qa` by id,
+ * and keeps the ids withdrawn, since a push can arrive before or after the
+ * list that holds its question.
  */
 export interface SessionServerToClientEvents {
 	"session:state": (state: SessionState) => void;
 	"session:results": (results: QuestionResultsEnvelope) => void;
+	"qa:asked": (question: QaQuestion) => void;
+	"qa:withdrawn": (withdrawn: QaWithdrawn) => void;
 }
 
 /**
