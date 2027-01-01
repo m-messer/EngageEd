@@ -41,13 +41,14 @@ const sessionColumns = {
 	currentQuestionId: sessions.currentQuestionId,
 	questionClosed: sessions.questionClosed,
 	answerRevealed: sessions.answerRevealed,
+	resultsShown: sessions.resultsShown,
 	updatedAt: sessions.updatedAt,
 	collectionTitle: collections.title,
 };
 
 type SessionRow = Pick<
 	typeof sessions.$inferSelect,
-	"joinCode" | "status" | "currentQuestionId" | "questionClosed" | "answerRevealed" | "updatedAt"
+	"joinCode" | "status" | "currentQuestionId" | "questionClosed" | "answerRevealed" | "resultsShown" | "updatedAt"
 > & {
 	sessionId: string;
 	collectionTitle: string;

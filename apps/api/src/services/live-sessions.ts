@@ -88,6 +88,14 @@ export class NoClosedQuestionError extends Error {
 	}
 }
 
+/** The question named is not the one on the live session's screen, or nothing is on screen (ADR-017). */
+export class NoQuestionOnScreenError extends Error {
+	constructor() {
+		super("question not on screen");
+		this.name = "NoQuestionOnScreenError";
+	}
+}
+
 /** The question is not one of the session's collection (or does not exist). */
 export class QuestionNotFoundError extends Error {
 	constructor() {
@@ -154,6 +162,15 @@ export type LiveSessionStore = {
 	 * `SessionEndedError` or `NoClosedQuestionError`, changing nothing.
 	 */
 	setAnswerRevealed(ownerId: string, sessionId: string, questionId: string, revealed: boolean): Promise<Session>;
+	/**
+	 * Shows or hides the class's results of the question on screen, open or
+	 * closed, on the session's projectors (ADR-017); asking for what is already
+	 * so answers the session as it is, its `updatedAt` moved. The question named
+	 * must be the one on screen, so a stale page never shows another's results.
+	 * Throws `SessionNotFoundError`, `SessionEndedError` or
+	 * `NoQuestionOnScreenError`, changing nothing.
+	 */
+	setResultsShown(ownerId: string, sessionId: string, questionId: string, shown: boolean): Promise<Session>;
 	/** Ends the session and clears its screen; an ended session comes back unchanged. Throws `SessionNotFoundError`. */
 	end(ownerId: string, sessionId: string): Promise<Session>;
 	/** What watchers are told: undefined if there is no such session of this owner. */
@@ -248,6 +265,7 @@ function toSession(row: Row): Session {
 		currentQuestionId: row.currentQuestionId,
 		questionPhase: toQuestionPhase(row),
 		answerRevealed: row.answerRevealed,
+		resultsShown: row.resultsShown,
 		startedAt: (row.startedAt ?? row.createdAt).toISOString(),
 		endedAt: row.endedAt === null ? null : row.endedAt.toISOString(),
 		// Milliseconds, as touchUpdatedAt moves it: every change shows in the string.
@@ -262,6 +280,7 @@ export function toSessionState(session: Session): SessionState {
 		currentQuestionId: session.currentQuestionId,
 		questionPhase: session.questionPhase,
 		answerRevealed: session.answerRevealed,
+		resultsShown: session.resultsShown,
 		updatedAt: session.updatedAt,
 	};
 }
@@ -316,8 +335,11 @@ const revealsOnClose = exists(
 		),
 );
 
-/** Every move that puts a question on screen or clears it leaves it open and not revealed (ADR-011). */
-const screenReset = { questionClosed: false, answerRevealed: false };
+/**
+ * Every move that puts a question on screen or clears it leaves it open and
+ * not revealed (ADR-011), with its results hidden from the projectors (ADR-017).
+ */
+const screenReset = { questionClosed: false, answerRevealed: false, resultsShown: false };
 
 const isCode = (error: unknown, code: string, constraint?: string) => {
 	const fields = driverError(error);
@@ -469,6 +491,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 				error instanceof SessionEndedError ||
 				error instanceof NoOpenQuestionError ||
 				error instanceof NoClosedQuestionError ||
+				error instanceof NoQuestionOnScreenError ||
 				error instanceof QuestionNotFoundError ||
 				error instanceof CollectionNotFoundError ||
 				error instanceof CollectionHasNoQuestionsError ||
@@ -746,6 +769,33 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 						throw new SessionEndedError();
 					}
 					throw new NoClosedQuestionError();
+				},
+				notFound,
+			);
+		},
+
+		async setResultsShown(ownerId, sessionId, questionId, shown) {
+			requireOwner(ownerId);
+			const notFound = () => {
+				throw new SessionNotFoundError();
+			};
+			return attempt(
+				"results-shown",
+				async () => {
+					const [row] = await db
+						.update(sessions)
+						.set({ resultsShown: shown, updatedAt: touchUpdatedAt(sessions) })
+						.from(collections)
+						.where(and(ownedLiveSession(ownerId, sessionId), eq(sessions.currentQuestionId, questionId)))
+						.returning(sessionColumns);
+					if (row) {
+						return toSession(row);
+					}
+					const session = await whyNotUpdated(ownerId, sessionId);
+					if (session.status === "ended") {
+						throw new SessionEndedError();
+					}
+					throw new NoQuestionOnScreenError();
 				},
 				notFound,
 			);
