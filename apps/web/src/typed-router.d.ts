@@ -25,6 +25,7 @@ declare module 'vue-router/auto-routes' {
     '/EducatorHome': RouteRecordInfo<'/EducatorHome', '/EducatorHome', Record<never, never>, Record<never, never>>,
     '/join/': RouteRecordInfo<'/join/', '/join', Record<never, never>, Record<never, never>>,
     '/join/[code]': RouteRecordInfo<'/join/[code]', '/join/:code', { code: ParamValue<true> }, { code: ParamValue<false> }>,
+    '/present': RouteRecordInfo<'/present', '/present', Record<never, never>, Record<never, never>>,
     '/sessions/[id]': RouteRecordInfo<'/sessions/[id]', '/sessions/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
     '/sessions/[id].present': RouteRecordInfo<'/sessions/[id].present', '/sessions/:id/present', { id: ParamValue<true> }, { id: ParamValue<false> }>,
     '/sessions/[id].review': RouteRecordInfo<'/sessions/[id].review', '/sessions/:id/review', { id: ParamValue<true> }, { id: ParamValue<false> }>,
