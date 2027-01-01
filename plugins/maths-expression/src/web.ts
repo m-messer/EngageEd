@@ -1,4 +1,5 @@
 import { defineWebPlugin } from "@engageed/plugin-sdk/web";
+import { mathsExpressionDescriptor } from "./descriptor.js";
 import { mathsExpressionPlugin, type MathsExpressionTypes } from "./index.js";
 import {
 	emptyMathsExpressionDraft,
@@ -11,7 +12,7 @@ import {
 export const mathsExpressionWebPlugin = defineWebPlugin<MathsExpressionTypes, MathsExpressionDraft>({
 	...mathsExpressionPlugin,
 	web: {
-		label: "Maths expression",
+		label: mathsExpressionDescriptor.label,
 		noun: "maths expression question",
 		emptyDraft: emptyMathsExpressionDraft,
 		toDraft: mathsExpressionDraftFromContent,

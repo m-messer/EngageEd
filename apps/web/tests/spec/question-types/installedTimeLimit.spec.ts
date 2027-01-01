@@ -2,7 +2,7 @@ import { type InstalledPlugin, pluginFilePath } from "@engageed/shared";
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { followInstalledPlugins } from "../../../src/plugins/installedPlugins";
-import { installedPluginFailed, questionType, readingInstalledPlugins } from "../../../src/question-types";
+import { questionTypeFailed, questionType, readingInstalledPlugins } from "../../../src/question-types";
 import { installedPlugin, linkedStylesheets, PLUGINS_LIST_URL, pluginsListResponse, refreshInstalledPlugins, responseOf } from "../../installedPlugins";
 import type { MockedAxios } from "../../questions";
 import { httpError } from "../../utils";
@@ -110,7 +110,7 @@ describe("loading installed plugins within a time limit", () => {
 
 		expect(handed(), "the response is handed on once the limit has passed").toBe(true);
 		expect(questionType(STALLED)).toBeUndefined();
-		expect(installedPluginFailed(STALLED)).toBe(true);
+		expect(questionTypeFailed(STALLED)).toBe(true);
 		expect(errors.mock.calls.some(([message]: unknown[]) => String(message).includes(STALLED)), "the stalled plugin is logged by its id").toBe(true);
 	});
 
@@ -126,7 +126,7 @@ describe("loading installed plugins within a time limit", () => {
 
 		expect(handed(), "the response is handed on once the limit has passed").toBe(true);
 		expect(questionType(UNSTYLED)).toBeUndefined();
-		expect(installedPluginFailed(UNSTYLED)).toBe(true);
+		expect(questionTypeFailed(UNSTYLED)).toBe(true);
 		expect(errors.mock.calls.some(([message]: unknown[]) => String(message).includes(UNSTYLED)), "the plugin is logged by its id").toBe(true);
 		expect(linkedStylesheets()).not.toContain(pluginFilePath(plugin, "web.css"));
 	});
