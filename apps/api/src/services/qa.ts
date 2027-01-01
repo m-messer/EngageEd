@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, inArray, ne, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { type OwnQaQuestion, QA_MAX_PER_SESSION, type QaQuestion } from "@engageed/shared";
 import { audienceQuestions, participants, schema, sessions } from "@engageed/db";
@@ -59,7 +59,7 @@ export type QaStore = {
 	withdraw(claims: ParticipantClaims, questionId: string): Promise<void>;
 	/** The participant's questions in their session, oldest first; undefined if the participant is gone. */
 	own(claims: ParticipantClaims): Promise<OwnQaQuestion[] | undefined>;
-	/** The session's questions, oldest first then by id; undefined unless it is a session of the owner's. */
+	/** The session's questions, oldest first then by id; undefined unless it is a session of the owner's that has started. */
 	forSession(ownerId: string, sessionId: string): Promise<QaQuestion[] | undefined>;
 };
 
@@ -150,9 +150,16 @@ export function createQaStore(db: Db): QaStore {
 					if (held.total >= QA_MAX_PER_SESSION) {
 						throw new QaSessionFullError();
 					}
+					// Timed now, under the lock, not at the transaction's start: an ask
+					// that waited for another is then always asked after it.
 					const [stored] = await tx
 						.insert(audienceQuestions)
-						.values({ sessionId: claims.sessionId, participantId: claims.participantId, text })
+						.values({
+							sessionId: claims.sessionId,
+							participantId: claims.participantId,
+							text,
+							createdAt: sql`clock_timestamp()`,
+						})
 						.returning(questionColumns);
 					return toQaQuestion(stored);
 				}),
@@ -224,6 +231,7 @@ export function createQaStore(db: Db): QaStore {
 						and(
 							eq(sessions.id, sessionId),
 							eq(sessions.ownerId, ownerId),
+							ne(sessions.status, "draft"),
 							ownedCollection(ownerId, sessions.collectionId),
 						),
 					)
