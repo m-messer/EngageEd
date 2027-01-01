@@ -34,7 +34,9 @@
  *
  * Projector: while live, Open presenter view opens the presenter view in a
  * window of its own, the same one each time, and the on-screen question's
- * controls show or hide its results there (ADR-017).
+ * controls show or hide its results there (ADR-017). Another device, such as
+ * the lecture PC, pairs with a code, and paired devices can be disconnected
+ * (see `ProjectorDevices`).
  */
 import {signInUrl} from "@/api/auth";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
@@ -42,6 +44,7 @@ import {listQuestions} from "@/api/questions";
 import {closeQuestion, endSession, getSession, isNewer, setAnswerRevealed, setCurrentQuestion, setResultsShown} from "@/api/sessions";
 import InstructorLayout from "@/components/InstructorLayout.vue";
 import OnScreenQuestionControls from "@/components/OnScreenQuestionControls.vue";
+import ProjectorDevices from "@/components/presenter/ProjectorDevices.vue";
 import QuestionResults from "@/components/QuestionResults.vue";
 import RichText from "@/components/RichText.vue";
 import {useLiveResults} from "@/realtime/liveResults";
@@ -646,6 +649,7 @@ async function confirmEnd() {
           size="large"
           prepend-icon="mdi-projector-screen-outline"
         >Open presenter view</v-btn>
+        <ProjectorDevices :key="session.id" :session-id="session.id" @error="actionError = $event"></ProjectorDevices>
         <v-btn
           id="end-session"
           color="error"

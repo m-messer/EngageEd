@@ -23,6 +23,7 @@ declare module 'vue' {
     PastSessions: typeof import('./components/PastSessions.vue')['default']
     PresenterPairingForm: typeof import('./components/presenter/PresenterPairingForm.vue')['default']
     PresenterScreen: typeof import('./components/presenter/PresenterScreen.vue')['default']
+    ProjectorDevices: typeof import('./components/presenter/ProjectorDevices.vue')['default']
     QuestionEditor: typeof import('./components/questions/QuestionEditor.vue')['default']
     QuestionList: typeof import('./components/questions/QuestionList.vue')['default']
     QuestionResults: typeof import('./components/QuestionResults.vue')['default']
