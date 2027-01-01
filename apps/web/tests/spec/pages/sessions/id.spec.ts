@@ -66,6 +66,8 @@ function sessionOf(overrides: Record<string, unknown> = {}) {
 type Reply = () => Promise<unknown>;
 let sessionReply: Reply;
 let questionsReply: Reply;
+/** `GET /api/sessions/:sessionId/presenters`: how many projectors are paired (F19). */
+let presentersReply: Reply;
 
 function serve() {
 	mockedAxios.get.mockImplementation(async (url: string) => {
@@ -77,6 +79,9 @@ function serve() {
 		}
 		if (url === `/api/collections/${week3.id}/questions`) {
 			return questionsReply();
+		}
+		if (url === `/api/sessions/${SESSION_ID}/presenters`) {
+			return presentersReply();
 		}
 		throw httpError(404, { error: "Not found." }, url);
 	});
@@ -115,6 +120,7 @@ beforeEach(() => {
 	live.watches.length = 0;
 	sessionReply = async () => ({ status: 200, data: { session: sessionOf() } });
 	questionsReply = async () => ({ status: 200, data: { questions: [q1, q2] } });
+	presentersReply = async () => ({ status: 200, data: { count: 0 } });
 	serve();
 });
 
@@ -1033,6 +1039,284 @@ describe("session page: the projector's controls (F19, criteria 1 and 3)", () =>
 			const control = theSwitch();
 			expect(control.closest("li")?.textContent).toContain(q2.prompt);
 			expect(isOn(control)).toBe(false);
+		});
+	});
+});
+
+describe("session page: projectors on another device (F19, criteria 6 and 7)", () => {
+	const CODES_URL = `/api/sessions/${SESSION_ID}/presenter-codes`;
+	const PRESENTERS_URL = `/api/sessions/${SESSION_ID}/presenters`;
+	const PAIR_NAME = "Present on another device";
+	const NOW = Date.parse("2026-11-17T10:10:00.000Z");
+	const jsonBody = expect.objectContaining({ headers: expect.objectContaining({ "Content-Type": "application/json" }) });
+
+	/** A code's 201 body, expiring `seconds` after the test's clock. */
+	function codeReply(code: string, seconds: number) {
+		return { status: 201, data: { code, expiresAt: new Date(NOW + seconds * 1000).toISOString() } };
+	}
+
+	/** Answers the code requests in turn with these replies, or failures; any other POST is not expected. */
+	function serveCodes(...replies: (() => Promise<unknown>)[]) {
+		const waiting = [...replies];
+		mockedAxios.post.mockImplementation(async (url: string) => {
+			if (url === CODES_URL) {
+				const next = waiting.shift();
+				if (!next) {
+					throw new Error("an unexpected code request");
+				}
+				return next();
+			}
+			throw httpError(404, { error: "Not found." }, url);
+		});
+	}
+
+	const codeRequests = () => mockedAxios.post.mock.calls.filter(([url]) => url === CODES_URL);
+	const countReads = () => mockedAxios.get.mock.calls.filter(([url]) => url === PRESENTERS_URL).length;
+	const deletes = () => mockedAxios.delete.mock.calls.filter(([url]) => url === PRESENTERS_URL);
+
+	/** The open dialog; fails the test unless exactly one is open. */
+	function activeDialog(): HTMLElement {
+		const open = [...document.querySelectorAll<HTMLElement>("[role=\"dialog\"]")].filter((dialog) => dialog.classList.contains("v-overlay--active"));
+		if (open.length !== 1) {
+			throw new Error(`expected one open dialog, found ${open.length}`);
+		}
+		return open[0];
+	}
+
+	function noDialogOpen(): boolean {
+		return [...document.querySelectorAll<HTMLElement>("[role=\"dialog\"]")].every((dialog) => !dialog.classList.contains("v-overlay--active"));
+	}
+
+	/** The buttons or links on the page, or within `container`, whose accessible name starts with `prefix`. */
+	function controlsStartingWith(prefix: string, container: ParentNode = document): HTMLElement[] {
+		return [...container.querySelectorAll<HTMLElement>("button, a")].filter((element) => accessibleName(element).startsWith(prefix));
+	}
+
+	/** The one button in `container` with this accessible name. */
+	function buttonIn(container: HTMLElement, name: string): HTMLElement {
+		const found = [...container.querySelectorAll<HTMLElement>("button")].filter((button) => accessibleName(button) === name);
+		if (found.length !== 1) {
+			throw new Error(`expected one button named "${name}" in the dialog, found ${found.length}`);
+		}
+		return found[0];
+	}
+
+	function dialogText(): string {
+		const raw = activeDialog().textContent ?? "";
+		return raw.split("\n").join(" ").split("\t").join(" ").split(" ").filter((part) => part !== "").join(" ");
+	}
+
+	function alertsIn(container: ParentNode): string {
+		return [...container.querySelectorAll("[role=\"alert\"]")].map((alert) => alert.textContent ?? "").join(" ");
+	}
+
+	/** Lets the real clock run past the next tick of a countdown that ticks at most every second. */
+	async function waitForTick() {
+		await new Promise((resolve) => setTimeout(resolve, 1100));
+		await settle();
+	}
+
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(NOW);
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	describe("Present on another device", () => {
+		test("while live, asks for a code with an empty JSON body and shows it in a dialog, formatted, with the address to enter it at", async () => {
+			serveCodes(async () => codeReply("K7P4QXM2", 300));
+			await openPage();
+
+			await click(buttonNamed(PAIR_NAME));
+
+			expect(codeRequests()).toEqual([[CODES_URL, {}, jsonBody]]);
+			const text = dialogText();
+			expect(text).toContain("K7P4-QXM2");
+			expect(text).toContain(`${window.location.host}/present`);
+		});
+
+		test("shows the time left, counting down, and says when the code has expired", async () => {
+			serveCodes(async () => codeReply("K7P4QXM2", 90));
+			await openPage();
+			await click(buttonNamed(PAIR_NAME));
+			expect(dialogText()).toContain("1:30");
+			expect(dialogText().toLowerCase()).not.toContain("expired");
+
+			vi.setSystemTime(NOW + 30_000);
+			await waitForTick();
+			expect(dialogText()).toContain("1:00");
+
+			vi.setSystemTime(NOW + 95_000);
+			await waitForTick();
+			expect(dialogText().toLowerCase()).toContain("expired");
+			expect(dialogText()).not.toContain("1:00");
+		});
+
+		test("New code asks for another and shows it in place of the first", async () => {
+			serveCodes(async () => codeReply("K7P4QXM2", 300), async () => codeReply("HJ3NW9RT", 300));
+			await openPage();
+			await click(buttonNamed(PAIR_NAME));
+
+			await click(buttonIn(activeDialog(), "New code"));
+
+			expect(codeRequests()).toHaveLength(2);
+			expect(codeRequests()[1]).toEqual([CODES_URL, {}, jsonBody]);
+			expect(dialogText()).toContain("HJ3N-W9RT");
+			expect(dialogText()).not.toContain("K7P4-QXM2");
+		});
+
+		test("New code after the first expired shows a fresh code and its full time", async () => {
+			serveCodes(async () => codeReply("K7P4QXM2", 5), async () => codeReply("HJ3NW9RT", 305));
+			await openPage();
+			await click(buttonNamed(PAIR_NAME));
+			vi.setSystemTime(NOW + 6_000);
+			await waitForTick();
+			expect(dialogText().toLowerCase()).toContain("expired");
+
+			await click(buttonIn(activeDialog(), "New code"));
+
+			expect(dialogText()).toContain("HJ3N-W9RT");
+			expect(dialogText()).toContain("4:59");
+			expect(dialogText().toLowerCase()).not.toContain("expired");
+		});
+
+		test.each([
+			["the session has ended elsewhere (409)", () => Promise.reject(httpError(409, { error: "This session has ended." }, CODES_URL)), "This session has ended."],
+			["an outage (503)", () => Promise.reject(httpError(503, { error: "The service is temporarily unavailable." }, CODES_URL)), "The service is temporarily unavailable."],
+			["no connection", () => Promise.reject(networkError(CODES_URL)), "Cannot connect to server"],
+		])("a failed request for a code, %s, shows its message in an alert in the dialog", async (_what, failure, message) => {
+			serveCodes(failure);
+			await openPage();
+
+			await click(buttonNamed(PAIR_NAME));
+
+			expect(alertsIn(activeDialog())).toContain(message);
+		});
+
+		test("an ended session offers no other device", async () => {
+			sessionReply = async () => ({ status: 200, data: { session: sessionOf({ status: "ended", endedAt: "2026-11-17T11:00:00.000Z", updatedAt: "2026-11-17T11:00:00.000Z" }) } });
+			await openPage();
+
+			expect(controlsStartingWith(PAIR_NAME)).toHaveLength(0);
+		});
+
+		test("a session that ends while the page is open loses it", async () => {
+			await openPage();
+			expect(controlsStartingWith(PAIR_NAME)).toHaveLength(1);
+
+			lastWatch().handlers.onState({
+				sessionId: SESSION_ID,
+				status: "ended",
+				currentQuestionId: null,
+				questionPhase: null,
+				answerRevealed: false,
+				resultsShown: false,
+				updatedAt: "2026-11-17T10:02:00.000Z",
+			});
+			await settle();
+
+			expect(controlsStartingWith(PAIR_NAME)).toHaveLength(0);
+		});
+
+		test("closing the dialog reads the number of projectors again, so one just paired can be disconnected", async () => {
+			serveCodes(async () => codeReply("K7P4QXM2", 300));
+			await openPage();
+			expect(controlsStartingWith("Disconnect projectors")).toHaveLength(0);
+			await click(buttonNamed(PAIR_NAME));
+			const readsBefore = countReads();
+
+			presentersReply = async () => ({ status: 200, data: { count: 1 } });
+			await click(buttonIn(activeDialog(), "Close"));
+
+			expect(noDialogOpen()).toBe(true);
+			expect(countReads()).toBeGreaterThan(readsBefore);
+			expect(controlsStartingWith("Disconnect projectors").map((control) => accessibleName(control))).toEqual(["Disconnect projectors (1)"]);
+		});
+	});
+
+	describe("Disconnect projectors", () => {
+		test("reads how many projectors are paired, and offers nothing while there are none", async () => {
+			await openPage();
+
+			expect(countReads()).toBeGreaterThanOrEqual(1);
+			expect(controlsStartingWith("Disconnect projectors")).toHaveLength(0);
+		});
+
+		test("names how many are paired", async () => {
+			presentersReply = async () => ({ status: 200, data: { count: 2 } });
+			await openPage();
+
+			expect(controlsStartingWith("Disconnect projectors").map((control) => accessibleName(control))).toEqual(["Disconnect projectors (2)"]);
+		});
+
+		test("an ended session offers no disconnect", async () => {
+			presentersReply = async () => ({ status: 200, data: { count: 2 } });
+			sessionReply = async () => ({ status: 200, data: { session: sessionOf({ status: "ended", endedAt: "2026-11-17T11:00:00.000Z", updatedAt: "2026-11-17T11:00:00.000Z" }) } });
+			await openPage();
+
+			expect(controlsStartingWith("Disconnect projectors")).toHaveLength(0);
+		});
+
+		test("asks first: Cancel sends nothing", async () => {
+			presentersReply = async () => ({ status: 200, data: { count: 2 } });
+			await openPage();
+
+			await click(buttonNamed("Disconnect projectors (2)"));
+			const dialog = activeDialog();
+			await click(buttonIn(dialog, "Cancel"));
+
+			expect(noDialogOpen()).toBe(true);
+			expect(deletes()).toHaveLength(0);
+			expect(controlsStartingWith("Disconnect projectors")).toHaveLength(1);
+		});
+
+		test("confirming sends DELETE with an empty JSON body, then the button goes as none are left", async () => {
+			presentersReply = async () => ({ status: 200, data: { count: 2 } });
+			mockedAxios.delete.mockImplementation(async (url: string) => {
+				if (url === PRESENTERS_URL) {
+					presentersReply = async () => ({ status: 200, data: { count: 0 } });
+					return { status: 204, data: "" };
+				}
+				throw httpError(404, { error: "Not found." }, url);
+			});
+			await openPage();
+
+			await click(buttonNamed("Disconnect projectors (2)"));
+			const confirm = controlsStartingWith("Disconnect", activeDialog()).filter((control) => control.tagName === "BUTTON");
+			expect(confirm, "the dialog has one button that disconnects").toHaveLength(1);
+			await click(confirm[0]);
+
+			expect(deletes()).toHaveLength(1);
+			expect(deletes()[0][1]).toEqual(expect.objectContaining({ data: {}, headers: expect.objectContaining({ "Content-Type": "application/json" }) }));
+			expect(noDialogOpen()).toBe(true);
+			expect(controlsStartingWith("Disconnect projectors")).toHaveLength(0);
+			expect(document.activeElement, "focus stays on the page").not.toBe(document.body);
+		});
+
+		test("a failed disconnect shows its message and keeps the button", async () => {
+			presentersReply = async () => ({ status: 200, data: { count: 2 } });
+			mockedAxios.delete.mockRejectedValueOnce(httpError(503, { error: "The service is temporarily unavailable." }, PRESENTERS_URL));
+			await openPage();
+
+			await click(buttonNamed("Disconnect projectors (2)"));
+			const confirm = controlsStartingWith("Disconnect", activeDialog()).filter((control) => control.tagName === "BUTTON");
+			expect(confirm, "the dialog has one button that disconnects").toHaveLength(1);
+			await click(confirm[0]);
+
+			expect(alertsIn(document)).toContain("The service is temporarily unavailable.");
+			expect(controlsStartingWith("Disconnect projectors").map((control) => accessibleName(control))).toEqual(["Disconnect projectors (2)"]);
+		});
+
+		test("a count that cannot be read offers no disconnect and leaves the rest of the page working", async () => {
+			presentersReply = () => Promise.reject(httpError(503, { error: "The service is temporarily unavailable." }, PRESENTERS_URL));
+			await openPage();
+
+			expect(controlsStartingWith("Disconnect projectors")).toHaveLength(0);
+			expect(byId("end-session")).toBeTruthy();
+			expect(controlsStartingWith(PAIR_NAME)).toHaveLength(1);
 		});
 	});
 });

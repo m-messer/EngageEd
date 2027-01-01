@@ -141,6 +141,23 @@ function firstLoad(): string[] {
 	return [...paths];
 }
 
+/** The site path of every script the build wrote. */
+function builtScripts(): string[] {
+	const found: string[] = [];
+	const waiting = [""];
+	for (let folder = waiting.pop(); folder !== undefined; folder = waiting.pop()) {
+		for (const name of readdirSync(join(outDir, folder))) {
+			const sitePath = `${folder}/${name}`;
+			if (statSync(join(outDir, sitePath)).isDirectory()) {
+				waiting.push(sitePath);
+			} else if (name.endsWith(".js") || name.endsWith(".mjs")) {
+				found.push(sitePath);
+			}
+		}
+	}
+	return found;
+}
+
 /** The paths the built page's import map names, by specifier. */
 function targets(): Record<string, string> {
 	const [map] = importMapsOf(builtIndex());
@@ -272,6 +289,34 @@ describe("the page's first load with nothing installed (B5, B6, then B7)", () =>
 		for (const path of loaded) {
 			const code = readFileSync(builtFile(path), "utf8");
 			expect(code.includes("Results show here once the answer is revealed."), `${path} holds the projector's sentence`).toBe(false);
+		}
+	});
+
+	// F19, slice web-pair (ADR-017): the pairing page, /present, is a lazy chunk of its own, and the live page's pairing dialog stays in the live page's chunk.
+	it("holds nothing of the pairing page, which the build still has in a chunk of its own", () => {
+		const sentences = ["Enter the code shown on your screen", "This projector was disconnected."];
+		for (const sentence of sentences) {
+			expect(builtScripts().filter((path) => readFileSync(builtFile(path), "utf8").includes(sentence)), `a chunk holds "${sentence}"`).not.toEqual([]);
+		}
+		const loaded = firstLoad();
+		expect(loaded.length).toBeGreaterThan(0);
+		for (const path of loaded) {
+			const code = readFileSync(builtFile(path), "utf8");
+			for (const sentence of sentences) {
+				expect(code.includes(sentence), `${path} holds the pairing page's "${sentence}"`).toBe(false);
+			}
+		}
+	});
+
+	it("holds nothing of the live page's pairing dialog, which sits in the live page's own chunk", () => {
+		const dialogChunks = builtScripts().filter((path) => readFileSync(builtFile(path), "utf8").includes("Present on another device"));
+		expect(dialogChunks, "a chunk holds the pairing dialog").not.toEqual([]);
+		for (const path of dialogChunks) {
+			expect(readFileSync(builtFile(path), "utf8").includes("End this session?"), `${path} is the live page's chunk`).toBe(true);
+		}
+		const loaded = firstLoad();
+		for (const path of loaded) {
+			expect(dialogChunks, `${path} of the first load holds the pairing dialog`).not.toContain(path);
 		}
 	});
 });
