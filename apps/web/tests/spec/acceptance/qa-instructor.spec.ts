@@ -36,9 +36,9 @@ import { deferred, httpError, instructor } from "../../utils";
 //   more than one student asked it, "Asked by N students". Inside it, one
 //   status region whose text is the total, "N questions" ("1 question"),
 //   which is how new questions are announced: a burst changes one count.
-// - A slot's results (the live page's "Results" region, and the slot's panel
-//   on the review page) show that slot's groups as list items, in the same
-//   words, in place of the plugin's results view.
+// - A slot's panel on the review page shows that slot's groups as list items,
+//   in the same words, in place of the plugin's results view. (The live page
+//   has no results for a slot: see qa-slot-instructor.spec.ts.)
 
 global.ResizeObserver = require("resize-observer-polyfill");
 stubVisualViewport();
@@ -1047,69 +1047,8 @@ describe("the live session page: the questions from students (criterion 7)", () 
 	});
 });
 
-describe("the live session page: a Q&A slot's results (criteria 3 and 7)", () => {
+describe("the live session page: the results of a question that is not a slot (criteria 3 and 7)", () => {
 	const slotQuestions = [...sessionWide, inSlotFirst, inSlotSecond, inSlotOther];
-
-	test("the bundled slot on screen shows its own questions, grouped, in its results in place of the plugin's view", async () => {
-		await openPage(newServer({
-			session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }),
-			qa: slotQuestions,
-		}));
-
-		const results = region(RESULTS_REGION);
-		expectGroups(itemsIn(results), [
-			{ text: "Can we go over question four?", count: 2 },
-			{ text: "Will the slides be online?", count: 1 },
-		]);
-		expect(squash(results.textContent)).not.toContain("Why is the sky blue?");
-		expect(squash(results.textContent)).not.toContain(BUNDLED_SLOT_RESULTS);
-	});
-
-	test("a question asked in the slot arrives in its results live", async () => {
-		await openPage(newServer({
-			session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }),
-			qa: slotQuestions,
-		}));
-
-		await studentAsks(asked(60, "Will the slides be online", 60, slot.id));
-		await studentAsks(asked(61, "A question for the whole session", 61));
-
-		const results = region(RESULTS_REGION);
-		expectGroups(itemsIn(results), [
-			{ text: "Can we go over question four?", count: 2 },
-			{ text: "Will the slides be online?", count: 2 },
-		]);
-		expect(squash(results.textContent)).not.toContain("A question for the whole session");
-	});
-
-	test("opening the slot from the page shows its questions in its results", async () => {
-		await openPage(newServer({ qa: slotQuestions }));
-
-		await changeElsewhere({ currentQuestionId: slot.id, questionPhase: "open" });
-
-		expectGroups(itemsIn(region(RESULTS_REGION)), [
-			{ text: "Can we go over question four?", count: 2 },
-			{ text: "Will the slides be online?", count: 1 },
-		]);
-	});
-
-	test("a slot of a third-party type is known by its plugin, not its type, and shows its questions the same way", async () => {
-		const unregister = registerThirdPartySlot();
-		try {
-			await openPage(newServer({
-				session: liveSession({ currentQuestionId: thirdPartySlot.id, questionPhase: "open" }),
-				questions: [mcq, slot, thirdPartySlot],
-				qa: [...slotQuestions, inThirdParty],
-			}));
-
-			const results = region(RESULTS_REGION);
-			expectGroups(itemsIn(results), [{ text: "What does the second theorem say?", count: 1 }]);
-			expect(squash(results.textContent)).not.toContain(THIRD_PARTY_RESULTS);
-			expect(squash(results.textContent)).not.toContain("Can we go over question four?");
-		} finally {
-			unregister();
-		}
-	});
 
 	test("a question that is not a slot keeps its type's own results", async () => {
 		await openPage(newServer({
@@ -1120,20 +1059,6 @@ describe("the live session page: a Q&A slot's results (criteria 3 and 7)", () =>
 		const results = squash(region(RESULTS_REGION).textContent);
 		expect(results).toContain("Right 1");
 		expect(results).not.toContain("Can we go over question four?");
-	});
-
-	test("markup and maths asked in a slot show literally in its results (criterion 9)", async () => {
-		await openPage(newServer({
-			session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }),
-			qa: [asked(70, MARKUP, 70, slot.id), asked(71, MATHS, 71, slot.id)],
-		}));
-
-		const results = region(RESULTS_REGION);
-		const items = itemsIn(results);
-		expect(items.some((item) => item.includes(MARKUP))).toBe(true);
-		expect(items.some((item) => item.includes(MATHS))).toBe(true);
-		expect(results.querySelector("img")).toBeNull();
-		expect(results.querySelector(".katex, math")).toBeNull();
 	});
 });
 
