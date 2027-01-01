@@ -32,6 +32,12 @@ function fakePresenters() {
 			calls.push({ code, replacing });
 			return code === GOOD_CODE ? { presenterId: randomUUID(), sessionId } : undefined;
 		},
+		disconnect: async () => {
+			throw new Error("not used here");
+		},
+		count: async () => {
+			throw new Error("not used here");
+		},
 	};
 	return { presenters, calls };
 }
