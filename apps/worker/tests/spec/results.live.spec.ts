@@ -610,7 +610,6 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 		});
 	});
 
-	// Last: it stops the worker the other tests use.
 	describe("F18 criterion 9: what each room receives through a session (ADR-017)", () => {
 		type Received = { step: string; event: string; payload: QuestionResults & { responseCount: number } };
 
@@ -722,6 +721,7 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 		}, LIVE_TEST_MS);
 	});
 
+	// Last: it stops the worker the other tests use.
 	describe("graceful stop", () => {
 		it("closes the BullMQ consumer, then the pool and both Valkey connections; a later job waits for the next worker", async () => {
 			const ada = await instructor("Ada");
