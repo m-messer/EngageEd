@@ -1,0 +1,199 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import type { Redis } from "ioredis";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { collections, databaseNow, sessionPresenters, sessions, users } from "@engageed/db";
+import { PRESENTER_CODE_ALPHABET, PRESENTER_CODE_LENGTH, PRESENTER_CODE_TTL_SECONDS } from "@engageed/shared";
+import { DependencyUnavailableError } from "../../../src/services/errors";
+import { SessionEndedError, SessionNotFoundError } from "../../../src/services/live-sessions";
+import { createPostgres, type Postgres } from "../../../src/services/postgres";
+import { createPresenterStore } from "../../../src/services/presenters";
+import { createRequestRedisConnection } from "../../../src/services/redis";
+import { brokenRedis } from "../../support/previews";
+import {
+	closedPort,
+	createMigratedTestDatabase,
+	postgresAnswers,
+	redisAnswers,
+	resolveTestDatabaseUrl,
+	resolveTestRedisUrl,
+	servicesRequired,
+} from "../../support/services";
+
+// Integration test of the presenter store (ADR-017): creates and drops a
+// throwaway database and keeps to its own key prefix in Valkey's shared
+// database. The routes are in tests/spec/acceptance/presenter-pairing.live.spec.ts.
+const resolved = resolveTestDatabaseUrl();
+const redisUrl = resolveTestRedisUrl();
+const reachable = resolved.url !== undefined && (await postgresAnswers(resolved.url)) && (await redisAnswers(redisUrl));
+
+const sha256Hex = (text: string) => createHash("sha256").update(text).digest("hex");
+
+describe("createPresenterStore when its services are unreachable", () => {
+	it("throws DependencyUnavailableError when Postgres is down", async () => {
+		const postgres = createPostgres(`postgres://u:p@127.0.0.1:${await closedPort()}/db`);
+		const store = createPresenterStore(postgres.db, { redis: brokenRedis() });
+		try {
+			const error = await store.createCode(randomUUID(), randomUUID()).catch((failure: unknown) => failure);
+			expect(error).toBeInstanceOf(DependencyUnavailableError);
+		} finally {
+			await postgres.close();
+		}
+	});
+
+	it("throws DependencyUnavailableError when Valkey is down, before Postgres is asked", async () => {
+		const postgres = createPostgres(`postgres://u:p@127.0.0.1:${await closedPort()}/db`);
+		const store = createPresenterStore(postgres.db, { redis: brokenRedis() });
+		try {
+			const error = await store.pair("ABCDEFGH").catch((failure: unknown) => failure);
+			expect(error).toBeInstanceOf(DependencyUnavailableError);
+			expect((error as DependencyUnavailableError).dependency).toBe("valkey");
+		} finally {
+			await postgres.close();
+		}
+	});
+});
+
+describe.skipIf(!reachable && !servicesRequired)("createPresenterStore against live Postgres and Valkey", () => {
+	const keyPrefix = `engageed:test:presenters:${randomBytes(4).toString("hex")}:`;
+	let database: { url: string; drop: () => Promise<void> };
+	let postgres: Postgres;
+	let redis: Redis;
+
+	/** A session of a new instructor's collection, and that instructor. */
+	async function session(status: "draft" | "live" | "ended" = "live") {
+		const [{ id: ownerId }] = await postgres.db
+			.insert(users)
+			.values({ oidcIssuer: "https://idp.example.test", oidcSubject: randomUUID(), email: `${randomUUID()}@example.org`, displayName: "Ada" })
+			.returning({ id: users.id });
+		const [{ id: collectionId }] = await postgres.db.insert(collections).values({ ownerId, title: "Week 12" }).returning({ id: collections.id });
+		const [row] = await postgres.db
+			.insert(sessions)
+			.values({
+				ownerId,
+				collectionId,
+				joinCode: randomBytes(3).toString("hex").toUpperCase(),
+				status,
+				startedAt: databaseNow(),
+				endedAt: status === "ended" ? databaseNow() : null,
+			})
+			.returning({ id: sessions.id });
+		return { ownerId, sessionId: row.id };
+	}
+
+	beforeAll(async () => {
+		database = await createMigratedTestDatabase(resolved.url ?? "");
+		postgres = createPostgres(database.url);
+		redis = createRequestRedisConnection(redisUrl, "presenters-spec");
+	});
+
+	afterAll(async () => {
+		const keys = redis ? await redis.keys(`${keyPrefix}*`) : [];
+		if (keys.length > 0) {
+			await redis.del(...keys);
+		}
+		await redis?.quit();
+		await postgres?.close();
+		await database?.drop();
+	});
+
+	const store = (codeTtlSeconds?: number) =>
+		createPresenterStore(postgres.db, { redis, keyPrefix, ...(codeTtlSeconds === undefined ? {} : { codeTtlSeconds }) });
+
+	describe("createCode", () => {
+		it("gives the owner of a live session a code of the alphabet, expiring after PRESENTER_CODE_TTL_SECONDS", async () => {
+			const { ownerId, sessionId } = await session();
+			const before = Date.now();
+
+			const { code, expiresAt } = await store().createCode(ownerId, sessionId);
+
+			expect(code).toHaveLength(PRESENTER_CODE_LENGTH);
+			expect(code.split("").every((character) => PRESENTER_CODE_ALPHABET.includes(character))).toBe(true);
+			expect(expiresAt.getTime()).toBeGreaterThanOrEqual(before + PRESENTER_CODE_TTL_SECONDS * 1000);
+			expect(expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + PRESENTER_CODE_TTL_SECONDS * 1000);
+		});
+
+		it("keeps the code's digest under the prefix, naming the session, and never the code", async () => {
+			const { ownerId, sessionId } = await session();
+
+			const { code } = await store().createCode(ownerId, sessionId);
+
+			const key = `${keyPrefix}presenter:code:${sha256Hex(code)}`;
+			expect(await redis.get(key)).toBe(sessionId);
+			const ttl = await redis.pttl(key);
+			expect(ttl).toBeGreaterThan(0);
+			expect(ttl).toBeLessThanOrEqual(PRESENTER_CODE_TTL_SECONDS * 1000);
+			const list = `${keyPrefix}presenter:codes:${sessionId}`;
+			expect(await redis.lrange(list, 0, -1)).toEqual([sha256Hex(code)]);
+			expect(await redis.pttl(list)).toBeGreaterThan(0);
+		});
+
+		it("throws SessionNotFoundError for another instructor's session, an unknown one, a non-UUID and a draft", async () => {
+			const { sessionId } = await session();
+			const { ownerId: draftOwner, sessionId: draft } = await session("draft");
+			const { ownerId: stranger } = await session();
+
+			for (const [ownerId, id] of [
+				[stranger, sessionId],
+				[stranger, randomUUID()],
+				[stranger, "not-a-uuid"],
+				[draftOwner, draft],
+			]) {
+				await expect(store().createCode(ownerId, id)).rejects.toBeInstanceOf(SessionNotFoundError);
+			}
+		});
+
+		it("throws SessionEndedError for the owner's ended session", async () => {
+			const { ownerId, sessionId } = await session("ended");
+
+			await expect(store().createCode(ownerId, sessionId)).rejects.toBeInstanceOf(SessionEndedError);
+		});
+
+		it("counts only unused codes towards the three a session keeps", async () => {
+			const { ownerId, sessionId } = await session();
+			const presenters = store();
+			const first = (await presenters.createCode(ownerId, sessionId)).code;
+			const second = (await presenters.createCode(ownerId, sessionId)).code;
+			const third = (await presenters.createCode(ownerId, sessionId)).code;
+			expect(await presenters.pair(third)).toBeDefined();
+
+			const fourth = (await presenters.createCode(ownerId, sessionId)).code;
+			const fifth = (await presenters.createCode(ownerId, sessionId)).code;
+
+			expect(await presenters.pair(first)).toBeUndefined();
+			for (const code of [second, fourth, fifth]) {
+				expect(await presenters.pair(code)).toBeDefined();
+			}
+		});
+	});
+
+	describe("pair", () => {
+		it("uses up the code and gives a new unrevoked row of its session, once", async () => {
+			const { ownerId, sessionId } = await session();
+			const presenters = store();
+			const { code } = await presenters.createCode(ownerId, sessionId);
+
+			const claims = await presenters.pair(code);
+
+			expect(claims?.sessionId).toBe(sessionId);
+			const rows = await postgres.db.select().from(sessionPresenters).where(eq(sessionPresenters.sessionId, sessionId));
+			expect(rows.map((row) => ({ id: row.id, revokedAt: row.revokedAt }))).toEqual([{ id: claims?.presenterId, revokedAt: null }]);
+			expect(await presenters.pair(code)).toBeUndefined();
+			expect(await redis.exists(`${keyPrefix}presenter:code:${sha256Hex(code)}`)).toBe(0);
+		});
+
+		it("refuses a code whose session ended after it was given, and adds no row", async () => {
+			const { ownerId, sessionId } = await session();
+			const presenters = store();
+			const { code } = await presenters.createCode(ownerId, sessionId);
+			await postgres.db.update(sessions).set({ status: "ended", endedAt: databaseNow() }).where(eq(sessions.id, sessionId));
+
+			expect(await presenters.pair(code)).toBeUndefined();
+			expect(await postgres.db.select().from(sessionPresenters).where(eq(sessionPresenters.sessionId, sessionId))).toEqual([]);
+		});
+
+		it("refuses a code no one was given", async () => {
+			expect(await store().pair("ABCDEFGH")).toBeUndefined();
+		});
+	});
+});
