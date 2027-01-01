@@ -284,6 +284,25 @@ export const participants = pgTable(
 );
 
 /**
+ * A projector paired with a live session by a single-use code (ADR-017). Its
+ * presenter token names the row, and every use of the token reads it, so
+ * setting `revoked_at` disconnects the projector and deleting the session
+ * removes it.
+ */
+export const sessionPresenters = pgTable(
+	"session_presenters",
+	{
+		id: id(),
+		sessionId: uuid("session_id")
+			.notNull()
+			.references(() => sessions.id, { onDelete: "cascade" }),
+		createdAt: createdAt(),
+		revokedAt: instant("revoked_at"),
+	},
+	(table) => [index("session_presenters_session_id_idx").on(table.sessionId)],
+);
+
+/**
  * The version of a question a session shows (ADR-010): one per session and
  * question, written when the session first opens the question and moved
  * forward on a reopen only while nobody in the session has answered it.

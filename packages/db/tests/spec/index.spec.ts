@@ -15,6 +15,7 @@ describe("@engageed/db", () => {
 		["answerGroups", "answer_groups"],
 		["plugins", "plugins"],
 		["pluginVersions", "plugin_versions"],
+		["sessionPresenters", "session_presenters"],
 	] as const) {
 		it(`exports the ${table} table as ${name}`, () => {
 			expect(getTableName(db[name])).toBe(table);
@@ -42,6 +43,7 @@ describe("schema", () => {
 			"questionVersions",
 			"questions",
 			"responses",
+			"sessionPresenters",
 			"sessionQuestions",
 			"sessions",
 			"users",
