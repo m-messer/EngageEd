@@ -16,6 +16,14 @@ import { TEST_RESPONSE_LIMITS, unusedResultsQueue } from "../support/responses";
  * The /api routes anyone may call without signing in. Changing this list is a
  * security decision: it must match PUBLIC_API_ROUTES in middleware/auth.ts.
  */
+/**
+ * F18: the participant routes a student asks, lists and withdraws audience
+ * questions with, which take the participant token and never a sign-in. They
+ * join the allow-list above in a commit of their own; until then, the test
+ * that expects them public fails.
+ */
+const QA_PARTICIPANT_ROUTES = ["POST /api/participants/me/qa", "GET /api/participants/me/qa", "DELETE /api/participants/me/qa"];
+
 const ALLOWED_PUBLIC = [
 	"GET /api/auth/login",
 	"GET /api/auth/callback",
@@ -80,6 +88,9 @@ const app = createApp({
 				resultsQueue: unusedResultsQueue,
 				// F13: never reached, as nobody has a participant token here.
 				answerPreviews: {},
+				// F18: never reached, for the same reason.
+				qa: {},
+				events: { toInstructors: () => undefined },
 			}),
 		},
 		{
@@ -90,6 +101,8 @@ const app = createApp({
 				events: { sessionChanged: () => undefined },
 				responses: {},
 				resultsQueue: unusedResultsQueue,
+				// F18: never reached, as nobody signs in here.
+				qa: {},
 			}),
 		},
 	],
@@ -154,6 +167,15 @@ describe("the /api route audit", () => {
 		expect([...PUBLIC_API_ROUTES].sort()).toEqual([...ALLOWED_PUBLIC].sort());
 	});
 
+	it("makes the Q&A participant routes public, and no other Q&A route (F18)", () => {
+		for (const route of QA_PARTICIPANT_ROUTES) {
+			expect(PUBLIC_API_ROUTES, route).toContain(route);
+			expect(ALLOWED_PUBLIC, route).toContain(route);
+		}
+		expect(PUBLIC_API_ROUTES).not.toContain("GET /api/sessions/:sessionId/qa");
+		expect(PUBLIC_API_ROUTES).not.toContain("PUT /api/sessions/:sessionId/qa");
+	});
+
 	it("finds the routes it is meant to audit", () => {
 		expect(routes().map(({ route }) => route)).toEqual(
 			expect.arrayContaining([
@@ -181,6 +203,10 @@ describe("the /api route audit", () => {
 				"POST /api/participants/me/preview",
 				"GET /api/sessions/:sessionId",
 				"GET /api/sessions/:sessionId/questions/:questionId/results",
+				// F18: Q&A.
+				...QA_PARTICIPANT_ROUTES,
+				"PUT /api/sessions/:sessionId/qa",
+				"GET /api/sessions/:sessionId/qa",
 			]),
 		);
 	});
@@ -240,6 +266,34 @@ describe("the /api route audit", () => {
 		await request(app).get("/api/participants/me/preview").expect(401);
 		await request(app).put("/api/participants/me/preview").send({}).expect(401);
 		await request(app).post("/api/participants/preview").send({}).expect(401);
+	});
+
+	it("matches the Q&A participant routes exactly too, so other spellings and methods need a session (F18)", async () => {
+		for (const path of ["/api/participants/me/qa/", "/API/PARTICIPANTS/ME/QA", "/api/participants/me/Qa", "/api/participants/me/QA"]) {
+			await request(app).post(path).send({ text: "Why?" }).expect(401);
+			await request(app).get(path).expect(401);
+			await request(app).delete(path).send({ id: "00000000-0000-4000-8000-000000000000" }).expect(401);
+		}
+		await request(app).put("/api/participants/me/qa").send({}).expect(401);
+		await request(app).patch("/api/participants/me/qa").send({}).expect(401);
+		await request(app).get("/api/participants/me/qa/00000000-0000-4000-8000-000000000000").expect(401);
+		await request(app).delete("/api/participants/me/qa/00000000-0000-4000-8000-000000000000").send({}).expect(401);
+		await request(app).post("/api/participants/qa").send({}).expect(401);
+	});
+
+	it("lets the Q&A participant routes through the guard without a session, to refuse a bad token themselves (F18)", async () => {
+		const sends: [string, (req: request.Test) => request.Test][] = [
+			["POST", (req) => req.send({ text: "Why?" })],
+			["GET", (req) => req],
+			["DELETE", (req) => req.send({ id: "00000000-0000-4000-8000-000000000000" })],
+		];
+		for (const [method, send] of sends) {
+			const call = request(app)[method.toLowerCase() as "post" | "get" | "delete"]("/api/participants/me/qa");
+			const res = await send(call.set("Cookie", "engageed_participant=garbage"));
+			expect(res.status, method).toBe(401);
+			expect(res.body.error, method).not.toBe("Not signed in.");
+			expect(String(res.headers["set-cookie"] ?? "").includes("engageed_participant=;"), method).toBe(true);
+		}
 	});
 
 	it("matches the installed plugins' list exactly too, so other spellings and methods need a session", async () => {
