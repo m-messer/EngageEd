@@ -8,7 +8,7 @@ import {
 	SESSION_SOCKET_ERRORS,
 	type SessionState,
 } from "@engageed/shared";
-import { createRealtime, STUDENT_WATCH_BURST } from "../../src/realtime";
+import { createRealtime, TOKEN_WATCH_BURST } from "../../src/realtime";
 import { SECURE_PRESENTER_COOKIE_NAME } from "../../src/routes/presenters";
 import { DependencyUnavailableError } from "../../src/services/errors";
 import type { PresenterScreenScope, PresenterScreenService } from "../../src/services/presenter-screen";
@@ -159,15 +159,15 @@ describe("presenter:watch", () => {
 		expect(await projector.presenterWatch()).toEqual({ ok: false, error: SESSION_SOCKET_ERRORS.serviceUnavailable });
 	});
 
-	it("answers watches past the student:watch burst as an outage, without reading the screen", async () => {
+	it("answers watches past the token watch burst as an outage, without reading the screen", async () => {
 		const [presenterId, sessionId] = [randomUUID(), randomUUID()];
 		const server = await serve(new Map([[presenterId, sessionId]]));
 		const projector = await watching(server, presenterCookie(presenterId, sessionId));
 
-		const acks = await Promise.all(Array.from({ length: STUDENT_WATCH_BURST + 3 }, () => projector.presenterWatch()));
+		const acks = await Promise.all(Array.from({ length: TOKEN_WATCH_BURST + 3 }, () => projector.presenterWatch()));
 		const allowed = acks.filter((ack) => ack.ok).length;
 		expect(allowed).toBeGreaterThan(0);
-		expect(allowed).toBeLessThanOrEqual(STUDENT_WATCH_BURST);
+		expect(allowed).toBeLessThanOrEqual(TOKEN_WATCH_BURST);
 		expect(acks).toContainEqual({ ok: false, error: SESSION_SOCKET_ERRORS.serviceUnavailable });
 		expect(server.control.scopes).toHaveLength(2 * allowed);
 	});

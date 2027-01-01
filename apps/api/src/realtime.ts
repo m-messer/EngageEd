@@ -100,14 +100,15 @@ export const SERVICE_UNAVAILABLE = SESSION_SOCKET_ERRORS.serviceUnavailable;
 export const SOMETHING_WENT_WRONG = SESSION_SOCKET_ERRORS.unexpected;
 const VALKEY_CLOSE_TIMEOUT_MS = 1000;
 /**
- * Each socket may send this many `student:watch` in a row, then one more per
- * interval, and as many `presenter:watch`: a token bucket each, so a holder
- * of an anonymous participant or presenter token cannot loop the event into
- * Postgres. A burst rather than a bare interval,
- * so a client's quick re-watch is still answered.
+ * The limit on each watch event an anonymous token may send, `student:watch`
+ * with a participant token and `presenter:watch` with a presenter token: each
+ * socket may send this many of each in a row, then one more per interval, a
+ * token bucket per event, so neither token can loop its event into Postgres.
+ * A burst rather than a bare interval, so a client's quick re-watch is still
+ * answered.
  */
-export const STUDENT_WATCH_BURST = 5;
-export const STUDENT_WATCH_INTERVAL_MS = 1000;
+export const TOKEN_WATCH_BURST = 5;
+export const TOKEN_WATCH_INTERVAL_MS = 1000;
 
 /**
  * Who a socket is: a signed-in instructor (`instructorId`, `authRoom`), a
@@ -185,15 +186,15 @@ export function catchRejections(client: Redis, name: string, log: (message: stri
  */
 function watchBucket() {
 	let inFlight = false;
-	let tokens = STUDENT_WATCH_BURST;
+	let tokens = TOKEN_WATCH_BURST;
 	let refilledAt = Date.now();
 	return {
 		take(): boolean {
 			const now = Date.now();
-			const refills = Math.floor((now - refilledAt) / STUDENT_WATCH_INTERVAL_MS);
+			const refills = Math.floor((now - refilledAt) / TOKEN_WATCH_INTERVAL_MS);
 			if (refills > 0) {
-				tokens = Math.min(STUDENT_WATCH_BURST, tokens + refills);
-				refilledAt += refills * STUDENT_WATCH_INTERVAL_MS;
+				tokens = Math.min(TOKEN_WATCH_BURST, tokens + refills);
+				refilledAt += refills * TOKEN_WATCH_INTERVAL_MS;
 			}
 			if (inFlight || tokens < 1) {
 				return false;

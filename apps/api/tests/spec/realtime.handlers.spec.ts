@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ParticipantSessionResponse, SessionState } from "@engageed/shared";
 import {
 	createRealtime,
-	STUDENT_WATCH_BURST,
-	STUDENT_WATCH_INTERVAL_MS,
+	TOKEN_WATCH_BURST,
+	TOKEN_WATCH_INTERVAL_MS,
 	type Realtime,
 	type RealtimeOptions,
 } from "../../src/realtime";
@@ -438,11 +438,11 @@ describe("student:watch", () => {
 			}
 			const allowed = acks.filter((ack) => ack.ok).length;
 			expect(allowed).toBeGreaterThanOrEqual(1);
-			expect(allowed).toBeLessThanOrEqual(STUDENT_WATCH_BURST + 1);
-			expect(acks.slice(STUDENT_WATCH_BURST + 1)).toContainEqual({ ok: false, error: SERVICE_UNAVAILABLE });
+			expect(allowed).toBeLessThanOrEqual(TOKEN_WATCH_BURST + 1);
+			expect(acks.slice(TOKEN_WATCH_BURST + 1)).toContainEqual({ ok: false, error: SERVICE_UNAVAILABLE });
 			expect(calls.count).toBe(2 * allowed);
 
-			await new Promise((resolve) => setTimeout(resolve, STUDENT_WATCH_INTERVAL_MS + 100));
+			await new Promise((resolve) => setTimeout(resolve, TOKEN_WATCH_INTERVAL_MS + 100));
 			expect((await w.studentWatch()).ok, "allowed again after the interval").toBe(true);
 		});
 
@@ -451,7 +451,7 @@ describe("student:watch", () => {
 			const { store } = countingParticipants(claims);
 			const server = await serve({ participants: store, participantToken: PARTICIPANT_TOKEN });
 			const first = await watching(server, participantCookie(claims));
-			for (let i = 0; i < STUDENT_WATCH_BURST + 2; i++) {
+			for (let i = 0; i < TOKEN_WATCH_BURST + 2; i++) {
 				await first.studentWatch();
 			}
 			expect(await first.studentWatch()).toEqual({ ok: false, error: SERVICE_UNAVAILABLE });
@@ -466,7 +466,7 @@ describe("student:watch", () => {
 			const { store } = countingParticipants(claims);
 			const server = await serve({ participants: store, participantToken: PARTICIPANT_TOKEN });
 			const w = await watching(server, `${COOKIE}; ${participantCookie(claims)}`);
-			for (let i = 0; i < STUDENT_WATCH_BURST + 2; i++) {
+			for (let i = 0; i < TOKEN_WATCH_BURST + 2; i++) {
 				await w.studentWatch();
 			}
 			expect(await w.studentWatch()).toEqual({ ok: false, error: SERVICE_UNAVAILABLE });
