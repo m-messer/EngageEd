@@ -3,6 +3,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { type ParticipantSessionResponse, sessionStatusSchema } from "@engageed/shared";
 import { collections, participants, schema, sessions } from "@engageed/db";
 import { toQuestionPhase } from "./live-sessions";
+import { toSessionQaSettings, toSessionQaState } from "./session-qa";
 import type { ParticipantClaims } from "./participant-tokens";
 import { queryFailure } from "./pg-errors";
 
@@ -42,12 +43,14 @@ const sessionColumns = {
 	questionClosed: sessions.questionClosed,
 	answerRevealed: sessions.answerRevealed,
 	updatedAt: sessions.updatedAt,
+	qaEnabled: sessions.qaEnabled,
+	qaPerMinute: sessions.qaPerMinute,
 	collectionTitle: collections.title,
 };
 
 type SessionRow = Pick<
 	typeof sessions.$inferSelect,
-	"joinCode" | "status" | "currentQuestionId" | "questionClosed" | "answerRevealed" | "updatedAt"
+	"joinCode" | "status" | "currentQuestionId" | "questionClosed" | "answerRevealed" | "updatedAt" | "qaEnabled" | "qaPerMinute"
 > & {
 	sessionId: string;
 	collectionTitle: string;
@@ -60,7 +63,7 @@ function toResponse(participant: ParticipantRow, session: SessionRow): Participa
 	if (!status.success) {
 		throw new Error(`${STORE}: session has status ${session.status}`);
 	}
-	const { questionClosed, ...shown } = session;
+	const { questionClosed, qaEnabled, qaPerMinute, ...shown } = session;
 	return {
 		participant: { id: participant.id, displayName: participant.displayName },
 		session: {
@@ -68,6 +71,8 @@ function toResponse(participant: ParticipantRow, session: SessionRow): Participa
 			status: status.data,
 			questionPhase: toQuestionPhase({ currentQuestionId: session.currentQuestionId, questionClosed }),
 			updatedAt: session.updatedAt.toISOString(),
+			// Only the state everyone watching is told, never the instructor's settings.
+			qa: toSessionQaState({ status: status.data, qa: toSessionQaSettings({ qaEnabled, qaPerMinute }) }),
 		},
 	};
 }

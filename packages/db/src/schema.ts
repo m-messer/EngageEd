@@ -208,6 +208,10 @@ export const sessions = pgTable(
 		// and takes no answers; revealed, students get feedback on it.
 		questionClosed: boolean("question_closed").notNull().default(false),
 		answerRevealed: boolean("answer_revealed").notNull().default(false),
+		// Audience questions (F18): whether the instructor has switched Q&A on,
+		// and how many questions each student may ask a minute.
+		qaEnabled: boolean("qa_enabled").notNull().default(false),
+		qaPerMinute: integer("qa_per_minute").notNull().default(5),
 		startedAt: instant("started_at"),
 		endedAt: instant("ended_at"),
 		createdAt: createdAt(),
@@ -255,6 +259,7 @@ export const sessions = pgTable(
 		// revealed only while it is closed (ADR-011).
 		check("sessions_question_closed_on_screen", sql`not ${table.questionClosed} or ${table.currentQuestionId} is not null`),
 		check("sessions_answer_revealed_closed", sql`not ${table.answerRevealed} or ${table.questionClosed}`),
+		check("sessions_qa_per_minute_range", sql`${table.qaPerMinute} between 1 and 30`),
 		index("sessions_owner_id_idx").on(table.ownerId),
 		index("sessions_collection_id_idx").on(table.collectionId),
 		index("sessions_current_question_id_idx").on(table.currentQuestionId),

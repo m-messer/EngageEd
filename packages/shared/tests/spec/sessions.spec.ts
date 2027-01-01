@@ -11,8 +11,13 @@ import {
 	sessionPinsResponseSchema,
 	sessionQuestionsResponseSchema,
 	sessionRoom,
+	sessionResponseSchema,
+	sessionSchema,
+	sessionStateSchema,
 	setAnswerRevealedRequestSchema,
+	watchSessionAckSchema,
 } from "../../src/sessions.js";
+import { QA_PER_MINUTE_DEFAULT, QA_PER_MINUTE_MAX, QA_PER_MINUTE_MIN } from "../../src/qa.js";
 
 const SESSION_ID = "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
 const QUESTION_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
@@ -247,5 +252,95 @@ describe("sessionQuestionsResponseSchema", () => {
 		expect(sessionQuestionsResponseSchema.safeParse({ questions: [{ ...entry, shownOrder: 0 }] }).success).toBe(false);
 		expect(sessionQuestionsResponseSchema.safeParse({ questions: [{ ...entry, positionWhenShown: -1 }] }).success).toBe(false);
 		expect(sessionQuestionsResponseSchema.safeParse({ questions: [{ ...entry, shownOrder: 1.5 }] }).success).toBe(false);
+	});
+});
+
+/*
+ * F18, slice api-settings: the instructor's session carries its Q&A settings
+ * and every session:state carries the Q&A state everyone watching is told.
+ * In this slice `qa.open` is true while Q&A is switched on and the session is
+ * live, and `qa.slot` is always false, since Q&A slots arrive in a later slice;
+ * these tests check only the shape the schemas require.
+ */
+describe("sessionSchema's Q&A settings (F18)", () => {
+	const session = {
+		id: SESSION_ID,
+		collectionId: "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+		collectionTitle: "Week 3",
+		joinCode: "ABC234",
+		status: "live",
+		currentQuestionId: null,
+		questionPhase: null,
+		answerRevealed: false,
+		startedAt: "2027-01-01T10:00:00.000Z",
+		endedAt: null,
+		updatedAt: "2027-01-01T10:00:00.000Z",
+	};
+
+	it("carries qa with whether Q&A is on and the questions a student may ask a minute", () => {
+		const withQa = { ...session, qa: { enabled: true, perMinute: 12 } };
+		expect(sessionSchema.parse(withQa)).toEqual(withQa);
+		expect(sessionResponseSchema.parse({ session: withQa })).toEqual({ session: withQa });
+		const defaults = { ...session, qa: { enabled: false, perMinute: QA_PER_MINUTE_DEFAULT } };
+		expect(sessionSchema.parse(defaults)).toEqual(defaults);
+	});
+
+	it("requires qa, so an instructor's page always knows the switch and the limit", () => {
+		expect(sessionSchema.safeParse(session).success).toBe(false);
+		expect(sessionResponseSchema.safeParse({ session }).success).toBe(false);
+	});
+
+	it("takes a limit from 1 to 30 only, whole, and a boolean switch", () => {
+		for (const perMinute of [QA_PER_MINUTE_MIN, QA_PER_MINUTE_MAX]) {
+			expect(sessionSchema.safeParse({ ...session, qa: { enabled: false, perMinute } }).success, String(perMinute)).toBe(true);
+		}
+		for (const perMinute of [0, 31, 2.5, "5", null]) {
+			expect(sessionSchema.safeParse({ ...session, qa: { enabled: false, perMinute } }).success, String(perMinute)).toBe(false);
+		}
+		expect(sessionSchema.safeParse({ ...session, qa: { enabled: "true", perMinute: 5 } }).success).toBe(false);
+		expect(sessionSchema.safeParse({ ...session, qa: { perMinute: 5 } }).success).toBe(false);
+		expect(sessionSchema.safeParse({ ...session, qa: { enabled: true } }).success).toBe(false);
+	});
+
+	it("stays strict: an extra field beside qa is refused by the strict form", () => {
+		expect(sessionSchema.strict().safeParse({ ...session, qa: { enabled: true, perMinute: 5 } }).success).toBe(true);
+		expect(sessionSchema.strict().safeParse({ ...session, qa: { enabled: true, perMinute: 5 }, qaEnabled: true }).success).toBe(false);
+	});
+});
+
+describe("sessionStateSchema's Q&A state (F18)", () => {
+	const state = {
+		sessionId: SESSION_ID,
+		status: "live",
+		currentQuestionId: null,
+		questionPhase: null,
+		answerRevealed: false,
+		updatedAt: "2027-01-01T10:00:00.000Z",
+	};
+
+	it("carries qa with whether a student may ask, whether a Q&A slot is on screen, and the limit", () => {
+		const open = { ...state, qa: { open: true, slot: false, perMinute: 5 } };
+		expect(sessionStateSchema.strict().parse(open)).toEqual(open);
+		const ended = { ...state, status: "ended", qa: { open: false, slot: false, perMinute: 30 } };
+		expect(sessionStateSchema.strict().parse(ended)).toEqual(ended);
+	});
+
+	it("requires qa, with all three fields", () => {
+		expect(sessionStateSchema.safeParse(state).success).toBe(false);
+		expect(sessionStateSchema.safeParse({ ...state, qa: { open: true, perMinute: 5 } }).success).toBe(false);
+		expect(sessionStateSchema.safeParse({ ...state, qa: { slot: false, perMinute: 5 } }).success).toBe(false);
+		expect(sessionStateSchema.safeParse({ ...state, qa: { open: true, slot: false } }).success).toBe(false);
+		expect(sessionStateSchema.safeParse({ ...state, qa: { open: true, slot: false, perMinute: 0 } }).success).toBe(false);
+		expect(sessionStateSchema.safeParse({ ...state, qa: { open: true, slot: false, perMinute: 31 } }).success).toBe(false);
+	});
+
+	it("never carries the instructor's settings in their place", () => {
+		expect(sessionStateSchema.safeParse({ ...state, qa: { enabled: true, perMinute: 5 } }).success).toBe(false);
+	});
+
+	it("reaches the acks of session:watch and student:watch, which carry a state", () => {
+		const open = { ...state, qa: { open: true, slot: false, perMinute: 5 } };
+		expect(watchSessionAckSchema.parse({ ok: true, state: open })).toEqual({ ok: true, state: open });
+		expect(watchSessionAckSchema.safeParse({ ok: true, state }).success).toBe(false);
 	});
 });

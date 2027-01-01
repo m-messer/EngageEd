@@ -5,6 +5,7 @@ import {
 	SESSION_SOCKET_ERRORS,
 	setAnswerRevealedRequestSchema,
 	setCurrentQuestionRequestSchema,
+	setSessionQaRequestSchema,
 	sessionHistoryQuerySchema,
 	startSessionRequestSchema,
 	INVALID_SESSION_HISTORY_CURSOR,
@@ -161,7 +162,7 @@ export type SessionsRouterOptions = {
 };
 
 /**
- * `/api/sessions`: read, open, close, reveal the answers of and clear questions of, and end the signed-in
+ * `/api/sessions`: read, open, close, reveal the answers of and clear questions of, switch Q&A on or off in, and end the signed-in
  * instructor's sessions, and read a question's results and the session's
  * pins. After each change it tells `events`, which tells everyone watching
  * (from whichever replica).
@@ -288,6 +289,24 @@ export function createSessionsRouter({
 			let session;
 			try {
 				session = await sessions.setAnswerRevealed(req.instructor.id, sessionId, questionId, revealed);
+			} catch (error) {
+				throw toSessionApiError(error);
+			}
+			res.status(200).json({ session } satisfies SessionResponse);
+			// After the answer is on its way, so the caller hears it first.
+			events.sessionChanged(toSessionState(session));
+		}),
+	);
+
+	router.put(
+		"/:sessionId/qa",
+		instructorHandler<SessionParams>(async (req, res) => {
+			// The id first: an unknown session is a 404 whatever the body says.
+			const sessionId = sessionIdParam(req.params.sessionId).toLowerCase();
+			const settings = parseBody(setSessionQaRequestSchema, req);
+			let session;
+			try {
+				session = await sessions.setQa(req.instructor.id, sessionId, settings);
 			} catch (error) {
 				throw toSessionApiError(error);
 			}
