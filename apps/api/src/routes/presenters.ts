@@ -32,12 +32,12 @@ export type PresentersRouterOptions = {
 	/** What a projector shows, read with the paired projector's scope. */
 	screens: PresenterScreenService;
 	limiter: RateLimiter;
-	/** The join limit's rule: JOIN_MAX_PER_IP pairings per JOIN_WINDOW_SECONDS, per address, on a counter of their own. */
+	/** The join limit: JOIN_MAX_PER_IP joins and pairings together per JOIN_WINDOW_SECONDS, per address, on the join route's counter. */
 	limits: JoinLimits;
 	/** PARTICIPANT_TOKEN_SECRET, from which the presenter key is derived, and PARTICIPANT_TOKEN_TTL_SECONDS. */
 	participantToken: PresenterTokenOptions;
 	cookie: PresenterCookieOptions;
-	/** Prepended to the limiter's keys. */
+	/** Prepended to the limiter's keys; the participants router's, so the two share a counter. */
 	keyPrefix?: string;
 };
 
@@ -76,7 +76,7 @@ export function createPresentersRouter({
 	router.post("/", async (req, res) => {
 		const { code } = parseBody(pairPresenterRequestSchema, req);
 		// Every attempt counts, before the code is looked at, so a refused one uses no code up.
-		await countJoinAttempt(req, { limiter, limits, keyPrefix, counter: "presenter", message: TOO_MANY_PAIRINGS });
+		await countJoinAttempt(req, { limiter, limits, keyPrefix, message: TOO_MANY_PAIRINGS });
 		const claims = await presenters.pair(code);
 		if (claims === undefined) {
 			throw new ApiError(400, INVALID_PRESENTER_CODE);
