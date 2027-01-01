@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { count, eq } from "drizzle-orm";
 import { QA_MAX_PER_SESSION } from "@engageed/shared";
-import { audienceQuestions, collections, databaseNow, participants, sessions, users } from "@engageed/db";
+import { createServerRegistry } from "@engageed/plugin-sdk/server";
+import { shortManifest, shortPlugin } from "@engageed/plugin-sdk/testing";
+import { audienceQuestions, collections, databaseNow, participants, questions, sessions, users } from "@engageed/db";
+import { createLiveSessionStore } from "../../../src/services/live-sessions";
 import type { ParticipantClaims } from "../../../src/services/participant-tokens";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
 import {
@@ -185,5 +188,124 @@ describe.skipIf(!reachable && !servicesRequired)("the audience question store, a
 		expect(await store.forSession(ownerId, randomUUID())).toBeUndefined();
 		expect(await store.forSession(ownerId, sessionId)).toEqual([first, second, third]);
 		expect(await store.own(claims[0])).toEqual([first, third].map(({ id, text, askedAt }) => ({ id, text, askedAt })));
+	});
+
+	describe("in a Q&A slot (F18)", () => {
+		// A type whose plugin collects audience questions, and one whose plugin does not.
+		const SLOT_TYPE = shortPlugin.type;
+		const OTHER_TYPE = "org.example.other";
+		const registry = createServerRegistry([
+			{ ...shortPlugin, shared: { ...shortPlugin.shared, audienceQuestions: true as const } },
+			{ ...shortPlugin, manifest: { ...shortManifest, id: OTHER_TYPE }, type: OTHER_TYPE },
+		]);
+		let slotStore: QaStore;
+		let liveSessions: ReturnType<typeof createLiveSessionStore>;
+
+		beforeAll(() => {
+			slotStore = createQaStore(postgres.db, { registry });
+			liveSessions = createLiveSessionStore(postgres.db, { registry });
+		});
+
+		/** A live session as `liveSession` gives, whose collection holds a slot and a question of the other type. */
+		async function slotSession(participantCount: number, qaEnabled = false) {
+			const session = await liveSession(participantCount, qaEnabled);
+			const [{ collectionId }] = await postgres.db
+				.select({ collectionId: sessions.collectionId })
+				.from(sessions)
+				.where(eq(sessions.id, session.sessionId));
+			const [slot, other] = await postgres.db
+				.insert(questions)
+				.values([
+					{ collectionId, type: SLOT_TYPE, position: 0, prompt: "Any questions?", content: {} },
+					{ collectionId, type: OTHER_TYPE, position: 1, prompt: "Q", content: {} },
+				])
+				.returning({ id: questions.id });
+			return { ...session, slot: slot.id, other: other.id };
+		}
+
+		const slotIds = async (sessionId: string) =>
+			(await postgres.db.select({ questionId: audienceQuestions.questionId }).from(audienceQuestions).where(eq(audienceQuestions.sessionId, sessionId))).map(
+				(row) => row.questionId,
+			);
+
+		it("is open while a slot is on screen and open with Q&A off, and stores the slot's question id", async () => {
+			const { ownerId, sessionId, claims, slot } = await slotSession(1);
+			await liveSessions.setCurrentQuestion(ownerId, sessionId, slot);
+
+			expect(await slotStore.askingState(claims[0])).toEqual({ open: true, perMinute: 5 });
+			const asked = await slotStore.ask(claims[0], "What is a vector?");
+
+			expect(asked.questionId).toBe(slot);
+			expect(await slotIds(sessionId)).toEqual([slot]);
+		});
+
+		it("is closed once the slot closes with Q&A off, and takes a question with no slot once Q&A is on", async () => {
+			const { ownerId, sessionId, claims, slot } = await slotSession(1);
+			await liveSessions.setCurrentQuestion(ownerId, sessionId, slot);
+			await liveSessions.closeQuestion(ownerId, sessionId, slot);
+
+			expect(await slotStore.askingState(claims[0])).toEqual({ open: false, perMinute: 5 });
+			await expect(slotStore.ask(claims[0], "Too late?")).rejects.toBeInstanceOf(QaClosedError);
+
+			await liveSessions.setQa(ownerId, sessionId, { enabled: true, perMinute: 5 });
+			expect((await slotStore.ask(claims[0], "Asked with Q&A on")).questionId).toBeNull();
+		});
+
+		it("stores no slot for a question of another type on screen, with Q&A on", async () => {
+			const { ownerId, sessionId, claims, other } = await slotSession(1, true);
+			await liveSessions.setCurrentQuestion(ownerId, sessionId, other);
+
+			expect((await slotStore.ask(claims[0], "Not in a slot")).questionId).toBeNull();
+		});
+
+		it("is not a slot when the registry's plugin for the type does not collect audience questions", async () => {
+			const { ownerId, sessionId, claims, slot } = await slotSession(1);
+			await liveSessions.setCurrentQuestion(ownerId, sessionId, slot);
+			const unflagged = createQaStore(postgres.db, { registry: createServerRegistry([shortPlugin]) });
+
+			expect(await unflagged.askingState(claims[0])).toEqual({ open: false, perMinute: 5 });
+			await expect(unflagged.ask(claims[0], "Is this a slot?")).rejects.toBeInstanceOf(QaClosedError);
+		});
+
+		it("stores each ask racing the slot being shown with its id, or refuses it as closed, never failing on the pin", async () => {
+			const { ownerId, sessionId, claims, slot } = await slotSession(20);
+
+			const asks = claims.map((claim, index) => slotStore.ask(claim, `Racing the show ${index}`));
+			const [outcomes] = await Promise.all([settle(asks), liveSessions.setCurrentQuestion(ownerId, sessionId, slot)]);
+
+			for (const outcome of outcomes.filter((each) => each.status === "rejected")) {
+				expect((outcome as PromiseRejectedResult).reason).toBeInstanceOf(QaClosedError);
+			}
+			const stored = outcomes.filter((outcome) => outcome.status === "fulfilled");
+			expect(await slotIds(sessionId)).toEqual(stored.map(() => slot));
+		});
+
+		it("stores each ask racing the slot's close with its id, or refuses it as closed, with Q&A off", async () => {
+			const { ownerId, sessionId, claims, slot } = await slotSession(20);
+			await liveSessions.setCurrentQuestion(ownerId, sessionId, slot);
+
+			const asks = claims.map((claim, index) => slotStore.ask(claim, `Racing the close ${index}`));
+			const [outcomes] = await Promise.all([settle(asks), liveSessions.closeQuestion(ownerId, sessionId, slot)]);
+
+			for (const outcome of outcomes.filter((each) => each.status === "rejected")) {
+				expect((outcome as PromiseRejectedResult).reason).toBeInstanceOf(QaClosedError);
+			}
+			const stored = outcomes.filter((outcome) => outcome.status === "fulfilled");
+			expect(await slotIds(sessionId)).toEqual(stored.map(() => slot));
+			await expect(slotStore.ask(claims[0], "After the close")).rejects.toBeInstanceOf(QaClosedError);
+		});
+
+		it("stores each ask racing a move off the slot with Q&A on as the slot's or as no slot's, and each as it answered", async () => {
+			const { ownerId, sessionId, claims, slot, other } = await slotSession(20, true);
+			await liveSessions.setCurrentQuestion(ownerId, sessionId, slot);
+
+			const asks = claims.map((claim, index) => slotStore.ask(claim, `Racing the move ${index}`));
+			const [outcomes] = await Promise.all([settle(asks), liveSessions.setCurrentQuestion(ownerId, sessionId, other)]);
+
+			expect(outcomes.every((outcome) => outcome.status === "fulfilled")).toBe(true);
+			const answered = outcomes.map((outcome) => (outcome as PromiseFulfilledResult<{ questionId: string | null }>).value.questionId);
+			expect(answered.every((questionId) => questionId === slot || questionId === null)).toBe(true);
+			expect((await slotIds(sessionId)).sort()).toEqual([...answered].sort());
+		});
 	});
 });

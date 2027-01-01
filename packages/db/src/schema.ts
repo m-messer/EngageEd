@@ -460,6 +460,15 @@ export const audienceQuestions = pgTable(
 			columns: [table.participantId, table.sessionId],
 			foreignColumns: [participants.id, participants.sessionId],
 		}).onDelete("cascade"),
+		// (session_id, question_id) must be a question the session showed: the
+		// Q&A slot it was asked in. A null question_id passes. NO ACTION: a pin
+		// is never removed from under a question, and a slot with questions is
+		// pinned, so deleting it hides it (ADR-010) and keeps them.
+		foreignKey({
+			name: "audience_questions_session_id_question_id_session_questions_fk",
+			columns: [table.sessionId, table.questionId],
+			foreignColumns: [sessionQuestions.sessionId, sessionQuestions.questionId],
+		}),
 		// A session's questions in the order they were asked, and how many it holds.
 		index("audience_questions_session_id_created_at_id_idx").on(table.sessionId, table.createdAt, table.id),
 		// For deleting a participant's questions with them, and listing a student's own.

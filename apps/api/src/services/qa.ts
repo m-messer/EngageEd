@@ -2,11 +2,13 @@ import { and, asc, count, eq, inArray } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { type OwnQaQuestion, QA_MAX_PER_SESSION, type QaQuestion } from "@engageed/shared";
 import { audienceQuestions, participants, schema, sessions } from "@engageed/db";
+import { installedRegistry, type ServerRegistry } from "../registry";
 import { ownedCollection } from "./collections";
+import { onScreenType, pinnedType, toQuestionPhase } from "./live-sessions";
 import type { ParticipantClaims } from "./participant-tokens";
 import { FOREIGN_KEY_VIOLATION, driverError, queryFailure } from "./pg-errors";
 import { ParticipantNotFoundError } from "./responses";
-import { isQaOpen } from "./session-qa";
+import { isQaOpen, isQaSlotType, isSlotOpen, type QaScreen } from "./session-qa";
 
 /** Asking while the session's Q&A is not open, or withdrawing once the session has ended. */
 export class QaClosedError extends Error {
@@ -48,6 +50,9 @@ export type QaStore = {
 	 * Stores a question, as the instructor sees it. One transaction that
 	 * locks the session row first, so the open check and the session's cap
 	 * hold against every other ask, a change of the settings and the end.
+	 * Asked while a Q&A slot is on screen and open, it stores the slot's
+	 * question id, decided under the same lock, so a show, a close or a move
+	 * off the slot comes wholly before or after it (F18); otherwise none.
 	 * Throws `ParticipantNotFoundError`, `QaClosedError` or `QaSessionFullError`.
 	 */
 	ask(claims: ParticipantClaims, text: string): Promise<QaQuestion>;
@@ -61,6 +66,11 @@ export type QaStore = {
 	own(claims: ParticipantClaims): Promise<OwnQaQuestion[] | undefined>;
 	/** The session's questions, oldest first then by id; undefined unless it is a session of the owner's. */
 	forSession(ownerId: string, sessionId: string): Promise<QaQuestion[] | undefined>;
+};
+
+export type QaStoreOptions = {
+	/** The installed plugins, asked whether the question on screen is a Q&A slot (F18); the registry of the bundled `PLUGINS` when left out. */
+	registry?: ServerRegistry;
 };
 
 const STORE = "qa";
@@ -90,7 +100,25 @@ const oldestFirst = [asc(audienceQuestions.createdAt), asc(audienceQuestions.id)
 const claimedParticipant = ({ participantId, sessionId }: ParticipantClaims) =>
 	and(eq(participants.id, participantId), eq(participants.sessionId, sessionId));
 
-export function createQaStore(db: Db): QaStore {
+/** The session columns Q&A decides on: its status, its switch, and what it has on screen. */
+const askingColumns = {
+	status: sessions.status,
+	qaEnabled: sessions.qaEnabled,
+	currentQuestionId: sessions.currentQuestionId,
+	questionClosed: sessions.questionClosed,
+};
+
+type AskingRow = { status: string; qaEnabled: boolean; currentQuestionId: string | null; questionClosed: boolean };
+
+export function createQaStore(db: Db, { registry = installedRegistry() }: QaStoreOptions = {}): QaStore {
+	/** The question on screen as Q&A sees it, given the type of the version its session pinned. */
+	function screenOf(row: AskingRow, type: string | null): QaScreen {
+		return { slot: isQaSlotType(registry, type), phase: toQuestionPhase(row) };
+	}
+
+	/** Whether the session's Q&A is open, given what it has on screen. */
+	const isOpen = (row: AskingRow, screen: QaScreen) => isQaOpen({ status: row.status, qa: { enabled: row.qaEnabled } }, screen);
+
 	async function attempt<Result>(operation: string, run: () => Promise<Result>): Promise<Result> {
 		try {
 			return await run();
@@ -114,15 +142,16 @@ export function createQaStore(db: Db): QaStore {
 	return {
 		askingState(claims) {
 			return attempt("asking state", async () => {
+				// The pin's type in the same statement, from the same snapshot as the session.
 				const [row] = await db
-					.select({ status: sessions.status, qaEnabled: sessions.qaEnabled, qaPerMinute: sessions.qaPerMinute })
+					.select({ ...askingColumns, qaPerMinute: sessions.qaPerMinute, onScreenType })
 					.from(participants)
 					.innerJoin(sessions, eq(sessions.id, participants.sessionId))
 					.where(claimedParticipant(claims));
 				if (!row) {
 					return undefined;
 				}
-				return { open: isQaOpen({ status: row.status, qa: { enabled: row.qaEnabled } }), perMinute: row.qaPerMinute };
+				return { open: isOpen(row, screenOf(row, row.onScreenType)), perMinute: row.qaPerMinute };
 			});
 		},
 
@@ -132,7 +161,7 @@ export function createQaStore(db: Db): QaStore {
 					// NO KEY UPDATE: asks in one session wait for each other, and for an
 					// end or a change of the settings, but not for joins or answers.
 					const [session] = await tx
-						.select({ status: sessions.status, qaEnabled: sessions.qaEnabled })
+						.select(askingColumns)
 						.from(sessions)
 						.innerJoin(participants, eq(participants.sessionId, sessions.id))
 						.where(claimedParticipant(claims))
@@ -140,9 +169,15 @@ export function createQaStore(db: Db): QaStore {
 					if (!session) {
 						throw new ParticipantNotFoundError();
 					}
-					if (!isQaOpen({ status: session.status, qa: { enabled: session.qaEnabled } })) {
+					// A statement of its own after the lock, so it sees the pin of a show
+					// committed while the lock waited; a show, a close or a move waits
+					// for us, so the slot cannot change before the insert.
+					const screen = screenOf(session, await pinnedType(tx, claims.sessionId, session.currentQuestionId));
+					if (!isOpen(session, screen)) {
 						throw new QaClosedError();
 					}
+					// The slot it was asked in, open, whether or not Q&A is also on (F18).
+					const questionId = isSlotOpen(session, screen) ? session.currentQuestionId : null;
 					const [held] = await tx
 						.select({ total: count() })
 						.from(audienceQuestions)
@@ -152,7 +187,7 @@ export function createQaStore(db: Db): QaStore {
 					}
 					const [stored] = await tx
 						.insert(audienceQuestions)
-						.values({ sessionId: claims.sessionId, participantId: claims.participantId, text })
+						.values({ sessionId: claims.sessionId, participantId: claims.participantId, questionId, text })
 						.returning(questionColumns);
 					return toQaQuestion(stored);
 				}),
