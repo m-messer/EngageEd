@@ -37,6 +37,7 @@ type State = {
 	questionPhase: "open" | "closed" | null
 	answerRevealed: boolean
 	updatedAt: string
+	qa: { open: boolean; slot: boolean; perMinute: number }
 };
 
 /**
@@ -54,6 +55,7 @@ const realtime = vi.hoisted(() => {
 		questionPhase: "open" | "closed" | null
 		answerRevealed: boolean
 		updatedAt: string
+		qa: { open: boolean; slot: boolean; perMinute: number }
 	};
 
 	class Emitter {
@@ -298,6 +300,7 @@ function serve(axios: Axios, server: Server) {
 		questionPhase: "open" as const,
 		answerRevealed: false,
 		updatedAt: STARTED,
+		qa: { open: false, slot: false, perMinute: 5 },
 	};
 	realtime.server.states.set(SESSION_ID, { ...state });
 	realtime.server.participantOf = server.name ? SESSION_ID : null;

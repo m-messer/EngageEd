@@ -41,6 +41,7 @@ type State = {
 	questionPhase: "open" | "closed" | null
 	answerRevealed: boolean
 	updatedAt: string
+	qa: { open: boolean; slot: boolean; perMinute: number }
 };
 
 /**
@@ -59,6 +60,7 @@ const realtime = vi.hoisted(() => {
 		questionPhase: "open" | "closed" | null
 		answerRevealed: boolean
 		updatedAt: string
+		qa: { open: boolean; slot: boolean; perMinute: number }
 	};
 
 	class Emitter {
@@ -312,6 +314,7 @@ const stateOf = (s: LiveSession): State => ({
 	questionPhase: null,
 	answerRevealed: false,
 	updatedAt: s.updatedAt,
+	qa: { open: false, slot: false, perMinute: 5 },
 });
 
 function liveSession(overrides: Partial<LiveSession> = {}): LiveSession {
@@ -340,6 +343,7 @@ function instructorSession(s: LiveSession) {
 		startedAt: STARTED,
 		endedAt: s.status === "ended" ? later(STARTED) : null,
 		updatedAt: s.updatedAt,
+		qa: { enabled: false, perMinute: 5 },
 	};
 }
 
@@ -822,6 +826,7 @@ describe("criterion 14: the session ends while the student waits", () => {
 			questionPhase: null,
 			answerRevealed: false,
 			updatedAt: later(STARTED),
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		await settle();
 
@@ -855,6 +860,7 @@ describe("criterion 14: the session ends while the student waits", () => {
 			questionPhase: null,
 			answerRevealed: false,
 			updatedAt: later(STARTED),
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		realtime.server.reconnect();
 		await settle();

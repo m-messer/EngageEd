@@ -19,6 +19,7 @@ const session = {
 	startedAt: "2026-11-17T10:00:00.000Z",
 	endedAt: null,
 	updatedAt: "2026-11-17T10:00:00.000Z",
+	qa: { enabled: false, perMinute: 5 },
 };
 
 const json = expect.objectContaining({

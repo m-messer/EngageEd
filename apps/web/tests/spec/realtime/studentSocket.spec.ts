@@ -68,6 +68,7 @@ const state = {
 	questionPhase: null,
 	answerRevealed: false,
 	updatedAt: "2026-11-19T10:00:00.000Z",
+	qa: { open: false, slot: false, perMinute: 5 },
 };
 const ended = { ...state, status: "ended", updatedAt: "2026-11-19T10:05:00.000Z" };
 

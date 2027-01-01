@@ -78,6 +78,7 @@ const state = {
 	questionPhase: "open",
 	answerRevealed: false,
 	updatedAt: "2026-11-17T10:01:00.000Z",
+	qa: { open: false, slot: false, perMinute: 5 },
 };
 
 function handlers() {

@@ -40,6 +40,7 @@ type State = {
 	questionPhase: "open" | "closed" | null
 	answerRevealed: boolean
 	updatedAt: string
+	qa: { open: boolean; slot: boolean; perMinute: number }
 };
 
 /**
@@ -234,6 +235,7 @@ type SessionFixture = {
 	startedAt: string
 	endedAt: string | null
 	updatedAt: string
+	qa: { enabled: boolean; perMinute: number }
 };
 
 type PinFixture = { questionId: string, editedSincePinned: boolean, answeredInSession: boolean };
@@ -280,6 +282,7 @@ function liveSession(overrides: Partial<SessionFixture> = {}): SessionFixture {
 		startedAt: "2026-11-17T10:00:00.000Z",
 		endedAt: null,
 		updatedAt: "2026-11-17T10:00:00.000Z",
+		qa: { enabled: false, perMinute: 5 },
 		...overrides,
 	};
 }
@@ -291,6 +294,7 @@ const stateOf = (session: SessionFixture): State => ({
 	questionPhase: session.questionPhase,
 	answerRevealed: session.answerRevealed,
 	updatedAt: session.updatedAt,
+	qa: { open: false, slot: false, perMinute: 5 },
 });
 
 /** As the API does on every change: moves updatedAt forward. */

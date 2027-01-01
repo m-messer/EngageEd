@@ -47,6 +47,7 @@ function sessionOf(overrides: Record<string, unknown> = {}) {
 		startedAt: STARTED_AT,
 		endedAt: "2026-11-17T11:15:00.000Z",
 		updatedAt: "2026-11-17T11:15:00.000Z",
+		qa: { enabled: false, perMinute: 5 },
 		...overrides,
 	};
 }
