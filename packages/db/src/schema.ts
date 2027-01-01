@@ -434,6 +434,42 @@ export const answerGroups = pgTable(
 );
 
 /**
+ * Audience questions (F18): what students ask the instructor during a live
+ * session, one row each. Withdrawing one deletes its row, so every row counts
+ * towards the session's limit. A row goes with its participant and with its
+ * session.
+ */
+export const audienceQuestions = pgTable(
+	"audience_questions",
+	{
+		id: id(),
+		sessionId: uuid("session_id")
+			.notNull()
+			.references(() => sessions.id, { onDelete: "cascade" }),
+		participantId: uuid("participant_id").notNull(),
+		// The Q&A slot it was asked in; null when it was asked while Q&A was switched on and no slot was open.
+		questionId: uuid("question_id"),
+		text: text().notNull(),
+		// To the millisecond, so the time a student is told is the time stored, and the order the lists give.
+		createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+	},
+	(table) => [
+		// (participant_id, session_id) must be a participant of that session.
+		foreignKey({
+			name: "audience_questions_participant_id_session_id_participants_fk",
+			columns: [table.participantId, table.sessionId],
+			foreignColumns: [participants.id, participants.sessionId],
+		}).onDelete("cascade"),
+		// A session's questions in the order they were asked, and how many it holds.
+		index("audience_questions_session_id_created_at_id_idx").on(table.sessionId, table.createdAt, table.id),
+		// For deleting a participant's questions with them, and listing a student's own.
+		index("audience_questions_participant_id_idx").on(table.participantId),
+		// QA_QUESTION_MAX_LENGTH in @engageed/shared is 200.
+		lengthBetween("audience_questions_text_length", table.text, 1, 200),
+	],
+);
+
+/**
  * The plugins installed while EngageEd runs (ADR-016), one row for each. The
  * bundled plugins are part of the build and never have one.
  */
@@ -506,3 +542,5 @@ export type Plugin = typeof plugins.$inferSelect;
 export type NewPlugin = typeof plugins.$inferInsert;
 export type PluginVersion = typeof pluginVersions.$inferSelect;
 export type NewPluginVersion = typeof pluginVersions.$inferInsert;
+export type AudienceQuestion = typeof audienceQuestions.$inferSelect;
+export type NewAudienceQuestion = typeof audienceQuestions.$inferInsert;
