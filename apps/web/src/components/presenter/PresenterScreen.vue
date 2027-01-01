@@ -242,7 +242,7 @@ onBeforeUnmount(() => {
       <p v-if="reconnecting" class="text-subtitle-1 d-flex align-center ga-1">
         <v-icon icon="mdi-wifi-off" size="small" aria-hidden="true"></v-icon>Reconnecting…
       </p>
-      <div class="presenter-controls d-flex ga-1">
+      <div class="d-flex ga-1">
         <v-btn :icon="fullScreen ? 'mdi-fullscreen-exit' : 'mdi-fullscreen'" variant="text" :aria-label="fullScreen ? 'Leave full screen' : 'Full screen'" aria-keyshortcuts="F" @click="toggleFullScreen"></v-btn>
         <v-btn icon="mdi-theme-light-dark" variant="text" :aria-label="theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'" aria-keyshortcuts="T" @click="toggleTheme"></v-btn>
         <v-btn v-if="question" icon="mdi-qrcode" variant="text" :aria-label="cornerShown ? 'Hide QR code' : 'Show QR code'" aria-keyshortcuts="Q" @click="cornerShown = !cornerShown"></v-btn>
@@ -286,7 +286,7 @@ onBeforeUnmount(() => {
         </template>
       </div>
 
-      <div v-if="cornerShown && screen.status === 'live'" class="presenter-corner text-center flex-shrink-0">
+      <div v-if="cornerShown && screen.status === 'live'" class="text-center flex-shrink-0">
         <img v-if="qrSrc" :src="qrSrc" alt="QR code of the join link" class="presenter-qr-small">
         <p class="text-body-1">{{ joinAddress }}</p>
         <p class="text-h6 font-weight-bold">{{ screen.joinCode }}</p>
@@ -324,16 +324,5 @@ onBeforeUnmount(() => {
 .presenter-qr-small {
   width: 8em;
   height: auto;
-}
-
-/* Out of the way until the pointer or focus comes to them; focus-within keeps them visible from the keyboard. */
-.presenter-controls {
-  opacity: 0.25;
-  transition: opacity 0.2s;
-}
-
-.presenter-controls:hover,
-.presenter-controls:focus-within {
-  opacity: 1;
 }
 </style>
