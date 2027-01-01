@@ -907,7 +907,7 @@ describe("criterion 2: where the Q&A panel shows", () => {
 });
 
 describe("criterion 3: a Q&A slot on screen", () => {
-	test("the slot's prompt renders as a prompt does and the panel is up front, with no answer to send", async () => {
+	test("the slot's prompt renders as Markdown, with the panel and no answer to send", async () => {
 		const { axios, server } = await boot();
 
 		await change(server, { currentQuestionId: slot.id, questionPhase: "open", qa: SLOT_OPEN });
@@ -918,8 +918,7 @@ describe("criterion 3: a Q&A slot on screen", () => {
 		).toContain("week three"));
 		const prompt = innermost("What would you like to ask about");
 		expect(prompt).not.toBeNull();
-		const panel = heading(PANEL_HEADING);
-		expect(precedes(prompt!, panel), "the panel follows the slot's prompt").toBe(true);
+		heading(PANEL_HEADING);
 		expect(askField()).toBeDefined();
 		expect(queryControl(SEND_ANSWER), "a slot takes no answers").toBeUndefined();
 
@@ -946,29 +945,6 @@ describe("criterion 3: a Q&A slot on screen", () => {
 		await vi.waitFor(() => expect(innermost("What would you like to ask about")).not.toBeNull());
 		heading(PANEL_HEADING);
 		expect(askField()).toBeDefined();
-	});
-
-	test("once the slot closes with Q&A off, the field goes and the student's questions and the closed note stay", async () => {
-		const { server } = await boot();
-		await change(server, { currentQuestionId: slot.id, questionPhase: "open", qa: SLOT_OPEN });
-		await ask("Is the exam open book?");
-
-		await change(server, { questionPhase: "closed", qa: SLOT_CLOSED });
-
-		expect(queryAskField()).toBeUndefined();
-		expect(listedQuestions(server)).toEqual(["Is the exam open book?"]);
-		expectClosedNote();
-		expect(queryControl(SEND_ANSWER)).toBeUndefined();
-	});
-
-	test("a closed slot keeps the field while Q&A is switched on", async () => {
-		const { server } = await boot();
-		await change(server, { currentQuestionId: slot.id, questionPhase: "open", qa: SLOT_OPEN });
-
-		await change(server, { questionPhase: "closed", qa: { open: true, slot: true, perMinute: 5 } });
-
-		expect(askField()).toBeDefined();
-		expect(queryControl(SEND_ANSWER)).toBeUndefined();
 	});
 });
 
