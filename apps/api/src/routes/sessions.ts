@@ -56,7 +56,14 @@ export const NO_CLOSED_QUESTION = "There is no closed question to reveal.";
 export const QUESTION_NOT_ON_SCREEN = "That question is no longer on screen.";
 
 /** Told about every change to a session made through these routes (Socket.IO, see realtime.ts). */
-export type SessionEvents = { sessionChanged(state: SessionState): void };
+export type SessionEvents = {
+	sessionChanged(state: SessionState): void;
+	/**
+	 * Tells the sockets of these paired projectors' rows that they are
+	 * disconnected, on every replica, then drops them (ADR-017). Never throws.
+	 */
+	presentersDisconnected?(presenterIds: string[]): void;
+};
 
 type CollectionParams = { collectionId: string };
 type SessionParams = { sessionId: string };
@@ -263,15 +270,16 @@ export function createSessionsRouter({
 			if (presenters === undefined) {
 				throw sessionNotFound();
 			}
+			let revoked: string[];
 			try {
-				// The store gives the ids of the rows it revoked, which is what the
-				// realtime slice needs to drop those projectors' sockets; nothing
-				// else here uses them yet.
-				await presenters.disconnect(req.instructor.id, sessionId);
+				revoked = await presenters.disconnect(req.instructor.id, sessionId);
 			} catch (error) {
 				throw toSessionApiError(error);
 			}
 			res.status(204).end();
+			// Once the rows are revoked and the owner answered: a socket that
+			// watches again from here on is refused by its row.
+			events.presentersDisconnected?.(revoked);
 		}),
 	);
 
