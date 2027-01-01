@@ -31,7 +31,7 @@ import { loadPresenterScreenSeam, presenterScreenSeamProblems, screensOption } f
 import { createQuestion, mcqInput } from "../../support/questions";
 import { createMigratedTestDatabase, postgresAnswers, resolveTestDatabaseUrl, servicesRequired } from "../../support/services";
 
-// Acceptance tests for F18 "presenter view", slice screen (criteria 1 to 5
+// Acceptance tests for F19 "presenter view", slice screen (criteria 1 to 5
 // and 8 to 10 as the API serves them), written from ADR-017 and the shared
 // contract before any implementation. GET /api/sessions/:sessionId/screen
 // gives the session's owner everything a projector shows, as

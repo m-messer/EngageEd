@@ -39,7 +39,7 @@ import {
 	servicesRequired,
 } from "../../support/services";
 
-// Acceptance tests for F18 "presenter view", slice results-shown (criterion 3
+// Acceptance tests for F19 "presenter view", slice results-shown (criterion 3
 // as the API serves it, and criterion 8's toggle), written from ADR-017 and
 // the shared contract before any implementation. PUT
 // /api/sessions/:sessionId/results-shown, naming a question and saying

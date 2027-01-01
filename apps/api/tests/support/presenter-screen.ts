@@ -4,7 +4,7 @@ import type { ServerRegistry } from "./plugins";
 import type { ResultsQueue } from "../../src/services/results-queue";
 
 /*
- * F18 "presenter view", slice screen (ADR-017): the seam the acceptance tests
+ * F19 "presenter view", slice screen (ADR-017): the seam the acceptance tests
  * build the projector's screen from. The implementation must export exactly
  * this name and shape, because the tests wire the app the way src/index.ts
  * will, and slice presenter-api reuses the service for the paired projector's
