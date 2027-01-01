@@ -208,6 +208,9 @@ export const sessions = pgTable(
 		// and takes no answers; revealed, students get feedback on it.
 		questionClosed: boolean("question_closed").notNull().default(false),
 		answerRevealed: boolean("answer_revealed").notNull().default(false),
+		// Whether the session's projectors show the class's results of the
+		// question on screen (ADR-017); cleared whenever that question changes.
+		resultsShown: boolean("results_shown").notNull().default(false),
 		startedAt: instant("started_at"),
 		endedAt: instant("ended_at"),
 		createdAt: createdAt(),

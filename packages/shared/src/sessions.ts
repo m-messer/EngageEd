@@ -59,6 +59,12 @@ export const sessionSchema = z.object({
 	questionPhase: questionPhaseSchema.nullable(),
 	/** True only while the question on screen is closed and its answer is revealed to students. */
 	answerRevealed: z.boolean(),
+	/**
+	 * Whether the session's projectors show the class's results of the question
+	 * on screen (ADR-017). False whenever another question goes on screen or the
+	 * screen clears.
+	 */
+	resultsShown: z.boolean(),
 	startedAt: z.iso.datetime(),
 	endedAt: z.iso.datetime().nullable(),
 	/** Orders changes; see `sessionStateSchema.updatedAt`. */
@@ -168,6 +174,8 @@ export const sessionStateSchema = z.object({
 	currentQuestionId: z.uuid().nullable(),
 	questionPhase: questionPhaseSchema.nullable(),
 	answerRevealed: z.boolean(),
+	/** Whether the projectors show the results; not something a student must not know (ADR-017). */
+	resultsShown: z.boolean(),
 	/**
 	 * When the session last changed. Every change moves it forward by at least
 	 * a millisecond, so it orders states: pushes and acks can arrive out of
