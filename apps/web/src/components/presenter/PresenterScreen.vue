@@ -166,7 +166,7 @@ const announcement = ref("");
 watch(() => ({status: props.screen.status, id: question.value?.id ?? null, number: question.value?.number ?? null, phase: question.value?.phase ?? null}), (now, before) => {
   if (now.status === "ended") {
     if (before?.status !== "ended") {
-      announcement.value = "This session has ended";
+      announcement.value = "The session has now ended";
     }
     return;
   }
@@ -177,9 +177,9 @@ watch(() => ({status: props.screen.status, id: question.value?.id ?? null, numbe
   }
   const closed = now.phase === "closed";
   if (now.id !== before?.id) {
-    announcement.value = closed ? `Question ${now.number}. Answers closed` : `Question ${now.number}`;
+    announcement.value = closed ? `Question ${now.number}. Answers are now closed` : `Question ${now.number}`;
   } else if (closed && before.phase !== "closed") {
-    announcement.value = "Answers closed";
+    announcement.value = "Answers are now closed";
   }
 }, {immediate: true});
 
