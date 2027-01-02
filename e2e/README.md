@@ -24,6 +24,20 @@ npx playwright test --ui                        # step through, with time travel
 npx playwright show-report                      # the last HTML report
 ```
 
+## Test content for trying the app by hand
+
+`npm run seed -w @engageed/e2e` puts three collections into alice's account on the running stack, so a rebuilt dev or homelab stack has something to run without authoring it again. They are:
+
+- "[Template] Every question type": one question of each bundled type, a poll and a Q&A slot among them.
+- "[Template] Rich text": Markdown, KaTeX, code and a table in prompts and options, plus raw HTML that stays text.
+- "[Template] Lecture: introduction to probability": eight questions of mixed types for a demo session, with a Q&A slot halfway through.
+
+The content lives in `seed/template.ts`. It signs in as the suite does and reads the same variables (below), and the API checks every question as it saves it, including each maths answer with the checkers. A collection whose title is already there is left alone, so the command can be run again safely. `SEED_REPLACE=1` deletes those collections, ending a live session first, and makes them again, so edits to the template reach the stack. The collections list shows only the newest collections, so the command warns when a template title is not among them and the list has more.
+
+```sh
+E2E_BASE_URL=https://engageed.example E2E_IDP_URL=https://idp.example npm run seed -w @engageed/e2e
+```
+
 ## Settings
 
 | Variable | Default | |
