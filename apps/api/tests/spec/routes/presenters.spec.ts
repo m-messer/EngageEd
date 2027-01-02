@@ -3,7 +3,7 @@ import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { INVALID_PRESENTER_CODE, type ParticipantSessionResponse } from "@engageed/shared";
 import { createParticipantsRouter } from "../../../src/routes/participants";
-import { createPresentersRouter, PRESENTER_COOKIE_NAME } from "../../../src/routes/presenters";
+import { createPresentersRouter, PRESENTER_COOKIE_NAME, type PresenterEvents } from "../../../src/routes/presenters";
 import type { ParticipantStore } from "../../../src/services/participants";
 import type { PresenterScreenService } from "../../../src/services/presenter-screen";
 import { signPresenterToken, type PresenterClaims } from "../../../src/services/presenter-tokens";
@@ -82,7 +82,7 @@ const unusedResponses: ResponseStore = {
 };
 
 /** The presenters and participants routers, as src/index.ts mounts them: one limiter, one prefix. */
-function app(options: { joinMaxPerIp?: number; limiter?: RateLimiter; presenters?: PresenterStore } = {}) {
+function app(options: { joinMaxPerIp?: number; limiter?: RateLimiter; presenters?: PresenterStore; events?: PresenterEvents } = {}) {
 	const limiter = options.limiter ?? createMemoryRateLimiter();
 	const joinMaxPerIp = options.joinMaxPerIp ?? 100;
 	const presentersRouter = createPresentersRouter({
@@ -93,6 +93,7 @@ function app(options: { joinMaxPerIp?: number; limiter?: RateLimiter; presenters
 		participantToken: TOKEN,
 		cookie: { secure: false },
 		keyPrefix: KEY_PREFIX,
+		events: options.events,
 	});
 	const participantsRouter = createParticipantsRouter({
 		participants,
@@ -210,5 +211,57 @@ describe("POST /api/presenters from a device that is already paired", () => {
 
 		expect(res.status).toBe(400);
 		expect(res.body.error).toBe(INVALID_PRESENTER_CODE);
+	});
+});
+
+describe("POST /api/presenters and the replaced row's sockets", () => {
+	/** Records each call to presentersDisconnected. */
+	function recordingEvents() {
+		const dropped: string[][] = [];
+		const events: PresenterEvents = {
+			presentersDisconnected: (presenterIds) => dropped.push(presenterIds),
+		};
+		return { events, dropped };
+	}
+
+	it("drops the sockets of the row a valid presenter cookie names, once the pairing succeeds", async () => {
+		const { events, dropped } = recordingEvents();
+		const test = app({ events });
+		const old = { presenterId: randomUUID(), sessionId: randomUUID() };
+
+		const res = await pair(test, "198.51.100.45", `${PRESENTER_COOKIE_NAME}=${signPresenterToken(old, TOKEN)}`);
+
+		expect(res.status, res.text).toBe(204);
+		expect(dropped).toEqual([[old.presenterId]]);
+	});
+
+	it("drops nothing on a first pairing or for a presenter cookie that does not verify", async () => {
+		const { events, dropped } = recordingEvents();
+		const test = app({ events });
+		const old = { presenterId: randomUUID(), sessionId: randomUUID() };
+
+		for (const cookie of [
+			undefined,
+			`${PRESENTER_COOKIE_NAME}=garbage`,
+			`${PRESENTER_COOKIE_NAME}=${signPresenterToken(old, { ...TOKEN, secret: "another-secret-that-is-long-enough-0123456789" })}`,
+		]) {
+			expect((await pair(test, "198.51.100.46", cookie)).status).toBe(204);
+		}
+
+		expect(dropped).toEqual([]);
+	});
+
+	it("drops nothing when the pairing fails", async () => {
+		const { events, dropped } = recordingEvents();
+		const test = app({ events });
+		const old = { presenterId: randomUUID(), sessionId: randomUUID() };
+
+		const res = await request(test)
+			.post("/api/presenters")
+			.set("Cookie", `${PRESENTER_COOKIE_NAME}=${signPresenterToken(old, TOKEN)}`)
+			.send({ code: "WXYZ2345" });
+
+		expect(res.status).toBe(400);
+		expect(dropped).toEqual([]);
 	});
 });

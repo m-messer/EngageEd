@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { Redis } from "ioredis";
 import { Queue } from "bullmq";
 import { eq } from "drizzle-orm";
-import { collectionResponseSchema, participantSessionResponseSchema, type QuestionEnvelope as Question, type QuestionResultsEnvelope as QuestionResults, RESULTS_KEY_TTL_SECONDS, RESULTS_QUEUE_NAME, type ResultsJob, resultsDoneKey, resultsSeqKey, sessionSchema, type Session } from "@engageed/shared";
+import { collectionResponseSchema, participantSessionResponseSchema, type QuestionEnvelope as Question, type QuestionResultsEnvelope as QuestionResults, responseCountUpdateSchema, RESULTS_KEY_TTL_SECONDS, RESULTS_QUEUE_NAME, type ResultsJob, resultsDoneKey, resultsSeqKey, sessionSchema, type Session } from "@engageed/shared";
 import { mcqResultsSchema, type McqQuestion, type McqResults } from "@engageed/plugin-mcq";
 import { collections, databaseNow, participants, questions, sessions, touchUpdatedAt, users } from "@engageed/db";
 // The API as two replicas run it, from the API's own sources and test support,
@@ -12,6 +12,10 @@ import { collections, databaseNow, participants, questions, sessions, touchUpdat
 // adapter, and a real student socket is proven never to get it.
 import { createRealtime } from "../../../api/src/realtime";
 import { createParticipantsRouter } from "../../../api/src/routes/participants";
+import { installedRegistry } from "../../../api/src/registry";
+import { createPresentersRouter } from "../../../api/src/routes/presenters";
+import { createPresenterScreenService } from "../../../api/src/services/presenter-screen";
+import { createPresenterStore } from "../../../api/src/services/presenters";
 import { createCollectionSessionsRouter, createSessionsRouter } from "../../../api/src/routes/sessions";
 import { createLiveSessionStore } from "../../../api/src/services/live-sessions";
 import { createParticipantStore } from "../../../api/src/services/participants";
@@ -36,6 +40,7 @@ import {
 	type ParticipantSeams,
 	participantToken,
 } from "../../../api/tests/support/participants";
+import { pairProjector } from "../../../api/tests/support/presenters";
 import { createQuestion, mcqInput } from "../../../api/tests/support/questions";
 import { TEST_RESPONSE_LIMITS } from "../../../api/tests/support/responses";
 import {
@@ -164,6 +169,12 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 			realtimeRedis: true,
 			participants,
 			results: { responses, resultsQueue },
+			// F19: the presenter routes and the presenter room, as src/index.ts wires them.
+			presenter: {
+				presenters: createPresenterStore(postgres.db, { redis: producerRedis, keyPrefix }),
+				screens: createPresenterScreenService(postgres.db, { registry: installedRegistry(), resultsQueue, log: () => undefined }),
+				createPresentersRouter,
+			},
 		});
 		replicas.push(started);
 		return started;
@@ -600,6 +611,117 @@ describe.skipIf(!reachable)("the results worker against live Postgres, Valkey an
 
 			expect(await resultsDatabase.question(session.id, question.id)).toEqual({ type: "io.github.m-messer.engageed.mcq", contentVersion: 1, content: question.content });
 		});
+	});
+
+	describe("F19 criterion 9: what each room receives through a session (ADR-017)", () => {
+		type Received = { step: string; event: string; payload: QuestionResults & { responseCount: number } };
+
+		it("gives the presenter room session:state, session:responseCount after every tally, and session:results only while shown or revealed; the shared room neither; no names", async () => {
+			const ada = await instructor("Ada");
+			const created = await http(left).post("/api/collections").set("Cookie", ada.cookie).send({ title: "Week 12" }).expect(201);
+			const collectionId = collectionResponseSchema.parse(created.body).collection.id;
+			const [first, second] = [await createQuestion(left.app, ada, collectionId, mcq("First?")), await createQuestion(left.app, ada, collectionId, mcq("Second?"))] as McqQuestion[];
+			const startRes = await http(left).post(`/api/collections/${collectionId}/sessions`).set("Cookie", ada.cookie).send({});
+			expect(startRes.status, startRes.text).toBe(201);
+			const session = sessionSchema.parse(startRes.body.session);
+			sessionIds.push(session.id);
+			const names = ["Quillon Presenterproof", "Ottoline Namecheck"];
+			const [sam, kim] = [await joined(session, names[0]), await joined(session, names[1])];
+			// What the API does after an answer's check (ADR-013): a tally with no new answer, which can come after close or reveal.
+			const producerRedis = createRequestRedisConnection(isolatedRedisUrl, "worker-acceptance-presenter");
+			connections.push(producerRedis);
+			const retally = (questionId: string) => createResultsQueue(producerRedis, queues[0], { batchMs: BATCH_MS }).notify(session.id, questionId);
+
+			let step = "before";
+			const rooms: Record<"instructor" | "shared" | "presenter", Received[]> = { instructor: [], shared: [], presenter: [] };
+			async function listening(room: keyof typeof rooms, replica: Replica, cookie: string, watch: (opened: Watcher) => Promise<{ ok: boolean }>) {
+				const opened = await watcher(replica.url, { cookie });
+				watchers.push(opened);
+				opened.socket.onAny((event: string, payload: Received["payload"]) => rooms[room].push({ step, event, payload }));
+				expect(await watch(opened), room).toMatchObject({ ok: true });
+			}
+			await listening("instructor", left, ada.cookie, (opened) => opened.watch(session.id));
+			await listening("shared", right, sam, (opened) => opened.studentWatch());
+			await listening("presenter", right, await pairProjector(left.url, ada.cookie, session.id), (opened) => opened.presenterWatch());
+
+			async function until(room: keyof typeof rooms, found: (entry: Received) => boolean, what: string) {
+				const deadline = Date.now() + 5000;
+				while (!rooms[room].some((entry) => entry.step === step && found(entry))) {
+					if (Date.now() > deadline) {
+						throw new Error(`the ${room} room got no ${what} at "${step}"; got ${JSON.stringify(rooms[room].map((entry) => [entry.step, entry.event]))}`);
+					}
+					await new Promise((resolve) => setTimeout(resolve, 20));
+				}
+			}
+			/** Runs a change of the session as `name`, and waits for its state to reach the shared and presenter rooms. */
+			async function change(name: string, res: Promise<{ status: number; text: string }>) {
+				step = name;
+				const answered = await res;
+				expect(answered.status, answered.text).toBe(200);
+				for (const room of ["shared", "presenter"] as const) {
+					await until(room, (entry) => entry.event === "session:state", "session:state");
+				}
+			}
+			/** Waits for the tally of every answer counted so far to reach the instructor and the presenter rooms. */
+			async function tallied(questionId: string) {
+				const seq = Number(await redis.get(resultsSeqKey(session.id, questionId)));
+				const covers = (event: string) => (entry: Received) => entry.event === event && entry.payload.questionId === questionId && entry.payload.version >= seq;
+				await until("instructor", covers("session:results"), `session:results of version ${seq}`);
+				await until("presenter", covers("session:responseCount"), `session:responseCount of version ${seq}`);
+				await quietPeriod(300);
+			}
+			const sessionPath = `/api/sessions/${session.id}`;
+			const put = (path: string, body: object) => http(left).put(`${sessionPath}/${path}`).set("Cookie", ada.cookie).send(body);
+
+			await change("open", put("current-question", { questionId: first.id }));
+			step = "answered while hidden";
+			await Promise.all([answer(left, sam, first, 1), answer(right, kim, first, 0)]);
+			await tallied(first.id);
+			await change("shown", put("results-shown", { questionId: first.id, shown: true }));
+			await answer(left, sam, first, 2);
+			await tallied(first.id);
+			await change("hidden again", put("results-shown", { questionId: first.id, shown: false }));
+			await answer(right, kim, first, 2);
+			await tallied(first.id);
+			await change("closed", http(left).post(`${sessionPath}/close-question`).set("Cookie", ada.cookie).send({ questionId: first.id }));
+			await retally(first.id);
+			await tallied(first.id);
+			await change("revealed", put("answer-revealed", { questionId: first.id, revealed: true }));
+			await retally(first.id);
+			await tallied(first.id);
+			await change("second question", put("current-question", { questionId: second.id }));
+			await answer(left, sam, second, 0);
+			await tallied(second.id);
+			await change("ended", http(left).post(`${sessionPath}/end`).set("Cookie", ada.cookie).send({}));
+			await quietPeriod(300);
+
+			const { instructor: instructorRoom, shared, presenter } = rooms;
+			const of = (received: Received[], event: string) => received.filter((entry) => entry.event === event);
+			expect(new Set(presenter.map((entry) => entry.event))).toEqual(new Set(["session:state", "session:responseCount", "session:results"]));
+			expect(new Set(shared.map((entry) => entry.event))).toEqual(new Set(["session:state"]));
+			expect(of(presenter, "session:state")).toEqual(of(shared, "session:state"));
+			expect(of(presenter, "session:state").map((entry) => entry.step)).toEqual(["open", "shown", "hidden again", "closed", "revealed", "second question", "ended"]);
+
+			const tallySteps = ["answered while hidden", "shown", "hidden again", "closed", "revealed", "second question"];
+			expect(new Set(of(instructorRoom, "session:results").map((entry) => entry.step))).toEqual(new Set(tallySteps));
+			expect(of(instructorRoom, "session:responseCount")).toEqual([]);
+			expect(new Set(of(presenter, "session:responseCount").map((entry) => entry.step))).toEqual(new Set(tallySteps));
+			for (const { payload } of of(presenter, "session:responseCount")) {
+				const results = of(instructorRoom, "session:results").find((entry) => entry.payload.questionId === payload.questionId && entry.payload.version === payload.version);
+				expect(results, JSON.stringify(payload)).toBeDefined();
+				expect(responseCountUpdateSchema.parse(payload)).toEqual({ sessionId: session.id, questionId: payload.questionId, version: payload.version, responseCount: results?.payload.responseCount });
+				expect(Object.keys(payload).sort()).toEqual(["questionId", "responseCount", "sessionId", "version"]);
+			}
+			expect(new Set(of(presenter, "session:results").map((entry) => entry.step))).toEqual(new Set(["shown", "revealed"]));
+			for (const { payload } of of(presenter, "session:results")) {
+				expect(payload.questionId).toBe(first.id);
+				expect(of(instructorRoom, "session:results").map((entry) => entry.payload)).toContainEqual(payload);
+			}
+			const everything = JSON.stringify(presenter);
+			for (const name of names) {
+				expect(everything).not.toContain(name);
+			}
+		}, LIVE_TEST_MS);
 	});
 
 	// Last: it stops the worker the other tests use.

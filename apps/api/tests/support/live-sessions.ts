@@ -12,6 +12,7 @@ import {
 	JOIN_CODE_LENGTH,
 	type SessionClientToServerEvents,
 	type SessionServerToClientEvents,
+	type PresenterWatchAck,
 	type SessionState,
 	type WatchSessionAck,
 } from "@engageed/shared";
@@ -33,6 +34,7 @@ import { createUserStore } from "../../src/services/users";
 import { DEFAULT_LIMITS, type FakeOidc, TEST_COOKIE } from "./auth";
 import { questionsRouterOptions } from "./questions";
 import { type ParticipantSeams, type ParticipantStore, TEST_PARTICIPANT_TOKEN } from "./participants";
+import type { PresenterStore, PresentersRouterOptions } from "./presenters";
 import type { ResponseStore, ResultsQueue } from "./responses";
 
 /*
@@ -87,6 +89,16 @@ import type { ResponseStore, ResultsQueue } from "./responses";
  * participant cookie connects; `student:watch` looks its participant up with
  * `participants.current(claims)` and joins that session's room.
  *
+ * F19 "presenter view", slice presenter-realtime (ADR-017): createRealtime
+ * also takes the option `screens`, the screen service the routers are given,
+ * and names the presenter cookie from `cookie.secure`, verifying its token
+ * with `participantToken.secret`. A socket that carries only a valid
+ * presenter cookie connects; `presenter:watch` reads the screen with
+ * `screens.screen(sessionId, { presenterId })` and joins the session's
+ * presenter room. The sessions router is given the realtime as `events`, as
+ * before, and drops the revoked projectors' sockets through it after
+ * DELETE /:sessionId/presenters; the tests never name that method.
+ *
  * The modules are loaded dynamically so that, before they exist, each test
  * fails on the behaviour it checks (a 404, a refused connection) rather than
  * the whole file failing to import. `seamLoadErrors` keeps why a module did
@@ -112,6 +124,8 @@ export type RealtimeOptions = {
 	participants?: ParticipantStore;
 	/** F7: verifies participant tokens (only `secret` is needed to verify). */
 	participantToken?: { secret: string; ttlSeconds: number };
+	/** F19: reads the screen a paired projector's `presenter:watch` acks with. */
+	screens?: object;
 };
 
 export type LiveSessionStoreOptions = { newJoinCode?: () => string };
@@ -122,6 +136,16 @@ export type SessionsRouterOptions = {
 	/** F8: for GET /:sessionId/questions/:questionId/results (see tests/support/responses.ts). */
 	responses?: ResponseStore;
 	resultsQueue?: ResultsQueue;
+	/** F19: the screen service and the presenter store (see tests/support/presenters.ts). */
+	screens?: object;
+	presenters?: PresenterStore;
+};
+
+/** F19: the presenter store, the screen service and the presenters router a replica serves projectors with. */
+export type PresenterReplicaOptions = {
+	presenters: PresenterStore;
+	screens: object;
+	createPresentersRouter(options: PresentersRouterOptions): Router;
 };
 
 export type LiveSessionSeams = {
@@ -216,6 +240,12 @@ export type ReplicaOptions = {
 	/** F12: the checker facade the questions router checks accepted answers through. */
 	checkers?: CheckerFacade;
 	/**
+	 * F19: with it, the replica mounts the presenters router at
+	 * /api/presenters, gives the sessions router the store and the screens,
+	 * and gives createRealtime the screens and TEST_PARTICIPANT_TOKEN.
+	 */
+	presenter?: PresenterReplicaOptions;
+	/**
 	 * F18: further options for the participants router and the sessions
 	 * router, given the replica's realtime, merged over the ones above.
 	 */
@@ -252,13 +282,31 @@ export async function startReplica(options: ReplicaOptions): Promise<Replica> {
 	});
 	const sessions = seams.createLiveSessionStore(postgres.db, options.store);
 	const participants = options.participants?.createParticipantStore(postgres.db);
+	const presenter = options.presenter;
 	const realtime = seams.createRealtime({
 		auth,
 		cookie: TEST_COOKIE,
 		sessions,
 		redisUrl: options.realtimeRedis ? redisUrl : undefined,
 		...(participants ? { participants, participantToken: TEST_PARTICIPANT_TOKEN } : {}),
+		...(presenter ? { screens: presenter.screens, participantToken: TEST_PARTICIPANT_TOKEN } : {}),
 	});
+	const presenterRouters: ApiRouter[] = presenter
+		? [
+				{
+					path: "/api/presenters",
+					router: presenter.createPresentersRouter({
+						presenters: presenter.presenters,
+						screens: presenter.screens,
+						limiter: createRedisRateLimiter(redis),
+						limits: { joinMaxPerIp: 1000, joinWindowSeconds: 300 },
+						participantToken: TEST_PARTICIPANT_TOKEN,
+						cookie: { secure: false },
+						keyPrefix,
+					}),
+				},
+			]
+		: [];
 	const participantRouters: ApiRouter[] =
 		options.participants && participants
 			? [
@@ -291,15 +339,17 @@ export async function startReplica(options: ReplicaOptions): Promise<Replica> {
 				router: seams.createCollectionSessionsRouter({ sessions }),
 			},
 			{
-			path: "/api/sessions",
-			router: seams.createSessionsRouter({
-				sessions,
-				events: realtime,
-				...options.results,
-				...options.sessionsRouterOptions?.(realtime),
-			} as SessionsRouterOptions),
-		},
+				path: "/api/sessions",
+				router: seams.createSessionsRouter({
+					sessions,
+					events: realtime,
+					...options.results,
+					...(presenter ? { screens: presenter.screens, presenters: presenter.presenters } : {}),
+					...options.sessionsRouterOptions?.(realtime),
+				} as SessionsRouterOptions),
+			},
 			...participantRouters,
+			...presenterRouters,
 			...(options.routers ?? []),
 		],
 		trustProxy: options.trustProxy ?? false,
@@ -338,6 +388,8 @@ export type Watcher = {
 	watch(sessionId: unknown, ms?: number): Promise<WatchSessionAck>;
 	/** F7: `student:watch`, which has no payload; the participant token names the session. */
 	studentWatch(ms?: number): Promise<WatchSessionAck>;
+	/** F19: `presenter:watch`, which has no payload; the presenter token names the session. */
+	presenterWatch(ms?: number): Promise<PresenterWatchAck>;
 	close(): void;
 };
 
@@ -435,6 +487,9 @@ export async function watcher(url: string, options: ConnectOptions = {}): Promis
 		},
 		studentWatch(ms = SOCKET_WAIT_MS) {
 			return socket.timeout(ms).emitWithAck("student:watch") as Promise<WatchSessionAck>;
+		},
+		presenterWatch(ms = SOCKET_WAIT_MS) {
+			return socket.timeout(ms).emitWithAck("presenter:watch") as Promise<PresenterWatchAck>;
 		},
 		close: () => {
 			socket.close();

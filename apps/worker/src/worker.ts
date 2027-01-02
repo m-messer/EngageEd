@@ -157,7 +157,7 @@ async function close(connection: { quit(): Promise<unknown>; disconnect(): void 
 /**
  * Starts the worker process: waits for Valkey and, with `results`, starts the
  * BullMQ consumer that tallies live results and pushes them through the
- * redis-emitter to every API replica's instructor room. With `evaluate` too,
+ * redis-emitter to every API replica's instructor and presenter rooms. With `evaluate` too,
  * it starts the consumer that checks answers and queues a tally after each.
  */
 export function startWorker({
@@ -185,6 +185,7 @@ export function startWorker({
 			db: createResultsDatabase(results.pool),
 			counters: createResultsCounters(results.redis),
 			emit: (room, event, payload) => emitter.to(room).emit(event, payload),
+			emitToPresenters: (room: string, event: string, payload: unknown) => emitter.to(room).emit(event, payload),
 			log,
 			registry,
 			catchUp,

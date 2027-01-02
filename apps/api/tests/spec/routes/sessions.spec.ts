@@ -6,6 +6,7 @@ import { createCollectionSessionsRouter, createSessionsRouter, SESSION_NOT_FOUND
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { CollectionNotFoundError } from "../../../src/services/collections";
 import { InvalidSessionHistoryCursorError, SessionNotFoundError, type LiveSessionStore, toSessionState } from "../../../src/services/live-sessions";
+import type { PresenterStore } from "../../../src/services/presenters";
 import type { ResponseStore } from "../../../src/services/responses";
 import type { ResultsQueue } from "../../../src/services/results-queue";
 import { createTestApp } from "../../support/auth";
@@ -766,6 +767,48 @@ describe("GET /api/sessions/:sessionId/questions", () => {
 		expect(found.headers["cache-control"]).toBe("no-store");
 		expect(missing.status).toBe(404);
 		expect(missing.body).toEqual({ error: SESSION_NOT_FOUND });
+	});
+});
+
+describe("DELETE /api/sessions/:sessionId/presenters", () => {
+	it("drops the sockets of the rows it revoked, and of none when the session is not found", async () => {
+		const revoked = [randomUUID(), randomUUID()];
+		const steps: string[] = [];
+		const presenters: PresenterStore = {
+			createCode: () => Promise.reject(new Error("unused")),
+			pair: () => Promise.reject(new Error("unused")),
+			count: () => Promise.reject(new Error("unused")),
+			disconnect: async (_ownerId, sessionId) => {
+				if (sessionId !== session.id) {
+					throw new SessionNotFoundError();
+				}
+				return revoked;
+			},
+		};
+		const test = createTestApp({
+			routers: [
+				{
+					path: "/api/sessions",
+					router: createSessionsRouter({
+						sessions: store,
+						events: {
+							sessionChanged: () => undefined,
+							presentersDisconnected: (presenterIds) => steps.push(`dropped ${presenterIds.join(",")}`),
+						},
+						presenters,
+						...results().options,
+					}),
+				},
+			],
+		});
+		const ada = await signIn(test.app, test.oidc, "Ada");
+
+		const res = await request(test.app).delete(`/api/sessions/${session.id}/presenters`).set("Cookie", ada.cookie).send({});
+		expect(res.status).toBe(204);
+		expect(steps).toEqual([`dropped ${revoked.join(",")}`]);
+		const missing = await request(test.app).delete(`/api/sessions/${randomUUID()}/presenters`).set("Cookie", ada.cookie).send({});
+		expect(missing.status).toBe(404);
+		expect(steps).toHaveLength(1);
 	});
 });
 

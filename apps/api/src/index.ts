@@ -120,6 +120,8 @@ const realtime = createRealtime({
 	sessions: liveSessions,
 	participants,
 	participantToken: config.participantToken,
+	screens,
+	pluginHost,
 	redisUrl: config.redisUrl,
 });
 
@@ -160,6 +162,7 @@ const app = createApp({
 				cookie,
 				// The participants router's, so pairing counts on the join limit's keys (engageed:ratelimit:join:ip:...).
 				keyPrefix: "engageed:ratelimit:",
+				events: realtime,
 			}),
 		},
 		{

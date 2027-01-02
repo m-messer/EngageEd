@@ -3,10 +3,14 @@ import type { Server as HttpServer } from "node:http";
 import { createAdapter } from "@socket.io/redis-adapter";
 import type { Redis, RedisOptions } from "ioredis";
 import { Server } from "socket.io";
+import type { PluginHost } from "@engageed/plugin-host";
 import {
 	PARTICIPANT_SOCKET_ERRORS,
+	PRESENTER_SOCKET_ERRORS,
+	type PresenterWatchAck,
 	SESSION_SOCKET_ERRORS,
 	sessionInstructorRoom,
+	sessionPresenterRoom,
 	sessionRoom,
 	watchSessionRequestSchema,
 	type SessionClientToServerEvents,
@@ -23,12 +27,15 @@ import {
 } from "./middleware/auth";
 import { describeErrorForLog } from "./middleware/errors";
 import { participantCookieName } from "./routes/participants";
+import { presenterCookieName } from "./routes/presenters";
 import { SESSION_NOT_FOUND, type SessionEvents } from "./routes/sessions";
 import type { AuthService } from "./services/auth";
 import { DependencyUnavailableError } from "./services/errors";
 import type { LiveSessionStore } from "./services/live-sessions";
 import { verifyParticipantToken, type ParticipantClaims, type ParticipantTokenOptions } from "./services/participant-tokens";
 import type { ParticipantStore } from "./services/participants";
+import type { PresenterScreenService } from "./services/presenter-screen";
+import { verifyPresenterToken, type PresenterClaims } from "./services/presenter-tokens";
 import { createRedisConnection } from "./services/redis";
 
 export type RealtimeOptions = {
@@ -43,8 +50,22 @@ export type RealtimeOptions = {
 	 * cookie is ignored and only instructors connect.
 	 */
 	participants?: ParticipantStore;
-	/** Verifies participant tokens (ADR-008); only `secret` is used here. */
+	/**
+	 * Verifies participant tokens (ADR-008), and presenter tokens (ADR-017),
+	 * whose key is derived from the same secret; only `secret` is used here.
+	 */
 	participantToken?: ParticipantTokenOptions;
+	/**
+	 * Reads a paired projector's screen, on every `presenter:watch`. Without
+	 * it and `participantToken`, the presenter cookie is ignored.
+	 */
+	screens?: PresenterScreenService;
+	/**
+	 * Runs each `presenter:watch` on the plugins that are newest when it
+	 * starts, until its reads end, as a request is (ADR-016). Left out, the
+	 * plugins never change.
+	 */
+	pluginHost?: Pick<PluginHost<unknown>, "run">;
 	/** With it, the Redis adapter on Valkey, so every replica shares rooms; without, one process. */
 	redisUrl?: string;
 	/** Opens the adapter's Valkey connections; defaults to `createRedisConnection`. Tests watch them through it. */
@@ -60,6 +81,7 @@ export type Realtime = SessionEvents & {
 	 * replica: give it as the auth service's `onSessionEnded`. Never throws.
 	 */
 	sessionEnded(authSessionId: string): void;
+	presentersDisconnected(presenterIds: string[]): void;
 	/**
 	 * Sends an event to the instructors watching a session, on every replica,
 	 * and never to its students: for what students may not see.
@@ -79,13 +101,15 @@ export const SERVICE_UNAVAILABLE = SESSION_SOCKET_ERRORS.serviceUnavailable;
 export const SOMETHING_WENT_WRONG = SESSION_SOCKET_ERRORS.unexpected;
 const VALKEY_CLOSE_TIMEOUT_MS = 1000;
 /**
- * Each socket may send this many `student:watch` in a row, then one more per
- * interval: a token bucket, so a holder of an anonymous participant token
- * cannot loop the event into Postgres. A burst rather than a bare interval,
- * so a client's quick re-watch is still answered.
+ * The limit on each watch event an anonymous token may send, `student:watch`
+ * with a participant token and `presenter:watch` with a presenter token: each
+ * socket may send this many of each in a row, then one more per interval, a
+ * token bucket per event, so neither token can loop its event into Postgres.
+ * A burst rather than a bare interval, so a client's quick re-watch is still
+ * answered.
  */
-export const STUDENT_WATCH_BURST = 5;
-export const STUDENT_WATCH_INTERVAL_MS = 1000;
+export const TOKEN_WATCH_BURST = 5;
+export const TOKEN_WATCH_INTERVAL_MS = 1000;
 
 /**
  * Who a socket is: a signed-in instructor (`instructorId`, `authRoom`), a
@@ -96,10 +120,21 @@ type SocketData = {
 	instructorId?: string;
 	authRoom?: string;
 	participant?: { id: string; sessionId: string };
+	/** A paired projector whose presenter token verified (ADR-017); its row is read on every `presenter:watch`. */
+	presenter?: PresenterClaims;
 };
 
 /** Not worth retrying: no valid participant token, or its participant is gone. */
 const NOT_JOINED = PARTICIPANT_SOCKET_ERRORS.notJoined;
+/** Not worth retrying: no valid presenter token, or its row is revoked or gone. */
+const NOT_PAIRED = PRESENTER_SOCKET_ERRORS.notPaired;
+
+/**
+ * The room of every socket of one paired projector's row, so disconnecting
+ * it drops them on every replica. A row id is no credential on its own: a
+ * presenter token is signed.
+ */
+const presenterRowRoom = (presenterId: string) => `presenter:${presenterId.toLowerCase()}`;
 
 /**
  * The room of every socket signed in with one sign-in session. Named by the
@@ -148,6 +183,36 @@ export function catchRejections(client: Redis, name: string, log: (message: stri
 	return client;
 }
 
+/**
+ * One socket's limit on a watch event that reads Postgres: `take` allows a
+ * watch, unless one is in flight or the bucket is empty, and `settle` ends
+ * the one in flight.
+ */
+function watchBucket() {
+	let inFlight = false;
+	let tokens = TOKEN_WATCH_BURST;
+	let refilledAt = Date.now();
+	return {
+		take(): boolean {
+			const now = Date.now();
+			const refills = Math.floor((now - refilledAt) / TOKEN_WATCH_INTERVAL_MS);
+			if (refills > 0) {
+				tokens = Math.min(TOKEN_WATCH_BURST, tokens + refills);
+				refilledAt += refills * TOKEN_WATCH_INTERVAL_MS;
+			}
+			if (inFlight || tokens < 1) {
+				return false;
+			}
+			tokens -= 1;
+			inFlight = true;
+			return true;
+		},
+		settle(): void {
+			inFlight = false;
+		},
+	};
+}
+
 /** Resolves when `promise` settles or after `ms`, whichever is first; never rejects. */
 function settledWithin(promise: Promise<unknown> | void, ms: number): Promise<void> {
 	return new Promise((resolve) => {
@@ -168,12 +233,21 @@ export function createRealtime({
 	sessions,
 	participants,
 	participantToken,
+	screens,
+	pluginHost = { run: (work) => work() },
 	redisUrl,
 	openValkey = createRedisConnection,
 	log = console.error,
 }: RealtimeOptions): Realtime {
 	let closing: Promise<void> | undefined;
 	const participantCookie = participantCookieName(cookie);
+	const presenterCookie = presenterCookieName(cookie);
+
+	/** The claims of a Cookie header's presenter token, if it verifies now (signature and expiry). */
+	function presenterClaims(header: string | undefined): PresenterClaims | undefined {
+		const token = participantToken && screens && cookieFromHeader(header, presenterCookie);
+		return token ? verifyPresenterToken(token, participantToken.secret) : undefined;
+	}
 
 	/** The claims of a Cookie header's participant token, if it verifies now (signature and expiry). */
 	function participantClaims(header: string | undefined): ParticipantClaims | undefined {
@@ -206,7 +280,8 @@ export function createRealtime({
 				closing === undefined &&
 					isSameOrigin(req.headers.origin, req.headers.host, cookie.secure) &&
 					(sessionIdFromCookieHeader(req.headers.cookie, cookie) !== undefined ||
-						participantClaims(req.headers.cookie) !== undefined),
+						participantClaims(req.headers.cookie) !== undefined ||
+						presenterClaims(req.headers.cookie) !== undefined),
 			);
 		},
 	});
@@ -234,18 +309,22 @@ export function createRealtime({
 	}
 
 	// Once per connection: the same session cookie and AuthService as the HTTP
-	// guard, and the participant token, verified without a lookup (student:watch
-	// looks its participant up). Either identity admits the socket; both are
-	// kept. Neither cookie's value is ever logged.
+	// guard, and the participant and presenter tokens, verified without a
+	// lookup (student:watch and presenter:watch read their rows). Any identity
+	// admits the socket; all are kept. No cookie's value is ever logged.
 	io.use((socket, next) => {
 		const header = socket.request.headers.cookie;
 		const claims = participantClaims(header);
 		if (claims) {
 			socket.data.participant = { id: claims.participantId, sessionId: claims.sessionId };
 		}
+		const presenter = presenterClaims(header);
+		if (presenter) {
+			socket.data.presenter = presenter;
+		}
 		const sessionId = sessionIdFromCookieHeader(header, cookie);
 		if (sessionId === undefined) {
-			next(claims ? undefined : new Error(NOT_JOINED));
+			next(claims || presenter ? undefined : new Error(NOT_JOINED));
 			return;
 		}
 		auth.authenticate(sessionId).then(
@@ -254,12 +333,12 @@ export function createRealtime({
 					socket.data.instructorId = session.user.id;
 					socket.data.authRoom = authRoom(sessionId);
 				}
-				next(session || claims ? undefined : new Error(NOT_SIGNED_IN));
+				next(session || claims || presenter ? undefined : new Error(NOT_SIGNED_IN));
 			},
 			(error: unknown) => {
-				// An outage need not cost a student their updates: a token that
-				// verified admits the socket as its participant alone.
-				if (claims && error instanceof DependencyUnavailableError) {
+				// An outage need not cost a student or a projector their updates: a
+				// token that verified admits the socket as its holder alone.
+				if ((claims || presenter) && error instanceof DependencyUnavailableError) {
 					log(`socket.io handshake: ${describeErrorForLog(error)}`);
 					next();
 					return;
@@ -312,23 +391,8 @@ export function createRealtime({
 		}) as SessionClientToServerEvents["session:watch"]);
 
 		// Per socket, so a reconnect starts with fresh limits.
-		let studentWatchInFlight = false;
-		let studentWatchTokens = STUDENT_WATCH_BURST;
-		let studentWatchRefilledAt = Date.now();
-		/** Takes a watch from the bucket, unless one is in flight or the bucket is empty. */
-		function studentWatchAllowed(): boolean {
-			const now = Date.now();
-			const refills = Math.floor((now - studentWatchRefilledAt) / STUDENT_WATCH_INTERVAL_MS);
-			if (refills > 0) {
-				studentWatchTokens = Math.min(STUDENT_WATCH_BURST, studentWatchTokens + refills);
-				studentWatchRefilledAt += refills * STUDENT_WATCH_INTERVAL_MS;
-			}
-			if (studentWatchInFlight || studentWatchTokens < 1) {
-				return false;
-			}
-			studentWatchTokens -= 1;
-			return true;
-		}
+		const studentWatches = watchBucket();
+		const presenterWatches = watchBucket();
 
 		// No payload: the token names the session, whatever arrives.
 		socket.on("student:watch", ((...args: unknown[]) => {
@@ -342,20 +406,17 @@ export function createRealtime({
 				return;
 			}
 			// Answered as an outage, which the client retries with backoff.
-			if (!studentWatchAllowed()) {
+			if (!studentWatches.take()) {
 				ack({ ok: false, error: SERVICE_UNAVAILABLE });
 				return;
 			}
-			studentWatchInFlight = true;
 			const sessionId = claims.sessionId.toLowerCase();
 			joinAndRead(
 				async () => (await participants.current(claims))?.session,
 				{ join: () => socket.join(sessionRoom(sessionId)), leave: () => socket.leave(sessionRoom(sessionId)) },
 			)
 				// Before the ack, so a client that watches again on it is not turned away.
-				.finally(() => {
-					studentWatchInFlight = false;
-				})
+				.finally(() => studentWatches.settle())
 				.then((session) => {
 					if (!session) {
 						ack({ ok: false, error: NOT_JOINED });
@@ -370,6 +431,42 @@ export function createRealtime({
 				})
 				.catch((error: unknown) => ack({ ok: false, error: failure("student:watch", error) }));
 		}) as unknown as SessionClientToServerEvents["student:watch"]);
+
+		// No payload: the token names the row and the session, whatever arrives.
+		socket.on("presenter:watch", ((...args: unknown[]) => {
+			const last = args[args.length - 1];
+			const ack = typeof last === "function" ? (last as (result: PresenterWatchAck) => void) : () => undefined;
+			// Verified again from the handshake's cookie: a token that expired
+			// since the handshake cannot watch anything new.
+			const claims = socket.data.presenter && presenterClaims(socket.request.headers.cookie);
+			if (!claims || !screens) {
+				ack({ ok: false, error: NOT_PAIRED });
+				return;
+			}
+			// As student:watch: a presenter token must not loop the event into Postgres.
+			if (!presenterWatches.take()) {
+				ack({ ok: false, error: SERVICE_UNAVAILABLE });
+				return;
+			}
+			const sessionId = claims.sessionId.toLowerCase();
+			const rooms = [sessionPresenterRoom(sessionId), presenterRowRoom(claims.presenterId)];
+			// Both reads on one set of plugins, as a request's are.
+			pluginHost
+				.run(() =>
+					joinAndRead(() => screens.screen(sessionId, { presenterId: claims.presenterId }), {
+						join: () => socket.join(rooms),
+						leave: async () => {
+							for (const room of rooms) {
+								await socket.leave(room);
+							}
+						},
+					}),
+				)
+				// Before the ack, so a client that watches again on it is not turned away.
+				.finally(() => presenterWatches.settle())
+				.then((screen) => ack(screen ? { ok: true, screen } : { ok: false, error: NOT_PAIRED }))
+				.catch((error: unknown) => ack({ ok: false, error: failure("presenter:watch", error) }));
+		}) as unknown as SessionClientToServerEvents["presenter:watch"]);
 	});
 
 	/**
@@ -423,7 +520,8 @@ export function createRealtime({
 		sessionChanged(state: SessionState) {
 			// Exactly the contract's fields, whatever the caller passed.
 			const { sessionId, status, currentQuestionId, questionPhase, answerRevealed, resultsShown, updatedAt, qa } = state;
-			io.to(sessionRoom(sessionId)).emit("session:state", {
+			// Once to each socket in either room: a projector sees what students see (ADR-017).
+			io.to([sessionRoom(sessionId), sessionPresenterRoom(sessionId)]).emit("session:state", {
 				sessionId,
 				status,
 				currentQuestionId,
@@ -437,6 +535,22 @@ export function createRealtime({
 
 		toInstructors(sessionId, event, ...args) {
 			io.to(sessionInstructorRoom(sessionId)).emit(event, ...args);
+		},
+
+		presentersDisconnected(presenterIds) {
+			// Through the adapter, on every replica. One publisher sends the
+			// event and then the disconnect request, and each replica's
+			// subscriber handles them in that order, so every socket is told
+			// before it is dropped.
+			try {
+				for (const presenterId of presenterIds) {
+					const room = presenterRowRoom(presenterId);
+					io.to(room).emit("presenter:disconnected");
+					io.in(room).disconnectSockets(true);
+				}
+			} catch (error) {
+				log(`socket.io presenter disconnect: ${describeErrorForLog(error)}`);
+			}
 		},
 
 		sessionEnded(authSessionId) {
