@@ -6,17 +6,24 @@
  * count and whether answers are closed, and, as students see it, the type's
  * answer component, disabled, until results are shown or the answer is
  * revealed. Then the type's results, marking nothing correct before reveal
- * and showing at most `PRESENTER_GROUP_LIMIT` groups, or, for a type that
- * does not declare `resultsHideCorrect`, a sentence until reveal; revealed
- * with results hidden, the type's summary; and once revealed, the
- * explanation. A small join code and QR code sit in a corner, which Q hides.
+ * and showing at most `PRESENTER_GROUP_LIMIT` groups, or a sentence while
+ * none are counted yet, or, for a type that does not declare
+ * `resultsHideCorrect`, a sentence until reveal; revealed with results
+ * hidden, the type's summary; and once revealed, the explanation. A small
+ * join code and QR code sit in a corner, which Q hides.
  *
  * It never names a type: each comes from the registry, and a bundled type
  * still loading shows as loading, never as not installed (F18a). The type's
  * own parts are parsed by its schemas here, so content a schema refuses says
  * it cannot be shown. It shows the light theme unless the viewer chose dark,
  * which this browser keeps; F, T and Q, and the buttons, switch full screen,
- * theme and the corner QR code.
+ * theme and the corner QR code. The single-key shortcuts can be turned off
+ * (WCAG 2.1.4) by a switch this browser also remembers, and a key held down
+ * toggles once.
+ *
+ * A status region at the top says while it is reconnecting and shows the
+ * page's `notice`, such as live updates having stopped; a polite region says
+ * which question is on screen, when answers close and when the session ends.
  */
 import {parseQuestion, parseResults, parseStudentQuestion, safely} from "@/api/envelopes";
 import RichText from "@/components/RichText.vue";
@@ -37,6 +44,8 @@ const props = defineProps<{
   screen: PresenterScreen
   /** The connection is down and the page is trying again. */
   reconnecting: boolean
+  /** A sentence the page must show at the top of the screen, such as live updates having stopped. */
+  notice?: string | null
 }>();
 
 /** The answer component's id prefix: it names itself by the prompt, `<prefix>-prompt`, as the student shell's does. */
@@ -46,6 +55,7 @@ const ANSWER_ID_PREFIX = "presenter-answer";
 const PRESENTER_GROUP_LIMIT = 5;
 
 const THEME_STORAGE_KEY = "engageed:presenter-theme";
+const SHORTCUTS_STORAGE_KEY = "engageed:presenter-shortcuts";
 const LOADING_NOTE = "Loading this question type…";
 const NOT_INSTALLED_NOTE = "This question’s type is not installed, so only its prompt is shown.";
 const UNREADABLE_NOTE = "This question’s content cannot be shown.";
@@ -120,11 +130,14 @@ const content = computed(() => {
     return {kind: "answer" as const, parsed, component: student.componentsOf(type)?.answer, failed: student.failedToLoad(type)};
   }
   const failed = instructor.failedToLoad(type);
+  if (current.resultsShown && !current.answerRevealed && !parsed.plugin.web.resultsHideCorrect) {
+    return {kind: "fallback" as const};
+  }
   if (current.resultsShown && parsed.results) {
-    if (!current.answerRevealed && !parsed.plugin.web.resultsHideCorrect) {
-      return {kind: "fallback" as const};
-    }
     return {kind: "results" as const, parsed, results: parsed.results, component: instructor.componentsOf(type)?.results, failed};
+  }
+  if (current.resultsShown && !current.answerRevealed) {
+    return {kind: "pending" as const};
   }
   if (current.answerRevealed) {
     return {kind: "summary" as const, parsed, component: instructor.componentsOf(type)?.summary, failed};
@@ -147,7 +160,28 @@ const answersText = computed(() => {
   const count = question.value?.responseCount ?? 0;
   return `${count} ${count === 1 ? "answer" : "answers"}`;
 });
-const announcement = computed(() => (question.value ? `Question ${question.value.number}` : ""));
+/** What the polite region last said: the question now on screen, answers closing or the session ending. */
+const announcement = ref("");
+
+watch(() => ({status: props.screen.status, id: question.value?.id ?? null, number: question.value?.number ?? null, phase: question.value?.phase ?? null}), (now, before) => {
+  if (now.status === "ended") {
+    if (before?.status !== "ended") {
+      announcement.value = "This session has ended";
+    }
+    return;
+  }
+  if (now.id === null) {
+    // Between questions the screen says how to join; the last question is not announced again.
+    announcement.value = "";
+    return;
+  }
+  const closed = now.phase === "closed";
+  if (now.id !== before?.id) {
+    announcement.value = closed ? `Question ${now.number}. Answers closed` : `Question ${now.number}`;
+  } else if (closed && before.phase !== "closed") {
+    announcement.value = "Answers closed";
+  }
+}, {immediate: true});
 
 const joinUrl = computed(() => (props.screen.status === "live" ? `${window.location.origin}${joinPath(props.screen.joinCode)}` : ""));
 const joinAddress = `${window.location.host}/join`;
@@ -191,6 +225,30 @@ function toggleTheme() {
   }
 }
 
+function readShortcuts(): boolean {
+  try {
+    return localStorage.getItem(SHORTCUTS_STORAGE_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+/** Whether F, T and Q work; the buttons always do. */
+const shortcuts = ref(readShortcuts());
+
+watch(shortcuts, (on) => {
+  try {
+    localStorage.setItem(SHORTCUTS_STORAGE_KEY, on ? "on" : "off");
+  } catch {
+    // Not kept: the shortcuts are on next time.
+  }
+});
+
+/** The key a button's shortcut is, while shortcuts are on. */
+function shortcutOf(key: string): string | undefined {
+  return shortcuts.value ? key : undefined;
+}
+
 const fullScreen = ref(false);
 
 function syncFullScreen() {
@@ -205,12 +263,19 @@ function toggleFullScreen() {
   }
 }
 
+/** Whether a key goes into what has focus: a field to type in, not a switch or a button. */
 function isTyping(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  if (target instanceof HTMLInputElement) {
+    return !["checkbox", "radio"].includes(target.type);
+  }
+  return target.isContentEditable || ["TEXTAREA", "SELECT"].includes(target.tagName);
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented || isTyping(event.target)) {
+  if (!shortcuts.value || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented || isTyping(event.target)) {
     return;
   }
   const key = event.key.toLowerCase();
@@ -242,13 +307,19 @@ onBeforeUnmount(() => {
   <v-theme-provider :theme="theme" with-background class="presenter-screen d-flex flex-column pa-6">
     <div class="d-flex align-center ga-2 mb-4">
       <p class="text-subtitle-1 text-medium-emphasis text-break flex-grow-1">{{ screen.collectionTitle }}</p>
-      <p v-if="reconnecting" class="text-subtitle-1 d-flex align-center ga-1">
-        <v-icon icon="mdi-wifi-off" size="small" aria-hidden="true"></v-icon>Reconnecting…
-      </p>
-      <div class="d-flex ga-1">
-        <v-btn :icon="fullScreen ? 'mdi-fullscreen-exit' : 'mdi-fullscreen'" variant="text" :aria-label="fullScreen ? 'Leave full screen' : 'Full screen'" aria-keyshortcuts="F" @click="toggleFullScreen"></v-btn>
-        <v-btn icon="mdi-theme-light-dark" variant="text" :aria-label="theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'" aria-keyshortcuts="T" @click="toggleTheme"></v-btn>
-        <v-btn v-if="question" icon="mdi-qrcode" variant="text" :aria-label="cornerShown ? 'Hide QR code' : 'Show QR code'" aria-keyshortcuts="Q" @click="cornerShown = !cornerShown"></v-btn>
+      <div role="status" class="d-flex flex-wrap align-center ga-4">
+        <p v-if="reconnecting" class="text-subtitle-1 d-flex align-center ga-1">
+          <v-icon icon="mdi-wifi-off" size="small" aria-hidden="true"></v-icon>Reconnecting…
+        </p>
+        <p v-if="notice" class="text-subtitle-1 d-flex align-center ga-1">
+          <v-icon icon="mdi-alert-outline" size="small" aria-hidden="true"></v-icon>{{ notice }}
+        </p>
+      </div>
+      <div class="d-flex align-center ga-1">
+        <v-switch v-model="shortcuts" label="Keyboard shortcuts" color="primary" density="compact" hide-details inset class="flex-grow-0 me-2"></v-switch>
+        <v-btn :icon="fullScreen ? 'mdi-fullscreen-exit' : 'mdi-fullscreen'" variant="text" :aria-label="fullScreen ? 'Leave full screen' : 'Full screen'" :aria-keyshortcuts="shortcutOf('F')" @click="toggleFullScreen"></v-btn>
+        <v-btn icon="mdi-theme-light-dark" variant="text" :aria-label="theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'" :aria-keyshortcuts="shortcutOf('T')" @click="toggleTheme"></v-btn>
+        <v-btn v-if="question" icon="mdi-qrcode" variant="text" :aria-label="cornerShown ? 'Hide QR code' : 'Show QR code'" :aria-keyshortcuts="shortcutOf('Q')" @click="cornerShown = !cornerShown"></v-btn>
       </div>
     </div>
 
@@ -272,6 +343,7 @@ onBeforeUnmount(() => {
         <p v-if="shown?.kind === 'note'" class="text-body-1 mb-4">{{ shown.note }}</p>
         <template v-else-if="content">
           <p v-if="content.kind === 'fallback'" class="text-body-1 mb-4">Results show here once the answer is revealed.</p>
+          <p v-else-if="content.kind === 'pending'" class="text-body-1 mb-4">Results will appear here as answers are counted.</p>
           <p v-else-if="content.failed" class="text-body-1 mb-4">{{ QUESTION_TYPE_FAILED_NOTE }}</p>
           <p v-else-if="!content.component" class="text-body-1 mb-4">{{ LOADING_NOTE }}</p>
           <component :is="content.component" v-else-if="content.kind === 'answer'" :question="content.parsed.question" :model-value="emptyAnswer" :id-prefix="ANSWER_ID_PREFIX" :disabled="true"></component>

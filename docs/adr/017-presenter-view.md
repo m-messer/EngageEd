@@ -24,7 +24,7 @@ A lecture needs a screen the whole room shares. The presenter view is what a pro
 
 **Only the top groups.** Results that group what students typed (short answers, maths expressions, STACK) show only their largest groups on the projector, with a line counting the rest, so a stray answer is not put in front of the room. Contract 1.2 adds an optional group limit to a type's `results` component (absent means every group, so the instructor's pages are unchanged), honoured by the kit's `GroupedResults`. The projector still holds every group, accepted as correctness is.
 
-**The page.** Large type sized from the viewport, so maths and code scale with it; the light theme by default, since projectors wash out dark, with a switch; full screen, theme and the corner QR code by button or by F, T and Q; a polite live region for question changes; and "Reconnecting…" while the socket is down. It stays WCAG 2.2 AA in both themes.
+**The page.** Large type sized from the viewport, so maths and code scale with it; the light theme by default, since projectors wash out dark, with a switch; full screen, theme and the corner QR code by button or by F, T and Q; a "Keyboard shortcuts" switch, on by default and remembered by the browser, that turns those single-key shortcuts off (WCAG 2.1.4) while leaving the buttons working; a polite live region for question changes, answers closing and the session ending; and "Reconnecting…" in a status region while the socket is down. It stays WCAG 2.2 AA in both themes.
 
 ## Why
 
