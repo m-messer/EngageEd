@@ -8,7 +8,7 @@
  * Live updates come over Socket.IO instead: see `@/realtime/sessionSocket`.
  */
 
-import { type CloseQuestionRequest, type QaQuestion, type QuestionResultsResponse, questionResultsResponseSchema, type Session, type SessionHistoryResponse, sessionHistoryResponseSchema, type SessionPin, sessionPinsResponseSchema, type SessionQuestion, sessionQuestionsResponseSchema, sessionQaResponseSchema, sessionResponseSchema, type SetAnswerRevealedRequest, type SetCurrentQuestionRequest, type SetSessionQaRequest } from "@engageed/shared";
+import { type CloseQuestionRequest, type PresenterScreen, presenterScreenResponseSchema, type QaQuestion, type QuestionResultsResponse, questionResultsResponseSchema, type Session, type SessionHistoryResponse, sessionHistoryResponseSchema, type SessionPin, sessionPinsResponseSchema, type SessionQuestion, sessionQuestionsResponseSchema, sessionQaResponseSchema, sessionResponseSchema, type SetAnswerRevealedRequest, type SetCurrentQuestionRequest, type SetSessionQaRequest } from "@engageed/shared";
 import axios from "axios";
 import { JSON_READ, JSON_REQUEST } from "./client";
 import { collectionUrl } from "./collections";
@@ -141,6 +141,16 @@ export async function getSessionPins(sessionId: string): Promise<SessionPin[]> {
 export async function listSessionQuestions(sessionId: string): Promise<SessionQuestion[]> {
 	const response = await axios.get(`${sessionUrl(sessionId)}/questions`, JSON_READ);
 	return sessionQuestionsResponseSchema.parse(response.data).questions;
+}
+
+/**
+ * `GET …/screen`: what the session's projector shows now (ADR-017). The
+ * types' own parts are left for the projector to parse once each type has
+ * loaded. 404 for a session that does not exist or is not the instructor's.
+ */
+export async function getSessionScreen(sessionId: string): Promise<PresenterScreen> {
+	const response = await axios.get(`${sessionUrl(sessionId)}/screen`, JSON_READ);
+	return presenterScreenResponseSchema.parse(response.data).screen;
 }
 
 /**

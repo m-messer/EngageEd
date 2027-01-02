@@ -21,6 +21,7 @@ declare module 'vue' {
     MathsLatex: typeof import('./components/MathsLatex.vue')['default']
     OnScreenQuestionControls: typeof import('./components/OnScreenQuestionControls.vue')['default']
     PastSessions: typeof import('./components/PastSessions.vue')['default']
+    PresenterScreen: typeof import('./components/presenter/PresenterScreen.vue')['default']
     QaQuestionList: typeof import('./components/QaQuestionList.vue')['default']
     QaSlotGroups: typeof import('./components/QaSlotGroups.vue')['default']
     QuestionEditor: typeof import('./components/questions/QuestionEditor.vue')['default']
