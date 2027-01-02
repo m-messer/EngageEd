@@ -62,6 +62,12 @@ let ticker: ReturnType<typeof setInterval> | undefined;
 const presentAddress = `${window.location.host}/present`;
 const secondsLeft = computed(() => (code.value ? Math.max(0, Math.ceil((Date.parse(code.value.expiresAt) - now.value) / 1000)) : 0));
 const timeLeft = computed(() => `${Math.floor(secondsLeft.value / 60)}:${String(secondsLeft.value % 60).padStart(2, "0")}`);
+/** The code's two groups, the first with its dash, so a narrow dialog breaks it there and nowhere else. */
+const codeGroups = computed(() => {
+  const formatted = code.value ? formatPresenterCode(code.value.code) : "";
+  const dash = formatted.indexOf("-");
+  return [formatted.slice(0, dash + 1), formatted.slice(dash + 1)];
+});
 
 async function requestCode() {
   if (requesting.value) {
@@ -176,9 +182,11 @@ async function confirmDisconnect() {
           <v-progress-linear indeterminate aria-hidden="true"></v-progress-linear>
         </div>
         <template v-else-if="code">
-          <p id="presenter-code" class="text-h3 font-weight-bold text-no-wrap mb-2">{{ formatPresenterCode(code.code) }}</p>
+          <p id="presenter-code" class="text-h4 text-sm-h3 font-weight-bold mb-2"><span class="text-no-wrap">{{ codeGroups[0] }}</span><wbr><span class="text-no-wrap">{{ codeGroups[1] }}</span></p>
           <p v-if="secondsLeft > 0">It works once, and expires in {{ timeLeft }}.</p>
-          <p v-else role="status">This code has expired. Ask for a new code.</p>
+          <div role="status">
+            <p v-if="secondsLeft <= 0">This code has expired. Ask for a new code.</p>
+          </div>
         </template>
       </v-card-text>
       <v-card-actions class="flex-wrap justify-end">
