@@ -205,6 +205,7 @@ function expectExactState(received: unknown, expected: SessionState) {
 		"currentQuestionId",
 		"qa",
 		"questionPhase",
+		"resultsShown",
 		"sessionId",
 		"status",
 		"updatedAt",
@@ -218,6 +219,7 @@ const stateOf = (session: Session): SessionState => ({
 	currentQuestionId: session.currentQuestionId,
 	questionPhase: session.questionPhase,
 	answerRevealed: session.answerRevealed,
+	resultsShown: session.resultsShown,
 	updatedAt: session.updatedAt,
 	qa: { open: false, slot: false, perMinute: 5 },
 });
@@ -939,7 +941,7 @@ describe.skipIf(!reachable)("answer feedback reveal acceptance against live Post
 	});
 
 	describe("criterion 7: revealing and hiding push session:state, and nothing about the answer reaches the socket", () => {
-		it("tells instructors and students on both replicas when the answer is revealed and hidden, through Valkey, with exactly the six keys", async () => {
+		it("tells instructors and students on both replicas when the answer is revealed and hidden, through Valkey, with exactly the seven keys", async () => {
 			const ada = await signIn(left.app, oidc, "Ada");
 			const { questions, session } = await started(ada, undefined, { through: left });
 			const sam = await joined(session, "Sam", left);
@@ -966,6 +968,7 @@ describe.skipIf(!reachable)("answer feedback reveal acceptance against live Post
 						currentQuestionId: questions[0].id,
 						questionPhase: "closed",
 						answerRevealed: value,
+						resultsShown: false,
 						updatedAt: after.updatedAt,
 						qa: { open: false, slot: false, perMinute: 5 },
 					});

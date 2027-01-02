@@ -40,6 +40,7 @@ type State = {
 	currentQuestionId: string | null
 	questionPhase: "open" | "closed" | null
 	answerRevealed: boolean
+	resultsShown: boolean
 	updatedAt: string
 	qa: { open: boolean; slot: boolean; perMinute: number }
 };
@@ -59,6 +60,7 @@ const realtime = vi.hoisted(() => {
 		currentQuestionId: string | null
 		questionPhase: "open" | "closed" | null
 		answerRevealed: boolean
+		resultsShown: boolean
 		updatedAt: string
 		qa: { open: boolean; slot: boolean; perMinute: number }
 	};
@@ -313,6 +315,7 @@ const stateOf = (s: LiveSession): State => ({
 	currentQuestionId: null,
 	questionPhase: null,
 	answerRevealed: false,
+	resultsShown: false,
 	updatedAt: s.updatedAt,
 	qa: { open: false, slot: false, perMinute: 5 },
 });
@@ -340,6 +343,7 @@ function instructorSession(s: LiveSession) {
 		currentQuestionId: null,
 		questionPhase: null,
 		answerRevealed: false,
+		resultsShown: false,
 		startedAt: STARTED,
 		endedAt: s.status === "ended" ? later(STARTED) : null,
 		updatedAt: s.updatedAt,
@@ -825,6 +829,7 @@ describe("criterion 14: the session ends while the student waits", () => {
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: later(STARTED),
 			qa: { open: false, slot: false, perMinute: 5 },
 		});
@@ -859,6 +864,7 @@ describe("criterion 14: the session ends while the student waits", () => {
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: later(STARTED),
 			qa: { open: false, slot: false, perMinute: 5 },
 		});

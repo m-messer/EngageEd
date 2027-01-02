@@ -106,6 +106,7 @@ describe.skipIf(!reachable && !servicesRequired)("createParticipantStore against
 					currentQuestionId: null,
 					questionPhase: null,
 					answerRevealed: false,
+					resultsShown: false,
 					updatedAt: live.updatedAt,
 					qa: { open: false, slot: false, perMinute: 5 },
 					joinCode: "ABC234",

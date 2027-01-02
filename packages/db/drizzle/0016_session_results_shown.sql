@@ -1,0 +1,1 @@
+ALTER TABLE "sessions" ADD COLUMN "results_shown" boolean DEFAULT false NOT NULL;

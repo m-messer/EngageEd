@@ -23,6 +23,7 @@ const session: Session = {
 	currentQuestionId: null,
 	questionPhase: null,
 	answerRevealed: false,
+	resultsShown: false,
 	startedAt: "2026-11-17T20:00:00.000Z",
 	endedAt: null,
 	updatedAt: "2026-11-17T20:00:00.000Z",
@@ -129,6 +130,25 @@ const revealing = {
 	},
 };
 
+/** The calls the store was asked to show or hide results with, in order. */
+const showCalls: { ownerId: string; sessionId: string; questionId: string; shown: boolean }[] = [];
+
+/**
+ * ADR-017's results toggle, assumed to be the store's `setResultsShown`,
+ * taking the owner, the session, the question named and whether results are
+ * shown, in that order, and answering the open session with the flag set.
+ * Spread in like `closing`, so that this file still type-checks before
+ * LiveSessionStore declares it.
+ */
+const showing = {
+	setResultsShown: async (ownerId: string, sessionId: string, questionId: string, shown: boolean) => {
+		showCalls.push({ ownerId, sessionId, questionId, shown });
+		if (sessionId !== session.id) {
+			throw new SessionNotFoundError();
+		}
+		return { ...session, currentQuestionId: question.id, questionPhase: "open" as const, resultsShown: shown, updatedAt: "2026-11-17T20:00:03.000Z" };
+	},
+};
 /** The calls the store was asked to set a session's Q&A with, in order. */
 const qaCalls: { sessionId: string; settings: SessionQaSettings }[] = [];
 
@@ -136,6 +156,7 @@ const qaCalls: { sessionId: string; settings: SessionQaSettings }[] = [];
 const store: LiveSessionStore = {
 	...closing,
 	...revealing,
+	...showing,
 	setQa: async (_ownerId, sessionId, settings) => {
 		qaCalls.push({ sessionId, settings });
 		if (sessionId !== session.id) {
@@ -344,11 +365,12 @@ describe("POST /api/sessions/:sessionId/close-question", () => {
 				currentQuestionId: question.id,
 				questionPhase: "closed",
 				answerRevealed: false,
+				resultsShown: false,
 				updatedAt: closedSession.updatedAt,
 				qa: { open: false, slot: false, perMinute: 5 },
 			},
 		]);
-		expect(Object.keys(told[0]).sort()).toEqual(["answerRevealed", "currentQuestionId", "qa", "questionPhase", "sessionId", "status", "updatedAt"]);
+		expect(Object.keys(told[0]).sort()).toEqual(["answerRevealed", "currentQuestionId", "qa", "questionPhase", "resultsShown", "sessionId", "status", "updatedAt"]);
 	});
 
 	it("passes the store the session id in lower case, as the reveal route does", async () => {
@@ -417,7 +439,7 @@ describe("PUT /api/sessions/:sessionId/answer-revealed", () => {
 		return { app: test.app, ada, told };
 	}
 
-	it("answers 200 with the session the store revealed or hid the answer of, and then tells everyone watching its state, six keys and no more", async () => {
+	it("answers 200 with the session the store revealed or hid the answer of, and then tells everyone watching its state, eight keys and no more", async () => {
 		const { app: test, ada, told } = await app();
 
 		for (const revealed of [true, false]) {
@@ -441,12 +463,13 @@ describe("PUT /api/sessions/:sessionId/answer-revealed", () => {
 				currentQuestionId: question.id,
 				questionPhase: "closed",
 				answerRevealed: revealed,
+				resultsShown: false,
 				updatedAt: "2026-11-17T20:00:02.000Z",
 				qa: { open: false, slot: false, perMinute: 5 },
 			})),
 		);
 		for (const state of told) {
-			expect(Object.keys(state).sort()).toEqual(["answerRevealed", "currentQuestionId", "qa", "questionPhase", "sessionId", "status", "updatedAt"]);
+			expect(Object.keys(state).sort()).toEqual(["answerRevealed", "currentQuestionId", "qa", "questionPhase", "resultsShown", "sessionId", "status", "updatedAt"]);
 		}
 	});
 
@@ -517,6 +540,134 @@ describe("PUT /api/sessions/:sessionId/answer-revealed", () => {
 
 		expect(res.status).toBe(401);
 		expect(revealCalls).toEqual([]);
+		expect(told).toEqual([]);
+	});
+});
+
+describe("PUT /api/sessions/:sessionId/results-shown", () => {
+	async function app() {
+		const told: SessionState[] = [];
+		const test = createTestApp({
+			routers: [
+				{
+					path: "/api/sessions",
+					router: createSessionsRouter({ sessions: store, events: { sessionChanged: (state) => told.push(state) }, ...results().options }),
+				},
+			],
+		});
+		const ada = await signIn(test.app, test.oidc, "Ada");
+		showCalls.length = 0;
+		return { app: test.app, ada, told };
+	}
+
+	const shownSession = (shown: boolean): Session => ({
+		...session,
+		currentQuestionId: question.id,
+		questionPhase: "open",
+		resultsShown: shown,
+		updatedAt: "2026-11-17T20:00:03.000Z",
+	});
+
+	it("answers 200 with the session the store showed or hid the results of, and then tells everyone watching its state, eight keys and no more", async () => {
+		const { app: test, ada, told } = await app();
+
+		for (const shown of [true, false]) {
+			const res = await request(test).put(`/api/sessions/${session.id.toUpperCase()}/results-shown`).set("Cookie", ada.cookie).send({ questionId: question.id, shown });
+
+			expect(res.status, res.text).toBe(200);
+			expect(res.headers["cache-control"]).toBe("no-store");
+			expect(sessionResponseSchema.strict().parse(res.body)).toEqual({ session: shownSession(shown) });
+		}
+		expect(showCalls.map(({ sessionId, shown }) => ({ sessionId, shown }))).toEqual([
+			{ sessionId: session.id, shown: true },
+			{ sessionId: session.id, shown: false },
+		]);
+		expect(new Set(showCalls.map(({ ownerId }) => ownerId)).size).toBe(1);
+		expect(told).toEqual(
+			[true, false].map((shown) => ({
+				sessionId: session.id,
+				status: "live",
+				currentQuestionId: question.id,
+				questionPhase: "open",
+				answerRevealed: false,
+				resultsShown: shown,
+				updatedAt: "2026-11-17T20:00:03.000Z",
+				qa: { open: false, slot: false, perMinute: 5 },
+			})),
+		);
+		for (const state of told) {
+			expect(Object.keys(state).sort()).toEqual(["answerRevealed", "currentQuestionId", "qa", "questionPhase", "resultsShown", "sessionId", "status", "updatedAt"]);
+		}
+	});
+
+	it("passes the store the question named, in lower case", async () => {
+		const { app: test, ada } = await app();
+
+		await request(test)
+			.put(`/api/sessions/${session.id}/results-shown`)
+			.set("Cookie", ada.cookie)
+			.send({ questionId: question.id.toUpperCase(), shown: true })
+			.expect(200);
+
+		expect(showCalls.map(({ sessionId, questionId, shown }) => ({ sessionId, questionId, shown }))).toEqual([
+			{ sessionId: session.id, questionId: question.id, shown: true },
+		]);
+	});
+
+	it("answers 400 to a body without a boolean shown or the question's UUID without asking the store or telling anyone", async () => {
+		const { app: test, ada, told } = await app();
+
+		const questionId = question.id;
+		for (const body of [
+			{ questionId },
+			{ questionId, shown: "true" },
+			{ questionId, shown: 1 },
+			{ questionId, shown: null },
+			{ questionId, revealed: true },
+			{ shown: true },
+			{ questionId: "not-a-uuid", shown: true },
+			[],
+		]) {
+			const res = await request(test).put(`/api/sessions/${session.id}/results-shown`).set("Cookie", ada.cookie).send(body);
+			expect(res.status, JSON.stringify(body)).toBe(400);
+			expect(typeof res.body.error).toBe("string");
+		}
+		// Sent as raw JSON: supertest sends a bare string as a form, which the guard refuses with 415.
+		for (const rawBody of ["null", "true"]) {
+			const res = await request(test)
+				.put(`/api/sessions/${session.id}/results-shown`)
+				.set("Cookie", ada.cookie)
+				.set("Content-Type", "application/json")
+				.send(rawBody);
+			expect(res.status, rawBody).toBe(400);
+			expect(typeof res.body.error).toBe("string");
+		}
+		expect(showCalls).toEqual([]);
+		expect(told).toEqual([]);
+	});
+
+	it("answers the same 404 for an unknown session as for an id that is not a UUID, with no-store, telling no one", async () => {
+		const { app: test, ada, told } = await app();
+
+		const body = { questionId: question.id, shown: true };
+		const unknown = await request(test).put(`/api/sessions/${randomUUID()}/results-shown`).set("Cookie", ada.cookie).send(body);
+		const malformed = await request(test).put("/api/sessions/abc/results-shown").set("Cookie", ada.cookie).send(body);
+
+		expect(unknown.status).toBe(404);
+		expect(malformed.status).toBe(404);
+		expect(unknown.body).toEqual({ error: SESSION_NOT_FOUND });
+		expect(malformed.body).toEqual(unknown.body);
+		expect(unknown.headers["cache-control"]).toBe("no-store");
+		expect(told).toEqual([]);
+	});
+
+	it("answers 401 signed out without asking the store", async () => {
+		const { app: test, told } = await app();
+
+		const res = await request(test).put(`/api/sessions/${session.id}/results-shown`).send({ questionId: question.id, shown: true });
+
+		expect(res.status).toBe(401);
+		expect(showCalls).toEqual([]);
 		expect(told).toEqual([]);
 	});
 });

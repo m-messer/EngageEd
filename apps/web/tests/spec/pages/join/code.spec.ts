@@ -55,6 +55,7 @@ function participant(overrides: { status?: "live" | "ended", joinCode?: string, 
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T10:00:00.000Z",
 			qa: { open: false, slot: false, perMinute: 5 },
 			joinCode: overrides.joinCode ?? CODE,
@@ -258,6 +259,7 @@ describe("when the live updates stop", () => {
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T10:05:00.000Z",
 			qa: { open: false, slot: false, perMinute: 5 },
 		});
@@ -281,6 +283,7 @@ describe("when a question opens", () => {
 			currentQuestionId: QUESTION.id,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T10:01:00.000Z",
 			qa: { open: false, slot: false, perMinute: 5 },
 		});

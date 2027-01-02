@@ -63,6 +63,7 @@ const realtime = vi.hoisted(() => {
 		currentQuestionId: string | null
 		questionPhase: "open" | "closed" | null
 		answerRevealed: boolean
+		resultsShown: boolean
 		updatedAt: string
 		qa: { open: boolean; slot: boolean; perMinute: number }
 	};
@@ -274,6 +275,7 @@ type State = {
 	currentQuestionId: string | null
 	questionPhase: "open" | "closed" | null
 	answerRevealed: boolean
+	resultsShown: boolean
 	updatedAt: string
 	qa: QaState
 };
@@ -497,6 +499,7 @@ function newServer(overrides: Partial<Server> = {}, stateOverrides: Partial<Stat
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: STARTED,
 			qa: QA_OFF,
 			...stateOverrides,

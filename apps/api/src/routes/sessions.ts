@@ -5,6 +5,7 @@ import {
 	SESSION_SOCKET_ERRORS,
 	setAnswerRevealedRequestSchema,
 	setCurrentQuestionRequestSchema,
+	setResultsShownRequestSchema,
 	setSessionQaRequestSchema,
 	sessionHistoryQuerySchema,
 	startSessionRequestSchema,
@@ -28,6 +29,7 @@ import {
 	InvalidSessionHistoryCursorError,
 	NoClosedQuestionError,
 	NoOpenQuestionError,
+	NoQuestionOnScreenError,
 	QuestionNotFoundError,
 	SessionEndedError,
 	SessionNotFoundError,
@@ -46,6 +48,7 @@ export const SESSION_ENDED = "This session has ended.";
 export const COLLECTION_HAS_NO_QUESTIONS = "Add a question before starting a session.";
 export const NO_OPEN_QUESTION = "There is no open question to close.";
 export const NO_CLOSED_QUESTION = "There is no closed question to reveal.";
+export const QUESTION_NOT_ON_SCREEN = "That question is no longer on screen.";
 
 /** Told about every change to a session made through these routes (Socket.IO, see realtime.ts). */
 export type SessionEvents = { sessionChanged(state: SessionState): void };
@@ -83,6 +86,9 @@ function toSessionApiError(error: unknown): unknown {
 	}
 	if (error instanceof NoClosedQuestionError) {
 		return new ApiError(409, NO_CLOSED_QUESTION);
+	}
+	if (error instanceof NoQuestionOnScreenError) {
+		return new ApiError(409, QUESTION_NOT_ON_SCREEN);
 	}
 	if (error instanceof CollectionHasNoQuestionsError) {
 		return new ApiError(409, COLLECTION_HAS_NO_QUESTIONS);
@@ -331,6 +337,24 @@ export function createSessionsRouter({
 			let session;
 			try {
 				session = await sessions.setQa(req.instructor.id, sessionId, settings);
+			} catch (error) {
+				throw toSessionApiError(error);
+			}
+			res.status(200).json({ session } satisfies SessionResponse);
+			// After the answer is on its way, so the caller hears it first.
+			events.sessionChanged(sessions.stateOf(session));
+		}),
+	);
+
+	router.put(
+		"/:sessionId/results-shown",
+		instructorHandler<SessionParams>(async (req, res) => {
+			// Lower case, as the reveal route has it, so the store and the push see one spelling.
+			const sessionId = sessionIdParam(req.params.sessionId).toLowerCase();
+			const { questionId, shown } = parseBody(setResultsShownRequestSchema, req);
+			let session;
+			try {
+				session = await sessions.setResultsShown(req.instructor.id, sessionId, questionId, shown);
 			} catch (error) {
 				throw toSessionApiError(error);
 			}

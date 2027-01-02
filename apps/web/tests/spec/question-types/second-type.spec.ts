@@ -391,6 +391,7 @@ describe("a second question type on a student's phone, registered only in this t
 			currentQuestionId: studentQuestion.id,
 			questionPhase: "closed",
 			answerRevealed: revealed,
+			resultsShown: false,
 			updatedAt: "2026-11-26T10:00:00.000Z",
 			qa: { open: false, slot: false, perMinute: 5 },
 		};

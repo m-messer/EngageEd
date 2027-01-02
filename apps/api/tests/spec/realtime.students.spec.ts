@@ -96,6 +96,7 @@ function participantOf(sessionId = randomUUID(), name = "Sam"): ParticipantSessi
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:00.000Z",
 			qa: { open: false, slot: false, perMinute: 5 },
 			joinCode: "ABC234",
@@ -112,6 +113,7 @@ function stateOf({ session }: ParticipantSessionResponse): SessionState {
 		currentQuestionId: session.currentQuestionId,
 		questionPhase: session.questionPhase,
 		answerRevealed: session.answerRevealed,
+		resultsShown: session.resultsShown,
 		updatedAt: session.updatedAt,
 		qa: session.qa,
 	};
@@ -155,6 +157,7 @@ const anySession = {
 		currentQuestionId: null,
 		questionPhase: null,
 		answerRevealed: false,
+		resultsShown: false,
 		updatedAt: "2026-11-19T20:00:00.000Z",
 		qa: { open: false, slot: false, perMinute: 5 },
 	}),
@@ -272,6 +275,7 @@ describe("rule 10: a socket carrying only a participant cookie", () => {
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:00.500Z",
 			qa: { open: false, slot: false, perMinute: 5 },
 		});
@@ -282,6 +286,7 @@ describe("rule 10: a socket carrying only a participant cookie", () => {
 			currentQuestionId: questionId,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:01.000Z",
 			qa: { open: false, slot: false, perMinute: 5 },
 		});
@@ -291,6 +296,7 @@ describe("rule 10: a socket carrying only a participant cookie", () => {
 			currentQuestionId: questionId,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:01.000Z",
 			qa: { open: false, slot: false, perMinute: 5 },
 		});
@@ -302,6 +308,7 @@ describe("rule 10: a socket carrying only a participant cookie", () => {
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:02.000Z",
 			qa: { open: false, slot: false, perMinute: 5 },
 		});
@@ -311,6 +318,7 @@ describe("rule 10: a socket carrying only a participant cookie", () => {
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:02.000Z",
 			qa: { open: false, slot: false, perMinute: 5 },
 		});
@@ -508,6 +516,7 @@ describe("an instructor whose browser also holds a participant cookie", () => {
 			currentQuestionId: null,
 			questionPhase: null,
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:03.000Z",
 			qa: { open: false, slot: false, perMinute: 5 },
 		});

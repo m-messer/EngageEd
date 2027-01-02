@@ -36,6 +36,7 @@ type State = {
 	currentQuestionId: string | null
 	questionPhase: "open" | "closed" | null
 	answerRevealed: boolean
+	resultsShown: boolean
 	updatedAt: string
 	qa: { open: boolean; slot: boolean; perMinute: number }
 };
@@ -54,6 +55,7 @@ const realtime = vi.hoisted(() => {
 		currentQuestionId: string | null
 		questionPhase: "open" | "closed" | null
 		answerRevealed: boolean
+		resultsShown: boolean
 		updatedAt: string
 		qa: { open: boolean; slot: boolean; perMinute: number }
 	};
@@ -299,6 +301,7 @@ function serve(axios: Axios, server: Server) {
 		currentQuestionId: question.id,
 		questionPhase: "open" as const,
 		answerRevealed: false,
+		resultsShown: false,
 		updatedAt: STARTED,
 		qa: { open: false, slot: false, perMinute: 5 },
 	};

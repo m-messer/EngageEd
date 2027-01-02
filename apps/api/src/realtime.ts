@@ -362,10 +362,10 @@ export function createRealtime({
 						return;
 					}
 					// Exactly the contract's state: no join code or title.
-					const { status, currentQuestionId, questionPhase, answerRevealed, updatedAt, qa } = session;
+					const { status, currentQuestionId, questionPhase, answerRevealed, resultsShown, updatedAt, qa } = session;
 					ack({
 						ok: true,
-						state: { sessionId: session.sessionId, status, currentQuestionId, questionPhase, answerRevealed, updatedAt, qa: exactQaState(qa) },
+						state: { sessionId: session.sessionId, status, currentQuestionId, questionPhase, answerRevealed, resultsShown, updatedAt, qa: exactQaState(qa) },
 					});
 				})
 				.catch((error: unknown) => ack({ ok: false, error: failure("student:watch", error) }));
@@ -422,13 +422,14 @@ export function createRealtime({
 
 		sessionChanged(state: SessionState) {
 			// Exactly the contract's fields, whatever the caller passed.
-			const { sessionId, status, currentQuestionId, questionPhase, answerRevealed, updatedAt, qa } = state;
+			const { sessionId, status, currentQuestionId, questionPhase, answerRevealed, resultsShown, updatedAt, qa } = state;
 			io.to(sessionRoom(sessionId)).emit("session:state", {
 				sessionId,
 				status,
 				currentQuestionId,
 				questionPhase,
 				answerRevealed,
+				resultsShown,
 				updatedAt,
 				qa: exactQaState(qa),
 			});

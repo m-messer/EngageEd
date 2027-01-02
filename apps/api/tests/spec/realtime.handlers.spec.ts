@@ -63,6 +63,7 @@ function liveState(sessionId: string, updatedAt = "2026-11-17T20:00:00.000Z"): S
 		currentQuestionId: null,
 		questionPhase: null,
 		answerRevealed: false,
+		resultsShown: false,
 		updatedAt,
 		qa: { open: false, slot: false, perMinute: 5 },
 	};
@@ -124,6 +125,7 @@ describe("sessionChanged", () => {
 			currentQuestionId: sessionId,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: "2026-11-17T20:00:01.234Z",
 			qa: { open: false, slot: false, perMinute: 5 },
 		});
@@ -346,6 +348,7 @@ describe("session:watch reads the state again after joining", () => {
 				currentQuestionId: sessionId,
 				questionPhase: "open",
 				answerRevealed: false,
+				resultsShown: false,
 				updatedAt: "2026-11-17T20:00:00.001Z",
 				qa: { open: false, slot: false, perMinute: 5 },
 			},

@@ -99,8 +99,8 @@ function app(qa: QaStore, limiter: RateLimiter = createMemoryRateLimiter()) {
 		resultsQueue: {} as ResultsQueue,
 		qa,
 		events: {
-			toInstructors(sessionId, event, payload) {
-				events.push([sessionId, event, payload]);
+			toInstructors(sessionId, event, ...payload) {
+				events.push([sessionId, event, payload[0]]);
 			},
 		},
 	});

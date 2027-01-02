@@ -138,6 +138,7 @@ function expectExactState(received: unknown, expected: SessionState) {
 		"currentQuestionId",
 		"qa",
 		"questionPhase",
+		"resultsShown",
 		"sessionId",
 		"status",
 		"updatedAt",
@@ -151,6 +152,7 @@ const stateOf = (session: Session): SessionState => ({
 	currentQuestionId: session.currentQuestionId,
 	questionPhase: session.questionPhase,
 	answerRevealed: session.answerRevealed,
+	resultsShown: session.resultsShown,
 	updatedAt: session.updatedAt,
 	qa: { open: false, slot: false, perMinute: 5 },
 });
@@ -1045,7 +1047,7 @@ describe.skipIf(!reachable)("answer feedback close acceptance against live Postg
 	});
 
 	describe("criterion 7: every move pushes session:state with the phase, and nothing about the answer", () => {
-		it("tells instructors and students on both replicas when the question closes, through Valkey, with exactly the six keys", async () => {
+		it("tells instructors and students on both replicas when the question closes, through Valkey, with exactly the seven keys", async () => {
 			const ada = await signIn(left.app, oidc, "Ada");
 			const { questions, session } = await started(ada, undefined, { through: left });
 			const sam = await joined(session, "Sam", left);
@@ -1069,6 +1071,7 @@ describe.skipIf(!reachable)("answer feedback close acceptance against live Postg
 					currentQuestionId: questions[0].id,
 					questionPhase: "closed",
 					answerRevealed: false,
+					resultsShown: false,
 					updatedAt: closedSession.updatedAt,
 					qa: { open: false, slot: false, perMinute: 5 },
 				});
@@ -1146,6 +1149,7 @@ describe.skipIf(!reachable)("answer feedback close acceptance against live Postg
 				currentQuestionId: questions[0].id,
 				questionPhase: "closed",
 				answerRevealed: false,
+				resultsShown: false,
 				updatedAt: closedSession.updatedAt,
 				qa: { open: false, slot: false, perMinute: 5 },
 			};

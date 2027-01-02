@@ -52,6 +52,7 @@ type State = {
 	currentQuestionId: string | null
 	questionPhase: "open" | "closed" | null
 	answerRevealed: boolean
+	resultsShown: boolean
 	updatedAt: string
 	qa: QaState
 };
@@ -347,6 +348,7 @@ type SessionFixture = {
 	currentQuestionId: string | null
 	questionPhase: "open" | "closed" | null
 	answerRevealed: boolean
+	resultsShown: boolean
 	startedAt: string
 	endedAt: string | null
 	updatedAt: string
@@ -363,6 +365,7 @@ function liveSession(overrides: Partial<SessionFixture> = {}): SessionFixture {
 		currentQuestionId: null,
 		questionPhase: null,
 		answerRevealed: false,
+		resultsShown: false,
 		startedAt: STARTED,
 		endedAt: null,
 		updatedAt: STARTED,
@@ -415,6 +418,7 @@ function stateOf(session: SessionFixture): State {
 		currentQuestionId: session.currentQuestionId,
 		questionPhase: session.questionPhase,
 		answerRevealed: session.answerRevealed,
+		resultsShown: session.resultsShown,
 		updatedAt: session.updatedAt,
 		qa: qaStateOf(session),
 	};

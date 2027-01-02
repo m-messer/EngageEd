@@ -146,6 +146,7 @@ const stateOf = (session: SessionWithQa): StateWithQa => ({
 	currentQuestionId: session.currentQuestionId,
 	questionPhase: session.questionPhase,
 	answerRevealed: session.answerRevealed,
+	resultsShown: session.resultsShown,
 	updatedAt: session.updatedAt,
 	qa: qaStateOf(session),
 });

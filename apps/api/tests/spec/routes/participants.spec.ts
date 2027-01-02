@@ -29,6 +29,7 @@ const body = (displayName: string): ParticipantSessionResponse => ({
 		currentQuestionId: null,
 		questionPhase: null,
 		answerRevealed: false,
+		resultsShown: false,
 		updatedAt: "2026-11-19T20:00:00.000Z",
 		qa: { open: false, slot: false, perMinute: 5 },
 		joinCode: "ABC234",

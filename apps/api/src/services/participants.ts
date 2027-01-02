@@ -48,6 +48,7 @@ const sessionColumns = {
 	currentQuestionId: sessions.currentQuestionId,
 	questionClosed: sessions.questionClosed,
 	answerRevealed: sessions.answerRevealed,
+	resultsShown: sessions.resultsShown,
 	updatedAt: sessions.updatedAt,
 	qaEnabled: sessions.qaEnabled,
 	qaPerMinute: sessions.qaPerMinute,
@@ -56,7 +57,7 @@ const sessionColumns = {
 
 type SessionRow = Pick<
 	typeof sessions.$inferSelect,
-	"joinCode" | "status" | "currentQuestionId" | "questionClosed" | "answerRevealed" | "updatedAt" | "qaEnabled" | "qaPerMinute"
+	"joinCode" | "status" | "currentQuestionId" | "questionClosed" | "answerRevealed" | "resultsShown" | "updatedAt" | "qaEnabled" | "qaPerMinute"
 > & {
 	sessionId: string;
 	collectionTitle: string;

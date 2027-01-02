@@ -118,6 +118,56 @@ describe("setAnswerRevealedRequestSchema", () => {
 });
 
 /*
+ * F19, slice results-shown (ADR-017): whether the session's projectors show
+ * the class's results travels in the session and in its state, which
+ * students watch too, as it is not something a student must not know.
+ */
+describe("resultsShown on the session and its state", () => {
+	const session = {
+		id: SESSION_ID,
+		collectionId: "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+		collectionTitle: "Week 6",
+		joinCode: "ABCDEF",
+		status: "live",
+		currentQuestionId: QUESTION_ID,
+		questionPhase: "open",
+		answerRevealed: false,
+		resultsShown: true,
+		startedAt: "2026-12-30T10:00:00.000Z",
+		endedAt: null,
+		updatedAt: "2026-12-30T10:01:00.000Z",
+		qa: { enabled: false, perMinute: 5 },
+	};
+	const state = {
+		sessionId: SESSION_ID,
+		status: "live",
+		currentQuestionId: QUESTION_ID,
+		questionPhase: "open",
+		answerRevealed: false,
+		resultsShown: true,
+		updatedAt: "2026-12-30T10:01:00.000Z",
+		qa: { open: false, slot: false, perMinute: 5 },
+	};
+
+	it("carries resultsShown on a session and a session's state, as given", () => {
+		expect(sessionSchema.strict().parse(session)).toEqual(session);
+		expect(sessionStateSchema.strict().parse(state)).toEqual(state);
+		expect(watchSessionAckSchema.parse({ ok: true, state })).toEqual({ ok: true, state });
+	});
+
+	it("requires resultsShown as a boolean on both", () => {
+		const { resultsShown: _sessionFlag, ...sessionWithout } = session;
+		const { resultsShown: _stateFlag, ...stateWithout } = state;
+		expect(sessionSchema.safeParse(sessionWithout).success).toBe(false);
+		expect(sessionStateSchema.safeParse(stateWithout).success).toBe(false);
+		for (const value of ["true", 1, null]) {
+			expect(sessionSchema.safeParse({ ...session, resultsShown: value }).success).toBe(false);
+			expect(sessionStateSchema.safeParse({ ...state, resultsShown: value }).success).toBe(false);
+		}
+	});
+});
+
+/*
  * F14, slice retire-unions (M2): the results route's body is an envelope
  * (ADR-015), so it carries a question and its results of a type no union
  * lists, here one no plugin provides, each type's part as the server gave it.
@@ -272,6 +322,7 @@ describe("sessionSchema's Q&A settings (F18)", () => {
 		currentQuestionId: null,
 		questionPhase: null,
 		answerRevealed: false,
+		resultsShown: false,
 		startedAt: "2027-01-01T10:00:00.000Z",
 		endedAt: null,
 		updatedAt: "2027-01-01T10:00:00.000Z",
@@ -315,6 +366,7 @@ describe("sessionStateSchema's Q&A state (F18)", () => {
 		currentQuestionId: null,
 		questionPhase: null,
 		answerRevealed: false,
+		resultsShown: false,
 		updatedAt: "2027-01-01T10:00:00.000Z",
 	};
 

@@ -67,6 +67,7 @@ const state = {
 	currentQuestionId: null,
 	questionPhase: null,
 	answerRevealed: false,
+	resultsShown: false,
 	updatedAt: "2026-11-19T10:00:00.000Z",
 	qa: { open: false, slot: false, perMinute: 5 },
 };

@@ -42,6 +42,7 @@ type State = {
 	currentQuestionId: string | null
 	questionPhase: "open" | "closed" | null
 	answerRevealed: boolean
+	resultsShown: boolean
 	updatedAt: string
 	qa: { open: boolean; slot: boolean; perMinute: number }
 };
@@ -60,6 +61,7 @@ const realtime = vi.hoisted(() => {
 		currentQuestionId: string | null
 		questionPhase: "open" | "closed" | null
 		answerRevealed: boolean
+		resultsShown: boolean
 		updatedAt: string
 		qa: { open: boolean; slot: boolean; perMinute: number }
 	};
@@ -422,7 +424,7 @@ function runInterceptors(axios: Axios) {
 
 function newServer(overrides: Partial<Server> = {}): Server {
 	return {
-		state: { sessionId: SESSION_ID, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, updatedAt: STARTED, qa: { open: false, slot: false, perMinute: 5 } },
+		state: { sessionId: SESSION_ID, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false, updatedAt: STARTED, qa: { open: false, slot: false, perMinute: 5 } },
 		questions: [single, multiple, another],
 		answers: new Map(),
 		joined: true,
@@ -732,6 +734,7 @@ describe("criterion 12: the open question appears without a reload", () => {
 			currentQuestionId: single.id,
 			questionPhase: "open",
 			answerRevealed: false,
+			resultsShown: false,
 			updatedAt: STARTED,
 			qa: { open: false, slot: false, perMinute: 5 },
 		} });
@@ -855,6 +858,7 @@ describe("criterion 13: sending an answer, and changing it", () => {
 				currentQuestionId: multiple.id,
 				questionPhase: "open",
 				answerRevealed: false,
+				resultsShown: false,
 				updatedAt: STARTED,
 				qa: { open: false, slot: false, perMinute: 5 },
 			},
