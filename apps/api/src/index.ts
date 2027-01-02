@@ -23,6 +23,7 @@ import { createOpenIdClient } from "./services/oidc";
 import { createParticipantStore } from "./services/participants";
 import { createPluginFileStore, createPluginVersionRows } from "./services/plugin-files";
 import { createPostgres } from "./services/postgres";
+import { createPresenterScreenService } from "./services/presenter-screen";
 import { createQaStore } from "./services/qa";
 import { createQuestionStore } from "./services/questions";
 import { createRedisRateLimiter } from "./services/rate-limit";
@@ -105,6 +106,8 @@ const resultsQueue = createResultsQueue(resultsRedis, resultsJobs, { batchMs: co
 const evaluateJobs = new Queue<EvaluateJob>(EVALUATE_QUEUE_NAME, { connection: resultsRedis });
 evaluateJobs.on("error", (error) => console.error("evaluate queue:", error.message));
 const evaluateQueue = createEvaluateQueue(evaluateJobs);
+// What a projector shows (ADR-017); a question it cannot show is logged by plugin, never its content.
+const screens = createPresenterScreenService(postgres.db, { registry, resultsQueue, log: console.error });
 // Socket.IO on /socket.io, with the Redis adapter so every replica shares rooms.
 const realtime = createRealtime({
 	auth,
@@ -137,7 +140,10 @@ const app = createApp({
 			path: "/api/collections/:collectionId/sessions",
 			router: createCollectionSessionsRouter({ sessions: liveSessions }),
 		},
-		{ path: "/api/sessions", router: createSessionsRouter({ sessions: liveSessions, events: realtime, responses, resultsQueue, registry, qa }) },
+		{
+			path: "/api/sessions",
+			router: createSessionsRouter({ sessions: liveSessions, events: realtime, responses, resultsQueue, registry, qa, screens }),
+		},
 		{
 			path: "/api/participants",
 			router: createParticipantsRouter({

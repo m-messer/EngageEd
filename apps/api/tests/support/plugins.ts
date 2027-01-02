@@ -11,6 +11,7 @@ import { createCollectionSessionsRouter, createSessionsRouter } from "../../src/
 import { createAnswerPreviewService } from "../../src/services/answer-preview";
 import { createCollectionStore } from "../../src/services/collections";
 import type { EvaluateQueue } from "../../src/services/evaluate-queue";
+import type { ResultsQueue } from "../../src/services/results-queue";
 import { createLiveSessionStore } from "../../src/services/live-sessions";
 import { createParticipantStore } from "../../src/services/participants";
 import type { Postgres } from "../../src/services/postgres";
@@ -85,10 +86,17 @@ export function createPluginApp({
 	postgres,
 	registry,
 	log = () => undefined,
+	sessionsRouter,
 }: {
 	postgres: Postgres;
 	registry: ServerRegistry;
 	log?: (message: string) => void;
+	/**
+	 * Later features' options for the sessions router, beside the ones this
+	 * app gives it, built from the app's database, registry, results counter
+	 * and log: F19's screen service.
+	 */
+	sessionsRouter?: (shared: { db: Database; registry: ServerRegistry; resultsQueue: ResultsQueue; log: (message: string) => void }) => object;
 }) {
 	const db = postgres.db;
 	const evaluated: EvaluateJob[] = [];
@@ -98,7 +106,7 @@ export function createPluginApp({
 			evaluated.push(job);
 		},
 	};
-	const resultsQueue = {
+	const resultsQueue: ResultsQueue = {
 		async notify(sessionId: string, questionId: string) {
 			notified.push({ sessionId, questionId });
 		},
@@ -137,7 +145,16 @@ export function createPluginApp({
 			{
 				path: "/api/sessions",
 				router: createSessionsRouter(
-					withRegistry({ sessions, events: { sessionChanged: () => undefined }, responses, resultsQueue }, registry),
+					withRegistry(
+						{
+							sessions,
+							events: { sessionChanged: () => undefined },
+							responses,
+							resultsQueue,
+							...sessionsRouter?.({ db, registry, resultsQueue, log }),
+						},
+						registry,
+					),
 				),
 			},
 			{
@@ -161,5 +178,5 @@ export function createPluginApp({
 			},
 		],
 	});
-	return { app: test.app, oidc: test.oidc, evaluated, notified };
+	return { app: test.app, oidc: test.oidc, evaluated, notified, resultsQueue };
 }
