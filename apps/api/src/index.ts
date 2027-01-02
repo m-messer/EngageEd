@@ -10,6 +10,7 @@ import { createRealtime } from "./realtime";
 import { createCollectionsRouter } from "./routes/collections";
 import { createParticipantsRouter } from "./routes/participants";
 import { createPluginsRouter } from "./routes/plugins";
+import { createPresentersRouter } from "./routes/presenters";
 import { createQuestionsRouter } from "./routes/questions";
 import { createCollectionSessionsRouter, createSessionsRouter } from "./routes/sessions";
 import { createAnswerPreviewService } from "./services/answer-preview";
@@ -24,6 +25,7 @@ import { createParticipantStore } from "./services/participants";
 import { createPluginFileStore, createPluginVersionRows } from "./services/plugin-files";
 import { createPostgres } from "./services/postgres";
 import { createPresenterScreenService } from "./services/presenter-screen";
+import { createPresenterStore } from "./services/presenters";
 import { createQaStore } from "./services/qa";
 import { createQuestionStore } from "./services/questions";
 import { createRedisRateLimiter } from "./services/rate-limit";
@@ -108,6 +110,9 @@ evaluateJobs.on("error", (error) => console.error("evaluate queue:", error.messa
 const evaluateQueue = createEvaluateQueue(evaluateJobs);
 // What a projector shows (ADR-017); a question it cannot show is logged by plugin, never its content.
 const screens = createPresenterScreenService(postgres.db, { registry, resultsQueue, log: console.error });
+// Projector pairing codes (ADR-017) live on the sign-in request connection,
+// beside the sessions and the rate limits, so an outage answers 503 quickly.
+const presenters = createPresenterStore(postgres.db, { redis: authRedis });
 // Socket.IO on /socket.io, with the Redis adapter so every replica shares rooms.
 const realtime = createRealtime({
 	auth,
@@ -142,7 +147,20 @@ const app = createApp({
 		},
 		{
 			path: "/api/sessions",
-			router: createSessionsRouter({ sessions: liveSessions, events: realtime, responses, resultsQueue, registry, qa, screens }),
+			router: createSessionsRouter({ sessions: liveSessions, events: realtime, responses, resultsQueue, registry, qa, screens, presenters }),
+		},
+		{
+			path: "/api/presenters",
+			router: createPresentersRouter({
+				presenters,
+				screens,
+				limiter,
+				limits: config.rateLimits,
+				participantToken: config.participantToken,
+				cookie,
+				// The participants router's, so pairing counts on the join limit's keys (engageed:ratelimit:join:ip:...).
+				keyPrefix: "engageed:ratelimit:",
+			}),
 		},
 		{
 			path: "/api/participants",

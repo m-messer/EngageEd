@@ -1,5 +1,6 @@
-import { and, count, eq, getTableColumns, ne, type SQL } from "drizzle-orm";
+import { and, count, eq, exists, getTableColumns, isNull, ne, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import { PluginFailedError } from "@engageed/plugin-host";
 import {
 	type PresenterQuestionView,
@@ -9,7 +10,7 @@ import {
 	type QuestionEnvelope,
 	type QuestionResultsEnvelope,
 } from "@engageed/shared";
-import { collections, questions, questionVersions, responses, schema, sessionQuestions, sessions } from "@engageed/db";
+import { collections, questions, questionVersions, responses, schema, sessionPresenters, sessionQuestions, sessions } from "@engageed/db";
 import type { ServerRegistry } from "../registry";
 import { driverError, INVALID_TEXT_REPRESENTATION, queryFailure } from "./pg-errors";
 import { tallyQuestionResults } from "./question-results";
@@ -18,10 +19,11 @@ import { createResponseStore, shownVersionColumns, toStudentQuestion } from "./r
 import type { ResultsQueue } from "./results-queue";
 
 /**
- * Whose screens a caller may read, as its route has already checked: the
- * signed-in instructor's own sessions.
+ * Whose screens a caller may read: the signed-in instructor's own sessions,
+ * or the one session a paired projector's row names while it is not revoked
+ * (ADR-017). Either is checked in the query that reads the screen.
  */
-export type PresenterScreenScope = { ownerId: string };
+export type PresenterScreenScope = { ownerId: string } | { presenterId: string };
 
 export type PresenterScreenServiceOptions = {
 	/** The installed plugins. */
@@ -51,11 +53,24 @@ type Db = NodePgDatabase<typeof schema>;
 
 /** The session `sessionId` when the scope may read it, in a WHERE that authorises itself. */
 function sessionInScope(scope: PresenterScreenScope, sessionId: string): SQL | undefined {
+	if ("presenterId" in scope) {
+		return and(eq(sessions.id, sessionId), ne(sessions.status, "draft"), pairedWith(scope.presenterId));
+	}
 	return and(
 		eq(sessions.id, sessionId),
 		eq(sessions.ownerId, scope.ownerId),
 		eq(collections.ownerId, scope.ownerId),
 		ne(sessions.status, "draft"),
+	);
+}
+
+/** The projector's row is of the session being read, and has not been revoked. */
+function pairedWith(presenterId: string): SQL {
+	return exists(
+		new QueryBuilder()
+			.select({ id: sessionPresenters.id })
+			.from(sessionPresenters)
+			.where(and(eq(sessionPresenters.id, presenterId), eq(sessionPresenters.sessionId, sessions.id), isNull(sessionPresenters.revokedAt))),
 	);
 }
 
