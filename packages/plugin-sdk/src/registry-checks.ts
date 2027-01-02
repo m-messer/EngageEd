@@ -157,6 +157,10 @@ function checkSharedPart(pluginId: string, shared: unknown): Record<string, unkn
 		}
 	}
 	checkFunctions(pluginId, "shared part", shared, ["summarise", "feedbackFor"]);
+	const audienceQuestions = ownProperty(shared, "audienceQuestions");
+	if (audienceQuestions !== undefined && audienceQuestions !== true) {
+		refuse(pluginId, "its shared part's audienceQuestions must be true when it is given.");
+	}
 	return shared;
 }
 

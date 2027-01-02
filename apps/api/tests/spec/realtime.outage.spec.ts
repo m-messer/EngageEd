@@ -47,6 +47,7 @@ describe("createRealtime when Valkey is unreachable", () => {
 				answerRevealed: false,
 				resultsShown: false,
 				updatedAt: new Date().toISOString(),
+				qa: { open: false, slot: false, perMinute: 5 },
 			})).not.toThrow();
 
 			const started = Date.now();

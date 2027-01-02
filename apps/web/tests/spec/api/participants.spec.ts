@@ -1,5 +1,8 @@
 import axios from "axios";
 import { beforeEach, describe, expect, test } from "vitest";
+import { QA_CLOSED, QA_QUESTION_NOT_FOUND, tooManyQaQuestions } from "@engageed/shared";
+import { errorMessage } from "../../../src/api/client";
+import * as participantsApi from "../../../src/api/participants";
 import { currentQuestion, fetchParticipant, joinSession, previewAnswer, submitResponse } from "../../../src/api/participants";
 import type { MockedAxios } from "../../questionFixtures";
 import { httpError, networkError } from "../../utils";
@@ -16,6 +19,7 @@ const joined = {
 		answerRevealed: false,
 		resultsShown: false,
 		updatedAt: "2026-11-19T10:00:00.000Z",
+		qa: { open: false, slot: false, perMinute: 5 },
 		joinCode: "K7PX3M",
 		collectionTitle: "Week 3 quiz",
 	},
@@ -193,5 +197,130 @@ describe("participants API client", () => {
 
 			await expect(previewAnswer(questionId, "x", new AbortController().signal)).rejects.toBe(error);
 		});
+	});
+});
+
+// F18 Q&A, slice web-student: the student's calls for their own audience
+// questions, written from packages/shared/src/qa.ts before they exist. They
+// are read off the module when each test runs, so a missing one fails that
+// test by name rather than breaking the file's import.
+describe("participants API client: the student's Q&A", () => {
+	const QA_URL = "/api/participants/me/qa";
+	const own = { id: "7c9e6679-7425-40de-944b-e07fc1f90ae7", text: "Why?", askedAt: "2026-11-19T10:00:05.000Z" };
+
+	interface QaClient {
+		listOwnQaQuestions(): Promise<unknown>;
+		askQaQuestion(text: string): Promise<unknown>;
+		withdrawQaQuestion(id: string): Promise<unknown>;
+	}
+
+	/** The module's Q&A calls, or a failure naming the first one it lacks. */
+	function qaClient(): QaClient {
+		const exported = participantsApi as unknown as Record<string, unknown>;
+		for (const name of ["listOwnQaQuestions", "askQaQuestion", "withdrawQaQuestion"]) {
+			expect(exported[name], `src/api/participants exports ${name}`).toBeTypeOf("function");
+		}
+		return exported as unknown as QaClient;
+	}
+
+	/** A failed request as axios gives it, with the response's headers. */
+	function failed(status: number, error: string, headers: Record<string, string> = {}) {
+		const rejected = httpError(status, { error }, QA_URL);
+		rejected.response.headers = headers;
+		return rejected;
+	}
+
+	beforeEach(() => {
+		mockedAxios.get.mockReset();
+		mockedAxios.post.mockReset();
+		mockedAxios.delete.mockReset();
+	});
+
+	test("listOwnQaQuestions reads GET /api/participants/me/qa and returns the parsed body", async () => {
+		const { listOwnQaQuestions } = qaClient();
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { questions: [own] } });
+
+		await expect(listOwnQaQuestions()).resolves.toEqual({ questions: [own] });
+		expect(mockedAxios.get).toHaveBeenCalledWith(QA_URL, expect.anything());
+	});
+
+	test("listOwnQaQuestions rejects a body that is not the contract's", async () => {
+		const { listOwnQaQuestions } = qaClient();
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { questions: [{ ...own, id: "not-a-uuid" }] } });
+
+		await expect(listOwnQaQuestions()).rejects.toBeTruthy();
+	});
+
+	test("listOwnQaQuestions rejects with the axios error on failure", async () => {
+		const { listOwnQaQuestions } = qaClient();
+		const error = failed(401, "You have not joined a session.");
+		mockedAxios.get.mockRejectedValueOnce(error);
+
+		await expect(listOwnQaQuestions()).rejects.toBe(error);
+	});
+
+	test("askQaQuestion posts the text as a JSON body and returns the stored question, parsed", async () => {
+		const { askQaQuestion } = qaClient();
+		mockedAxios.post.mockResolvedValueOnce({ status: 201, data: { question: own } });
+
+		await expect(askQaQuestion("Why?")).resolves.toEqual({ question: own });
+		expect(mockedAxios.post).toHaveBeenCalledWith(
+			QA_URL,
+			{ text: "Why?" },
+			expect.objectContaining({ headers: expect.objectContaining({ "Content-Type": "application/json" }) }),
+		);
+	});
+
+	test("askQaQuestion rejects a body that is not the contract's", async () => {
+		const { askQaQuestion } = qaClient();
+		mockedAxios.post.mockResolvedValueOnce({ status: 201, data: { question: { ...own, askedAt: "yesterday" } } });
+
+		await expect(askQaQuestion("Why?")).rejects.toBeTruthy();
+	});
+
+	test("askQaQuestion rejects with the axios error, so the caller has the server's sentence and Retry-After", async () => {
+		const { askQaQuestion } = qaClient();
+		const error = failed(429, tooManyQaQuestions(5), { "retry-after": "40" });
+		mockedAxios.post.mockRejectedValueOnce(error);
+
+		const rejection = await askQaQuestion("Why?").then(() => undefined, (reason: unknown) => reason);
+
+		expect(rejection).toBe(error);
+		expect(errorMessage(rejection)).toBe(tooManyQaQuestions(5));
+		expect((rejection as { response: { headers: Record<string, string> } }).response.headers["retry-after"]).toBe("40");
+	});
+
+	test("askQaQuestion rejects with the axios error on 409", async () => {
+		const { askQaQuestion } = qaClient();
+		const error = failed(409, QA_CLOSED);
+		mockedAxios.post.mockRejectedValueOnce(error);
+
+		const rejection = await askQaQuestion("Why?").then(() => undefined, (reason: unknown) => reason);
+
+		expect(rejection).toBe(error);
+		expect(errorMessage(rejection)).toBe(QA_CLOSED);
+	});
+
+	test("withdrawQaQuestion sends DELETE with the id as a JSON body and resolves on 204", async () => {
+		const { withdrawQaQuestion } = qaClient();
+		mockedAxios.delete.mockResolvedValueOnce({ status: 204, data: "" });
+
+		await expect(withdrawQaQuestion(own.id)).resolves.toBeUndefined();
+		expect(mockedAxios.delete).toHaveBeenCalledWith(
+			QA_URL,
+			expect.objectContaining({
+				data: { id: own.id },
+				headers: expect.objectContaining({ "Content-Type": "application/json" }),
+			}),
+		);
+	});
+
+	test("withdrawQaQuestion rejects with the axios error, so the caller can tell a 404 from a 409", async () => {
+		const { withdrawQaQuestion } = qaClient();
+		const notFound = failed(404, QA_QUESTION_NOT_FOUND);
+		mockedAxios.delete.mockRejectedValueOnce(notFound);
+
+		await expect(withdrawQaQuestion(own.id)).rejects.toBe(notFound);
+		expect(errorMessage(notFound)).toBe(QA_QUESTION_NOT_FOUND);
 	});
 });

@@ -203,6 +203,7 @@ function expectExactState(received: unknown, expected: SessionState) {
 	expect(Object.keys(received as object).sort()).toEqual([
 		"answerRevealed",
 		"currentQuestionId",
+		"qa",
 		"questionPhase",
 		"resultsShown",
 		"sessionId",
@@ -220,6 +221,7 @@ const stateOf = (session: Session): SessionState => ({
 	answerRevealed: session.answerRevealed,
 	resultsShown: session.resultsShown,
 	updatedAt: session.updatedAt,
+	qa: { open: false, slot: false, perMinute: 5 },
 });
 
 /**
@@ -968,6 +970,7 @@ describe.skipIf(!reachable)("answer feedback reveal acceptance against live Post
 						answerRevealed: value,
 						resultsShown: false,
 						updatedAt: after.updatedAt,
+						qa: { open: false, slot: false, perMinute: 5 },
 					});
 					expectNothingAboutCorrectness(received, questions);
 				}

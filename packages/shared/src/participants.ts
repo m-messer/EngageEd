@@ -17,7 +17,9 @@ import { joinCodeSchema, questionPhaseSchema, sessionSchema, sessionStateSchema,
  * identity when the page reloads; it signs nobody in to an instructor route.
  * Besides joining, it reaches `GET /api/participants/me`,
  * `GET /api/participants/me/question`, `PUT /api/participants/me/response`,
- * `POST /api/participants/me/preview` and the socket's `student:watch`. Without a valid token each answers 401
+ * `POST /api/participants/me/preview`, the audience question routes
+ * `GET`, `POST` and `DELETE /api/participants/me/qa` (F18, see `qa.ts`) and
+ * the socket's `student:watch`. Without a valid token each answers 401
  * and clears the cookie.
  */
 

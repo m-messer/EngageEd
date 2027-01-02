@@ -24,6 +24,7 @@ import { createParticipantStore } from "./services/participants";
 import { createPluginFileStore, createPluginVersionRows } from "./services/plugin-files";
 import { createPostgres } from "./services/postgres";
 import { createPresenterScreenService } from "./services/presenter-screen";
+import { createQaStore } from "./services/qa";
 import { createQuestionStore } from "./services/questions";
 import { createRedisRateLimiter } from "./services/rate-limit";
 import { createRedisConnection, createRedisProbe, createRequestRedisConnection } from "./services/redis";
@@ -87,7 +88,10 @@ const auth = createAuthService({
 	onSessionEnded: (sessionId) => realtime.sessionEnded(sessionId),
 });
 const liveSessions = createLiveSessionStore(postgres.db, { registry });
-const participants = createParticipantStore(postgres.db);
+// Both ask the installed plugins whether the question on screen is a Q&A slot (F18).
+const participants = createParticipantStore(postgres.db, { registry });
+// Audience questions (F18), which the student routes and the instructor's list share.
+const qa = createQaStore(postgres.db, { registry });
 // A plugin's refused student content is logged by plugin and path, never the content.
 const responses = createResponseStore(postgres.db, { registry, log: console.error });
 // Live results (ADR-009): the seq counters and the BullMQ queue the worker
@@ -138,7 +142,7 @@ const app = createApp({
 		},
 		{
 			path: "/api/sessions",
-			router: createSessionsRouter({ sessions: liveSessions, events: realtime, responses, resultsQueue, registry, screens }),
+			router: createSessionsRouter({ sessions: liveSessions, events: realtime, responses, resultsQueue, registry, qa, screens }),
 		},
 		{
 			path: "/api/participants",
@@ -163,6 +167,9 @@ const app = createApp({
 					log: console.log,
 					registry,
 				}),
+				// qa:asked and qa:withdrawn reach only the instructor room.
+				qa,
+				events: realtime,
 			}),
 		},
 	],

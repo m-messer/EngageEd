@@ -44,6 +44,7 @@ type State = {
 	answerRevealed: boolean
 	resultsShown: boolean
 	updatedAt: string
+	qa: { open: boolean; slot: boolean; perMinute: number }
 };
 
 /**
@@ -62,6 +63,7 @@ const realtime = vi.hoisted(() => {
 		answerRevealed: boolean
 		resultsShown: boolean
 		updatedAt: string
+		qa: { open: boolean; slot: boolean; perMinute: number }
 	};
 
 	class Emitter {
@@ -422,7 +424,7 @@ function runInterceptors(axios: Axios) {
 
 function newServer(overrides: Partial<Server> = {}): Server {
 	return {
-		state: { sessionId: SESSION_ID, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false, updatedAt: STARTED },
+		state: { sessionId: SESSION_ID, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false, updatedAt: STARTED, qa: { open: false, slot: false, perMinute: 5 } },
 		questions: [single, multiple, another],
 		answers: new Map(),
 		joined: true,
@@ -734,6 +736,7 @@ describe("criterion 12: the open question appears without a reload", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: STARTED,
+			qa: { open: false, slot: false, perMinute: 5 },
 		} });
 		const { axios } = await boot(server);
 
@@ -857,6 +860,7 @@ describe("criterion 13: sending an answer, and changing it", () => {
 				answerRevealed: false,
 				resultsShown: false,
 				updatedAt: STARTED,
+				qa: { open: false, slot: false, perMinute: 5 },
 			},
 			answers: new Map([[multiple.id, { type: "io.github.m-messer.engageed.mcq", optionIds: [optionId(multiple, "Three"), optionId(multiple, "Four")] }]]),
 		});
