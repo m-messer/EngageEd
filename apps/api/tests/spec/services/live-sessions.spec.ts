@@ -25,10 +25,12 @@ import {
 	newJoinCode,
 	NoClosedQuestionError,
 	NoOpenQuestionError,
+	QaSlotStaysOpenError,
 	QuestionNotFoundError,
 	SessionEndedError,
 	SessionNotFoundError,
 } from "../../../src/services/live-sessions";
+import * as liveSessionsModule from "../../../src/services/live-sessions";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
 import {
 	closedPort,
@@ -804,6 +806,18 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			return { id, slot: slot.id, other: other.id };
 		}
 
+		/**
+		 * Closes the question on screen, revealed or not, as closeQuestion and
+		 * setAnswerRevealed did for a slot before F18b, when a slot still closed.
+		 * The row is written through Drizzle, as it stands in a database that
+		 * upgrades with a closed slot on screen.
+		 */
+		const closedBeforeSlotsStayedOpen = (sessionId: string, revealed: boolean) =>
+			postgres.db
+				.update(sessions)
+				.set({ questionClosed: true, answerRevealed: revealed, updatedAt: touchUpdatedAt(sessions) })
+				.where(eq(sessions.id, sessionId));
+
 		it("tells watchers of a slot on screen and open that Q&A is open, with it switched off", async () => {
 			const store = slotStore();
 			const { id, slot } = await slotCollection();
@@ -816,16 +830,17 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			expect((await store.state(ada, session.id))?.qa).toEqual({ open: true, slot: true, perMinute: 5 });
 		});
 
-		it("keeps the slot but closes Q&A when the slot closes, and opens it again when Q&A is switched on", async () => {
+		it("keeps the slot but closes Q&A for a slot closed before slots stayed open, and opens it again when Q&A is switched on", async () => {
 			const store = slotStore();
 			const { id, slot } = await slotCollection();
 			const { session } = await store.start(ada, id);
 			await store.setCurrentQuestion(ada, session.id, slot);
 
-			const closed = await store.closeQuestion(ada, session.id, slot);
-			expect(store.stateOf(closed).qa).toEqual({ open: false, slot: true, perMinute: 5 });
-			const revealed = await store.setAnswerRevealed(ada, session.id, slot, true);
-			expect(store.stateOf(revealed).qa).toEqual({ open: false, slot: true, perMinute: 5 });
+			// As the store closed and revealed a slot before F18b; nothing closes one now.
+			await closedBeforeSlotsStayedOpen(session.id, false);
+			expect((await store.state(ada, session.id))?.qa).toEqual({ open: false, slot: true, perMinute: 5 });
+			await closedBeforeSlotsStayedOpen(session.id, true);
+			expect((await store.state(ada, session.id))?.qa).toEqual({ open: false, slot: true, perMinute: 5 });
 
 			const switchedOn = await store.setQa(ada, session.id, { enabled: true, perMinute: 8 });
 			expect(store.stateOf(switchedOn).qa).toEqual({ open: true, slot: true, perMinute: 8 });
@@ -863,6 +878,150 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 			const { session } = await store.start(ada, id);
 
 			expect(() => store.stateOf({ ...session })).toThrow(/did not give/);
+		});
+
+		// F18b criterion 1: closeQuestion and setAnswerRevealed refuse a slot on
+		// screen with QaSlotStaysOpenError, which the routes answer 409
+		// QA_SLOT_STAYS_OPEN, and change nothing. Ownership is checked first.
+		describe("a slot stays open until it is cleared (F18b)", () => {
+			const slotStaysOpenError = () => {
+				const candidate = (liveSessionsModule as unknown as Record<string, unknown>).QaSlotStaysOpenError;
+				expect(typeof candidate, "live-sessions exports a class QaSlotStaysOpenError").toBe("function");
+				return candidate as new (...parameters: never[]) => Error;
+			};
+			const flags = async (sessionId: string) =>
+				(
+					await postgres.db
+						.select({ currentQuestionId: sessions.currentQuestionId, questionClosed: sessions.questionClosed, answerRevealed: sessions.answerRevealed })
+						.from(sessions)
+						.where(eq(sessions.id, sessionId))
+				)[0];
+
+			it("throws QaSlotStaysOpenError from closeQuestion for the slot on screen and open, changing nothing", async () => {
+				const store = slotStore();
+				const { id, slot } = await slotCollection();
+				const { session } = await store.start(ada, id);
+				const opened = await store.setCurrentQuestion(ada, session.id, slot);
+
+				await expect(store.closeQuestion(ada, session.id, slot)).rejects.toBeInstanceOf(slotStaysOpenError());
+
+				expect(await store.get(ada, session.id)).toEqual(opened);
+				expect(await flags(session.id)).toEqual({ currentQuestionId: slot, questionClosed: false, answerRevealed: false });
+				expect((await store.state(ada, session.id))?.qa).toEqual({ open: true, slot: true, perMinute: 5 });
+			});
+
+			it("throws QaSlotStaysOpenError from closeQuestion for a slot whose question has revealOnClose set, revealing nothing", async () => {
+				const store = slotStore();
+				const { id, slot } = await slotCollection();
+				await postgres.db.update(questions).set({ revealOnClose: true, updatedAt: touchUpdatedAt(questions) }).where(eq(questions.id, slot));
+				const { session } = await store.start(ada, id);
+				const opened = await store.setCurrentQuestion(ada, session.id, slot);
+
+				await expect(store.closeQuestion(ada, session.id, slot)).rejects.toBeInstanceOf(slotStaysOpenError());
+
+				expect(await store.get(ada, session.id)).toEqual(opened);
+				expect(await flags(session.id)).toEqual({ currentQuestionId: slot, questionClosed: false, answerRevealed: false });
+			});
+
+			it("throws QaSlotStaysOpenError from setAnswerRevealed for the slot on screen and open, revealed or not, changing nothing", async () => {
+				const store = slotStore();
+				const { id, slot } = await slotCollection();
+				const { session } = await store.start(ada, id);
+				const opened = await store.setCurrentQuestion(ada, session.id, slot);
+
+				for (const revealed of [true, false]) {
+					await expect(store.setAnswerRevealed(ada, session.id, slot, revealed)).rejects.toBeInstanceOf(slotStaysOpenError());
+				}
+
+				expect(await store.get(ada, session.id)).toEqual(opened);
+				expect(await flags(session.id)).toEqual({ currentQuestionId: slot, questionClosed: false, answerRevealed: false });
+			});
+
+			it("throws QaSlotStaysOpenError from setAnswerRevealed for a slot closed before slots stayed open, revealed or hidden, changing nothing", async () => {
+				const store = slotStore();
+				const { id, slot } = await slotCollection();
+				const { session } = await store.start(ada, id);
+				await store.setCurrentQuestion(ada, session.id, slot);
+
+				for (const wasRevealed of [false, true]) {
+					await closedBeforeSlotsStayedOpen(session.id, wasRevealed);
+					const before = await store.get(ada, session.id);
+					for (const revealed of [true, false]) {
+						await expect(store.setAnswerRevealed(ada, session.id, slot, revealed)).rejects.toBeInstanceOf(slotStaysOpenError());
+					}
+					expect(await store.get(ada, session.id)).toEqual(before);
+					expect(await flags(session.id)).toEqual({ currentQuestionId: slot, questionClosed: true, answerRevealed: wasRevealed });
+				}
+			});
+
+			it("throws SessionNotFoundError, not QaSlotStaysOpenError, to another owner with a slot on screen, open or closed before", async () => {
+				const store = slotStore();
+				const { id, slot } = await slotCollection();
+				const { session } = await store.start(ada, id);
+				const opened = await store.setCurrentQuestion(ada, session.id, slot);
+
+				await expect(store.closeQuestion(bob, session.id, slot)).rejects.toBeInstanceOf(SessionNotFoundError);
+				await expect(store.setAnswerRevealed(bob, session.id, slot, true)).rejects.toBeInstanceOf(SessionNotFoundError);
+				expect(await store.get(ada, session.id)).toEqual(opened);
+				await closedBeforeSlotsStayedOpen(session.id, false);
+				await expect(store.setAnswerRevealed(bob, session.id, slot, true)).rejects.toBeInstanceOf(SessionNotFoundError);
+				expect(await flags(session.id)).toEqual({ currentQuestionId: slot, questionClosed: true, answerRevealed: false });
+			});
+
+			it("still closes and reveals a question of another type in the same session", async () => {
+				const store = slotStore();
+				const { id, slot, other } = await slotCollection();
+				const { session } = await store.start(ada, id);
+				await store.setCurrentQuestion(ada, session.id, slot);
+				await expect(store.closeQuestion(ada, session.id, slot)).rejects.toBeInstanceOf(slotStaysOpenError());
+				await store.setCurrentQuestion(ada, session.id, other);
+
+				expect(await store.closeQuestion(ada, session.id, other)).toMatchObject({ currentQuestionId: other, questionPhase: "closed" });
+				expect(await store.setAnswerRevealed(ada, session.id, other, true)).toMatchObject({ questionPhase: "closed", answerRevealed: true });
+			});
+
+			it("decides what is a slot by its plugin in the registry it was given", async () => {
+				const { id, slot } = await slotCollection();
+				const flagged = slotStore();
+				const { session } = await flagged.start(ada, id);
+				await flagged.setCurrentQuestion(ada, session.id, slot);
+				const unflagged = createLiveSessionStore(postgres.db, {
+					registry: createServerRegistry([{ ...shortPlugin }, { ...shortPlugin, manifest: { ...shortManifest, id: OTHER_TYPE }, type: OTHER_TYPE }]),
+				});
+
+				await expect(flagged.closeQuestion(ada, session.id, slot)).rejects.toBeInstanceOf(slotStaysOpenError());
+				expect(await unflagged.closeQuestion(ada, session.id, slot)).toMatchObject({ currentQuestionId: slot, questionPhase: "closed" });
+			});
+		});
+
+		// A slot on screen is never closed, so refusing it wins over there being
+		// no open question to close.
+		describe("a slot closed before slots stayed open", () => {
+			it("throws QaSlotStaysOpenError, not NoOpenQuestionError, from closeQuestion, revealed or not, changing nothing", async () => {
+				const store = slotStore();
+				const { id, slot } = await slotCollection();
+				const { session } = await store.start(ada, id);
+				await store.setCurrentQuestion(ada, session.id, slot);
+
+				for (const wasRevealed of [false, true]) {
+					await closedBeforeSlotsStayedOpen(session.id, wasRevealed);
+					const before = await store.get(ada, session.id);
+
+					await expect(store.closeQuestion(ada, session.id, slot)).rejects.toBeInstanceOf(QaSlotStaysOpenError);
+
+					expect(await store.get(ada, session.id)).toEqual(before);
+				}
+			});
+
+			it("throws SessionNotFoundError from closeQuestion to another owner", async () => {
+				const store = slotStore();
+				const { id, slot } = await slotCollection();
+				const { session } = await store.start(ada, id);
+				await store.setCurrentQuestion(ada, session.id, slot);
+				await closedBeforeSlotsStayedOpen(session.id, false);
+
+				await expect(store.closeQuestion(bob, session.id, slot)).rejects.toBeInstanceOf(SessionNotFoundError);
+			});
 		});
 	});
 });

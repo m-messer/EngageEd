@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { type AnswerEnvelope as Answer, type QuestionEnvelope as Question, type Session, type SessionQaSettings, sessionPinsResponseSchema, sessionResponseSchema, type SessionState } from "@engageed/shared";
+import { type AnswerEnvelope as Answer, QA_SLOT_STAYS_OPEN, type QuestionEnvelope as Question, type Session, type SessionQaSettings, sessionPinsResponseSchema, sessionResponseSchema, type SessionState } from "@engageed/shared";
 import { createCollectionSessionsRouter, createSessionsRouter, SESSION_NOT_FOUND } from "../../../src/routes/sessions";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { CollectionNotFoundError } from "../../../src/services/collections";
-import { InvalidSessionHistoryCursorError, SessionNotFoundError, type LiveSessionStore, toSessionState } from "../../../src/services/live-sessions";
+import { InvalidSessionHistoryCursorError, QaSlotStaysOpenError, SessionNotFoundError, type LiveSessionStore, toSessionState } from "../../../src/services/live-sessions";
 import type { ResponseStore } from "../../../src/services/responses";
 import type { ResultsQueue } from "../../../src/services/results-queue";
 import { createTestApp } from "../../support/auth";
@@ -636,5 +636,41 @@ describe("the session:state each change pushes (F18)", () => {
 
 		expect(res.status, res.text).toBe(200);
 		expect(told.map((state) => state.qa.slot)).toEqual([true]);
+	});
+});
+
+describe("a Q&A slot on screen stays open (F18b)", () => {
+	it("answers 409 QA_SLOT_STAYS_OPEN to close-question and answer-revealed when the store refuses a slot, telling nobody", async () => {
+		const told: SessionState[] = [];
+		const refusing: LiveSessionStore = {
+			...store,
+			closeQuestion: async () => {
+				throw new QaSlotStaysOpenError();
+			},
+			setAnswerRevealed: async () => {
+				throw new QaSlotStaysOpenError();
+			},
+		};
+		const test = createTestApp({
+			routers: [
+				{
+					path: "/api/sessions",
+					router: createSessionsRouter({ sessions: refusing, events: { sessionChanged: (state) => told.push(state) }, ...results().options }),
+				},
+			],
+		});
+		const ada = await signIn(test.app, test.oidc, "Ada");
+
+		const closing = await request(test.app).post(`/api/sessions/${session.id}/close-question`).set("Cookie", ada.cookie).send({ questionId: question.id });
+		const revealing = await request(test.app)
+			.put(`/api/sessions/${session.id}/answer-revealed`)
+			.set("Cookie", ada.cookie)
+			.send({ questionId: question.id, revealed: true });
+
+		for (const res of [closing, revealing]) {
+			expect(res.status, res.text).toBe(409);
+			expect(res.body).toEqual({ error: QA_SLOT_STAYS_OPEN });
+		}
+		expect(told).toEqual([]);
 	});
 });

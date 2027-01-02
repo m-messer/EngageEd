@@ -90,6 +90,17 @@ export class NoClosedQuestionError extends Error {
 	}
 }
 
+/**
+ * The question on screen is a Q&A slot (F18b), which stays open until it is
+ * cleared and has no answer to reveal: it is never closed, revealed or hidden.
+ */
+export class QaSlotStaysOpenError extends Error {
+	constructor() {
+		super("a Q&A slot stays open");
+		this.name = "QaSlotStaysOpenError";
+	}
+}
+
 /** The question is not one of the session's collection (or does not exist). */
 export class QuestionNotFoundError extends Error {
 	constructor() {
@@ -144,8 +155,9 @@ export type LiveSessionStore = {
 	 * Closes the open question and keeps it on screen, its answer revealed
 	 * exactly when the question's head has `revealOnClose` set (ADR-011). The
 	 * question named must be the one on screen, so a stale page never closes
-	 * another. Throws `SessionNotFoundError`, `SessionEndedError` or
-	 * `NoOpenQuestionError`, changing nothing.
+	 * another. Throws `SessionNotFoundError`, `SessionEndedError`,
+	 * `QaSlotStaysOpenError` when it is a Q&A slot (F18b), even one closed
+	 * before slots stayed open, or `NoOpenQuestionError`, changing nothing.
 	 */
 	closeQuestion(ownerId: string, sessionId: string, questionId: string): Promise<Session>;
 	/**
@@ -153,7 +165,8 @@ export type LiveSessionStore = {
 	 * asking for what is already so answers the session as it is, its
 	 * `updatedAt` moved. The question named must be the one on screen, so a
 	 * stale page never reveals another's answer. Throws `SessionNotFoundError`,
-	 * `SessionEndedError` or `NoClosedQuestionError`, changing nothing.
+	 * `SessionEndedError`, `QaSlotStaysOpenError` when it is a Q&A slot
+	 * (F18b), open or closed, or `NoClosedQuestionError`, changing nothing.
 	 */
 	setAnswerRevealed(ownerId: string, sessionId: string, questionId: string, revealed: boolean): Promise<Session>;
 	/**
@@ -546,6 +559,7 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 				error instanceof SessionEndedError ||
 				error instanceof NoOpenQuestionError ||
 				error instanceof NoClosedQuestionError ||
+				error instanceof QaSlotStaysOpenError ||
 				error instanceof QuestionNotFoundError ||
 				error instanceof CollectionNotFoundError ||
 				error instanceof CollectionHasNoQuestionsError ||
@@ -632,6 +646,27 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			const [row] = await update(tx);
 			return row && given(row, await pinnedType(tx, row.id, row.currentQuestionId));
 		});
+	}
+
+	/**
+	 * Throws `QaSlotStaysOpenError` when `questionId` is on screen in the
+	 * owner's live session and is a Q&A slot (F18b), whether open or closed.
+	 * It locks the session row as the UPDATE that follows in the transaction
+	 * would, then reads the type of the version pinned for it, so nothing can
+	 * put a slot on screen between this check and that write. Another owner's
+	 * session locks nothing and passes, so the write then matches nothing and
+	 * is told apart as a session that does not exist.
+	 */
+	async function refuseSlotOnScreen(tx: Transaction, ownerId: string, sessionId: string, questionId: string): Promise<void> {
+		const [locked] = await tx
+			.select({ id: sessions.id })
+			.from(sessions)
+			.innerJoin(collections, eq(collections.id, sessions.collectionId))
+			.where(and(ownedLiveSession(ownerId, sessionId), eq(sessions.currentQuestionId, questionId)))
+			.for("no key update", { of: sessions });
+		if (locked && isQaSlotType(registry, await pinnedType(tx, sessionId, questionId))) {
+			throw new QaSlotStaysOpenError();
+		}
 	}
 
 	/**
@@ -811,14 +846,15 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			return attempt(
 				"close",
 				async () => {
-					const closed = await updated((tx) =>
-						tx
+					const closed = await updated(async (tx) => {
+						await refuseSlotOnScreen(tx, ownerId, sessionId, questionId);
+						return tx
 							.update(sessions)
 							.set({ questionClosed: true, answerRevealed: revealsOnClose, updatedAt: touchUpdatedAt(sessions) })
 							.from(collections)
 							.where(and(ownedLiveSession(ownerId, sessionId), eq(sessions.currentQuestionId, questionId), eq(sessions.questionClosed, false)))
-							.returning(sessionColumns),
-					);
+							.returning(sessionColumns);
+					});
 					if (closed) {
 						return closed;
 					}
@@ -840,14 +876,15 @@ export function createLiveSessionStore(db: Db, options: LiveSessionStoreOptions 
 			return attempt(
 				"reveal",
 				async () => {
-					const changed = await updated((tx) =>
-						tx
+					const changed = await updated(async (tx) => {
+						await refuseSlotOnScreen(tx, ownerId, sessionId, questionId);
+						return tx
 							.update(sessions)
 							.set({ answerRevealed: revealed, updatedAt: touchUpdatedAt(sessions) })
 							.from(collections)
 							.where(and(ownedLiveSession(ownerId, sessionId), eq(sessions.currentQuestionId, questionId), eq(sessions.questionClosed, true)))
-							.returning(sessionColumns),
-					);
+							.returning(sessionColumns);
+					});
 					if (changed) {
 						return changed;
 					}

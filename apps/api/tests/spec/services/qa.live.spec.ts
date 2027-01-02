@@ -4,7 +4,7 @@ import { count, eq, sql } from "drizzle-orm";
 import { QA_MAX_PER_SESSION } from "@engageed/shared";
 import { createServerRegistry } from "@engageed/plugin-sdk/server";
 import { shortManifest, shortPlugin } from "@engageed/plugin-sdk/testing";
-import { audienceQuestions, collections, databaseNow, participants, questions, sessions, users } from "@engageed/db";
+import { audienceQuestions, collections, databaseNow, participants, questions, sessions, touchUpdatedAt, users } from "@engageed/db";
 import { createLiveSessionStore } from "../../../src/services/live-sessions";
 import type { ParticipantClaims } from "../../../src/services/participant-tokens";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
@@ -270,10 +270,11 @@ describe.skipIf(!reachable && !servicesRequired)("the audience question store, a
 			expect(await slotIds(sessionId)).toEqual([slot]);
 		});
 
-		it("is closed once the slot closes with Q&A off, and takes a question with no slot once Q&A is on", async () => {
+		it("is closed for a slot closed before slots stayed open, with Q&A off, and takes a question with no slot once Q&A is on", async () => {
 			const { ownerId, sessionId, claims, slot } = await slotSession(1);
 			await liveSessions.setCurrentQuestion(ownerId, sessionId, slot);
-			await liveSessions.closeQuestion(ownerId, sessionId, slot);
+			// As closeQuestion closed a slot before F18b; nothing closes one now.
+			await postgres.db.update(sessions).set({ questionClosed: true, updatedAt: touchUpdatedAt(sessions) }).where(eq(sessions.id, sessionId));
 
 			expect(await slotStore.askingState(claims[0])).toEqual({ open: false, perMinute: 5 });
 			await expect(slotStore.ask(claims[0], "Too late?")).rejects.toBeInstanceOf(QaClosedError);
@@ -311,19 +312,19 @@ describe.skipIf(!reachable && !servicesRequired)("the audience question store, a
 			expect(await slotIds(sessionId)).toEqual(stored.map(() => slot));
 		});
 
-		it("stores each ask racing the slot's close with its id, or refuses it as closed, with Q&A off", async () => {
+		it("stores each ask racing the slot being cleared with its id, or refuses it as closed, with Q&A off", async () => {
 			const { ownerId, sessionId, claims, slot } = await slotSession(20);
 			await liveSessions.setCurrentQuestion(ownerId, sessionId, slot);
 
-			const asks = claims.map((claim, index) => slotStore.ask(claim, `Racing the close ${index}`));
-			const [outcomes] = await Promise.all([settle(asks), liveSessions.closeQuestion(ownerId, sessionId, slot)]);
+			const asks = claims.map((claim, index) => slotStore.ask(claim, `Racing the clear ${index}`));
+			const [outcomes] = await Promise.all([settle(asks), liveSessions.setCurrentQuestion(ownerId, sessionId, null)]);
 
 			for (const outcome of outcomes.filter((each) => each.status === "rejected")) {
 				expect((outcome as PromiseRejectedResult).reason).toBeInstanceOf(QaClosedError);
 			}
 			const stored = outcomes.filter((outcome) => outcome.status === "fulfilled");
 			expect(await slotIds(sessionId)).toEqual(stored.map(() => slot));
-			await expect(slotStore.ask(claims[0], "After the close")).rejects.toBeInstanceOf(QaClosedError);
+			await expect(slotStore.ask(claims[0], "After the clear")).rejects.toBeInstanceOf(QaClosedError);
 		});
 
 		it("stores each ask racing a move off the slot with Q&A on as the slot's or as no slot's, and each as it answered", async () => {

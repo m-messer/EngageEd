@@ -15,6 +15,7 @@ import {
 	participantSessionResponseSchema,
 	PREVIEW_NOT_SUPPORTED,
 	QA_CLOSED,
+	QA_SLOT_STAYS_OPEN,
 	type QaQuestion,
 	qaQuestionSchema,
 	questionListResponseSchema,
@@ -31,6 +32,7 @@ import {
 	questions as questionsTable,
 	responses as responsesTable,
 	sessions as sessionsTable,
+	touchUpdatedAt,
 	users as usersTable,
 } from "@engageed/db";
 import { QUESTION_NOT_FOUND } from "../../../src/routes/questions";
@@ -81,7 +83,9 @@ import {
 //
 // - session:state's `qa.slot` is true, open or closed;
 // - `qa.open` is true while the session is live and Q&A is switched on, or
-//   the slot is open, so closing the slot stops asking unless Q&A is on;
+//   the slot is open, so a slot closed before F18b, when slots still
+//   closed, stops asking unless Q&A is on (F18b: no route closes a slot
+//   now, so these tests write that row through Drizzle);
 // - a question asked while the slot is open carries the slot's question id
 //   as `questionId`, in the row, in GET /api/sessions/:id/qa and in
 //   qa:asked, whether or not Q&A is also on; otherwise it is null;
@@ -90,7 +94,8 @@ import {
 //   packages/shared/src/qa.ts) and stores nothing, and previewing one answers
 //   400 PREVIEW_NOT_SUPPORTED;
 // - its results are the plugin's empty results with responseCount 0, and
-//   revealing it gives each student the verdict ungraded.
+//   a slot closed and revealed before F18b gives each student the verdict
+//   ungraded.
 //
 // audience_questions.(session_id, question_id) refers to
 // session_questions.(session_id, question_id), so a row naming a question the
@@ -331,6 +336,21 @@ describe.skipIf(!reachable)("Q&A slot acceptance against live Postgres and Valke
 		expect(res.status, res.text).toBe(200);
 	}
 
+	/**
+	 * Closes the slot on screen, and reveals its answer when asked, as the
+	 * routes did before F18b, when a slot still closed. No route closes a slot
+	 * any more, so the row is written through Drizzle, as it stands in a
+	 * database that upgrades with a closed slot on screen.
+	 */
+	async function closedBeforeSlotsStayedOpen(sessionId: string, slotId: string, revealed = false) {
+		const updated = await postgres.db
+			.update(sessionsTable)
+			.set({ questionClosed: true, answerRevealed: revealed, updatedAt: touchUpdatedAt(sessionsTable) })
+			.where(and(eq(sessionsTable.id, sessionId), eq(sessionsTable.currentQuestionId, slotId)))
+			.returning({ id: sessionsTable.id });
+		expect(updated, "the slot is on screen").toHaveLength(1);
+	}
+
 	/** Joins `session` through `target` as `name`. */
 	async function joined(session: Pick<Session, "joinCode">, name: string, target: Replica = one): Promise<Student> {
 		const res = await http(target).post("/api/participants").send({ joinCode: session.joinCode, displayName: name });
@@ -540,27 +560,24 @@ describe.skipIf(!reachable)("Q&A slot acceptance against live Postgres and Valke
 			expect(await qaStateOf(one, sam)).toEqual({ open: true, slot: true, perMinute: session.qa.perMinute });
 		});
 
-		it("keeps qa.slot but closes Q&A when the slot closes with Q&A off", async () => {
+		it("keeps qa.slot but says Q&A is closed for a slot closed before slots stayed open, with Q&A off", async () => {
 			const ada = await instructor("Ada");
 			const { session, slot } = await started(ada);
 			const sam = await joined(session, "Sam");
 			await shown(one, session.id, ada, slot.id);
-			const student = await studentWatching(two, sam);
 
-			const state = await stateAfter(student, () => closed(one, session.id, ada, slot.id));
+			await closedBeforeSlotsStayedOpen(session.id, slot.id);
 
-			expect(state).toMatchObject({ currentQuestionId: slot.id, questionPhase: "closed" });
-			expect(state.qa).toEqual({ open: false, slot: true, perMinute: session.qa.perMinute });
 			expect(await qaStateOf(two, sam)).toEqual({ open: false, slot: true, perMinute: session.qa.perMinute });
 		});
 
-		it("keeps Q&A open when the slot closes with Q&A on", async () => {
+		it("keeps Q&A open for a slot closed before slots stayed open, with Q&A on", async () => {
 			const ada = await instructor("Ada");
 			const { session, slot } = await started(ada, { enabled: true, perMinute: 7 });
 			const sam = await joined(session, "Sam");
 			await shown(one, session.id, ada, slot.id);
 
-			await closed(two, session.id, ada, slot.id);
+			await closedBeforeSlotsStayedOpen(session.id, slot.id);
 
 			expect(await qaStateOf(one, sam)).toEqual({ open: true, slot: true, perMinute: 7 });
 		});
@@ -570,7 +587,7 @@ describe.skipIf(!reachable)("Q&A slot acceptance against live Postgres and Valke
 			const { session, slot } = await started(ada);
 			const sam = await joined(session, "Sam");
 			await shown(one, session.id, ada, slot.id);
-			await closed(one, session.id, ada, slot.id);
+			await closedBeforeSlotsStayedOpen(session.id, slot.id);
 			const student = await studentWatching(two, sam);
 
 			const on = await stateAfter(student, () => setQa(one, session.id, ada, { enabled: true, perMinute: 5 }));
@@ -615,7 +632,7 @@ describe.skipIf(!reachable)("Q&A slot acceptance against live Postgres and Valke
 			const { session, slot } = await started(ada);
 			const sam = await joined(session, "Sam");
 			await shown(one, session.id, ada, slot.id);
-			await closed(one, session.id, ada, slot.id);
+			await closedBeforeSlotsStayedOpen(session.id, slot.id);
 			expect((await qaStateOf(one, sam)).open).toBe(false);
 
 			await shown(two, session.id, ada, slot.id);
@@ -729,12 +746,12 @@ describe.skipIf(!reachable)("Q&A slot acceptance against live Postgres and Valke
 			expect(await sessionList(two, session.id, ada)).toEqual([{ ...question, questionId: slot.id }]);
 		});
 
-		it("refuses a question once the slot closes with Q&A off, 409 QA_CLOSED, storing nothing", async () => {
+		it("refuses a question in a slot closed before slots stayed open, with Q&A off, 409 QA_CLOSED, storing nothing", async () => {
 			const ada = await instructor("Ada");
 			const { session, slot } = await started(ada);
 			const sam = await joined(session, "Sam");
 			await shown(one, session.id, ada, slot.id);
-			await closed(two, session.id, ada, slot.id);
+			await closedBeforeSlotsStayedOpen(session.id, slot.id);
 			const teacher = await instructorWatching(one, ada, session.id);
 
 			expectJsonError(await ask(one, sam.cookie, { text: "Too late?" }), 409, QA_CLOSED);
@@ -744,12 +761,12 @@ describe.skipIf(!reachable)("Q&A slot acceptance against live Postgres and Valke
 			expect(teacher.asked).toEqual([]);
 		});
 
-		it("takes a question with a null questionId once the slot closes with Q&A on", async () => {
+		it("takes a question with a null questionId in a slot closed before slots stayed open, with Q&A on", async () => {
 			const ada = await instructor("Ada");
 			const { session, slot } = await started(ada, { enabled: true, perMinute: 30 });
 			const sam = await joined(session, "Sam");
 			await shown(one, session.id, ada, slot.id);
-			await closed(one, session.id, ada, slot.id);
+			await closedBeforeSlotsStayedOpen(session.id, slot.id);
 
 			const question = await asked(two, sam, "Asked after the slot closed");
 
@@ -858,12 +875,12 @@ describe.skipIf(!reachable)("Q&A slot acceptance against live Postgres and Valke
 			expect(shownToStudent.answer).toBeNull();
 		});
 
-		it("refuses an answer to a closed slot, storing nothing", async () => {
+		it("refuses an answer to a slot closed before slots stayed open, storing nothing", async () => {
 			const ada = await instructor("Ada");
 			const { session, slot } = await started(ada);
 			const sam = await joined(session, "Sam");
 			await shown(one, session.id, ada, slot.id);
-			await closed(one, session.id, ada, slot.id);
+			await closedBeforeSlotsStayedOpen(session.id, slot.id);
 
 			const res = await answer(one, sam.cookie, { questionId: slot.id, answer: { type: QA_TYPE } });
 
@@ -945,22 +962,200 @@ describe.skipIf(!reachable)("Q&A slot acceptance against live Postgres and Valke
 			expect(snapshot(bobs)).toEqual(snapshot(unknown));
 		});
 
-		it("gives a student the verdict ungraded, with the slot's explanation, once a closed slot's answer is revealed", async () => {
+		it("gives a student the verdict ungraded, with the slot's explanation, for a slot closed and revealed before slots stayed open", async () => {
 			const ada = await instructor("Ada");
 			const { session, slot } = await started(ada);
 			const sam = await joined(session, "Sam");
 			await shown(one, session.id, ada, slot.id);
 			await asked(one, sam, "Is there a right answer?");
-			await closed(one, session.id, ada, slot.id);
 
-			const revealed = await setRevealed(two, session.id, ada, slot.id, true);
+			await closedBeforeSlotsStayedOpen(session.id, slot.id, true);
 
-			expect(revealed.status, revealed.text).toBe(200);
 			const res = await currentQuestion(one, sam.cookie);
 			expect(res.status, res.text).toBe(200);
 			const body = currentQuestionResponseSchema.parse(res.body);
 			expect(body).toMatchObject({ phase: "closed", answer: null });
 			expect(body.feedback).toEqual({ type: QA_TYPE, verdict: "ungraded", explanation: "Thanks for asking." });
+		});
+	});
+
+	// F18b criterion 1: a Q&A slot is not closed and has no answer to reveal.
+	// POST close-question and PUT answer-revealed naming the slot on screen
+	// answer 409 QA_SLOT_STAYS_OPEN and change nothing, whether the slot is
+	// open or was closed before slots stayed open. Another instructor still
+	// gets the 404 of a session that does not exist.
+	describe("F18b criterion 1: a Q&A slot stays open until it is cleared", () => {
+		const readSession = (target: Replica, sessionId: string, who: SignedInInstructor) =>
+			http(target).get(`/api/sessions/${sessionId}`).set("Cookie", who.cookie);
+
+		/** The session as its owner reads it, expecting 200. */
+		async function sessionOf(target: Replica, sessionId: string, who: SignedInInstructor): Promise<Session> {
+			const res = await readSession(target, sessionId, who);
+			expect(res.status, res.text).toBe(200);
+			return sessionResponseSchema.parse(res.body).session;
+		}
+
+		it("refuses to close an open slot, 409 QA_SLOT_STAYS_OPEN, and the slot stays on screen and open", async () => {
+			const ada = await instructor("Ada");
+			const { session, slot } = await started(ada);
+			const sam = await joined(session, "Sam");
+			await shown(one, session.id, ada, slot.id);
+			const before = await sessionOf(one, session.id, ada);
+			const student = await studentWatching(two, sam);
+			const statesBefore = student.states.length;
+
+			expectJsonError(await closeQuestion(two, session.id, ada, slot.id), 409, QA_SLOT_STAYS_OPEN);
+			await quietPeriod();
+
+			expect(await sessionOf(one, session.id, ada)).toEqual(before);
+			expect(before).toMatchObject({ currentQuestionId: slot.id, questionPhase: "open", answerRevealed: false });
+			expect(student.states.length, "students are told of no change").toBe(statesBefore);
+			expect(await qaStateOf(one, sam)).toEqual({ open: true, slot: true, perMinute: session.qa.perMinute });
+			await asked(two, sam, "Still open?");
+			expect((await rowsOf(session.id)).map((row) => row.questionId)).toEqual([slot.id]);
+		});
+
+		it("refuses to close an open slot with Q&A also on, 409 QA_SLOT_STAYS_OPEN, leaving it open", async () => {
+			const ada = await instructor("Ada");
+			const { session, slot } = await started(ada, { enabled: true, perMinute: 6 });
+			await shown(one, session.id, ada, slot.id);
+			const before = await sessionOf(one, session.id, ada);
+
+			expectJsonError(await closeQuestion(one, session.id, ada, slot.id), 409, QA_SLOT_STAYS_OPEN);
+
+			expect(await sessionOf(two, session.id, ada)).toEqual(before);
+			expect(before).toMatchObject({ currentQuestionId: slot.id, questionPhase: "open" });
+		});
+
+		it("refuses to close an open slot every time it is asked, as a second click would, changing nothing", async () => {
+			const ada = await instructor("Ada");
+			const { session, slot } = await started(ada);
+			await shown(one, session.id, ada, slot.id);
+			const before = await sessionOf(one, session.id, ada);
+
+			const [first, second] = await Promise.all([
+				closeQuestion(one, session.id, ada, slot.id),
+				closeQuestion(two, session.id, ada, slot.id),
+			]);
+
+			expectJsonError(first, 409, QA_SLOT_STAYS_OPEN);
+			expectJsonError(second, 409, QA_SLOT_STAYS_OPEN);
+			expect(await sessionOf(one, session.id, ada)).toEqual(before);
+		});
+
+		it("refuses to close a slot shown again after another question, 409 QA_SLOT_STAYS_OPEN", async () => {
+			const ada = await instructor("Ada");
+			const { mcq, session, slot } = await started(ada);
+			await shown(one, session.id, ada, slot.id);
+			await shown(one, session.id, ada, mcq.id);
+			await shown(two, session.id, ada, slot.id);
+
+			expectJsonError(await closeQuestion(one, session.id, ada, slot.id), 409, QA_SLOT_STAYS_OPEN);
+
+			expect(await sessionOf(one, session.id, ada)).toMatchObject({ currentQuestionId: slot.id, questionPhase: "open" });
+		});
+
+		for (const revealed of [true, false]) {
+			it(`refuses to set an open slot's answer revealed ${revealed}, 409 QA_SLOT_STAYS_OPEN, changing nothing`, async () => {
+				const ada = await instructor("Ada");
+				const { session, slot } = await started(ada);
+				const sam = await joined(session, "Sam");
+				await shown(one, session.id, ada, slot.id);
+				const before = await sessionOf(one, session.id, ada);
+
+				expectJsonError(await setRevealed(two, session.id, ada, slot.id, revealed), 409, QA_SLOT_STAYS_OPEN);
+
+				expect(await sessionOf(one, session.id, ada)).toEqual(before);
+				expect(before).toMatchObject({ currentQuestionId: slot.id, questionPhase: "open", answerRevealed: false });
+				expect(await qaStateOf(two, sam)).toEqual({ open: true, slot: true, perMinute: session.qa.perMinute });
+			});
+
+			it(`refuses to set the answer revealed ${revealed} of a slot closed before slots stayed open, 409 QA_SLOT_STAYS_OPEN, changing nothing`, async () => {
+				const ada = await instructor("Ada");
+				const { session, slot } = await started(ada);
+				const sam = await joined(session, "Sam");
+				await shown(one, session.id, ada, slot.id);
+				await closedBeforeSlotsStayedOpen(session.id, slot.id);
+				const before = await sessionOf(one, session.id, ada);
+				expect(before).toMatchObject({ currentQuestionId: slot.id, questionPhase: "closed", answerRevealed: false });
+
+				expectJsonError(await setRevealed(one, session.id, ada, slot.id, revealed), 409, QA_SLOT_STAYS_OPEN);
+
+				expect(await sessionOf(two, session.id, ada)).toEqual(before);
+				const shownToStudent = currentQuestionResponseSchema.parse((await currentQuestion(one, sam.cookie)).body);
+				expect(shownToStudent.feedback).toBeNull();
+			});
+
+			it(`refuses to set the answer revealed ${revealed} of a slot closed and revealed before slots stayed open, 409 QA_SLOT_STAYS_OPEN, changing nothing`, async () => {
+				const ada = await instructor("Ada");
+				const { session, slot } = await started(ada);
+				await shown(one, session.id, ada, slot.id);
+				await closedBeforeSlotsStayedOpen(session.id, slot.id, true);
+				const before = await sessionOf(one, session.id, ada);
+				expect(before).toMatchObject({ currentQuestionId: slot.id, questionPhase: "closed", answerRevealed: true });
+
+				expectJsonError(await setRevealed(two, session.id, ada, slot.id, revealed), 409, QA_SLOT_STAYS_OPEN);
+
+				expect(await sessionOf(one, session.id, ada)).toEqual(before);
+			});
+		}
+
+		it("gives B the 404 of a session that does not exist for closing A's slot on screen, and A's slot stays open", async () => {
+			const ada = await instructor("Ada");
+			const bob = await instructor("Bob");
+			const { session, slot } = await started(ada);
+			await shown(one, session.id, ada, slot.id);
+			const before = await sessionOf(one, session.id, ada);
+
+			const bobs = await closeQuestion(two, session.id, bob, slot.id);
+			const unknown = await closeQuestion(two, randomUUID(), bob, slot.id);
+
+			expectJsonError(bobs, 404, SESSION_NOT_FOUND);
+			expect(snapshot(bobs)).toEqual(snapshot(unknown));
+			expect(await sessionOf(one, session.id, ada)).toEqual(before);
+		});
+
+		it("gives B the 404 of a session that does not exist for revealing or hiding the answer of A's slot, open or closed before, and A's session is unchanged", async () => {
+			const ada = await instructor("Ada");
+			const bob = await instructor("Bob");
+			const { session, slot } = await started(ada);
+			await shown(one, session.id, ada, slot.id);
+
+			for (const closedFirst of [false, true]) {
+				if (closedFirst) {
+					await closedBeforeSlotsStayedOpen(session.id, slot.id);
+				}
+				const before = await sessionOf(one, session.id, ada);
+				for (const revealed of [true, false]) {
+					const bobs = await setRevealed(two, session.id, bob, slot.id, revealed);
+					const unknown = await setRevealed(two, randomUUID(), bob, slot.id, revealed);
+
+					expectJsonError(bobs, 404, SESSION_NOT_FOUND);
+					expect(snapshot(bobs)).toEqual(snapshot(unknown));
+				}
+				expect(await sessionOf(one, session.id, ada)).toEqual(before);
+			}
+		});
+
+		it("still closes and reveals a question that is not a slot in the same session, after refusing the slot", async () => {
+			const ada = await instructor("Ada");
+			const { mcq, session, slot } = await started(ada);
+			await shown(one, session.id, ada, slot.id);
+			expectJsonError(await closeQuestion(one, session.id, ada, slot.id), 409, QA_SLOT_STAYS_OPEN);
+			await shown(one, session.id, ada, mcq.id);
+
+			await closed(two, session.id, ada, mcq.id);
+			const revealed = await setRevealed(one, session.id, ada, mcq.id, true);
+
+			expect(revealed.status, revealed.text).toBe(200);
+			expect(sessionResponseSchema.parse(revealed.body).session).toMatchObject({
+				currentQuestionId: mcq.id,
+				questionPhase: "closed",
+				answerRevealed: true,
+			});
+			const hidden = await setRevealed(two, session.id, ada, mcq.id, false);
+			expect(hidden.status, hidden.text).toBe(200);
+			expect(sessionResponseSchema.parse(hidden.body).session).toMatchObject({ questionPhase: "closed", answerRevealed: false });
 		});
 	});
 

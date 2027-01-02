@@ -27,7 +27,8 @@ export const qaManifest: PluginManifest = {
 
 /**
  * The Q&A slot (F18): it sets audienceQuestions, so while a slot is on screen
- * and open students ask the instructor questions instead of answering it.
+ * students ask the instructor questions instead of answering it, and core
+ * shows its own Q&A panel and list in place of the question (F18b).
  * It has no answers to tally and no right answer to reveal, so its results
  * are empty and every student's verdict is ungraded.
  */
