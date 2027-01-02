@@ -11,6 +11,8 @@
  * refused as not paired, or a read that answers 401) closes its connection
  * and goes back to the form, saying so. Each pairing starts a fresh screen
  * state and connection, and `latestLoad` drops anything an older one answers.
+ * A screen of another session, fetched or acked, means this browser was
+ * paired again in another tab, so the page loads again under that pairing.
  */
 import {errorMessage as toErrorMessage} from "@/api/client";
 import {fetchPresenterScreen} from "@/api/presenters";
@@ -19,7 +21,7 @@ import PresenterScreen from "@/components/presenter/PresenterScreen.vue";
 import {createPresenterScreenState, type PresenterScreenState} from "@/realtime/presenterScreen";
 import {watchAsPresenter} from "@/realtime/presenterSocket";
 import type {PresenterScreen as Screen} from "@engageed/shared";
-import {onBeforeUnmount, onMounted, ref, shallowRef} from "vue";
+import {computed, onBeforeUnmount, onMounted, ref, shallowRef} from "vue";
 
 definePage({ meta: { title: "Present" } });
 
@@ -31,6 +33,7 @@ const loadError = ref("");
 const reconnecting = ref(false);
 /** Why live updates stopped, other than being disconnected. */
 const stoppedMessage = ref("");
+const notice = computed(() => (stoppedMessage.value ? `Live updates have stopped. ${stoppedMessage.value}` : null));
 
 let latestLoad = 0;
 let stopWatching: (() => void) | undefined;
@@ -51,14 +54,26 @@ function unpair(thisLoad: number) {
   stage.value = "unpaired";
 }
 
-async function refetch(thisLoad: number) {
+/** Takes a screen of the session this load watches; one of another session loads again. */
+function takeScreenOf(sessionId: string, screen: Screen, thisLoad: number) {
+  if (thisLoad !== latestLoad) {
+    return;
+  }
+  if (screen.sessionId !== sessionId) {
+    void load();
+    return;
+  }
+  state.value?.takeScreen(screen);
+}
+
+async function refetch(sessionId: string, thisLoad: number) {
   try {
     const screen = await fetchPresenterScreen();
     if (thisLoad !== latestLoad) {
       return;
     }
     if (screen) {
-      state.value?.takeScreen(screen);
+      takeScreenOf(sessionId, screen, thisLoad);
     } else {
       unpair(thisLoad);
     }
@@ -68,7 +83,8 @@ async function refetch(thisLoad: number) {
 }
 
 function begin(screen: Screen, thisLoad: number) {
-  const screenState = createPresenterScreenState({ refetch: () => void refetch(thisLoad) });
+  const sessionId = screen.sessionId;
+  const screenState = createPresenterScreenState({ refetch: () => void refetch(sessionId, thisLoad) });
   screenState.takeScreen(screen);
   state.value = screenState;
   disconnected.value = false;
@@ -76,7 +92,7 @@ function begin(screen: Screen, thisLoad: number) {
   stoppedMessage.value = "";
   stage.value = "paired";
   stopWatching = watchAsPresenter({
-    onScreen: screenState.takeScreen,
+    onScreen: (acked) => takeScreenOf(sessionId, acked, thisLoad),
     onState: screenState.takeState,
     onResponseCount: screenState.takeResponseCount,
     onResults: screenState.takeResults,
@@ -124,10 +140,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <template v-if="stage === 'paired' && state?.screen.value">
-    <PresenterScreen :screen="state.screen.value" :reconnecting="reconnecting"></PresenterScreen>
-    <v-alert v-if="stoppedMessage" type="warning" class="ma-4">Live updates have stopped. {{ stoppedMessage }}</v-alert>
-  </template>
+  <PresenterScreen v-if="stage === 'paired' && state?.screen.value" :screen="state.screen.value" :reconnecting="reconnecting" :notice="notice"></PresenterScreen>
 
   <v-container v-else class="fill-height">
     <v-sheet max-width="560" class="mx-auto w-100">
