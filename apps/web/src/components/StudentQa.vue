@@ -6,7 +6,8 @@
  * or not, so a reload keeps them, and again when Q&A opens after a read that
  * failed. With Q&A closed it shows the questions, if there are any, with the
  * contract's sentence that questions are closed, and nothing at all when
- * there are none. Once the session has ended it says so instead, and offers
+ * there are none, unless a slot's prompt leads it, as it does for a slot
+ * closed before F18b that is still on screen. Once the session has ended it says so instead, and offers
  * no Withdraw, which the API would always refuse.
  *
  * A question is checked with the shared schema before it is sent, and a
@@ -19,9 +20,19 @@
  * whole panel, goes from under the student's focus, focus moves to the
  * panel's heading, or to the page's heading once the panel has gone. The text
  * is plain text everywhere, never `RichText`.
+ *
+ * While a Q&A slot is on screen (F18b) the page gives the slot's `prompt`,
+ * its Markdown, which leads the panel as its intro, rendered the way the
+ * instructor wrote it. The prompt's element takes focus when a prompt arrives
+ * while focus has nowhere to be or is on the page's heading, as a question's
+ * prompt does, and never from a field or button the student is on. When the
+ * prompt goes from under the student's focus, focus moves the way it does when
+ * the field goes. The field and the list are the same ones, so what was typed
+ * survives the prompt coming and going.
  */
 import {errorMessage, errorStatus} from "@/api/client";
 import {askQaQuestion, listOwnQaQuestions, withdrawQaQuestion} from "@/api/participants";
+import {LazyRichText} from "@/components/LazyRichText";
 import {focusPageHeading} from "@/router/navigation";
 import {qaQuestionRule} from "@/validators/QaValidator";
 import {askQaQuestionRequestSchema, type OwnQaQuestion, QA_CLOSED, QA_QUESTION_MAX_LENGTH} from "@engageed/shared";
@@ -34,6 +45,8 @@ const props = defineProps<{
   ended: boolean
   /** How many questions a student may ask a minute, from the session's state. */
   perMinute: number
+  /** The prompt of the Q&A slot on screen, in Markdown, which leads the panel. */
+  prompt?: string
 }>();
 
 const SENT = "Your question was sent.";
@@ -57,8 +70,9 @@ const announcement = ref("");
 const form = ref<{ validate: () => Promise<{ valid: boolean }>, resetValidation: () => void } | null>(null);
 const panelHeading = ref<HTMLElement | null>(null);
 const listHeading = ref<HTMLElement | null>(null);
+const promptElement = ref<HTMLElement | null>(null);
 
-const visible = computed(() => props.open || questions.value.length > 0);
+const visible = computed(() => props.open || questions.value.length > 0 || Boolean(props.prompt));
 const limitHint = computed(() => `You can ask ${props.perMinute} ${props.perMinute === 1 ? "question" : "questions"} a minute.`);
 
 let latestLoad = 0;
@@ -120,6 +134,33 @@ watch(() => props.open, (open) => {
   // The end of the session is said by the page.
   if (!props.ended) {
     void announce(open ? OPENED : CLOSED);
+  }
+});
+
+/** Focus has fallen to the body, as it does when the element holding it is removed. */
+function focusIsNowhere(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body || !active.isConnected;
+}
+
+/** Focus is on the page's heading, where the page put it on arrival and nothing the student chose. */
+function focusIsOnPageHeading(): boolean {
+  const heading = document.querySelector("h1");
+  return heading !== null && document.activeElement === heading;
+}
+
+// A prompt that arrives takes focus from nowhere or from the page's heading, never from a field the student is in.
+watch(() => props.prompt, async (prompt) => {
+  if (!prompt) {
+    // This runs before the page updates, so it can still see whether focus is on the prompt about to go.
+    if (promptElement.value?.contains(document.activeElement)) {
+      void focusAfterRemoval();
+    }
+    return;
+  }
+  await nextTick();
+  if (props.prompt === prompt && (focusIsNowhere() || focusIsOnPageHeading())) {
+    promptElement.value?.focus();
   }
 });
 
@@ -210,6 +251,9 @@ async function withdraw(question: OwnQaQuestion) {
   <div>
     <section v-if="visible" class="mt-8" aria-labelledby="student-qa-heading">
       <h2 id="student-qa-heading" ref="panelHeading" class="text-h6 mb-2" tabindex="-1">Ask a question</h2>
+      <div v-if="prompt" id="student-qa-prompt" ref="promptElement" class="text-body-1 text-break mb-4" tabindex="-1">
+        <LazyRichText :source="prompt"></LazyRichText>
+      </div>
       <v-form v-if="open" :id="FORM_ID" ref="form" validate-on="invalid-input" @submit.prevent="ask">
         <v-text-field
           id="student-qa-field"

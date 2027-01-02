@@ -29,12 +29,6 @@
  * "checking" it asks for the question again every 2 seconds, for up to about
  * 30 seconds, and stops once a verdict lands; a close, reveal, hide or reopen
  * starts a fresh load, which ends the polling.
- *
- * While `qaSlot` says the question on screen is a Q&A slot (F18), which
- * takes questions, not answers, it shows the slot's prompt and nothing to
- * answer with, whatever the type and whether or not this app has it: the
- * join page puts the Q&A panel straight after it. The session's state
- * decides that, never the type.
  */
 import {errorMessage} from "@/api/client";
 import {LazyRichText} from "@/components/LazyRichText";
@@ -69,9 +63,7 @@ const props = withDefaults(defineProps<{
    * once it loads. Read once, so a later question never takes focus from them.
    */
   focusPrompt?: boolean
-  /** The question on screen is a Q&A slot, from the session's `qa.slot`: show its prompt and take no answer. */
-  qaSlot?: boolean
-}>(), { phase: "open", answerRevealed: false, qaSlot: false });
+}>(), { phase: "open", answerRevealed: false });
 
 const SENT = "Answer sent. You can change it until the question closes.";
 const CLOSED = `${QUESTION_CLOSED} Please wait for the next one.`;
@@ -118,10 +110,10 @@ let focusPending = props.focusPrompt === true;
 const question = computed(() => loaded.value?.question ?? null);
 const definition = computed(() => (question.value ? questionType(question.value.type) : undefined));
 /** A question of a type this app does not have (ADR-015). */
-const unavailable = computed(() => !props.qaSlot && question.value !== null && definition.value === undefined && !questionTypeLoading(question.value.type));
-/** The question is shown: a slot needs only its prompt, anything else its type too. */
-const shown = computed(() => question.value !== null && (props.qaSlot || definition.value !== undefined));
-const {componentsOf, failedToLoad} = useStudentComponents(() => (question.value && !props.qaSlot ? [question.value.type] : []));
+const unavailable = computed(() => question.value !== null && definition.value === undefined && !questionTypeLoading(question.value.type));
+/** The question is shown once its type is here. */
+const shown = computed(() => question.value !== null && definition.value !== undefined);
+const {componentsOf, failedToLoad} = useStudentComponents(() => (question.value ? [question.value.type] : []));
 /** The type's components, once they have loaded. */
 const components = computed(() => (question.value ? componentsOf(question.value.type) : undefined));
 const componentsFailed = computed(() => question.value !== null && failedToLoad(question.value.type));
@@ -147,10 +139,10 @@ const statusText = computed(() => {
   if (loading.value && !closedOnScreen.value && props.openQuestionId !== null) {
     return "Loading the question…";
   }
-  if (question.value && !definition.value && !props.qaSlot) {
+  if (question.value && !definition.value) {
     return "Loading the question…";
   }
-  if (definition.value && !components.value && !componentsFailed.value && !props.qaSlot) {
+  if (definition.value && !components.value && !componentsFailed.value) {
     return "Loading the question…";
   }
   if (closed.value) {
@@ -306,7 +298,7 @@ function choose(value: unknown) {
 
 async function send() {
   const answeredQuestion = question.value;
-  if (!answeredQuestion || closed.value || sending.value || props.qaSlot) {
+  if (!answeredQuestion || closed.value || sending.value) {
     return;
   }
   fresh.value = false;
@@ -349,8 +341,8 @@ async function send() {
     <div :id="`${idPrefix}-prompt`" ref="promptElement" class="student-question-prompt text-body-1 text-break mb-4" tabindex="-1">
       <LazyRichText :source="question.prompt"></LazyRichText>
     </div>
-    <p v-if="componentsFailed && !qaSlot" role="alert" class="text-body-1">{{ NOT_LOADED }}</p>
-    <form v-if="components && !qaSlot" novalidate @submit.prevent="send">
+    <p v-if="componentsFailed" role="alert" class="text-body-1">{{ NOT_LOADED }}</p>
+    <form v-if="components" novalidate @submit.prevent="send">
       <component
         :is="components.answer"
         :key="question.id"
@@ -373,7 +365,7 @@ async function send() {
         :loading="sending"
       >Send answer</v-btn>
     </form>
-    <div v-if="feedback && components && !qaSlot" class="mt-6">
+    <div v-if="feedback && components" class="mt-6">
       <p v-if="verdict" class="d-flex align-center ga-2 text-h6 mb-4">
         <v-icon :icon="verdict.icon" aria-hidden="true"></v-icon>
         <span>{{ verdict.words }}</span>

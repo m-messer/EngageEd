@@ -23,9 +23,9 @@ const how: OwnQaQuestion = { id: uuid(2), text: "How?", askedAt: "2026-11-19T10:
 
 let wrapper: VueWrapper | undefined;
 
-async function mountPanel(open: boolean, ended = false) {
+async function mountPanel(open: boolean, ended = false, prompt?: string) {
 	wrapper = mount(StudentQa, {
-		props: { open, ended, perMinute: 5 },
+		props: { open, ended, perMinute: 5, prompt },
 		global: { plugins: [vuetify] },
 		attachTo: document.body,
 	});
@@ -255,3 +255,55 @@ describe("StudentQa", () => {
 		expect(document.activeElement).toBe(pageHeading);
 	});
 });
+
+describe("StudentQa led by a Q&A slot's prompt (F18b)", () => {
+	const SLOT_PROMPT = "What would you like to ask about **week three**?";
+
+	test("shows the prompt as Markdown above the field, inside the panel", async () => {
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { questions: [] } });
+		await mountPanel(true, false, SLOT_PROMPT);
+
+		const panel = headingNamed("Ask a question")?.closest("section");
+		expect(panel?.textContent).toContain("What would you like to ask about");
+		expect([...panel!.querySelectorAll("strong")].map((strong) => strong.textContent)).toContain("week three");
+		expect(panel!.textContent!.indexOf("What would you like")).toBeLessThan(panel!.textContent!.indexOf("You can ask 5 questions a minute."));
+		expect(field()).not.toBeNull();
+	});
+
+	test("shows no prompt when none is given", async () => {
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { questions: [] } });
+		await mountPanel(true);
+
+		expect(document.body.textContent).not.toContain("week three");
+	});
+
+	test("takes the prompt away without losing what was typed or the list", async () => {
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { questions: [why] } });
+		await mountPanel(true, false, SLOT_PROMPT);
+		const input = field()!;
+		input.value = "Half a thought";
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		await settle();
+
+		await wrapper!.setProps({ prompt: undefined });
+		await settle();
+
+		expect(document.body.textContent).not.toContain("What would you like to ask about");
+		expect(field()!.value).toBe("Half a thought");
+		expect(buttonNamed("Withdraw: Why?")).toBeDefined();
+	});
+
+	test("moves focus to the prompt's heading when the prompt arrives while nothing has focus", async () => {
+		mockedAxios.get.mockResolvedValue({ status: 200, data: { questions: [] } });
+		await mountPanel(true);
+
+		await wrapper!.setProps({ prompt: SLOT_PROMPT });
+		await settle();
+
+		const focused = document.activeElement;
+		expect(focused).not.toBe(document.body);
+		expect(headingNamed("Ask a question")?.closest("section")?.contains(focused)).toBe(true);
+		expect(focused?.textContent).toContain("What would you like to ask about");
+	});
+});
+
