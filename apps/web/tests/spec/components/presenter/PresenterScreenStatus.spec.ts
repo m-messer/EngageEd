@@ -49,18 +49,27 @@ describe("reconnecting", () => {
 describe("the polite region", () => {
 	test("says when answers close", async () => {
 		await mountPresenterScreen({ screen: openScreen });
-		expect(liveRegionText()).not.toContain("Answers closed");
+		expect(liveRegionText()).not.toContain("Answers are now closed");
 
 		await updatePresenterScreen({ screen: { ...openScreen, updatedAt: stamp(2), question: { ...openScreen.question!, phase: "closed" } } });
-		expect(liveRegionText()).toContain("Answers closed");
+		expect(liveRegionText()).toContain("Answers are now closed");
 	});
 
 	test("says when the session ends", async () => {
 		await mountPresenterScreen({ screen: openScreen });
-		expect(liveRegionText()).not.toContain("This session has ended");
+		expect(liveRegionText()).not.toContain("The session has now ended");
 
 		await updatePresenterScreen({ screen: { ...openScreen, status: "ended", updatedAt: stamp(3), question: null } });
-		expect(liveRegionText()).toContain("This session has ended");
+		expect(liveRegionText()).toContain("The session has now ended");
+	});
+
+	test("words its announcements apart from the text on screen, so a search for that text finds it once", async () => {
+		await mountPresenterScreen({ screen: openScreen });
+		await updatePresenterScreen({ screen: { ...openScreen, updatedAt: stamp(2), question: { ...openScreen.question!, phase: "closed" } } });
+		expect(liveRegionText()).not.toContain("Answers closed");
+
+		await updatePresenterScreen({ screen: { ...openScreen, status: "ended", updatedAt: stamp(3), question: null } });
+		expect(liveRegionText()).not.toContain("This session has ended");
 	});
 });
 
