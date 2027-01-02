@@ -135,6 +135,25 @@ describe("createUnauthorizedHandler", () => {
 		expect(onUnauthorized).not.toHaveBeenCalled();
 	});
 
+	// F19 (ADR-017): a projector is not signed in, and an instructor who opens /present in their own browser stays signed in.
+	test("ignores 401s from the presenter endpoints: an unpaired projector says nothing about an instructor's sign-in", async () => {
+		const onUnauthorized = vi.fn();
+		const handler = createUnauthorizedHandler(onUnauthorized);
+
+		for (const url of ["/api/presenters", "/api/presenters/me/screen"]) {
+			await expect(handler(httpError(401, { error: "x" }, url))).rejects.toBeTruthy();
+		}
+		expect(onUnauthorized).not.toHaveBeenCalled();
+	});
+
+	test("still reports a 401 from an instructor's presenter routes under a session", async () => {
+		const onUnauthorized = vi.fn();
+		const handler = createUnauthorizedHandler(onUnauthorized);
+
+		await expect(handler(httpError(401, { error: "x" }, "/api/sessions/5d9c1b2e-7a3f-4e61-9b0c-2f4a6d8e1c35/presenters"))).rejects.toBeTruthy();
+		expect(onUnauthorized).toHaveBeenCalledTimes(1);
+	});
+
 	test("ignores other statuses and network errors", async () => {
 		const onUnauthorized = vi.fn();
 		const handler = createUnauthorizedHandler(onUnauthorized);

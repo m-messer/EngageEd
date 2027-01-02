@@ -17,6 +17,7 @@ import {
 import axios from "axios";
 import { type ErrorLike, errorStatus, JSON_REQUEST } from "./client";
 import { PARTICIPANTS_URL } from "./participants";
+import { PRESENTERS_URL } from "./presenters";
 
 // Re-exported so existing imports keep working; the definitions live in ./client.
 export { CONNECTION_ERROR_MESSAGE, errorMessage, errorStatus } from "./client";
@@ -63,15 +64,23 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
 /** Calls whose 401 means "not signed in", not "session ended". */
 const SESSION_CHECK_EXEMPT: readonly string[] = Object.values(AUTH_ENDPOINTS);
 
-/** The student calls too: their 401 means "not joined", and says nothing about an instructor's sign-in. */
+/** The URL itself, or any URL beneath it. */
+function isAtOrUnder(url: string, base: string): boolean {
+	return url === base || url.startsWith(`${base}/`);
+}
+
+/**
+ * The student and paired projector calls too: their 401 means "not joined" or
+ * "not paired", and says nothing about an instructor's sign-in.
+ */
 function isSessionCheckExempt(url: string): boolean {
-	return SESSION_CHECK_EXEMPT.includes(url) || url === PARTICIPANTS_URL || url.startsWith(`${PARTICIPANTS_URL}/`);
+	return SESSION_CHECK_EXEMPT.includes(url) || isAtOrUnder(url, PARTICIPANTS_URL) || isAtOrUnder(url, PRESENTERS_URL);
 }
 
 /**
  * Builds the rejected-response handler that reports a 401 from any API call
- * other than the auth and participant endpoints. It always re-rejects, so callers
- * still see the error.
+ * other than the auth, participant and paired projector endpoints. It always
+ * re-rejects, so callers still see the error.
  */
 export function createUnauthorizedHandler(onUnauthorized: () => void) {
 	return (error: unknown) => {
