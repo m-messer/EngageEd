@@ -152,7 +152,7 @@ describe("a rating question's results", () => {
 });
 
 /*
- * F19 "presenter view": plugin contract 1.1 lets a plugin declare, with
+ * F19 "presenter view": plugin contract 1.2 lets a plugin declare, with
  * resultsHideCorrect on its web part, that its results component can hide
  * which answer is correct, so the projector may draw its results before the
  * answer is revealed. The sample leaves it out, as a plugin written for 1.0
@@ -160,7 +160,7 @@ describe("a rating question's results", () => {
  * place of the results until the answer is revealed, and the plugin still
  * installs (ADR-017).
  */
-describe("the sample against plugin contract 1.1", () => {
+describe("the sample against plugin contract 1.2", () => {
 	it("does not declare resultsHideCorrect on its web part", () => {
 		expect(Object.hasOwn(ratingWebPlugin.web, "resultsHideCorrect")).toBe(false);
 	});

@@ -258,6 +258,18 @@ describe("the page's first load with nothing installed (B5, B6, then B7)", () =>
 		expect(total, `the first load gzipped: ${JSON.stringify(sizes)}`).toBeLessThanOrEqual(FIRST_LOAD_AFTER_F16_GZIPPED_BYTES - FIRST_LOAD_SHRINK_MIN_BYTES);
 	});
 
+	// Review finding (F18): grouping audience questions is for the instructor's lazily
+	// loaded pages only, so the first load must not hold it. `firstAskedAt` is a key of
+	// the groups it makes, which minifying keeps, and nothing else in the app names it.
+	it("holds no code that groups audience questions", () => {
+		const loaded = firstLoad();
+		expect(loaded.length).toBeGreaterThan(0);
+		for (const path of loaded) {
+			const code = readFileSync(builtFile(path), "utf8");
+			expect(code.includes("firstAskedAt"), `${path} groups audience questions`).toBe(false);
+		}
+	});
+
 	it("holds no bundled plugin's web part: none of their nouns is in a file of the first load", async () => {
 		const listEntry = "@engageed/plugins/web";
 		const { WEB_PLUGINS } = (await import(/* @vite-ignore */ listEntry)) as { WEB_PLUGINS: readonly BundledWebPlugin[] };

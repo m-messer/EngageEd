@@ -68,11 +68,11 @@ const NOT_SIGNED_IN = "Not signed in.";
 const NOT_PAIRED = PRESENTER_SOCKET_ERRORS.notPaired;
 
 describe("the session_presenters table", () => {
-	it("is declared in @engageed/db and shipped as migration 0014", () => {
+	it("is declared in @engageed/db and shipped as migration 0017", () => {
 		expect(sessionPresentersTable(), "schema.sessionPresenters").toBeDefined();
 		const journal = JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, "meta", "_journal.json"), "utf8")) as { entries: { idx: number; tag: string }[] };
-		const entry = journal.entries.find((candidate) => candidate.idx === 14);
-		expect(entry?.tag.startsWith("0014_"), JSON.stringify(entry)).toBe(true);
+		const entry = journal.entries.find((candidate) => candidate.idx === 17);
+		expect(entry?.tag.startsWith("0017_"), JSON.stringify(entry)).toBe(true);
 		expect(readFileSync(join(MIGRATIONS_FOLDER, `${entry?.tag}.sql`), "utf8")).toContain('"session_presenters"');
 	});
 });

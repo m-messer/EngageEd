@@ -2,6 +2,7 @@ import { mcqDescriptor } from "@engageed/plugin-mcq/descriptor";
 import { mathsExpressionDescriptor } from "@engageed/plugin-maths-expression/descriptor";
 import { stackDescriptor } from "@engageed/plugin-stack/descriptor";
 import { shortAnswerDescriptor } from "@engageed/plugin-short-answer/descriptor";
+import { qaDescriptor } from "@engageed/plugin-qa/descriptor";
 import { type BundledWebPlugin, defineBundledWebPlugin, type WebQuestionPlugin } from "@engageed/plugin-sdk/web";
 
 /**
@@ -17,4 +18,5 @@ export const WEB_PLUGINS: readonly BundledWebPlugin[] = Object.freeze([
 	defineBundledWebPlugin(mathsExpressionDescriptor, () => import("@engageed/plugin-maths-expression/web").then((module) => module.mathsExpressionWebPlugin) as Promise<WebQuestionPlugin>),
 	defineBundledWebPlugin(stackDescriptor, () => import("@engageed/plugin-stack/web").then((module) => module.stackWebPlugin) as Promise<WebQuestionPlugin>),
 	defineBundledWebPlugin(shortAnswerDescriptor, () => import("@engageed/plugin-short-answer/web").then((module) => module.shortAnswerWebPlugin) as Promise<WebQuestionPlugin>),
+	defineBundledWebPlugin(qaDescriptor, () => import("@engageed/plugin-qa/web").then((module) => module.qaWebPlugin) as Promise<WebQuestionPlugin>),
 ]);

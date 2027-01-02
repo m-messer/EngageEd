@@ -20,6 +20,7 @@ const session = {
 	startedAt: "2026-11-17T10:00:00.000Z",
 	endedAt: null,
 	updatedAt: "2026-11-17T10:00:00.000Z",
+	qa: { enabled: false, perMinute: 5 },
 };
 
 const json = expect.objectContaining({
@@ -210,5 +211,84 @@ describe("sessions API client: session history", () => {
 		await expect(sessionsApi.listSessionHistory(week3.id, "bad")).rejects.toMatchObject({ response: { status: 400 } });
 		mockedAxios.get.mockRejectedValueOnce(httpError(404, { error: "Collection not found." }));
 		await expect(sessionsApi.listSessionHistory(week3.id)).rejects.toMatchObject({ response: { status: 404 } });
+	});
+});
+
+// F18 Q&A, slice web-instructor: the instructor's calls for a session's Q&A,
+// written from packages/shared/src/qa.ts before they exist. They are read off
+// the module when each test runs, so a missing one fails that test by name
+// rather than breaking the file's import.
+describe("sessions API client: the session's Q&A", () => {
+	const QA_URL = `/api/sessions/${session.id}/qa`;
+	const question = { id: "7c9e6679-7425-40de-944b-e07fc1f90ae7", text: "Why?", askedAt: "2026-11-19T10:00:05.000Z", questionId: null };
+	const inSlot = { ...question, id: "16fd2706-8baf-433b-82eb-8c7fada847da", questionId: uuid(2) };
+
+	interface QaClient {
+		setSessionQa(sessionId: string, settings: { enabled: boolean, perMinute: number }): Promise<unknown>;
+		listSessionQa(sessionId: string): Promise<unknown>;
+	}
+
+	/** The module's Q&A calls, or a failure naming the first one it lacks. */
+	function qaClient(): QaClient {
+		const exported = sessionsApi as unknown as Record<string, unknown>;
+		for (const name of ["setSessionQa", "listSessionQa"]) {
+			expect(exported[name], `src/api/sessions exports ${name}`).toBeTypeOf("function");
+		}
+		return exported as unknown as QaClient;
+	}
+
+	test("setSessionQa puts { enabled, perMinute } as JSON to the session's qa and returns the parsed session", async () => {
+		const { setSessionQa } = qaClient();
+		const updated = { ...session, qa: { enabled: true, perMinute: 12 } };
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: updated } });
+
+		await expect(setSessionQa(session.id, { enabled: true, perMinute: 12 })).resolves.toEqual(updated);
+		expect(mockedAxios.put).toHaveBeenLastCalledWith(QA_URL, { enabled: true, perMinute: 12 }, json);
+	});
+
+	test("setSessionQa encodes the session's id", async () => {
+		const { setSessionQa } = qaClient();
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session } });
+
+		await setSessionQa("a/b", { enabled: false, perMinute: 5 });
+		expect(mockedAxios.put).toHaveBeenLastCalledWith("/api/sessions/a%2Fb/qa", { enabled: false, perMinute: 5 }, json);
+	});
+
+	test("setSessionQa rejects a session that is not the contract's", async () => {
+		const { setSessionQa } = qaClient();
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: { ...session, qa: { enabled: true, perMinute: 31 } } } });
+
+		await expect(setSessionQa(session.id, { enabled: true, perMinute: 5 })).rejects.toBeTruthy();
+	});
+
+	test("setSessionQa rejects with the axios error, so the caller can show the API's 409", async () => {
+		const { setSessionQa } = qaClient();
+		const error = httpError(409, { error: "This session has ended." }, QA_URL);
+		mockedAxios.put.mockRejectedValueOnce(error);
+
+		await expect(setSessionQa(session.id, { enabled: true, perMinute: 5 })).rejects.toBe(error);
+	});
+
+	test("listSessionQa reads GET …/qa and returns its questions, parsed", async () => {
+		const { listSessionQa } = qaClient();
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { questions: [question, inSlot] } });
+
+		await expect(listSessionQa(session.id)).resolves.toEqual([question, inSlot]);
+		expect(mockedAxios.get).toHaveBeenLastCalledWith(QA_URL, expect.objectContaining({ headers: { Accept: "application/json" } }));
+	});
+
+	test("listSessionQa rejects a body that is not the contract's", async () => {
+		const { listSessionQa } = qaClient();
+		mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { questions: [{ ...question, questionId: "not-a-uuid" }] } });
+
+		await expect(listSessionQa(session.id)).rejects.toBeTruthy();
+	});
+
+	test("listSessionQa rejects with the axios error on a 404", async () => {
+		const { listSessionQa } = qaClient();
+		const error = httpError(404, { error: "Session not found." }, QA_URL);
+		mockedAxios.get.mockRejectedValueOnce(error);
+
+		await expect(listSessionQa(session.id)).rejects.toBe(error);
 	});
 });

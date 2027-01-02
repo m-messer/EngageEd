@@ -92,6 +92,8 @@ export function stateOf(screen: PresenterScreen, overrides: Partial<SessionState
 		answerRevealed: screen.question?.answerRevealed ?? false,
 		resultsShown: screen.question?.resultsShown ?? false,
 		updatedAt: screen.updatedAt,
+		// F18's Q&A state, as a new session has it: off, and no slot on screen.
+		qa: { open: false, slot: false, perMinute: 5 },
 		...overrides,
 	};
 }

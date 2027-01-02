@@ -70,6 +70,7 @@ const state = {
 	answerRevealed: false,
 	resultsShown: false,
 	updatedAt: stamp(1),
+	qa: { open: false, slot: false, perMinute: 5 },
 };
 
 async function flush() {

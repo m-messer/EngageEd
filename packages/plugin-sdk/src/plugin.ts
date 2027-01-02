@@ -88,6 +88,15 @@ export interface SharedPart<Types extends PluginTypes = PluginTypes> {
 		evaluation: AnswerEvaluation | null,
 		groups: readonly AnswerGroup[],
 	): { verdict: FeedbackVerdict; feedback: Types["Feedback"] };
+	/**
+	 * Set, and only ever to true, by a type whose questions collect audience
+	 * questions instead of answers (F18, contract version 1.1.0). A question
+	 * of such a type is a Q&A slot: while it is on screen and open, students
+	 * ask the instructor questions instead of answering it, core stores them
+	 * against the slot, and answers to it are refused. Left out, the type
+	 * collects answers as before.
+	 */
+	audienceQuestions?: true;
 }
 
 /**
