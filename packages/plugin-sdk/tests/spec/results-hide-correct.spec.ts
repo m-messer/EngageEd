@@ -8,7 +8,7 @@ import { SHORT_TYPE, shortManifest, shortPlugin } from "../../src/testing.js";
 import { createWebRegistry, type WebQuestionPlugin } from "../../src/web.js";
 
 /*
- * F19 "presenter view", plugins slice: plugin contract 1.1.0 adds, on a
+ * F19 "presenter view", plugins slice: plugin contract 1.2.0 adds, on a
  * plugin's web part, an optional `resultsHideCorrect` flag. By it a plugin
  * declares that its results component honours `showCorrect: false` and
  * `groupLimit`, so the projector may draw its results before the answer is
@@ -64,8 +64,8 @@ function refusal(build: () => unknown): PluginRegistryError {
 }
 
 describe("PLUGIN_API_VERSION (F19)", () => {
-	it("is 1.1.0: the contract gained the optional resultsHideCorrect flag and the results component's showCorrect and groupLimit", () => {
-		expect(PLUGIN_API_VERSION).toBe("1.1.0");
+	it("is 1.2.0: the contract gained the optional resultsHideCorrect flag and the results component's showCorrect and groupLimit", () => {
+		expect(PLUGIN_API_VERSION).toBe("1.2.0");
 	});
 
 	it("still satisfies a plugin written for ^1.0.0, as a minor version breaks none", () => {
@@ -73,8 +73,8 @@ describe("PLUGIN_API_VERSION (F19)", () => {
 		expect(() => createWebRegistry([webPluginWith(undefined, "^1.0.0")])).not.toThrow();
 	});
 
-	it("installs a plugin that requires ^1.1.0, the first contract with the flag", () => {
-		expect(() => createWebRegistry([webPluginWith({ value: true }, "^1.1.0")])).not.toThrow();
+	it("installs a plugin that requires ^1.2.0, the first contract with the flag", () => {
+		expect(() => createWebRegistry([webPluginWith({ value: true }, "^1.2.0")])).not.toThrow();
 	});
 });
 

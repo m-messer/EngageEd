@@ -28,7 +28,8 @@ describe("the Q&A plugin's manifest", () => {
 		const { manifest } = await sharedPlugin();
 
 		expect(manifest.requires).toBe("^1.1.0");
-		expect(PLUGIN_API_VERSION).toBe("1.1.0");
+		// 1.2.0 (F19) is a later minor version, so it still satisfies ^1.1.0.
+		expect(PLUGIN_API_VERSION).toBe("1.2.0");
 	});
 
 	it("is AGPL-3.0-or-later and stable, names its publisher and has a semantic version", async () => {

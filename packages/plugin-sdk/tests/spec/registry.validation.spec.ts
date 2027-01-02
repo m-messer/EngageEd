@@ -48,7 +48,7 @@ describe("createQuestionRegistry: a plugin it accepts (R2)", () => {
 		expect(() => createQuestionRegistry([stackPlugin, shortPlugin, shortCheckedPlugin])).not.toThrow();
 	});
 
-	it.each(["^1.0.0", "~1.1.0", ">=1.0.0 <2.0.0", "1.x", "*"])("accepts a plugin whose requires is %s", (requires) => {
+	it.each(["^1.0.0", "~1.2.0", ">=1.0.0 <2.0.0", "1.x", "*"])("accepts a plugin whose requires is %s", (requires) => {
 		const plugin: QuestionPlugin = { ...shortPlugin, manifest: { ...shortManifest, requires } };
 
 		expect(() => createQuestionRegistry([plugin])).not.toThrow();
