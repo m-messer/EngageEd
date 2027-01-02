@@ -262,6 +262,7 @@ describe.skipIf(!reachable)("student join acceptance against live Postgres and V
 					answerRevealed: false,
 					resultsShown: false,
 					updatedAt: now.updatedAt,
+					qa: { open: false, slot: false, perMinute: 5 },
 					joinCode: session.joinCode,
 					collectionTitle: "Thermodynamics",
 				},
@@ -669,6 +670,7 @@ describe.skipIf(!reachable)("student join acceptance against live Postgres and V
 				answerRevealed: false,
 				resultsShown: false,
 				updatedAt: ended.body.session.updatedAt,
+				qa: { open: false, slot: false, perMinute: 5 },
 				joinCode: session.joinCode,
 				collectionTitle: "Week 7",
 			});

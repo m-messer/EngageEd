@@ -82,6 +82,7 @@ type State = {
 	answerRevealed: boolean
 	resultsShown: boolean
 	updatedAt: string
+	qa: { open: boolean; slot: boolean; perMinute: number }
 };
 
 /** A stored multiple-choice question: what the API holds, with the right options and the explanation. */
@@ -204,7 +205,7 @@ const hide = () => change({ answerRevealed: false });
 /** Opens the join link for a browser that has joined, with the session as given. */
 async function boot(state: Partial<State> = {}, answers: [Stored, Answer][] = []) {
 	server = {
-		state: { sessionId: SESSION_ID, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false, updatedAt: STARTED, ...state },
+		state: { sessionId: SESSION_ID, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false, updatedAt: STARTED, qa: { open: false, slot: false, perMinute: 5 }, ...state },
 		answers: new Map(answers.map(([question, answer]) => [question.id, answer])),
 	};
 	serve();

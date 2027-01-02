@@ -117,7 +117,7 @@ export function createPluginApp({
 	const questions = questionStoreWith(db, registry);
 	const responses = responseStoreWith(db, registry);
 	const sessions = createLiveSessionStore(db, withRegistry({}, registry));
-	const participants = createParticipantStore(db);
+	const participants = createParticipantStore(db, withRegistry({}, registry));
 	const answerPreviews = createAnswerPreviewService(
 		withRegistry({ db, checkers: previewCheckers, redis: brokenRedis(), log }, registry),
 	);

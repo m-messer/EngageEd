@@ -43,7 +43,7 @@ vi.mock("/plugins/org.example.kept/1.0.0/h1/web.mjs", async () => (await import(
 const mockedAxios = axios as unknown as MockedAxios;
 
 /** The bundled types, in the order instructors are offered them. */
-const BUNDLED = ["io.github.m-messer.engageed.mcq", "io.github.m-messer.engageed.maths-expression", "io.github.m-messer.engageed.stack", "io.github.m-messer.engageed.short-answer"];
+const BUNDLED = ["io.github.m-messer.engageed.mcq", "io.github.m-messer.engageed.maths-expression", "io.github.m-messer.engageed.stack", "io.github.m-messer.engageed.short-answer", "io.github.m-messer.engageed.qa"];
 
 /** What `GET /api/plugins` answers next. */
 let listReply: () => Promise<unknown>;

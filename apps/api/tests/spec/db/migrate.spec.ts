@@ -257,6 +257,7 @@ describe.skipIf(!reachable)("migrations", () => {
 
 		expect(rows.map((row) => row.table_name)).toEqual([
 			"answer_groups",
+			"audience_questions",
 			"collections",
 			"participants",
 			"plugin_versions",
@@ -289,7 +290,7 @@ describe.skipIf(!reachable)("migrations", () => {
 
 		// Every other table but session_questions, keyed by (session, question),
 		// and plugin_versions, keyed by (plugin, version).
-		expect(ids).toHaveLength(8);
+		expect(ids).toHaveLength(9);
 		expect(new Set(ids.map((row) => row.data_type))).toEqual(new Set(["uuid"]));
 		expect(times).toEqual([{ data_type: "timestamp with time zone" }]);
 	});
