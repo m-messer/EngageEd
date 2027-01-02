@@ -11,9 +11,13 @@
  * stored and makes no request.
  *
  * The projector (ADR-017) passes `showCorrect: false` before the answer is
- * revealed, and then nothing marks a group correct, and a `groupLimit`, and
- * then at most that many groups show, never more than the question's own,
- * with no field to change it.
+ * revealed, and then nothing marks a group correct and no group that no
+ * student gave shows: the worker seeds the accepted answers as groups before
+ * anyone gives them, so drawing one would give the answer away. Every such
+ * group is left out, correct or not, so which are missing says nothing
+ * either; they count nothing, so Other and the percentages are as before. It
+ * also passes a `groupLimit`, and then at most that many groups show, never
+ * more than the question's own, with no field to change it.
  */
 import { LazyMathsLatex } from "@/components/LazyMathsLatex";
 import { MAX_ANSWER_GROUPS } from "@engageed/shared";
@@ -46,7 +50,9 @@ function wholeChoice(choice: number | string): number {
   return Math.min(number, MAX_ANSWER_GROUPS);
 }
 
-const groupCount = computed(() => props.results.groups.length);
+/** The groups that may show: before reveal, only those some student gave. */
+const visibleGroups = computed(() => (props.showCorrect ? props.results.groups : props.results.groups.filter((group) => group.count > 0)));
+const groupCount = computed(() => visibleGroups.value.length);
 /** How many groups may show: the projector's limit within the question's own, or the instructor's choice. */
 const groupsAllowed = computed(() => {
   if (props.groupLimit !== undefined) {
@@ -70,10 +76,10 @@ function percentOf(count: number): number {
   return total.value > 0 ? Math.round((count / total.value) * 100) : 0;
 }
 
-const shownGroups = computed(() => props.results.groups.slice(0, shownCount.value).map((group) => ({ ...group, percent: percentOf(group.count) })));
+const shownGroups = computed(() => visibleGroups.value.slice(0, shownCount.value).map((group) => ({ ...group, percent: percentOf(group.count) })));
 
 const otherCount = computed(() => {
-  const folded = props.results.groups.slice(shownCount.value).reduce((sum, group) => sum + group.count, 0);
+  const folded = visibleGroups.value.slice(shownCount.value).reduce((sum, group) => sum + group.count, 0);
   return folded + props.results.otherCount;
 });
 </script>
