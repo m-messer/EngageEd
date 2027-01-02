@@ -8,9 +8,11 @@
  * (a close, a cleared screen, the end) changes it in place; one it cannot
  * (another question, results shown, the answer revealed, results hidden)
  * calls `refetch`, and what the projector must stop showing at once goes at
- * once. Answer counts and results keep the highest version, and results are
- * kept only while the latest state has their question on screen with
- * results shown, so a hide that lands after a push still takes them away.
+ * once. A screen of another session is taken whatever its stamp, as the
+ * page has moved to it. Answer counts and results keep the highest version,
+ * a fetched screen's too, and results are kept only while the latest state
+ * has their question on screen with results shown, so a hide that lands
+ * after a push still takes them away.
  * The signed-in window hears results while they are hidden too, so it
  * takes only their answer count then.
  */
@@ -48,16 +50,35 @@ export function createPresenterScreenState(options: { refetch: () => void }): Pr
 
 	function takeScreen(taken: PresenterScreen) {
 		const held = screen.value;
-		if (held && isNewer(held.updatedAt, taken.updatedAt)) {
+		const sameSession = held !== null && held.sessionId === taken.sessionId;
+		if (sameSession && isNewer(held.updatedAt, taken.updatedAt)) {
 			return;
 		}
 		const questionId = taken.question?.id ?? null;
-		if (questionId !== versionQuestionId) {
+		if (!sameSession || questionId !== versionQuestionId) {
 			versionQuestionId = questionId;
 			countVersion = -1;
 		}
-		countVersion = Math.max(countVersion, taken.question?.results?.version ?? -1);
-		screen.value = taken;
+		screen.value = { ...taken, question: keepingNewerCounts(held?.question ?? null, taken.question) };
+	}
+
+	/**
+	 * The question a fetched screen brings, with the results and answer count
+	 * held for it instead when they are of a higher version than its own, as
+	 * a refetch can answer after a newer push.
+	 */
+	function keepingNewerCounts(previous: PresenterScreenQuestion | null, taken: PresenterScreenQuestion | null): PresenterScreenQuestion | null {
+		const takenVersion = taken?.results?.version;
+		if (!taken || takenVersion === undefined) {
+			return taken;
+		}
+		if (takenVersion >= countVersion) {
+			countVersion = takenVersion;
+			return taken;
+		}
+		const heldResults = previous?.id === taken.id ? previous.results : null;
+		const results = heldResults && heldResults.version > takenVersion ? heldResults : taken.results;
+		return { ...taken, results, responseCount: previous?.id === taken.id ? previous.responseCount : taken.responseCount };
 	}
 
 	function takeState(state: SessionState) {
