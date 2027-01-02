@@ -23,6 +23,15 @@ export const TOO_MANY_PAIRINGS = "Too many attempts to pair a projector from thi
 
 type PresenterCookieOptions = { secure: boolean };
 
+/** What the router tells Socket.IO (realtime.ts). */
+export type PresenterEvents = {
+	/**
+	 * Tells the sockets of these paired projectors' rows that they are
+	 * disconnected, on every replica, then drops them (ADR-017). Never throws.
+	 */
+	presentersDisconnected(presenterIds: string[]): void;
+};
+
 export function presenterCookieName({ secure }: PresenterCookieOptions): string {
 	return secure ? SECURE_PRESENTER_COOKIE_NAME : PRESENTER_COOKIE_NAME;
 }
@@ -39,6 +48,8 @@ export type PresentersRouterOptions = {
 	cookie: PresenterCookieOptions;
 	/** Prepended to the limiter's keys; the participants router's, so the two share a counter. */
 	keyPrefix?: string;
+	/** Drops the sockets of the row a device replaces when it pairs again. */
+	events?: PresenterEvents;
 };
 
 /** A projector's screen and its pairing are one device's; no shared cache may keep them. */
@@ -61,6 +72,7 @@ export function createPresentersRouter({
 	participantToken,
 	cookie,
 	keyPrefix = "",
+	events,
 }: PresentersRouterOptions): Router {
 	const router = Router();
 	router.use(noStore);
@@ -89,6 +101,11 @@ export function createPresentersRouter({
 			maxAge: participantToken.ttlSeconds * 1000,
 		});
 		res.status(204).end();
+		// Once the old row is revoked and the device answered, as a disconnect
+		// does: a projector tab still open on that row stops getting pushes.
+		if (replacing !== undefined) {
+			events?.presentersDisconnected([replacing.presenterId]);
+		}
 	});
 
 	router.get("/me/screen", async (req, res) => {

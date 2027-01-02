@@ -522,3 +522,58 @@ describe("GroupedResults on the projector (F19)", () => {
 		expect(hasGroupsControl(wrapper)).toBe(false);
 	});
 });
+
+// The worker seeds the instructor's accepted answers as groups marked correct
+// before any student gives them, so the results carry groups of no answers,
+// listed after the rest. Before reveal the panel leaves out every group no
+// student gave, correct or not, so drawing one would not give the answer away
+// and which are missing says nothing either; Other and the percentages are
+// unchanged, as those groups count nothing (ADR-017).
+
+/** Two groups students gave, then the seeded answer and a group of no answers that is not correct. */
+function groupsWithUnanswered(): Group[] {
+	return [
+		{ id: uuid(11), latex: "b", count: 3, correct: false },
+		{ id: uuid(12), latex: "c", count: 1, correct: false },
+		{ id: uuid(13), latex: "x", count: 0, correct: true },
+		{ id: uuid(14), latex: "y", count: 0, correct: false },
+	];
+}
+
+describe("GroupedResults with groups no student gave (F19)", () => {
+	test("with showCorrect false: leaves out every group of no answers, its maths and its row", async () => {
+		const wrapper = mountResults({ results: groupedResults({ groups: groupsWithUnanswered() }), maxGroups: 5, showCorrect: false });
+
+		await waitForMaths(wrapper, 2);
+		expect(shownMaths(wrapper)).toEqual(["b", "c"]);
+		expect(wrapper.element.querySelectorAll("li").length).toBe(3);
+		expect(countAfter(wrapper, "Other")).toBe(1);
+		expect(textOf(wrapper.element)).toContain("3 (27%)");
+	});
+
+	test("with showCorrect false and a group limit: the groups of no answers take no place", async () => {
+		const wrapper = mountResults({ results: groupedResults({ groups: groupsWithUnanswered() }), maxGroups: 5, groupLimit: 3, showCorrect: false });
+
+		await waitForMaths(wrapper, 2);
+		expect(shownMaths(wrapper)).toEqual(["b", "c"]);
+		expect(wrapper.element.querySelectorAll("li").length).toBe(3);
+	});
+
+	test("with showCorrect true: shows every group, those of no answers included, as the instructor's page does", async () => {
+		const wrapper = mountResults({ results: groupedResults({ groups: groupsWithUnanswered() }), maxGroups: 5, showCorrect: true });
+
+		await waitForMaths(wrapper, 4);
+		expect(shownMaths(wrapper)).toEqual(["b", "c", "x", "y"]);
+		expect(wrapper.element.querySelectorAll("li").length).toBe(5);
+		expect(textOf(rowOf(wrapper, "x"))).toMatch(/Correct\b/);
+	});
+
+	test("shows the groups of no answers once showCorrect turns true, as when the instructor reveals the answer", async () => {
+		const wrapper = mountResults({ results: groupedResults({ groups: groupsWithUnanswered() }), maxGroups: 5, showCorrect: false });
+		await waitForMaths(wrapper, 2);
+
+		await wrapper.setProps({ showCorrect: true } as never);
+		await waitForMaths(wrapper, 4);
+		expect(shownMaths(wrapper)).toEqual(["b", "c", "x", "y"]);
+	});
+});
