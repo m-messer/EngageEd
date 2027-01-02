@@ -94,12 +94,13 @@ function parsedSession(res: Response, status = 200): Session {
 	return session;
 }
 
-/** The payload is exactly the contract's state: these seven keys and nothing else. */
+/** The payload is exactly the contract's state: these eight keys and nothing else. */
 function expectExactState(received: unknown, expected: SessionState) {
 	expect(sessionStateSchema.strict().parse(received)).toEqual(expected);
 	expect(Object.keys(received as object).sort()).toEqual([
 		"answerRevealed",
 		"currentQuestionId",
+		"qa",
 		"questionPhase",
 		"resultsShown",
 		"sessionId",
@@ -117,6 +118,8 @@ const stateOf = (session: Session): SessionState => ({
 	answerRevealed: session.answerRevealed,
 	resultsShown: session.resultsShown,
 	updatedAt: session.updatedAt,
+	// The Q&A state of F18: these sessions' questions are never a Q&A slot.
+	qa: { open: session.qa.enabled && session.status === "live", slot: false, perMinute: session.qa.perMinute },
 });
 
 describe.skipIf(!reachable)("presenter results toggle acceptance against live Postgres and Valkey", () => {
@@ -554,6 +557,7 @@ describe.skipIf(!reachable)("presenter results toggle acceptance against live Po
 						answerRevealed: false,
 						resultsShown: value,
 						updatedAt: after.updatedAt,
+						qa: { open: false, slot: false, perMinute: 5 },
 					});
 				}
 			}

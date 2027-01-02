@@ -38,6 +38,7 @@ type State = {
 	answerRevealed: boolean
 	resultsShown: boolean
 	updatedAt: string
+	qa: { open: boolean; slot: boolean; perMinute: number }
 };
 
 /**
@@ -56,6 +57,7 @@ const realtime = vi.hoisted(() => {
 		answerRevealed: boolean
 		resultsShown: boolean
 		updatedAt: string
+		qa: { open: boolean; slot: boolean; perMinute: number }
 	};
 
 	class Emitter {
@@ -301,6 +303,7 @@ function serve(axios: Axios, server: Server) {
 		answerRevealed: false,
 		resultsShown: false,
 		updatedAt: STARTED,
+		qa: { open: false, slot: false, perMinute: 5 },
 	};
 	realtime.server.states.set(SESSION_ID, { ...state });
 	realtime.server.participantOf = server.name ? SESSION_ID : null;

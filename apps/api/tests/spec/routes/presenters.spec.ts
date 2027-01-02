@@ -58,6 +58,7 @@ const participants: ParticipantStore = {
 				updatedAt: "2026-11-19T20:00:00.000Z",
 				joinCode: "ABC234",
 				collectionTitle: "Week 7",
+				qa: { open: false, slot: false, perMinute: 5 },
 			},
 		};
 		return { body, created: true };

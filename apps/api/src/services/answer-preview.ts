@@ -11,10 +11,12 @@ import type { ParticipantClaims } from "./participant-tokens";
 import { queryFailure } from "./pg-errors";
 import { QuestionTypeUnavailableError, readStoredContent } from "./questions";
 import { ParticipantNotFoundError, QuestionClosedError } from "./responses";
+import { isQaSlotType } from "./session-qa";
 
 /**
  * The question on screen is of a type with no checker, so there is nothing
- * to read an answer with (ADR-014, amended by ADR-015).
+ * to read an answer with (ADR-014, amended by ADR-015), or it is a Q&A slot,
+ * which takes no answers (F18).
  */
 export class PreviewNotSupportedError extends Error {
 	constructor() {
@@ -183,7 +185,7 @@ export function createAnswerPreviewService({
 		if (plugin === undefined) {
 			throw new QuestionTypeUnavailableError();
 		}
-		if (plugin.checked === undefined) {
+		if (plugin.checked === undefined || isQaSlotType(registry, row.type)) {
 			throw new PreviewNotSupportedError();
 		}
 		const content = readStoredContent(registry, {

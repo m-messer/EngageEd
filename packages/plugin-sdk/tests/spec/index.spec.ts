@@ -22,6 +22,11 @@ describe("the main entry's shared helpers", () => {
 		expect(sdk.hasVisibleCharacter).toBe(shared.hasVisibleCharacter);
 	});
 
+	it("re-exports the text normaliser core groups audience questions by (F18)", () => {
+		expect(sdk.normaliseText).toBe(shared.normaliseText);
+		expect(sdk.collapseWhitespace).toBe(shared.collapseWhitespace);
+	});
+
 	it("re-exports the id schema a plugin's input schemas name options and parts by", () => {
 		expect(sdk.idInputSchema).toBe(shared.idInputSchema);
 	});

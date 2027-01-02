@@ -18,10 +18,17 @@
  * An instructor's watch also joins the instructor room, which carries
  * `session:results`: those are passed on as they come (validated, this
  * session only). Keeping the highest `version` per question is the caller's
- * job, since the replies of `GET results` take part in the same rule.
+ * job, since the replies of `GET results` take part in the same rule. The
+ * instructor room's `qa:asked` and `qa:withdrawn` (F18) are passed on too,
+ * once the contract accepts them; laying them over `GET …/qa` by id is the
+ * caller's job.
  */
 
 import {
+	type QaQuestion,
+	type QaWithdrawn,
+	qaQuestionSchema,
+	qaWithdrawnSchema,
 	SESSION_SOCKET_ERRORS,
 	type QuestionResultsEnvelope,
 	type SessionClientToServerEvents,
@@ -79,6 +86,10 @@ export interface SessionWatchHandlers {
 	onWatched?: () => void
 	/** A question's results, pushed to the instructor room (in any order: compare `version`). */
 	onResults?: (results: QuestionResultsEnvelope) => void
+	/** A student asked an audience question, pushed to the instructor room. */
+	onQaAsked?: (question: QaQuestion) => void
+	/** A student withdrew an audience question, pushed to the instructor room. */
+	onQaWithdrawn?: (withdrawn: QaWithdrawn) => void
 }
 
 /** Watches the session until the returned function is called. */
@@ -260,6 +271,20 @@ export function followSession(
 				handlers.onResults?.(parsed.data);
 			}
 		});
+	});
+
+	socket.on("qa:asked", (pushed) => {
+		const parsed = qaQuestionSchema.safeParse(pushed);
+		if (parsed.success) {
+			handlers.onQaAsked?.(parsed.data);
+		}
+	});
+
+	socket.on("qa:withdrawn", (pushed) => {
+		const parsed = qaWithdrawnSchema.safeParse(pushed);
+		if (parsed.success) {
+			handlers.onQaWithdrawn?.(parsed.data);
+		}
 	});
 
 	function stop() {
