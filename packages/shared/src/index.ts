@@ -6,6 +6,7 @@ export * from "./health.js";
 export * from "./installed-plugins.js";
 export * from "./normalise.js";
 export * from "./participants.js";
+export * from "./presenters.js";
 export * from "./qa.js";
 export * from "./questions/index.js";
 export * from "./results-queue.js";

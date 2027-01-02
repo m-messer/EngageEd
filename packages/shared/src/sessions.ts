@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { type QaQuestion, type QaWithdrawn, sessionQaSettingsSchema, sessionQaStateSchema } from "./qa.js";
 import { idInputSchema, questionEnvelopeSchema, questionResultsEnvelopeSchema, type QuestionResultsEnvelope } from "./questions/index.js";
+import type { PresenterWatchAck, ResponseCountUpdate } from "./presenters.js";
 
 /**
  * Live sessions: an instructor runs one of their collections, opening one
@@ -123,6 +124,21 @@ export const setAnswerRevealedRequestSchema = z.object({
 });
 
 export type SetAnswerRevealedRequest = z.infer<typeof setAnswerRevealedRequestSchema>;
+
+/**
+ * `PUT /api/sessions/:sessionId/results-shown` request body: shows or hides
+ * the class's results of the question on screen on the session's projectors
+ * (ADR-017). It answers 200 with the session. The question named must be the
+ * one on screen, so a stale page never shows another question's results: 409
+ * unless that question is on screen, open or closed, in a live session.
+ * Putting another question on screen, or clearing it, hides them again.
+ */
+export const setResultsShownRequestSchema = z.object({
+	questionId: idInputSchema,
+	shown: z.boolean({ error: "You must say whether the results are shown." }),
+});
+
+export type SetResultsShownRequest = z.infer<typeof setResultsShownRequestSchema>;
 
 /**
  * `POST /api/sessions/:sessionId/end` request body: `{}`. Ends the session and
@@ -375,8 +391,11 @@ export const SESSION_SOCKET_ERRORS = {
  * Socket.IO events the server sends, for `Socket<SessionServerToClientEvents, ...>`.
  * `session:state` goes to everyone watching the session, from whichever API
  * replica made the change.
- * `session:results` goes to the instructor room only, never to students:
- * a question's tally after answers arrive, pushed by the worker (ADR-009).
+ * `session:results` goes to the instructor room, never to students: a
+ * question's tally after answers arrive, pushed by the worker (ADR-009). It
+ * also goes to the presenter room while the question's results are shown or
+ * its answer revealed, and a projector keeps it only while its latest
+ * `session:state` says so for that question (ADR-017).
  * Pushes can arrive out of order, so a client keeps the highest `version`
  * per question, and the results of `GET results`, by the same rule.
  * `qa:asked` and `qa:withdrawn` go to the instructor room only, from the API
@@ -388,6 +407,10 @@ export const SESSION_SOCKET_ERRORS = {
 export interface SessionServerToClientEvents {
 	"session:state": (state: SessionState) => void;
 	"session:results": (results: QuestionResultsEnvelope) => void;
+	/** To the presenter room only (ADR-017): a question's answer count, whether or not its results are shown. */
+	"session:responseCount": (update: ResponseCountUpdate) => void;
+	/** To a disconnected projector's sockets, just before they are dropped (ADR-017). */
+	"presenter:disconnected": () => void;
 	"qa:asked": (question: QaQuestion) => void;
 	"qa:withdrawn": (withdrawn: QaWithdrawn) => void;
 }
@@ -399,8 +422,12 @@ export interface SessionServerToClientEvents {
  * `student:watch` joins the room of the session the socket's participant
  * token is for, and acks like `session:watch` (see `studentWatchAckSchema`).
  * A participant token never lets a socket `session:watch`.
+ * `presenter:watch` joins the presenter room of the session the socket's
+ * presenter token is for, and acks with the screen (ADR-017). A presenter
+ * token lets a socket do nothing else, and no other credential lets it do this.
  */
 export interface SessionClientToServerEvents {
 	"session:watch": (request: WatchSessionRequest, ack: (result: WatchSessionAck) => void) => void;
 	"student:watch": (ack: (result: WatchSessionAck) => void) => void;
+	"presenter:watch": (ack: (result: PresenterWatchAck) => void) => void;
 }
