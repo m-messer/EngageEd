@@ -1,5 +1,5 @@
 import axios from "axios";
-import { PARTICIPANT_SOCKET_ERRORS, PRESENTER_SOCKET_ERRORS } from "@engageed/shared";
+import { PARTICIPANT_SOCKET_ERRORS, PRESENTER_SOCKET_ERRORS, SESSION_SOCKET_ERRORS } from "@engageed/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { PRESENTER_SESSION_ID, presenterScreen, stamp } from "../../presenterFixtures";
 
@@ -59,7 +59,7 @@ vi.mock("socket.io-client", () => ({
 
 const { watchAsPresenter } = await import("../../../src/realtime/presenterSocket");
 const { LIVE_UPDATES_UNAVAILABLE_MESSAGE, SERVICE_UNAVAILABLE, WATCH_FAILED_MESSAGE } = await import("../../../src/realtime/sessionSocket");
-const { httpError } = await import("../../utils");
+const { deferred, httpError } = await import("../../utils");
 
 const get = (axios as unknown as { get: ReturnType<typeof vi.fn> }).get;
 const state = {
@@ -190,18 +190,84 @@ describe("watchAsPresenter", () => {
 		expect(second.onStopped).toHaveBeenCalledWith(WATCH_FAILED_MESSAGE);
 	});
 
-	test("a handshake refused for want of a presenter cookie stops as unpaired; anything else unknown stops with a sentence", () => {
+	test("a handshake refused for want of a presenter cookie stops as unpaired; anything else unknown, while still paired, stops with a sentence", async () => {
 		const first = handlers();
 		watchAsPresenter(first);
 		fake.sockets[0].active = false;
 		fake.sockets[0].fire("connect_error", new Error(PARTICIPANT_SOCKET_ERRORS.notJoined));
 		expect(first.onUnpaired).toHaveBeenCalledTimes(1);
 
+		get.mockResolvedValueOnce({ status: 200, data: { screen: presenterScreen() } });
 		const second = handlers();
 		watchAsPresenter(second);
 		fake.sockets[1].active = false;
 		fake.sockets[1].fire("connect_error", new Error("Something else."));
+		await flush();
 		expect(second.onStopped).toHaveBeenCalledWith(LIVE_UPDATES_UNAVAILABLE_MESSAGE);
+		expect(second.onUnpaired).not.toHaveBeenCalled();
+	});
+
+	test("a handshake refused as not signed in, as with an instructor cookie that has expired beside a presenter cookie that has too, stops as unpaired once the screen read answers 401", async () => {
+		get.mockRejectedValueOnce(httpError(401, { error: PRESENTER_SOCKET_ERRORS.notPaired }));
+		const watching = handlers();
+		watchAsPresenter(watching);
+		const [socket] = fake.sockets;
+		socket.active = false;
+
+		socket.fire("connect_error", new Error(SESSION_SOCKET_ERRORS.notSignedIn));
+		await flush();
+
+		expect(get).toHaveBeenCalledWith("/api/presenters/me/screen", expect.anything());
+		expect(watching.onUnpaired).toHaveBeenCalledTimes(1);
+		expect(watching.onStopped).not.toHaveBeenCalled();
+		expect(socket.disconnected).toBe(true);
+	});
+
+	test("a refused handshake whose screen read fails too stops with a sentence", async () => {
+		get.mockRejectedValueOnce(new Error("Network Error"));
+		const watching = handlers();
+		watchAsPresenter(watching);
+		const [socket] = fake.sockets;
+		socket.active = false;
+
+		socket.fire("connect_error", new Error("Something else."));
+		await flush();
+
+		expect(watching.onStopped).toHaveBeenCalledWith(LIVE_UPDATES_UNAVAILABLE_MESSAGE);
+		expect(watching.onUnpaired).not.toHaveBeenCalled();
+	});
+
+	test("a refused handshake while a failing transport's screen read is under way still stops once that read finds the projector paired", async () => {
+		const pending = deferred();
+		get.mockReturnValueOnce(pending.promise);
+		const watching = handlers();
+		watchAsPresenter(watching);
+		const [socket] = fake.sockets;
+		socket.fire("connect_error", new Error("xhr poll error"));
+
+		socket.active = false;
+		socket.fire("connect_error", new Error("Something else."));
+		pending.resolve({ status: 200, data: { screen: presenterScreen() } });
+		await flush();
+
+		expect(get).toHaveBeenCalledTimes(1);
+		expect(watching.onStopped).toHaveBeenCalledWith(LIVE_UPDATES_UNAVAILABLE_MESSAGE);
+	});
+
+	test("a watch retry left from before a reconnect sends nothing once the new connection has watched", () => {
+		vi.useFakeTimers();
+		const watching = handlers();
+		watchAsPresenter(watching);
+		const [socket] = fake.sockets;
+		socket.accept();
+		socket.ack(new Error("operation has timed out"));
+
+		socket.fire("disconnect", "transport close");
+		socket.accept();
+		expect(socket.emitted).toHaveLength(2);
+		vi.advanceTimersByTime(10_000);
+
+		expect(socket.emitted).toHaveLength(2);
 	});
 
 	test("a failing transport asks whether the projector is still paired, and stops as unpaired on a 401", async () => {

@@ -10,8 +10,9 @@
  *
  * A projector that is no longer paired (its watch refused as not paired,
  * `presenter:disconnected`, a handshake without a presenter cookie, or a
- * failing transport while `GET /api/presenters/me/screen` answers 401) stops
- * for good through `onUnpaired`; any other refusal through `onStopped`.
+ * failing transport or any other refused handshake while
+ * `GET /api/presenters/me/screen` answers 401) stops for good through
+ * `onUnpaired`; any other refusal through `onStopped`.
  */
 
 import { PARTICIPANT_SOCKET_ERRORS, PRESENTER_SOCKET_ERRORS, type PresenterScreen, presenterWatchAckSchema, type QuestionResultsEnvelope, type ResponseCountUpdate, responseCountUpdateSchema, type SessionState, sessionStateSchema } from "@engageed/shared";
@@ -38,6 +39,8 @@ export function watchAsPresenter(handlers: PresenterWatchHandlers): () => void {
 	const socket = createSessionSocket();
 	let stopped = false;
 	let checking = false;
+	/** What to do once the read under way finds the projector still paired, or cannot tell. */
+	let unlessUnpaired: (() => void) | undefined;
 	/** Retries since the last watch the server acked with a screen. */
 	let attempt = 0;
 	let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -101,26 +104,41 @@ export function watchAsPresenter(handlers: PresenterWatchHandlers): () => void {
 		});
 	}
 
-	/** socket.io-client retries a failed transport by itself, without end: stop once the projector is not paired. */
-	function checkStillPaired() {
+	/**
+	 * socket.io-client retries a failed transport by itself, without end: stop
+	 * once the projector is not paired. `otherwise` runs when the read does
+	 * not say so.
+	 */
+	function checkStillPaired(otherwise?: () => void) {
+		if (otherwise) {
+			unlessUnpaired = otherwise;
+		}
 		if (checking) {
 			return;
 		}
 		checking = true;
+		const notUnpaired = () => {
+			checking = false;
+			const next = unlessUnpaired;
+			unlessUnpaired = undefined;
+			next?.();
+		};
 		fetchPresenterScreen().then(
 			(screen) => {
-				checking = false;
 				if (!screen) {
+					checking = false;
 					stopUnpaired();
+				} else {
+					notUnpaired();
 				}
 			},
-			() => {
-				checking = false;
-			},
+			notUnpaired,
 		);
 	}
 
 	socket.on("connect", () => {
+		// This connection watches now: a retry left from an earlier one would watch twice.
+		clearTimeout(retryTimer);
 		handlers.onConnectionChange(true);
 		watch();
 	});
@@ -143,7 +161,8 @@ export function watchAsPresenter(handlers: PresenterWatchHandlers): () => void {
 			// The handshake found no presenter cookie that verifies, as after it expired.
 			stopUnpaired();
 		} else {
-			stopWith(LIVE_UPDATES_UNAVAILABLE_MESSAGE);
+			// A stale instructor cookie can be refused first, though the presenter cookie has expired too.
+			checkStillPaired(() => stopWith(LIVE_UPDATES_UNAVAILABLE_MESSAGE));
 		}
 	});
 
