@@ -393,6 +393,7 @@ describe("a second question type on a student's phone, registered only in this t
 			answerRevealed: revealed,
 			resultsShown: false,
 			updatedAt: "2026-11-26T10:00:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		};
 		mockedAxios.get.mockImplementation(async (url: string) => {
 			if (url === "/api/participants/me") {

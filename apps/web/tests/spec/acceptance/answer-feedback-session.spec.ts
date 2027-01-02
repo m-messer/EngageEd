@@ -60,6 +60,7 @@ type SessionFixture = {
 	startedAt: string
 	endedAt: string | null
 	updatedAt: string
+	qa: { enabled: boolean; perMinute: number }
 };
 
 const SESSION_ID = uuid(900);
@@ -93,6 +94,7 @@ function sessionOf(overrides: Partial<SessionFixture> = {}): SessionFixture {
 		startedAt: "2026-11-17T10:00:00.000Z",
 		endedAt: null,
 		updatedAt: "2026-11-17T10:00:00.000Z",
+		qa: { enabled: false, perMinute: 5 },
 		...overrides,
 	};
 }
@@ -529,7 +531,7 @@ describe("criterion 11: reopening and clearing a closed question", () => {
 
 describe("criterion 11: changes made elsewhere", () => {
 	function push(overrides: { currentQuestionId: string | null, questionPhase: Phase, answerRevealed: boolean, updatedAt: string, status?: "live" | "ended" }) {
-		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", resultsShown: false, ...overrides });
+		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", resultsShown: false, qa: { open: false, slot: false, perMinute: 5 }, ...overrides });
 	}
 
 	test("a close and a reveal pushed from another tab show without reloading, and a hide takes the reveal away", async () => {

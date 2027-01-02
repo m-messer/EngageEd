@@ -1,6 +1,6 @@
 {
-  "id": "386281c5-f048-414e-a31c-2d8a9a23c826",
-  "prevId": "d143eaf6-22dc-4de6-8cb6-2a843d04a8ce",
+  "id": "d97ae5eb-d416-43c9-a28c-2fbc92b27e82",
+  "prevId": "c590a949-92f2-46c0-bf63-5fa81043216a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -117,6 +117,134 @@
         "answer_groups_position_range": {
           "name": "answer_groups_position_range",
           "value": "\"answer_groups\".\"position\" between 0 and 49"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.audience_questions": {
+      "name": "audience_questions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "participant_id": {
+          "name": "participant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "question_id": {
+          "name": "question_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "audience_questions_session_id_created_at_id_idx": {
+          "name": "audience_questions_session_id_created_at_id_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "audience_questions_participant_id_idx": {
+          "name": "audience_questions_participant_id_idx",
+          "columns": [
+            {
+              "expression": "participant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "audience_questions_session_id_sessions_id_fk": {
+          "name": "audience_questions_session_id_sessions_id_fk",
+          "tableFrom": "audience_questions",
+          "tableTo": "sessions",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "audience_questions_participant_id_session_id_participants_fk": {
+          "name": "audience_questions_participant_id_session_id_participants_fk",
+          "tableFrom": "audience_questions",
+          "tableTo": "participants",
+          "columnsFrom": [
+            "participant_id",
+            "session_id"
+          ],
+          "columnsTo": [
+            "id",
+            "session_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "audience_questions_text_length": {
+          "name": "audience_questions_text_length",
+          "value": "char_length(\"audience_questions\".\"text\") between 1 and 200"
         }
       },
       "isRLSEnabled": false
@@ -867,75 +995,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.session_presenters": {
-      "name": "session_presenters",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "session_id": {
-          "name": "session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "revoked_at": {
-          "name": "revoked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "session_presenters_session_id_idx": {
-          "name": "session_presenters_session_id_idx",
-          "columns": [
-            {
-              "expression": "session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "session_presenters_session_id_sessions_id_fk": {
-          "name": "session_presenters_session_id_sessions_id_fk",
-          "tableFrom": "session_presenters",
-          "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.session_questions": {
       "name": "session_questions",
       "schema": "",
@@ -1111,12 +1170,19 @@
           "notNull": true,
           "default": false
         },
-        "results_shown": {
-          "name": "results_shown",
+        "qa_enabled": {
+          "name": "qa_enabled",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "qa_per_minute": {
+          "name": "qa_per_minute",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 5
         },
         "started_at": {
           "name": "started_at",
@@ -1297,6 +1363,10 @@
         "sessions_answer_revealed_closed": {
           "name": "sessions_answer_revealed_closed",
           "value": "not \"sessions\".\"answer_revealed\" or \"sessions\".\"question_closed\""
+        },
+        "sessions_qa_per_minute_range": {
+          "name": "sessions_qa_per_minute_range",
+          "value": "\"sessions\".\"qa_per_minute\" between 1 and 30"
         }
       },
       "isRLSEnabled": false

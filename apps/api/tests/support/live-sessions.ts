@@ -245,6 +245,12 @@ export type ReplicaOptions = {
 	 * and gives createRealtime the screens and TEST_PARTICIPANT_TOKEN.
 	 */
 	presenter?: PresenterReplicaOptions;
+	/**
+	 * F18: further options for the participants router and the sessions
+	 * router, given the replica's realtime, merged over the ones above.
+	 */
+	participantsRouterOptions?: (realtime: Realtime) => object;
+	sessionsRouterOptions?: (realtime: Realtime) => object;
 };
 
 export type Replica = {
@@ -313,7 +319,8 @@ export async function startReplica(options: ReplicaOptions): Promise<Replica> {
 							participantToken: TEST_PARTICIPANT_TOKEN,
 							cookie: { secure: false },
 							keyPrefix,
-						}),
+							...options.participantsRouterOptions?.(realtime),
+						} as Parameters<ParticipantSeams["createParticipantsRouter"]>[0]),
 					},
 				]
 			: [];
@@ -338,7 +345,8 @@ export async function startReplica(options: ReplicaOptions): Promise<Replica> {
 					events: realtime,
 					...options.results,
 					...(presenter ? { screens: presenter.screens, presenters: presenter.presenters } : {}),
-				}),
+					...options.sessionsRouterOptions?.(realtime),
+				} as SessionsRouterOptions),
 			},
 			...participantRouters,
 			...presenterRouters,

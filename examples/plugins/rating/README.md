@@ -21,6 +21,10 @@ The build reads `src/server.ts` and `src/web.ts` and nothing else by name, so th
 
 Both entries must give the same manifest, and the plugin's `type` must be its manifest's `id`. The build refuses a plugin that does not.
 
+## Audience questions
+
+A type can collect students' questions instead of answers. Set `audienceQuestions: true` on the shared part, and a question of the type is a Q&A slot: while it is on screen and open, students ask the instructor questions in place of answering it, and EngageEd refuses any answer to it. The flag takes only `true`; leave it out, as the rating type does, to collect answers. It arrived in contract version 1.1.0, so a plugin that sets it should require `^1.1.0` in its manifest.
+
 ## Building and signing
 
 Archives are signed, and an operator installs a plugin only when they trust the publisher's key.
@@ -47,14 +51,14 @@ Styles of your components end up in one `web.css`, which the browser loads befor
 
 ## Results on the projector
 
-The presenter view (ADR-017) can show a question's results on the room's projector before the instructor reveals the answer. Since plugin contract 1.1.0 your `results` component may take two more props, both optional:
+The presenter view (ADR-017) can show a question's results on the room's projector before the instructor reveals the answer. Since plugin contract 1.2.0 your `results` component may take two more props, both optional:
 
 - `showCorrect`: absent means true. When it is false, nothing may say which answer is correct: no text, no text for screen readers only, no `aria-label` or `title`, no icon or chip, and no style that sets the correct answer apart.
 - `groupLimit`: absent means every group. When it is given, a type that groups what students typed shows at most the smaller of it and the question's own number of groups, the largest first, folds the rest into Other, and offers no field to change the number. A type with fixed options, such as this one, ignores it.
 
 Declare `showCorrect` with a default of true (`withDefaults`, or a default in the props object), since Vue turns an absent boolean prop into false.
 
-When your component honours both, say so with `resultsHideCorrect: true` on the web part, and require `^1.1.0` in the manifest, the first contract that has it. Any other value of the flag is refused at install. Without the flag, as here, the plugin still installs on 1.1.0, and until the answer is revealed the projector says "Results show here once the answer is revealed" in place of its results.
+When your component honours both, say so with `resultsHideCorrect: true` on the web part, and require `^1.2.0` in the manifest, the first contract that has it. Any other value of the flag is refused at install. Without the flag, as here, the plugin still installs on 1.2.0, and until the answer is revealed the projector says "Results show here once the answer is revealed" in place of its results.
 
 ## Accessibility
 
