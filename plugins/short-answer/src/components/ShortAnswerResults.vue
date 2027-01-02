@@ -7,16 +7,25 @@
  * alone. The groups beyond the number to show fold into Other with the
  * answers in no group. The number to show starts at the question's own and
  * the instructor changes it here, live: it is not stored and makes no request.
+ *
+ * The projector (ADR-017) passes `showCorrect: false` before the answer is
+ * revealed, and then nothing marks a group accepted, and a `groupLimit`, and
+ * then at most that many groups show, never more than the question's own,
+ * with no field to change it.
  */
 import { MAX_ANSWER_GROUPS } from "@engageed/plugin-sdk";
 import { computed, ref, watch } from "vue";
 import type { ShortAnswerQuestion, ShortAnswerResults } from "../schemas.js";
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   question: ShortAnswerQuestion
   results: ShortAnswerResults
   idPrefix: string
-}>();
+  /** Whether the accepted groups say so; absent, they do. */
+  showCorrect?: boolean
+  /** At most how many groups to show, with no field to change it; absent, the instructor chooses. */
+  groupLimit?: number
+}>(), { showCorrect: true, groupLimit: undefined });
 
 /** The instructor's choice, as the field holds it; it outlives new results. */
 const groupsToShow = ref<number | string>(props.question.content.maxGroups);
@@ -34,7 +43,14 @@ function wholeChoice(choice: number | string): number {
 }
 
 const groupCount = computed(() => props.results.groups.length);
-const shownCount = computed(() => Math.min(wholeChoice(groupsToShow.value), groupCount.value));
+/** How many groups may show: the projector's limit within the question's own, or the instructor's choice. */
+const groupsAllowed = computed(() => {
+  if (props.groupLimit !== undefined) {
+    return Math.min(wholeChoice(props.groupLimit), wholeChoice(props.question.content.maxGroups));
+  }
+  return wholeChoice(groupsToShow.value);
+});
+const shownCount = computed(() => Math.min(groupsAllowed.value, groupCount.value));
 
 /** Puts a value the field cannot show back in range when the instructor leaves it. */
 function settleChoice() {
@@ -59,6 +75,7 @@ const otherCount = computed(() => {
   <p v-if="total === 0" class="text-body-1">No answers yet.</p>
   <div v-else class="d-flex flex-column ga-4">
     <v-text-field
+      v-if="groupLimit === undefined"
       :id="`${idPrefix}-groups-to-show`"
       v-model="groupsToShow"
       label="Groups to show"
@@ -77,7 +94,7 @@ const otherCount = computed(() => {
         <!-- The hidden spaces keep the parts apart when read out: Vue drops the spaces between tags. -->
         <div class="d-flex flex-wrap align-center gc-2 mb-1">
           <span :id="`${idPrefix}-group-${index}`" class="text-body-1 text-break">{{ group.text }}</span>
-          <v-chip v-if="group.correct" size="small" variant="outlined" label class="font-weight-bold">
+          <v-chip v-if="showCorrect && group.correct" size="small" variant="outlined" label class="font-weight-bold">
             <span class="d-sr-only">{{ " " }}</span><v-icon icon="mdi-check-circle" start aria-hidden="true"></v-icon>Accepted answer
           </v-chip>
           <span :id="`${idPrefix}-group-${index}-count`" class="text-body-1 font-weight-bold ms-auto"><span class="d-sr-only">{{ " " }}</span>{{ group.count }} ({{ group.percent }}%)</span>

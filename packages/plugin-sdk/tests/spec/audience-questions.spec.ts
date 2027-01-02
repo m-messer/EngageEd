@@ -53,8 +53,9 @@ function refusal(build: () => unknown): PluginRegistryError {
 }
 
 describe("PLUGIN_API_VERSION (F18)", () => {
-	it("is 1.1.0: the contract gained the optional audienceQuestions flag", () => {
-		expect(PLUGIN_API_VERSION).toBe("1.1.0");
+	it("is 1.2.0, a later minor version than 1.1.0, which gained the optional audienceQuestions flag", () => {
+		expect(PLUGIN_API_VERSION).toBe("1.2.0");
+		expect(satisfies(PLUGIN_API_VERSION, "^1.1.0")).toBe(true);
 	});
 
 	it("still satisfies a plugin written for ^1.0.0, as a minor version breaks none", () => {

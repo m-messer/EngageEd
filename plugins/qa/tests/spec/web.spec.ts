@@ -25,6 +25,10 @@ describe("the Q&A plugin's web entry", () => {
 		expect(audienceQuestionsOf(await qaWebPlugin())).toBe(true);
 	});
 
+	it("declares resultsHideCorrect, as its results draw no correctness (F19)", async () => {
+		expect((await qaWebPlugin()).web.resultsHideCorrect).toBe(true);
+	});
+
 	it("installs in the web app's registry on its own", async () => {
 		const registry = createWebRegistry([await qaWebPlugin()]);
 

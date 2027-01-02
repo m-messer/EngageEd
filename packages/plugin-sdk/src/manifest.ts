@@ -5,9 +5,12 @@ import { z } from "zod";
  * The version of the plugin contract this core implements (ADR-015). It is
  * semantic: a minor version adds to the contract without breaking a plugin
  * written for an earlier one, a major version breaks some. A plugin says
- * which versions it works with in its manifest's `requires`.
+ * which versions it works with in its manifest's `requires`. Version 1.1.0
+ * added the shared part's optional `audienceQuestions` (F18). Version 1.2.0
+ * added the web part's optional `resultsHideCorrect` and the results
+ * component's optional `showCorrect` and `groupLimit` (ADR-017).
  */
-export const PLUGIN_API_VERSION = "1.1.0";
+export const PLUGIN_API_VERSION = "1.2.0";
 
 /** The longest plugin id; a stored question's `type` holds it, so it bounds that too. */
 export const PLUGIN_ID_MAX_LENGTH = 120;

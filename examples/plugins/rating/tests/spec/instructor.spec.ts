@@ -2,6 +2,7 @@ import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import { nextTick } from "vue";
 import { createVuetify } from "vuetify";
+import { createWebRegistry } from "@engageed/plugin-sdk/web";
 import { ratingWebPlugin } from "../support/plugin.js";
 import { nameOf, numbersIn, plainText } from "../support/accessibility.js";
 import { content, resultsOf, storedQuestion } from "../support/fixtures.js";
@@ -147,5 +148,28 @@ describe("a rating question's results", () => {
 		for (const wrong of ["null", "NaN", "0.0"]) {
 			expect(text).not.toContain(wrong);
 		}
+	});
+});
+
+/*
+ * F19 "presenter view": plugin contract 1.2 lets a plugin declare, with
+ * resultsHideCorrect on its web part, that its results component can hide
+ * which answer is correct, so the projector may draw its results before the
+ * answer is revealed. The sample leaves it out, as a plugin written for 1.0
+ * does: no rating is right, but the projector then shows its sentence in
+ * place of the results until the answer is revealed, and the plugin still
+ * installs (ADR-017).
+ */
+describe("the sample against plugin contract 1.2", () => {
+	it("does not declare resultsHideCorrect on its web part", () => {
+		expect(Object.hasOwn(ratingWebPlugin.web, "resultsHideCorrect")).toBe(false);
+	});
+
+	it("still requires ^1.0.0 and installs in the web app's registry", () => {
+		expect(ratingWebPlugin.manifest.requires).toBe("^1.0.0");
+
+		const registry = createWebRegistry([ratingWebPlugin]);
+
+		expect(registry.plugin(ratingWebPlugin.type)).toBe(ratingWebPlugin);
 	});
 });

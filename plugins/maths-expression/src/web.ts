@@ -19,6 +19,7 @@ export const mathsExpressionWebPlugin = defineWebPlugin<MathsExpressionTypes, Ma
 		toContent: mathsExpressionContentFromDraft,
 		unavailableMessage: "The answer checker is unavailable, so the accepted answers could not be checked and the question was not saved. Try again in a moment.",
 		emptyAnswer: () => ({ latex: "" }),
+		resultsHideCorrect: true,
 		async loadStudentComponents() {
 			const [answer, feedback] = await Promise.all([
 				import("./components/MathsExpressionAnswer.vue"),
