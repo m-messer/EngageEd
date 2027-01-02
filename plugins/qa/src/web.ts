@@ -14,6 +14,8 @@ export const qaWebPlugin = defineWebPlugin<QaTypes, QaDraft>({
 	web: {
 		label: qaDescriptor.label,
 		noun: "Q&A slot",
+		// Its results draw no correctness and no groups, so they may show before the answer is revealed (ADR-017).
+		resultsHideCorrect: true,
 		emptyDraft: () => ({}),
 		toDraft: () => ({}),
 		toContent: () => ({}),
