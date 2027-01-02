@@ -43,6 +43,7 @@ function participant(status: "live" | "ended" = "live") {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-19T10:00:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 			joinCode: CODE,
 			collectionTitle: "Week 3 quiz",
 		},

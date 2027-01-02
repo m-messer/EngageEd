@@ -98,13 +98,14 @@ function participantOf(sessionId = randomUUID(), name = "Sam"): ParticipantSessi
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 			joinCode: "ABC234",
 			collectionTitle: "Week 7",
 		},
 	};
 }
 
-/** Exactly the seven fields of the contract's state, from a participant's session. */
+/** Exactly the fields of the contract's state, from a participant's session. */
 function stateOf({ session }: ParticipantSessionResponse): SessionState {
 	return {
 		sessionId: session.sessionId,
@@ -114,6 +115,7 @@ function stateOf({ session }: ParticipantSessionResponse): SessionState {
 		answerRevealed: session.answerRevealed,
 		resultsShown: session.resultsShown,
 		updatedAt: session.updatedAt,
+		qa: session.qa,
 	};
 }
 
@@ -157,6 +159,7 @@ const anySession = {
 		answerRevealed: false,
 		resultsShown: false,
 		updatedAt: "2026-11-19T20:00:00.000Z",
+		qa: { open: false, slot: false, perMinute: 5 },
 	}),
 };
 
@@ -274,6 +277,7 @@ describe("rule 10: a socket carrying only a participant cookie", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:00.500Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		let next = w.nextState();
 		server.realtime.sessionChanged({
@@ -284,6 +288,7 @@ describe("rule 10: a socket carrying only a participant cookie", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:01.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		expect(await next).toEqual({
 			sessionId,
@@ -293,6 +298,7 @@ describe("rule 10: a socket carrying only a participant cookie", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:01.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 
 		next = w.nextState();
@@ -304,6 +310,7 @@ describe("rule 10: a socket carrying only a participant cookie", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:02.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		expect(await next).toEqual({
 			sessionId,
@@ -313,6 +320,7 @@ describe("rule 10: a socket carrying only a participant cookie", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:02.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		await quietPeriod(200);
 		expect(w.states.map((state) => state.sessionId)).toEqual([sessionId, sessionId]);
@@ -510,6 +518,7 @@ describe("an instructor whose browser also holds a participant cookie", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-19T20:00:03.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		expect((await next).sessionId).toBe(ownSession);
 	});

@@ -1,3 +1,4 @@
+import { QA_TYPE } from "@engageed/plugin-qa/descriptor";
 import type { VueWrapper } from "@vue/test-utils";
 import type { SessionState } from "@engageed/shared";
 import axios from "axios";
@@ -59,6 +60,7 @@ function sessionOf(overrides: Record<string, unknown> = {}) {
 		startedAt: "2026-11-17T10:00:00.000Z",
 		endedAt: null,
 		updatedAt: "2026-11-17T10:00:00.000Z",
+		qa: { enabled: false, perMinute: 5 },
 		...overrides,
 	};
 }
@@ -66,6 +68,8 @@ function sessionOf(overrides: Record<string, unknown> = {}) {
 type Reply = () => Promise<unknown>;
 let sessionReply: Reply;
 let questionsReply: Reply;
+/** The session's audience questions (F18): none, unless a test says otherwise. */
+let qaReply: Reply;
 
 function serve() {
 	mockedAxios.get.mockImplementation(async (url: string) => {
@@ -77,6 +81,9 @@ function serve() {
 		}
 		if (url === `/api/collections/${week3.id}/questions`) {
 			return questionsReply();
+		}
+		if (url === `/api/sessions/${SESSION_ID}/qa`) {
+			return qaReply();
 		}
 		throw httpError(404, { error: "Not found." }, url);
 	});
@@ -115,6 +122,7 @@ beforeEach(() => {
 	live.watches.length = 0;
 	sessionReply = async () => ({ status: 200, data: { session: sessionOf() } });
 	questionsReply = async () => ({ status: 200, data: { questions: [q1, q2] } });
+	qaReply = async () => ({ status: 200, data: { questions: [] } });
 	serve();
 });
 
@@ -205,6 +213,7 @@ describe("session page: join link and QR code", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:02:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		await settle();
 
@@ -290,6 +299,7 @@ describe("session page: focus", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:01:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		await settle();
 
@@ -331,6 +341,7 @@ describe("session page: live updates", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:01:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		await settle();
 		expect(text()).not.toContain("Open now");
@@ -343,6 +354,7 @@ describe("session page: live updates", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:02:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		handlers.onState({
 			sessionId: SESSION_ID,
@@ -352,6 +364,7 @@ describe("session page: live updates", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:03:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		await settle();
 		expect(text()).toContain("This session has ended.");
@@ -404,6 +417,7 @@ describe("session page: live updates", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:05:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, collectionTitle: "Renamed", updatedAt: "2026-11-17T10:04:00.000Z" }) } });
 		await settle();
@@ -424,6 +438,7 @@ describe("session page: live updates", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:05:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		handlers.onState({
 			sessionId: SESSION_ID,
@@ -433,6 +448,7 @@ describe("session page: live updates", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:04:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		await settle();
 
@@ -451,6 +467,7 @@ describe("session page: live updates", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:04:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		await settle();
 
@@ -471,6 +488,7 @@ describe("session page: live updates", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:05:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, updatedAt: "2026-11-17T10:04:00.000Z" }) } });
 		await settle();
@@ -493,6 +511,7 @@ describe("session page: live updates", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:05:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, updatedAt: "2026-11-17T10:06:00.000Z" }) } });
 		await settle();
@@ -649,6 +668,7 @@ describe("session page: pins", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:01:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		await settle();
 		handlers.onState({
@@ -659,6 +679,7 @@ describe("session page: pins", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:02:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		await settle();
 		expect(pinsRequests()).toBe(afterLoad);
@@ -671,6 +692,7 @@ describe("session page: pins", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:03:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		await settle();
 		expect(pinsRequests()).toBe(afterLoad + 1);
@@ -692,7 +714,7 @@ describe("session page: results of a closed question", () => {
 		expect(resultsText()).toContain("Closed");
 		expect(resultsText()).not.toContain("Open now");
 
-		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false, resultsShown: false, updatedAt: "2026-11-17T10:01:00.000Z" });
+		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false, resultsShown: false, updatedAt: "2026-11-17T10:01:00.000Z", qa: { open: false, slot: false, perMinute: 5 } });
 		await settle();
 		expect(resultsText()).toContain("Open now");
 	});
@@ -702,7 +724,7 @@ describe("session page: phase changes are announced", () => {
 	const announcement = () => byId("session-announcements").textContent?.replace(/\s+/g, " ").trim() ?? "";
 
 	function push(overrides: Record<string, unknown>, updatedAt: string) {
-		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false, updatedAt, ...overrides });
+		lastWatch().handlers.onState({ sessionId: SESSION_ID, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false, updatedAt, qa: { open: false, slot: false, perMinute: 5 }, ...overrides });
 	}
 
 	test("nothing is announced on load", async () => {
@@ -787,6 +809,7 @@ describe("session page: the review of an ended session (F17, criterion 7)", () =
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:02:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		await settle();
 
@@ -856,6 +879,7 @@ describe("session page: the projector's controls (F19, criteria 1 and 3)", () =>
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:01:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 			...overrides,
 		};
 	}
@@ -1034,5 +1058,124 @@ describe("session page: the projector's controls (F19, criteria 1 and 3)", () =>
 			expect(control.closest("li")?.textContent).toContain(q2.prompt);
 			expect(isOn(control)).toBe(false);
 		});
+	});
+});
+
+describe("session page: questions from students (F18)", () => {
+	const slot = { ...mcqQuestion(3, { prompt: "What would you like to ask about week three?" }), type: QA_TYPE, content: {} };
+	const askedIn = (n: number, text: string, questionId: string | null) => ({ id: uuid(7200 + n), text, askedAt: "2026-11-17T10:00:30.000Z", questionId });
+	const stateOf = (overrides: Record<string, unknown>) => ({
+		sessionId: SESSION_ID,
+		status: "live" as const,
+		currentQuestionId: null,
+		questionPhase: null,
+		answerRevealed: false,
+		resultsShown: false,
+		updatedAt: "2026-11-17T10:01:00.000Z",
+		qa: { open: false, slot: false, perMinute: 5 },
+		...overrides,
+	}) as Parameters<SessionWatchHandlers["onState"]>[0];
+
+	/** The section headed by that h2, or undefined when there is none. */
+	function sectionHeaded(name: string): HTMLElement | undefined {
+		const heading = [...document.querySelectorAll("h2")].find((element) => element.textContent?.trim() === name);
+		return heading?.closest("section") ?? undefined;
+	}
+
+	function sectionText(name: string): string {
+		return sectionHeaded(name)?.textContent?.replace(/\s+/g, " ") ?? "";
+	}
+
+	/** The one button with this accessible name inside a section. */
+	function buttonIn(section: HTMLElement, name: string): HTMLElement {
+		const found = [...section.querySelectorAll<HTMLElement>("button")].filter((button) => accessibleName(button) === name);
+		expect(found, `one button named ${name}`).toHaveLength(1);
+		return found[0];
+	}
+
+	test("after moving off a slot, its questions are listed under Questions from students, in a group named by its prompt", async () => {
+		questionsReply = async () => ({ status: 200, data: { questions: [q1, q2, slot] } });
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: slot.id, questionPhase: "open" }) } });
+		qaReply = async () => ({ status: 200, data: { questions: [askedIn(1, "Is there homework?", null), askedIn(2, "Can we go over question four?", slot.id)] } });
+		await openPage();
+		lastWatch().handlers.onWatched?.();
+		await settle();
+		expect(sectionText("Questions from students")).not.toContain("Can we go over question four?");
+
+		lastWatch().handlers.onState(stateOf({ currentQuestionId: q1.id, questionPhase: "open" }));
+		await settle();
+
+		const listed = sectionText("Questions from students");
+		expect(listed).toContain("Is there homework?");
+		expect(listed).toContain("Asked during Q&A slots");
+		expect(listed).toContain("What would you like to ask about week three?");
+		expect(listed).toContain("Can we go over question four?");
+	});
+
+	test("the questions of a slot no longer in the collection are listed in a group named A Q&A slot", async () => {
+		qaReply = async () => ({ status: 200, data: { questions: [askedIn(3, "Will the slides be online?", uuid(6999))] } });
+		await openPage();
+		lastWatch().handlers.onWatched?.();
+		await settle();
+
+		const listed = sectionText("Questions from students");
+		expect(listed).toContain("A Q&A slot");
+		expect(listed).toContain("Will the slides be online?");
+	});
+
+	test("a failed read shows with Try again even with Q&A off and nothing held", async () => {
+		const ended = { status: "ended", endedAt: "2026-11-17T11:00:00.000Z", updatedAt: "2026-11-17T11:00:00.000Z" };
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf(ended) } });
+		qaReply = () => Promise.reject(httpError(503, { error: "The service is temporarily unavailable." }));
+		await openPage();
+
+		const section = sectionHeaded("Questions from students");
+		expect(section, "the section shows to say the read failed").toBeDefined();
+		expect(section!.textContent).toContain("The service is temporarily unavailable.");
+
+		qaReply = async () => ({ status: 200, data: { questions: [askedIn(4, "Is there homework?", null)] } });
+		buttonIn(section!, "Try again").click();
+		await settle();
+		expect(sectionText("Questions from students")).toContain("Is there homework?");
+		expect(sectionText("Questions from students")).not.toContain("The service is temporarily unavailable.");
+	});
+
+	test("a slot's results offer Try again beside a failed read of its questions", async () => {
+		questionsReply = async () => ({ status: 200, data: { questions: [q1, q2, slot] } });
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: slot.id, questionPhase: "open" }) } });
+		qaReply = () => Promise.reject(httpError(503, { error: "The service is temporarily unavailable." }));
+		await openPage();
+		lastWatch().handlers.onWatched?.();
+		await settle();
+
+		const results = sectionHeaded("Results");
+		expect(results, "the slot's results").toBeDefined();
+		expect(results!.textContent).toContain("The service is temporarily unavailable.");
+
+		qaReply = async () => ({ status: 200, data: { questions: [askedIn(5, "Can we go over question four?", slot.id)] } });
+		buttonIn(results!, "Try again").click();
+		await settle();
+		expect(results!.textContent).toContain("Can we go over question four?");
+	});
+
+	test("with a slot on screen, a PUT whose session:state arrives first, with the same updatedAt, still turns Q&A on", async () => {
+		questionsReply = async () => ({ status: 200, data: { questions: [q1, q2, slot] } });
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: slot.id, questionPhase: "closed" }) } });
+		await openPage();
+		expect(sectionHeaded("Questions from students"), "Q&A was never on").toBeUndefined();
+
+		const pending = deferred<unknown>();
+		mockedAxios.put.mockImplementationOnce(() => pending.promise);
+		const toggle = [...document.querySelectorAll<HTMLInputElement>("input")].find((input) => accessibleName(input) === "Let students ask questions");
+		toggle!.click();
+		await settle();
+
+		const savedAt = "2026-11-17T10:01:00.000Z";
+		lastWatch().handlers.onState(stateOf({ currentQuestionId: slot.id, questionPhase: "closed", updatedAt: savedAt, qa: { open: true, slot: true, perMinute: 5 } }));
+		await settle();
+		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: slot.id, questionPhase: "closed", updatedAt: savedAt, qa: { enabled: true, perMinute: 5 } }) } });
+		await settle();
+
+		expect(sectionHeaded("Questions from students"), "Q&A is on, so the list shows").toBeDefined();
 	});
 });

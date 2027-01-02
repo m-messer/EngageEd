@@ -9,9 +9,14 @@
  */
 
 import {
+	type AskQaQuestionRequest,
 	type CurrentQuestionResponse,
 	currentQuestionResponseSchema,
 	type JoinSessionRequest,
+	type OwnQaQuestionResponse,
+	ownQaQuestionResponseSchema,
+	type OwnQaQuestionsResponse,
+	ownQaQuestionsResponseSchema,
 	type ParticipantSessionResponse,
 	participantSessionResponseSchema,
 	type PreviewAnswerRequest,
@@ -20,6 +25,7 @@ import {
 	type SubmitResponseEnvelope,
 	type SubmitResponseResponse,
 	submitResponseResponseSchema,
+	type WithdrawQaQuestionRequest,
 } from "@engageed/shared";
 import axios from "axios";
 import { errorStatus, JSON_READ, JSON_REQUEST } from "./client";
@@ -30,6 +36,7 @@ export const PARTICIPANT_ME_URL = `${PARTICIPANTS_URL}/me`;
 export const PARTICIPANT_QUESTION_URL = `${PARTICIPANT_ME_URL}/question`;
 export const PARTICIPANT_RESPONSE_URL = `${PARTICIPANT_ME_URL}/response`;
 export const PARTICIPANT_PREVIEW_URL = `${PARTICIPANT_ME_URL}/preview`;
+export const PARTICIPANT_QA_URL = `${PARTICIPANT_ME_URL}/qa`;
 
 /**
  * `POST /api/participants`: joins the live session with that code (201), or
@@ -143,4 +150,36 @@ export async function previewAnswer(questionId: string, latex: string, signal: A
 		// A request that lost the race may still fail later; nobody is waiting for it.
 		asked.catch(() => {});
 	}
+}
+
+/**
+ * `GET /api/participants/me/qa`: this student's own audience questions in
+ * this session, oldest first, parsed with the shared response schema. Any
+ * failure rejects with the axios error unchanged.
+ */
+export async function listOwnQaQuestions(): Promise<OwnQaQuestionsResponse> {
+	const response = await axios.get(PARTICIPANT_QA_URL, JSON_READ);
+	return ownQaQuestionsResponseSchema.parse(response.data);
+}
+
+/**
+ * `POST /api/participants/me/qa`: asks one question (201 with it as stored).
+ * A 409 (`QA_CLOSED`, `QA_SESSION_FULL`), 429 or 400 rejects with the axios
+ * error unchanged, so the caller shows the server's sentence.
+ */
+export async function askQaQuestion(text: string): Promise<OwnQaQuestionResponse> {
+	const request: AskQaQuestionRequest = { text };
+	const response = await axios.post(PARTICIPANT_QA_URL, request, JSON_REQUEST);
+	return ownQaQuestionResponseSchema.parse(response.data);
+}
+
+/**
+ * `DELETE /api/participants/me/qa`: withdraws one of this student's questions
+ * by its id, sent as the JSON body because the path is fixed (204). A 404
+ * (already gone) or 409 (the session has ended) rejects with the axios error
+ * unchanged, so the caller can tell them apart.
+ */
+export async function withdrawQaQuestion(id: string): Promise<void> {
+	const request: WithdrawQaQuestionRequest = { id };
+	await axios.delete(PARTICIPANT_QA_URL, { ...JSON_REQUEST, data: request });
 }

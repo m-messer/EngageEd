@@ -65,6 +65,7 @@ function stateOf(sessionId: string): SessionState {
 		answerRevealed: false,
 		resultsShown: false,
 		updatedAt: "2027-01-01T10:00:01.000Z",
+		qa: { open: false, slot: false, perMinute: 5 },
 	};
 }
 
