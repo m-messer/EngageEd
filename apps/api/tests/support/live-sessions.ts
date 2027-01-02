@@ -215,6 +215,12 @@ export type ReplicaOptions = {
 	results?: { responses: ResponseStore; resultsQueue: ResultsQueue };
 	/** F12: the checker facade the questions router checks accepted answers through. */
 	checkers?: CheckerFacade;
+	/**
+	 * F18: further options for the participants router and the sessions
+	 * router, given the replica's realtime, merged over the ones above.
+	 */
+	participantsRouterOptions?: (realtime: Realtime) => object;
+	sessionsRouterOptions?: (realtime: Realtime) => object;
 };
 
 export type Replica = {
@@ -265,7 +271,8 @@ export async function startReplica(options: ReplicaOptions): Promise<Replica> {
 							participantToken: TEST_PARTICIPANT_TOKEN,
 							cookie: { secure: false },
 							keyPrefix,
-						}),
+							...options.participantsRouterOptions?.(realtime),
+						} as Parameters<ParticipantSeams["createParticipantsRouter"]>[0]),
 					},
 				]
 			: [];
@@ -283,7 +290,15 @@ export async function startReplica(options: ReplicaOptions): Promise<Replica> {
 				path: "/api/collections/:collectionId/sessions",
 				router: seams.createCollectionSessionsRouter({ sessions }),
 			},
-			{ path: "/api/sessions", router: seams.createSessionsRouter({ sessions, events: realtime, ...options.results }) },
+			{
+			path: "/api/sessions",
+			router: seams.createSessionsRouter({
+				sessions,
+				events: realtime,
+				...options.results,
+				...options.sessionsRouterOptions?.(realtime),
+			} as SessionsRouterOptions),
+		},
 			...participantRouters,
 			...(options.routers ?? []),
 		],

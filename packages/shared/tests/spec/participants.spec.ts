@@ -49,11 +49,50 @@ describe("participantSessionResponseSchema", () => {
 				questionPhase: null,
 				answerRevealed: false,
 				updatedAt: "2026-11-19T10:00:00.000Z",
+				qa: { open: false, slot: false, perMinute: 5 },
 				joinCode: "ABC234",
 				collectionTitle: "Week 3",
 			},
 		};
 		expect(participantSessionResponseSchema.parse(body)).toEqual(body);
+	});
+});
+
+/*
+ * F18, slice api-settings: a participant's session extends the session state,
+ * so it carries the same Q&A state everyone watching is told, and never the
+ * instructor's settings.
+ */
+describe("participantSessionResponseSchema's Q&A state (F18)", () => {
+	const participant = { id: PARTICIPANT_ID, displayName: "Sam" };
+	const session = {
+		sessionId: SESSION_ID,
+		status: "live",
+		currentQuestionId: null,
+		questionPhase: null,
+		answerRevealed: false,
+		updatedAt: "2027-01-01T10:00:00.000Z",
+		joinCode: "ABC234",
+		collectionTitle: "Week 3",
+	};
+
+	it("carries qa: whether the student may ask, whether a Q&A slot is on screen, and the limit", () => {
+		const body = { participant, session: { ...session, qa: { open: true, slot: false, perMinute: 5 } } };
+		expect(participantSessionResponseSchema.strict().parse(body)).toEqual(body);
+	});
+
+	it("requires qa", () => {
+		expect(participantSessionResponseSchema.safeParse({ participant, session }).success).toBe(false);
+	});
+
+	it("refuses the instructor's settings in its place and a limit outside 1 to 30", () => {
+		expect(participantSessionResponseSchema.safeParse({ participant, session: { ...session, qa: { enabled: true, perMinute: 5 } } }).success).toBe(false);
+		for (const perMinute of [0, 31]) {
+			expect(
+				participantSessionResponseSchema.safeParse({ participant, session: { ...session, qa: { open: false, slot: false, perMinute } } }).success,
+				String(perMinute),
+			).toBe(false);
+		}
 	});
 });
 

@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { participantSessionResponseSchema } from "@engageed/shared";
-import { collections, databaseNow, participants, questions, sessions, users } from "@engageed/db";
+import { createServerRegistry } from "@engageed/plugin-sdk/server";
+import { shortPlugin } from "@engageed/plugin-sdk/testing";
+import { collections, databaseNow, participants, questions, questionVersions, sessionQuestions, sessions, users } from "@engageed/db";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { createParticipantStore } from "../../../src/services/participants";
 import { createPostgres, type Postgres } from "../../../src/services/postgres";
@@ -105,6 +107,7 @@ describe.skipIf(!reachable && !servicesRequired)("createParticipantStore against
 					questionPhase: null,
 					answerRevealed: false,
 					updatedAt: live.updatedAt,
+					qa: { open: false, slot: false, perMinute: 5 },
 					joinCode: "ABC234",
 					collectionTitle: "Week 6",
 				},
@@ -229,6 +232,69 @@ describe.skipIf(!reachable && !servicesRequired)("createParticipantStore against
 
 			expect(await store.current({ participantId, sessionId: other.id })).toBeUndefined();
 			expect(await store.current({ participantId: randomUUID(), sessionId: live.id })).toBeUndefined();
+		});
+	});
+
+	describe("the Q&A state of a Q&A slot (F18)", () => {
+		// A registry whose one plugin collects audience questions.
+		const registry = createServerRegistry([{ ...shortPlugin, shared: { ...shortPlugin.shared, audienceQuestions: true as const } }]);
+
+		/** Puts a question of the slot's type on screen in the session, pinned as a session pins it, open or closed. */
+		async function showSlot(sessionId: string, closed = false) {
+			const [{ collectionId }] = await postgres.db
+				.select({ collectionId: sessions.collectionId })
+				.from(sessions)
+				.where(eq(sessions.id, sessionId));
+			const [question] = await postgres.db
+				.insert(questions)
+				.values({ collectionId, type: shortPlugin.type, position: 0, prompt: "Any questions?", content: {} })
+				.returning({ id: questions.id });
+			const [version] = await postgres.db
+				.insert(questionVersions)
+				.values({ questionId: question.id, collectionId, number: 1, type: shortPlugin.type, prompt: "Any questions?", content: {} })
+				.returning({ id: questionVersions.id });
+			await postgres.db
+				.insert(sessionQuestions)
+				.values({ sessionId, collectionId, questionId: question.id, questionVersionId: version.id });
+			await postgres.db
+				.update(sessions)
+				.set({ currentQuestionId: question.id, questionClosed: closed })
+				.where(eq(sessions.id, sessionId));
+		}
+
+		it("tells a student who joins, rejoins or reads back while a slot is open that Q&A is open", async () => {
+			const store = createParticipantStore(postgres.db, { registry });
+			const live = await session("SLOT23");
+			await showSlot(live.id);
+
+			const joined = await store.join("SLOT23", "Sam");
+			const claims = { participantId: joined?.body.participant.id ?? "", sessionId: live.id };
+			const rejoined = await store.join("SLOT23", "Sammy", claims);
+			const current = await store.current(claims);
+
+			for (const body of [joined?.body, rejoined?.body, current]) {
+				expect(body?.session.qa).toEqual({ open: true, slot: true, perMinute: 5 });
+			}
+		});
+
+		it("tells them it is a slot but closed once it closes, with Q&A off", async () => {
+			const store = createParticipantStore(postgres.db, { registry });
+			const live = await session("SLOT34");
+			await showSlot(live.id, true);
+
+			const joined = await store.join("SLOT34", "Sam");
+
+			expect(joined?.body.session.qa).toEqual({ open: false, slot: true, perMinute: 5 });
+		});
+
+		it("is no slot when the registry's plugin for the type does not collect audience questions", async () => {
+			const store = createParticipantStore(postgres.db, { registry: createServerRegistry([shortPlugin]) });
+			const live = await session("SLOT45");
+			await showSlot(live.id);
+
+			const joined = await store.join("SLOT45", "Sam");
+
+			expect(joined?.body.session.qa).toEqual({ open: false, slot: false, perMinute: 5 });
 		});
 	});
 });

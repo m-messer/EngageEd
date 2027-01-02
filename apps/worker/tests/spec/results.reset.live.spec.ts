@@ -10,6 +10,7 @@ import { createParticipantsRouter } from "../../../api/src/routes/participants";
 import { createCollectionSessionsRouter, createSessionsRouter } from "../../../api/src/routes/sessions";
 import { createLiveSessionStore } from "../../../api/src/services/live-sessions";
 import { createParticipantStore } from "../../../api/src/services/participants";
+import type { QaStore } from "../../../api/src/services/qa";
 import { createPostgres, type Postgres } from "../../../api/src/services/postgres";
 import { createRequestRedisConnection } from "../../../api/src/services/redis";
 import { createResponseStore } from "../../../api/src/services/responses";
@@ -94,6 +95,8 @@ describe.skipIf(!reachable)("the results worker after the counters were reset", 
 				createParticipantsRouter({
 					...options,
 					participants: options.participants as ReturnType<typeof createParticipantStore>,
+					// F18: never reached, as these specs ask no audience questions.
+					qa: options.qa as QaStore | undefined,
 					limits: { ...options.limits, ...TEST_RESPONSE_LIMITS, previewMaxPerParticipant: 1000, previewWindowSeconds: 60 },
 					responses,
 					resultsQueue,

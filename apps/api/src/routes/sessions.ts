@@ -5,10 +5,12 @@ import {
 	SESSION_SOCKET_ERRORS,
 	setAnswerRevealedRequestSchema,
 	setCurrentQuestionRequestSchema,
+	setSessionQaRequestSchema,
 	sessionHistoryQuerySchema,
 	startSessionRequestSchema,
 	INVALID_SESSION_HISTORY_CURSOR,
 	type SessionHistoryResponse,
+	type SessionQaResponse,
 	type SessionQuestionsResponse,
 	type SessionPinsResponse,
 	type SessionResponse,
@@ -29,10 +31,10 @@ import {
 	QuestionNotFoundError,
 	SessionEndedError,
 	SessionNotFoundError,
-	toSessionState,
 	type LiveSessionStore,
 } from "../services/live-sessions";
 import { CollectionNotFoundError } from "../services/collections";
+import type { QaStore } from "../services/qa";
 import { QuestionTypeUnavailableError } from "../services/questions";
 import type { ResponseStore } from "../services/responses";
 import type { ResultsQueue } from "../services/results-queue";
@@ -158,12 +160,18 @@ export type SessionsRouterOptions = {
 	resultsQueue: ResultsQueue;
 	/** The installed plugins; the registry of the bundled `PLUGINS` when left out. */
 	registry?: ServerRegistry;
+	/**
+	 * Every session's audience questions (F18). The app always passes it;
+	 * only tests of the other routes leave it out, and the Q&A list without
+	 * it is a 500.
+	 */
+	qa?: QaStore;
 };
 
 /**
- * `/api/sessions`: read, open, close, reveal the answers of and clear questions of, and end the signed-in
- * instructor's sessions, and read a question's results and the session's
- * pins. After each change it tells `events`, which tells everyone watching
+ * `/api/sessions`: read, open, close, reveal the answers of and clear questions of, switch Q&A on or off in, and end the signed-in
+ * instructor's sessions, and read a question's results, the session's
+ * pins and its audience questions. After each change it tells `events`, which tells everyone watching
  * (from whichever replica).
  */
 export function createSessionsRouter({
@@ -172,6 +180,7 @@ export function createSessionsRouter({
 	responses,
 	resultsQueue,
 	registry = installedRegistry(),
+	qa,
 }: SessionsRouterOptions): Router {
 	const router = Router();
 	router.use(noStore);
@@ -258,7 +267,7 @@ export function createSessionsRouter({
 			}
 			res.status(200).json({ session } satisfies SessionResponse);
 			// After the answer is on its way, so the caller hears it first.
-			events.sessionChanged(toSessionState(session));
+			events.sessionChanged(sessions.stateOf(session));
 		}),
 	);
 
@@ -275,7 +284,7 @@ export function createSessionsRouter({
 			}
 			res.status(200).json({ session } satisfies SessionResponse);
 			// After the answer is on its way, so the caller hears it first.
-			events.sessionChanged(toSessionState(session));
+			events.sessionChanged(sessions.stateOf(session));
 		}),
 	);
 
@@ -293,7 +302,41 @@ export function createSessionsRouter({
 			}
 			res.status(200).json({ session } satisfies SessionResponse);
 			// After the answer is on its way, so the caller hears it first.
-			events.sessionChanged(toSessionState(session));
+			events.sessionChanged(sessions.stateOf(session));
+		}),
+	);
+
+	router.get(
+		"/:sessionId/qa",
+		instructorHandler<SessionParams>(async (req, res) => {
+			const sessionId = sessionIdParam(req.params.sessionId).toLowerCase();
+			if (qa === undefined) {
+				throw new Error("sessions: the Q&A list was asked for with no Q&A store");
+			}
+			// Never who asked: the store gives only what the instructor may see.
+			const questions = await qa.forSession(req.instructor.id, sessionId);
+			if (!questions) {
+				throw sessionNotFound();
+			}
+			res.status(200).json({ questions } satisfies SessionQaResponse);
+		}),
+	);
+
+	router.put(
+		"/:sessionId/qa",
+		instructorHandler<SessionParams>(async (req, res) => {
+			// The id first: an unknown session is a 404 whatever the body says.
+			const sessionId = sessionIdParam(req.params.sessionId).toLowerCase();
+			const settings = parseBody(setSessionQaRequestSchema, req);
+			let session;
+			try {
+				session = await sessions.setQa(req.instructor.id, sessionId, settings);
+			} catch (error) {
+				throw toSessionApiError(error);
+			}
+			res.status(200).json({ session } satisfies SessionResponse);
+			// After the answer is on its way, so the caller hears it first.
+			events.sessionChanged(sessions.stateOf(session));
 		}),
 	);
 
@@ -310,7 +353,7 @@ export function createSessionsRouter({
 			}
 			res.status(200).json({ session } satisfies SessionResponse);
 			// After the answer is on its way, so the caller hears it first.
-			events.sessionChanged(toSessionState(session));
+			events.sessionChanged(sessions.stateOf(session));
 		}),
 	);
 

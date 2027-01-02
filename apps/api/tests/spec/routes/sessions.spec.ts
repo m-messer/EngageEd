@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { type AnswerEnvelope as Answer, type QuestionEnvelope as Question, type Session, sessionPinsResponseSchema, sessionResponseSchema, type SessionState } from "@engageed/shared";
+import { type AnswerEnvelope as Answer, type QuestionEnvelope as Question, type Session, type SessionQaSettings, sessionPinsResponseSchema, sessionResponseSchema, type SessionState } from "@engageed/shared";
 import { createCollectionSessionsRouter, createSessionsRouter, SESSION_NOT_FOUND } from "../../../src/routes/sessions";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { CollectionNotFoundError } from "../../../src/services/collections";
-import { InvalidSessionHistoryCursorError, SessionNotFoundError, type LiveSessionStore } from "../../../src/services/live-sessions";
+import { InvalidSessionHistoryCursorError, SessionNotFoundError, type LiveSessionStore, toSessionState } from "../../../src/services/live-sessions";
 import type { ResponseStore } from "../../../src/services/responses";
 import type { ResultsQueue } from "../../../src/services/results-queue";
 import { createTestApp } from "../../support/auth";
@@ -26,6 +26,7 @@ const session: Session = {
 	startedAt: "2026-11-17T20:00:00.000Z",
 	endedAt: null,
 	updatedAt: "2026-11-17T20:00:00.000Z",
+	qa: { enabled: false, perMinute: 5 },
 };
 
 const [a, b] = [randomUUID(), randomUUID()];
@@ -128,10 +129,20 @@ const revealing = {
 	},
 };
 
+/** The calls the store was asked to set a session's Q&A with, in order. */
+const qaCalls: { sessionId: string; settings: SessionQaSettings }[] = [];
+
 /** Answers `session` for the one known id and not found for any other. */
 const store: LiveSessionStore = {
 	...closing,
 	...revealing,
+	setQa: async (_ownerId, sessionId, settings) => {
+		qaCalls.push({ sessionId, settings });
+		if (sessionId !== session.id) {
+			throw new SessionNotFoundError();
+		}
+		return { ...session, qa: settings, updatedAt: "2026-11-17T20:00:03.000Z" };
+	},
 	start: async () => ({ session, created: true }),
 	get: async (_ownerId, sessionId) => (sessionId === session.id ? session : undefined),
 	setCurrentQuestion: async (_ownerId, sessionId) => {
@@ -147,6 +158,8 @@ const store: LiveSessionStore = {
 		return session;
 	},
 	state: async () => undefined,
+	// Nothing this fake answers has a Q&A slot on screen.
+	stateOf: (given) => toSessionState(given, false),
 	pins: async (_ownerId, sessionId) => {
 		if (sessionId !== session.id) {
 			throw new SessionNotFoundError();
@@ -332,9 +345,10 @@ describe("POST /api/sessions/:sessionId/close-question", () => {
 				questionPhase: "closed",
 				answerRevealed: false,
 				updatedAt: closedSession.updatedAt,
+				qa: { open: false, slot: false, perMinute: 5 },
 			},
 		]);
-		expect(Object.keys(told[0]).sort()).toEqual(["answerRevealed", "currentQuestionId", "questionPhase", "sessionId", "status", "updatedAt"]);
+		expect(Object.keys(told[0]).sort()).toEqual(["answerRevealed", "currentQuestionId", "qa", "questionPhase", "sessionId", "status", "updatedAt"]);
 	});
 
 	it("passes the store the session id in lower case, as the reveal route does", async () => {
@@ -428,10 +442,11 @@ describe("PUT /api/sessions/:sessionId/answer-revealed", () => {
 				questionPhase: "closed",
 				answerRevealed: revealed,
 				updatedAt: "2026-11-17T20:00:02.000Z",
+				qa: { open: false, slot: false, perMinute: 5 },
 			})),
 		);
 		for (const state of told) {
-			expect(Object.keys(state).sort()).toEqual(["answerRevealed", "currentQuestionId", "questionPhase", "sessionId", "status", "updatedAt"]);
+			expect(Object.keys(state).sort()).toEqual(["answerRevealed", "currentQuestionId", "qa", "questionPhase", "sessionId", "status", "updatedAt"]);
 		}
 	});
 
@@ -506,6 +521,49 @@ describe("PUT /api/sessions/:sessionId/answer-revealed", () => {
 	});
 });
 
+describe("PUT /api/sessions/:sessionId/qa", () => {
+	async function app() {
+		const told: SessionState[] = [];
+		const test = createTestApp({
+			routers: [
+				{
+					path: "/api/sessions",
+					router: createSessionsRouter({ sessions: store, events: { sessionChanged: (state) => told.push(state) }, ...results().options }),
+				},
+			],
+		});
+		const ada = await signIn(test.app, test.oidc, "Ada");
+		qaCalls.length = 0;
+		return { app: test.app, ada, told };
+	}
+
+	it("passes the store the session id in lower case and the settings, answers its session and then tells everyone watching once", async () => {
+		const { app: test, ada, told } = await app();
+
+		const res = await request(test)
+			.put(`/api/sessions/${session.id.toUpperCase()}/qa`)
+			.set("Cookie", ada.cookie)
+			.send({ enabled: true, perMinute: 12 });
+
+		expect(res.status, res.text).toBe(200);
+		expect(qaCalls).toEqual([{ sessionId: session.id, settings: { enabled: true, perMinute: 12 } }]);
+		expect(sessionResponseSchema.strict().parse(res.body).session.qa).toEqual({ enabled: true, perMinute: 12 });
+		expect(told).toHaveLength(1);
+		expect(told[0].qa).toEqual({ open: true, slot: false, perMinute: 12 });
+	});
+
+	it("answers the 404 for an id that is not a UUID without reading the body, asking the store or telling anyone", async () => {
+		const { app: test, ada, told } = await app();
+
+		const res = await request(test).put("/api/sessions/abc/qa").set("Cookie", ada.cookie).send({ enabled: "yes" });
+
+		expect(res.status).toBe(404);
+		expect(res.body).toEqual({ error: SESSION_NOT_FOUND });
+		expect(qaCalls).toEqual([]);
+		expect(told).toEqual([]);
+	});
+});
+
 describe("GET /api/collections/:collectionId/sessions", () => {
 	async function app() {
 		const test = createTestApp({
@@ -557,5 +615,26 @@ describe("GET /api/sessions/:sessionId/questions", () => {
 		expect(found.headers["cache-control"]).toBe("no-store");
 		expect(missing.status).toBe(404);
 		expect(missing.body).toEqual({ error: SESSION_NOT_FOUND });
+	});
+});
+
+describe("the session:state each change pushes (F18)", () => {
+	it("is the store's state of the session it answered, so whether a Q&A slot is on screen comes from the store", async () => {
+		const told: SessionState[] = [];
+		const slotStore: LiveSessionStore = { ...store, stateOf: (given) => toSessionState(given, true) };
+		const test = createTestApp({
+			routers: [
+				{
+					path: "/api/sessions",
+					router: createSessionsRouter({ sessions: slotStore, events: { sessionChanged: (state) => told.push(state) }, ...results().options }),
+				},
+			],
+		});
+		const ada = await signIn(test.app, test.oidc, "Ada");
+
+		const res = await request(test.app).post(`/api/sessions/${session.id}/close-question`).set("Cookie", ada.cookie).send({ questionId: question.id });
+
+		expect(res.status, res.text).toBe(200);
+		expect(told.map((state) => state.qa.slot)).toEqual([true]);
 	});
 });

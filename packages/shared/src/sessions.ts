@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { type QaQuestion, type QaWithdrawn, sessionQaSettingsSchema, sessionQaStateSchema } from "./qa.js";
 import { idInputSchema, questionEnvelopeSchema, questionResultsEnvelopeSchema, type QuestionResultsEnvelope } from "./questions/index.js";
 import type { PresenterWatchAck, ResponseCountUpdate } from "./presenters.js";
 
@@ -63,6 +64,8 @@ export const sessionSchema = z.object({
 	endedAt: z.iso.datetime().nullable(),
 	/** Orders changes; see `sessionStateSchema.updatedAt`. */
 	updatedAt: z.iso.datetime(),
+	/** Whether Q&A is switched on and its limit (F18), as `PUT /api/sessions/:sessionId/qa` set them. */
+	qa: sessionQaSettingsSchema,
 });
 
 export type Session = z.infer<typeof sessionSchema>;
@@ -175,6 +178,8 @@ export const sessionStateSchema = z.object({
 	 * routes, has the latest `updatedAt` and drops any older one.
 	 */
 	updatedAt: z.iso.datetime(),
+	/** Whether a student may ask the instructor a question now, and the limit (F18); never the instructor's settings. */
+	qa: sessionQaStateSchema,
 });
 
 export type SessionState = z.infer<typeof sessionStateSchema>;
@@ -393,6 +398,11 @@ export const SESSION_SOCKET_ERRORS = {
  * `session:state` says so for that question (ADR-017).
  * Pushes can arrive out of order, so a client keeps the highest `version`
  * per question, and the results of `GET results`, by the same rule.
+ * `qa:asked` and `qa:withdrawn` go to the instructor room only, from the API
+ * replica that stored the change (F18): one audience question asked, or
+ * withdrawn. A client lays them over `GET /api/sessions/:sessionId/qa` by id,
+ * and keeps the ids withdrawn, since a push can arrive before or after the
+ * list that holds its question.
  */
 export interface SessionServerToClientEvents {
 	"session:state": (state: SessionState) => void;
@@ -401,6 +411,8 @@ export interface SessionServerToClientEvents {
 	"session:responseCount": (update: ResponseCountUpdate) => void;
 	/** To a disconnected projector's sockets, just before they are dropped (ADR-017). */
 	"presenter:disconnected": () => void;
+	"qa:asked": (question: QaQuestion) => void;
+	"qa:withdrawn": (withdrawn: QaWithdrawn) => void;
 }
 
 /**

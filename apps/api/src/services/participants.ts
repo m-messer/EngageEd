@@ -2,7 +2,9 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { type ParticipantSessionResponse, sessionStatusSchema } from "@engageed/shared";
 import { collections, participants, schema, sessions } from "@engageed/db";
-import { toQuestionPhase } from "./live-sessions";
+import { installedRegistry, type ServerRegistry } from "../registry";
+import { onScreenType, pinnedType, toQuestionPhase } from "./live-sessions";
+import { isQaSlotType, toSessionQaSettings, toSessionQaState } from "./session-qa";
 import type { ParticipantClaims } from "./participant-tokens";
 import { queryFailure } from "./pg-errors";
 
@@ -28,6 +30,11 @@ export type ParticipantStore = {
 	current(claims: ParticipantClaims): Promise<ParticipantSessionResponse | undefined>;
 };
 
+export type ParticipantStoreOptions = {
+	/** The installed plugins, asked whether the question on screen is a Q&A slot (F18); the registry of the bundled `PLUGINS` when left out. */
+	registry?: ServerRegistry;
+};
+
 const STORE = "participants";
 
 type Db = NodePgDatabase<typeof schema>;
@@ -42,32 +49,45 @@ const sessionColumns = {
 	questionClosed: sessions.questionClosed,
 	answerRevealed: sessions.answerRevealed,
 	updatedAt: sessions.updatedAt,
+	qaEnabled: sessions.qaEnabled,
+	qaPerMinute: sessions.qaPerMinute,
 	collectionTitle: collections.title,
 };
 
 type SessionRow = Pick<
 	typeof sessions.$inferSelect,
-	"joinCode" | "status" | "currentQuestionId" | "questionClosed" | "answerRevealed" | "updatedAt"
+	"joinCode" | "status" | "currentQuestionId" | "questionClosed" | "answerRevealed" | "updatedAt" | "qaEnabled" | "qaPerMinute"
 > & {
 	sessionId: string;
 	collectionTitle: string;
 };
 type ParticipantRow = { id: string; displayName: string };
 
-function toResponse(participant: ParticipantRow, session: SessionRow): ParticipantSessionResponse {
+/**
+ * The participant and their session as they are told it. `onScreenSlot` is
+ * whether the question on screen is a Q&A slot (F18), decided from the type
+ * of the version the session pinned for it.
+ */
+function toResponse(participant: ParticipantRow, session: SessionRow, onScreenSlot: boolean): ParticipantSessionResponse {
 	// The database's enum also has `draft`, which students never see.
 	const status = sessionStatusSchema.safeParse(session.status);
 	if (!status.success) {
 		throw new Error(`${STORE}: session has status ${session.status}`);
 	}
-	const { questionClosed, ...shown } = session;
+	const { questionClosed, qaEnabled, qaPerMinute, ...shown } = session;
+	const questionPhase = toQuestionPhase({ currentQuestionId: session.currentQuestionId, questionClosed });
 	return {
 		participant: { id: participant.id, displayName: participant.displayName },
 		session: {
 			...shown,
 			status: status.data,
-			questionPhase: toQuestionPhase({ currentQuestionId: session.currentQuestionId, questionClosed }),
+			questionPhase,
 			updatedAt: session.updatedAt.toISOString(),
+			// Only the state everyone watching is told, never the instructor's settings.
+			qa: toSessionQaState(
+				{ status: status.data, qa: toSessionQaSettings({ qaEnabled, qaPerMinute }) },
+				{ slot: onScreenSlot, phase: questionPhase },
+			),
 		},
 	};
 }
@@ -94,7 +114,16 @@ async function liveSession(tx: Tx, joinCode: string, sessionId?: string): Promis
 	return session;
 }
 
-export function createParticipantStore(db: Db): ParticipantStore {
+export function createParticipantStore(db: Db, { registry = installedRegistry() }: ParticipantStoreOptions = {}): ParticipantStore {
+	/**
+	 * Whether the locked session's question on screen is a Q&A slot (F18),
+	 * read after the lock in its transaction, so a pin committed while the
+	 * lock waited is seen.
+	 */
+	async function lockedSlot(tx: Tx, session: SessionRow): Promise<boolean> {
+		return isQaSlotType(registry, await pinnedType(tx, session.sessionId, session.currentQuestionId));
+	}
+
 	async function attempt<T>(operation: string, run: () => Promise<T>): Promise<T> {
 		try {
 			return await run();
@@ -115,7 +144,7 @@ export function createParticipantStore(db: Db): ParticipantStore {
 					.set({ displayName })
 					.where(and(eq(participants.id, participantId), eq(participants.sessionId, session.sessionId)))
 					.returning({ id: participants.id, displayName: participants.displayName });
-				return renamed && toResponse(renamed, session);
+				return renamed && toResponse(renamed, session, await lockedSlot(tx, session));
 			}),
 		);
 	}
@@ -131,7 +160,7 @@ export function createParticipantStore(db: Db): ParticipantStore {
 					.insert(participants)
 					.values({ sessionId: session.sessionId, displayName })
 					.returning({ id: participants.id, displayName: participants.displayName });
-				return toResponse(added, session);
+				return toResponse(added, session, await lockedSlot(tx, session));
 			}),
 		);
 	}
@@ -151,7 +180,8 @@ export function createParticipantStore(db: Db): ParticipantStore {
 		current({ participantId, sessionId }) {
 			return attempt("lookup", async () => {
 				const [row] = await db
-					.select({ participant: { id: participants.id, displayName: participants.displayName }, session: sessionColumns })
+					// The pin's type in the same statement, from the same snapshot as the session.
+					.select({ participant: { id: participants.id, displayName: participants.displayName }, session: sessionColumns, onScreenType })
 					.from(participants)
 					.innerJoin(sessions, eq(sessions.id, participants.sessionId))
 					.innerJoin(collections, eq(collections.id, sessions.collectionId))
@@ -162,7 +192,7 @@ export function createParticipantStore(db: Db): ParticipantStore {
 							inArray(sessions.status, ["live", "ended"]),
 						),
 					);
-				return row && toResponse(row.participant, row.session);
+				return row && toResponse(row.participant, row.session, isQaSlotType(registry, row.onScreenType));
 			});
 		},
 	};

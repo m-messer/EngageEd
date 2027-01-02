@@ -10,6 +10,7 @@ import {
 	sessionRoom,
 	watchSessionRequestSchema,
 	type SessionClientToServerEvents,
+	type SessionQaState,
 	type SessionServerToClientEvents,
 	type SessionState,
 	type WatchSessionAck,
@@ -106,6 +107,9 @@ const NOT_JOINED = PARTICIPANT_SOCKET_ERRORS.notJoined;
  * Valkey, and the id itself is a bearer secret.
  */
 const authRoom = (authSessionId: string) => `auth:${createHash("sha256").update(authSessionId).digest("hex")}`;
+
+/** Exactly the contract's Q&A state, whatever else the value given carries, since students see it. */
+const exactQaState = ({ open, slot, perMinute }: SessionQaState): SessionQaState => ({ open, slot, perMinute });
 
 /**
  * Whether a handshake's Origin header is the request's own origin: the
@@ -358,8 +362,11 @@ export function createRealtime({
 						return;
 					}
 					// Exactly the contract's state: no join code or title.
-					const { status, currentQuestionId, questionPhase, answerRevealed, updatedAt } = session;
-					ack({ ok: true, state: { sessionId: session.sessionId, status, currentQuestionId, questionPhase, answerRevealed, updatedAt } });
+					const { status, currentQuestionId, questionPhase, answerRevealed, updatedAt, qa } = session;
+					ack({
+						ok: true,
+						state: { sessionId: session.sessionId, status, currentQuestionId, questionPhase, answerRevealed, updatedAt, qa: exactQaState(qa) },
+					});
 				})
 				.catch((error: unknown) => ack({ ok: false, error: failure("student:watch", error) }));
 		}) as unknown as SessionClientToServerEvents["student:watch"]);
@@ -415,7 +422,7 @@ export function createRealtime({
 
 		sessionChanged(state: SessionState) {
 			// Exactly the contract's fields, whatever the caller passed.
-			const { sessionId, status, currentQuestionId, questionPhase, answerRevealed, updatedAt } = state;
+			const { sessionId, status, currentQuestionId, questionPhase, answerRevealed, updatedAt, qa } = state;
 			io.to(sessionRoom(sessionId)).emit("session:state", {
 				sessionId,
 				status,
@@ -423,6 +430,7 @@ export function createRealtime({
 				questionPhase,
 				answerRevealed,
 				updatedAt,
+				qa: exactQaState(qa),
 			});
 		},
 

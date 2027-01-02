@@ -172,6 +172,10 @@ export const PUBLIC_API_ROUTES: readonly string[] = [
 	"PUT /api/participants/me/response",
 	// ... and ask how the open question's checker reads the maths they are typing (ADR-014).
 	"POST /api/participants/me/preview",
+	// ... and ask, list and withdraw their audience questions (F18).
+	"POST /api/participants/me/qa",
+	"GET /api/participants/me/qa",
+	"DELETE /api/participants/me/qa",
 	// Anyone's browser lists the installed plugins: students never sign in, and a plugin's browser code holds no secret (ADR-016).
 	"GET /api/plugins",
 ];

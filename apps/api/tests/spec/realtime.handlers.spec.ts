@@ -57,7 +57,15 @@ const signedIn: AuthService = {
 };
 
 function liveState(sessionId: string, updatedAt = "2026-11-17T20:00:00.000Z"): SessionState {
-	return { sessionId, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, updatedAt };
+	return {
+		sessionId,
+		status: "live",
+		currentQuestionId: null,
+		questionPhase: null,
+		answerRevealed: false,
+		updatedAt,
+		qa: { open: false, slot: false, perMinute: 5 },
+	};
 }
 
 /** A store whose `state` answers the given state for every session. */
@@ -96,7 +104,7 @@ async function watching(server: Replica, cookie = COOKIE) {
 }
 
 describe("sessionChanged", () => {
-	it("sends watchers the state's four contract fields, updatedAt included, and nothing else", async () => {
+	it("sends watchers the state's contract fields, updatedAt and qa included, and nothing else", async () => {
 		const server = await serve();
 		const sessionId = randomUUID();
 		const w = await watching(server);
@@ -117,7 +125,23 @@ describe("sessionChanged", () => {
 			questionPhase: "open",
 			answerRevealed: false,
 			updatedAt: "2026-11-17T20:00:01.234Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
+	});
+
+	it("sends only the contract's Q&A state, never anything else the caller's qa carries", async () => {
+		const server = await serve();
+		const sessionId = randomUUID();
+		const w = await watching(server);
+		expect((await w.watch(sessionId)).ok).toBe(true);
+
+		const next = w.nextState();
+		server.realtime.sessionChanged({
+			...liveState(sessionId),
+			qa: { open: true, slot: false, perMinute: 9, enabled: true },
+		} as SessionState);
+
+		expect((await next).qa).toEqual({ open: true, slot: false, perMinute: 9 });
 	});
 });
 
@@ -323,6 +347,7 @@ describe("session:watch reads the state again after joining", () => {
 				questionPhase: "open",
 				answerRevealed: false,
 				updatedAt: "2026-11-17T20:00:00.001Z",
+				qa: { open: false, slot: false, perMinute: 5 },
 			},
 		});
 	});
