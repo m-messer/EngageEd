@@ -3,6 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, sessionSchema } from "@engageed/shared";
+import { createServerRegistry } from "@engageed/plugin-sdk/server";
+import { shortManifest, shortPlugin } from "@engageed/plugin-sdk/testing";
 import {
 	collections,
 	databaseNow,
@@ -904,9 +906,95 @@ describe.skipIf(!reachable && !servicesRequired)("createLiveSessionStore against
 				answerRevealed: false,
 				resultsShown: false,
 				updatedAt: opened.updatedAt,
+				qa: { open: false, slot: false, perMinute: 5 },
 			});
 			expect(await store.state(bob, session.id)).toBeUndefined();
 			expect(await store.state(ada, "abc")).toBeUndefined();
+		});
+	});
+
+	describe("the Q&A state of a Q&A slot (F18)", () => {
+		// A type whose plugin collects audience questions, and one whose plugin does not.
+		const SLOT_TYPE = shortPlugin.type;
+		const OTHER_TYPE = "org.example.other";
+		const registry = createServerRegistry([
+			{ ...shortPlugin, shared: { ...shortPlugin.shared, audienceQuestions: true as const } },
+			{ ...shortPlugin, manifest: { ...shortManifest, id: OTHER_TYPE }, type: OTHER_TYPE },
+		]);
+		const slotStore = () => createLiveSessionStore(postgres.db, { registry });
+
+		/** A collection of ada's holding a slot and a question of the other type, in that order. */
+		async function slotCollection() {
+			const { id } = await collection(ada, 0);
+			const [slot, other] = await postgres.db
+				.insert(questions)
+				.values([
+					{ collectionId: id, type: SLOT_TYPE, position: 0, prompt: "Any questions?", content: {} },
+					{ collectionId: id, type: OTHER_TYPE, position: 1, prompt: "Q", content: {} },
+				])
+				.returning({ id: questions.id });
+			return { id, slot: slot.id, other: other.id };
+		}
+
+		it("tells watchers of a slot on screen and open that Q&A is open, with it switched off", async () => {
+			const store = slotStore();
+			const { id, slot } = await slotCollection();
+			const { session } = await store.start(ada, id);
+
+			const opened = await store.setCurrentQuestion(ada, session.id, slot);
+
+			expect(store.stateOf(opened).qa).toEqual({ open: true, slot: true, perMinute: 5 });
+			expect(store.stateOf(opened).updatedAt).toBe(opened.updatedAt);
+			expect((await store.state(ada, session.id))?.qa).toEqual({ open: true, slot: true, perMinute: 5 });
+		});
+
+		it("keeps the slot but closes Q&A when the slot closes, and opens it again when Q&A is switched on", async () => {
+			const store = slotStore();
+			const { id, slot } = await slotCollection();
+			const { session } = await store.start(ada, id);
+			await store.setCurrentQuestion(ada, session.id, slot);
+
+			const closed = await store.closeQuestion(ada, session.id, slot);
+			expect(store.stateOf(closed).qa).toEqual({ open: false, slot: true, perMinute: 5 });
+			const revealed = await store.setAnswerRevealed(ada, session.id, slot, true);
+			expect(store.stateOf(revealed).qa).toEqual({ open: false, slot: true, perMinute: 5 });
+
+			const switchedOn = await store.setQa(ada, session.id, { enabled: true, perMinute: 8 });
+			expect(store.stateOf(switchedOn).qa).toEqual({ open: true, slot: true, perMinute: 8 });
+		});
+
+		it("is no slot for a question of another type, between questions, at the start and once ended", async () => {
+			const store = slotStore();
+			const { id, slot, other } = await slotCollection();
+			const { session } = await store.start(ada, id);
+			expect(store.stateOf(session).qa).toEqual({ open: false, slot: false, perMinute: 5 });
+
+			expect(store.stateOf(await store.setCurrentQuestion(ada, session.id, other)).qa.slot).toBe(false);
+			await store.setCurrentQuestion(ada, session.id, slot);
+			expect(store.stateOf(await store.setCurrentQuestion(ada, session.id, null)).qa.slot).toBe(false);
+			await store.setCurrentQuestion(ada, session.id, slot);
+			expect(store.stateOf(await store.end(ada, session.id)).qa).toEqual({ open: false, slot: false, perMinute: 5 });
+		});
+
+		it("reads whether the question on screen is a slot from its plugin in the registry it was given", async () => {
+			const { id, slot } = await slotCollection();
+			const flagged = slotStore();
+			const { session } = await flagged.start(ada, id);
+			await flagged.setCurrentQuestion(ada, session.id, slot);
+			const unflagged = createLiveSessionStore(postgres.db, {
+				registry: createServerRegistry([{ ...shortPlugin }, { ...shortPlugin, manifest: { ...shortManifest, id: OTHER_TYPE }, type: OTHER_TYPE }]),
+			});
+
+			expect((await unflagged.state(ada, session.id))?.qa.slot).toBe(false);
+			expect((await flagged.state(ada, session.id))?.qa.slot).toBe(true);
+		});
+
+		it("refuses to give the state of a session it did not give", async () => {
+			const store = slotStore();
+			const { id } = await slotCollection();
+			const { session } = await store.start(ada, id);
+
+			expect(() => store.stateOf({ ...session })).toThrow(/did not give/);
 		});
 	});
 });

@@ -211,6 +211,10 @@ export const sessions = pgTable(
 		// Whether the session's projectors show the class's results of the
 		// question on screen (ADR-017); cleared whenever that question changes.
 		resultsShown: boolean("results_shown").notNull().default(false),
+		// Audience questions (F18): whether the instructor has switched Q&A on,
+		// and how many questions each student may ask a minute.
+		qaEnabled: boolean("qa_enabled").notNull().default(false),
+		qaPerMinute: integer("qa_per_minute").notNull().default(5),
 		startedAt: instant("started_at"),
 		endedAt: instant("ended_at"),
 		createdAt: createdAt(),
@@ -258,6 +262,7 @@ export const sessions = pgTable(
 		// revealed only while it is closed (ADR-011).
 		check("sessions_question_closed_on_screen", sql`not ${table.questionClosed} or ${table.currentQuestionId} is not null`),
 		check("sessions_answer_revealed_closed", sql`not ${table.answerRevealed} or ${table.questionClosed}`),
+		check("sessions_qa_per_minute_range", sql`${table.qaPerMinute} between 1 and 30`),
 		index("sessions_owner_id_idx").on(table.ownerId),
 		index("sessions_collection_id_idx").on(table.collectionId),
 		index("sessions_current_question_id_idx").on(table.currentQuestionId),
@@ -451,6 +456,51 @@ export const answerGroups = pgTable(
 );
 
 /**
+ * Audience questions (F18): what students ask the instructor during a live
+ * session, one row each. Withdrawing one deletes its row, so every row counts
+ * towards the session's limit. A row goes with its participant and with its
+ * session.
+ */
+export const audienceQuestions = pgTable(
+	"audience_questions",
+	{
+		id: id(),
+		sessionId: uuid("session_id")
+			.notNull()
+			.references(() => sessions.id, { onDelete: "cascade" }),
+		participantId: uuid("participant_id").notNull(),
+		// The Q&A slot it was asked in; null when it was asked while Q&A was switched on and no slot was open.
+		questionId: uuid("question_id"),
+		text: text().notNull(),
+		// To the millisecond, so the time a student is told is the time stored, and the order the lists give.
+		createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+	},
+	(table) => [
+		// (participant_id, session_id) must be a participant of that session.
+		foreignKey({
+			name: "audience_questions_participant_id_session_id_participants_fk",
+			columns: [table.participantId, table.sessionId],
+			foreignColumns: [participants.id, participants.sessionId],
+		}).onDelete("cascade"),
+		// (session_id, question_id) must be a question the session showed: the
+		// Q&A slot it was asked in. A null question_id passes. NO ACTION: a pin
+		// is never removed from under a question, and a slot with questions is
+		// pinned, so deleting it hides it (ADR-010) and keeps them.
+		foreignKey({
+			name: "audience_questions_session_id_question_id_session_questions_fk",
+			columns: [table.sessionId, table.questionId],
+			foreignColumns: [sessionQuestions.sessionId, sessionQuestions.questionId],
+		}),
+		// A session's questions in the order they were asked, and how many it holds.
+		index("audience_questions_session_id_created_at_id_idx").on(table.sessionId, table.createdAt, table.id),
+		// For deleting a participant's questions with them, and listing a student's own.
+		index("audience_questions_participant_id_idx").on(table.participantId),
+		// QA_QUESTION_MAX_LENGTH in @engageed/shared is 200; apps/api/tests/spec/db/qa-schema.spec.ts holds them together.
+		lengthBetween("audience_questions_text_length", table.text, 1, 200),
+	],
+);
+
+/**
  * The plugins installed while EngageEd runs (ADR-016), one row for each. The
  * bundled plugins are part of the build and never have one.
  */
@@ -523,3 +573,5 @@ export type Plugin = typeof plugins.$inferSelect;
 export type NewPlugin = typeof plugins.$inferInsert;
 export type PluginVersion = typeof pluginVersions.$inferSelect;
 export type NewPluginVersion = typeof pluginVersions.$inferInsert;
+export type AudienceQuestion = typeof audienceQuestions.$inferSelect;
+export type NewAudienceQuestion = typeof audienceQuestions.$inferInsert;

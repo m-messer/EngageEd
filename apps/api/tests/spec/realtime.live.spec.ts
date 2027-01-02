@@ -70,6 +70,8 @@ describe.runIf(servicesRequired && !reachable)("realtime (Postgres and Valkey re
 });
 
 const SESSION_NOT_FOUND = "Session not found.";
+/** The Q&A state of a session whose Q&A was never switched on (F18). */
+const QA_CLOSED_DEFAULT = { open: false, slot: false, perMinute: 5 };
 
 describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 	const keyPrefix = `engageed:realtime:${randomBytes(4).toString("hex")}:`;
@@ -161,6 +163,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 		expect(Object.keys(received as object).sort()).toEqual([
 			"answerRevealed",
 			"currentQuestionId",
+			"qa",
 			"questionPhase",
 			"resultsShown",
 			"sessionId",
@@ -195,6 +198,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 				answerRevealed: false,
 				resultsShown: false,
 				updatedAt: session.updatedAt,
+				qa: QA_CLOSED_DEFAULT,
 			});
 
 			const opened = changed(await setCurrent(single, session.id, ada, q1.id));
@@ -210,6 +214,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 					answerRevealed: false,
 					resultsShown: false,
 					updatedAt: opened.updatedAt,
+					qa: QA_CLOSED_DEFAULT,
 				},
 			});
 		});
@@ -230,6 +235,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 					answerRevealed: false,
 					resultsShown: false,
 					updatedAt: ended.updatedAt,
+					qa: QA_CLOSED_DEFAULT,
 				},
 			});
 		});
@@ -285,6 +291,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 					answerRevealed: false,
 					resultsShown: false,
 					updatedAt: session.updatedAt,
+					qa: QA_CLOSED_DEFAULT,
 				},
 			});
 			const another = await watching(single, ada);
@@ -304,23 +311,23 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 			const steps: [() => ReturnType<typeof end>, Omit<SessionState, "updatedAt">][] = [
 				[
 					() => setCurrent(single, session.id, ada, q1.id),
-					{ sessionId: session.id, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false, resultsShown: false },
+					{ sessionId: session.id, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false, resultsShown: false, qa: QA_CLOSED_DEFAULT },
 				],
 				[
 					() => setCurrent(single, session.id, ada, q2.id),
-					{ sessionId: session.id, status: "live", currentQuestionId: q2.id, questionPhase: "open", answerRevealed: false, resultsShown: false },
+					{ sessionId: session.id, status: "live", currentQuestionId: q2.id, questionPhase: "open", answerRevealed: false, resultsShown: false, qa: QA_CLOSED_DEFAULT },
 				],
 				[
 					() => setCurrent(single, session.id, ada, null),
-					{ sessionId: session.id, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false },
+					{ sessionId: session.id, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false, qa: QA_CLOSED_DEFAULT },
 				],
 				[
 					() => setCurrent(single, session.id, ada, q1.id),
-					{ sessionId: session.id, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false, resultsShown: false },
+					{ sessionId: session.id, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false, resultsShown: false, qa: QA_CLOSED_DEFAULT },
 				],
 				[
 					() => end(single, session.id, ada),
-					{ sessionId: session.id, status: "ended", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false },
+					{ sessionId: session.id, status: "ended", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false, qa: QA_CLOSED_DEFAULT },
 				],
 			];
 			let previous = session.updatedAt;
@@ -366,6 +373,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 				answerRevealed: false,
 				resultsShown: false,
 				updatedAt: opened.updatedAt,
+				qa: QA_CLOSED_DEFAULT,
 			});
 			expectExactState(await r, {
 				sessionId: session.id,
@@ -375,6 +383,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 				answerRevealed: false,
 				resultsShown: false,
 				updatedAt: opened.updatedAt,
+				qa: QA_CLOSED_DEFAULT,
 			});
 
 			[l, r] = [onLeft.nextState(), onRight.nextState()];
@@ -388,6 +397,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 				answerRevealed: false,
 				resultsShown: false,
 				updatedAt: ended.updatedAt,
+				qa: QA_CLOSED_DEFAULT,
 			});
 			expectExactState(await r, {
 				sessionId: session.id,
@@ -397,6 +407,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 				answerRevealed: false,
 				resultsShown: false,
 				updatedAt: ended.updatedAt,
+				qa: QA_CLOSED_DEFAULT,
 			});
 		});
 	});
@@ -534,6 +545,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 				answerRevealed: false,
 				resultsShown: false,
 				updatedAt: opened.updatedAt,
+				qa: QA_CLOSED_DEFAULT,
 			});
 		});
 
@@ -547,19 +559,19 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 			const steps: [() => ReturnType<typeof end>, Omit<SessionState, "updatedAt">][] = [
 				[
 					() => setCurrent(single, session.id, ada, q1.id),
-					{ sessionId: session.id, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false, resultsShown: false },
+					{ sessionId: session.id, status: "live", currentQuestionId: q1.id, questionPhase: "open", answerRevealed: false, resultsShown: false, qa: QA_CLOSED_DEFAULT },
 				],
 				[
 					() => setCurrent(single, session.id, ada, q2.id),
-					{ sessionId: session.id, status: "live", currentQuestionId: q2.id, questionPhase: "open", answerRevealed: false, resultsShown: false },
+					{ sessionId: session.id, status: "live", currentQuestionId: q2.id, questionPhase: "open", answerRevealed: false, resultsShown: false, qa: QA_CLOSED_DEFAULT },
 				],
 				[
 					() => setCurrent(single, session.id, ada, null),
-					{ sessionId: session.id, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false },
+					{ sessionId: session.id, status: "live", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false, qa: QA_CLOSED_DEFAULT },
 				],
 				[
 					() => end(single, session.id, ada),
-					{ sessionId: session.id, status: "ended", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false },
+					{ sessionId: session.id, status: "ended", currentQuestionId: null, questionPhase: null, answerRevealed: false, resultsShown: false, qa: QA_CLOSED_DEFAULT },
 				],
 			];
 			for (const [change, expected] of steps) {
@@ -591,6 +603,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 					answerRevealed: false,
 					resultsShown: false,
 					updatedAt: opened.updatedAt,
+					qa: QA_CLOSED_DEFAULT,
 				});
 			}
 
@@ -605,6 +618,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 					answerRevealed: false,
 					resultsShown: false,
 					updatedAt: ended.updatedAt,
+					qa: QA_CLOSED_DEFAULT,
 				});
 			}
 		});
@@ -647,6 +661,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 					answerRevealed: false,
 					resultsShown: false,
 					updatedAt: opened.updatedAt,
+					qa: QA_CLOSED_DEFAULT,
 				},
 			});
 
@@ -662,6 +677,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 					answerRevealed: false,
 					resultsShown: false,
 					updatedAt: ended.updatedAt,
+					qa: QA_CLOSED_DEFAULT,
 				},
 			});
 		});
@@ -730,6 +746,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 					answerRevealed: false,
 					resultsShown: false,
 					updatedAt: session.updatedAt,
+					qa: QA_CLOSED_DEFAULT,
 				},
 			});
 			expect((await both.studentWatch()).ok, "and may student:watch the session the token is for").toBe(true);
@@ -743,6 +760,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 				answerRevealed: false,
 				resultsShown: false,
 				updatedAt: opened.updatedAt,
+				qa: QA_CLOSED_DEFAULT,
 			});
 		});
 
@@ -765,6 +783,7 @@ describe.skipIf(!reachable)("realtime against live Postgres and Valkey", () => {
 				answerRevealed: false,
 				resultsShown: false,
 				updatedAt: "2026-11-19T21:00:00.000Z",
+				qa: QA_CLOSED_DEFAULT,
 			} as const;
 			const next = instructor.nextState();
 			(right.realtime as unknown as SourceRealtime).toInstructors(session.id, "session:state", forInstructors);
