@@ -1,7 +1,7 @@
 import axios from "axios";
 import { describe, expect, test } from "vitest";
 import * as sessionsApi from "../../../src/api/sessions";
-import { closeQuestion, endSession, getQuestionResults, getSession, getSessionPins, setAnswerRevealed, setCurrentQuestion, startSession } from "../../../src/api/sessions";
+import { closeQuestion, endSession, getQuestionResults, getSession, getSessionPins, setAnswerRevealed, setCurrentQuestion, setResultsShown, startSession } from "../../../src/api/sessions";
 import { type MockedAxios, mcqQuestion, uuid, week3 } from "../../questionFixtures";
 import { httpError } from "../../utils";
 
@@ -80,6 +80,25 @@ describe("sessions API client", () => {
 		await expect(closeQuestion(session.id, uuid(1))).rejects.toMatchObject({ response: { status: 409 } });
 		mockedAxios.put.mockRejectedValueOnce(httpError(409, { error: "Not closed." }));
 		await expect(setAnswerRevealed(session.id, uuid(1), true)).rejects.toMatchObject({ response: { status: 409 } });
+	});
+
+	test("setResultsShown puts { questionId, shown } to results-shown as JSON and returns the parsed session (F19)", async () => {
+		const shown = { ...session, currentQuestionId: uuid(1), questionPhase: "open", resultsShown: true };
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: shown } });
+		await expect(setResultsShown(session.id, uuid(1), true)).resolves.toEqual(shown);
+		expect(mockedAxios.put).toHaveBeenLastCalledWith(`/api/sessions/${session.id}/results-shown`, { questionId: uuid(1), shown: true }, json);
+
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: { ...shown, resultsShown: false } } });
+		await expect(setResultsShown("a/b", uuid(1), false)).resolves.toMatchObject({ resultsShown: false });
+		expect(mockedAxios.put).toHaveBeenLastCalledWith("/api/sessions/a%2Fb/results-shown", { questionId: uuid(1), shown: false }, json);
+	});
+
+	test("setResultsShown rejects with the API's 409, and on a reply that is not a session (F19)", async () => {
+		mockedAxios.put.mockRejectedValueOnce(httpError(409, { error: "That question is no longer on screen." }));
+		await expect(setResultsShown(session.id, uuid(1), true)).rejects.toMatchObject({ response: { status: 409 } });
+
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: { ...session, resultsShown: "yes" } } });
+		await expect(setResultsShown(session.id, uuid(1), true)).rejects.toThrow();
 	});
 
 	test("endSession posts {} and returns the ended session", async () => {

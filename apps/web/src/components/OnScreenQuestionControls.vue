@@ -9,12 +9,20 @@
  * or Hide answer, and Clear question. The page sends the requests: this only
  * emits what the instructor chose. Anything in the default slot, such as the
  * page's button that reopens the question, joins the row of buttons.
+ *
+ * In either phase the switch "Show results on the projector" shows or hides
+ * the results on the presenter view (ADR-017). It moves as soon as it is
+ * pressed, and goes back to the session's value once the request ends or the
+ * session changes, so a failed request never leaves it showing what is not so.
  */
 import type { QuestionPhase } from "@engageed/shared";
+import { ref, watch } from "vue";
 
-defineProps<{
+const props = defineProps<{
   phase: QuestionPhase
   answerRevealed: boolean
+  /** Whether the session shows the question's results on the projector. */
+  resultsShown: boolean
   /** While a change is in flight. */
   disabled: boolean
 }>();
@@ -22,8 +30,23 @@ defineProps<{
 const emit = defineEmits<{
   close: []
   reveal: [revealed: boolean]
+  resultsShown: [shown: boolean]
   clear: []
 }>();
+
+/** The switch's position: the session's value, or what was pressed while the request is in flight. */
+const resultsSwitch = ref(props.resultsShown);
+
+watch(() => [props.resultsShown, props.disabled] as const, ([shown, disabled]) => {
+  if (!disabled) {
+    resultsSwitch.value = shown;
+  }
+});
+
+function toggleResults(shown: boolean | null) {
+  resultsSwitch.value = shown === true;
+  emit("resultsShown", resultsSwitch.value);
+}
 </script>
 
 <template>
@@ -78,5 +101,17 @@ const emit = defineEmits<{
         <slot></slot>
       </div>
     </template>
+
+    <v-switch
+      id="results-shown"
+      :model-value="resultsSwitch"
+      label="Show results on the projector"
+      color="primary"
+      inset
+      hide-details
+      class="mt-2"
+      :disabled="disabled"
+      @update:model-value="toggleResults"
+    ></v-switch>
   </div>
 </template>

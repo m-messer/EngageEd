@@ -1,5 +1,6 @@
 import { QA_TYPE } from "@engageed/plugin-qa/descriptor";
 import type { VueWrapper } from "@vue/test-utils";
+import type { SessionState } from "@engageed/shared";
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SessionWatchHandlers } from "../../../../src/realtime/sessionSocket";
@@ -816,6 +817,250 @@ describe("session page: the review of an ended session (F17, criterion 7)", () =
 	});
 });
 
+describe("session page: the projector's controls (F19, criteria 1 and 3)", () => {
+	const PRESENTER_PATH = `/sessions/${SESSION_ID}/present`;
+	const RESULTS_SHOWN = `/api/sessions/${SESSION_ID}/results-shown`;
+	const SWITCH_NAME = "Show results on the projector";
+	const NOT_ON_SCREEN = "That question is no longer on screen.";
+	const jsonBody = expect.objectContaining({ headers: expect.objectContaining({ "Content-Type": "application/json" }) });
+
+	/** The link or button named "Open presenter view", or null when there is none. */
+	function presenterControl(): HTMLElement | null {
+		const found = [...document.querySelectorAll<HTMLElement>("a, button")].filter((element) => accessibleName(element) === "Open presenter view");
+		if (found.length > 1) {
+			throw new Error(`expected at most one control named "Open presenter view", found ${found.length}`);
+		}
+		return found[0] ?? null;
+	}
+
+	/** The switch named "Show results on the projector", or null when there is none. */
+	function resultsSwitch(): HTMLElement | null {
+		const found = [...document.querySelectorAll<HTMLElement>("input[type=\"checkbox\"], [role=\"switch\"]")].filter((element) => accessibleName(element) === SWITCH_NAME);
+		if (found.length > 1) {
+			throw new Error(`expected at most one switch named "${SWITCH_NAME}", found ${found.length}`);
+		}
+		return found[0] ?? null;
+	}
+
+	/** The switch named "Show results on the projector"; fails the test when there is none. */
+	function theSwitch(): HTMLElement {
+		const control = resultsSwitch();
+		if (!control) {
+			throw new Error(`no switch named "${SWITCH_NAME}"`);
+		}
+		return control;
+	}
+
+	function isOn(control: HTMLElement): boolean {
+		if (control instanceof HTMLInputElement) {
+			return control.checked;
+		}
+		return control.getAttribute("aria-checked") === "true";
+	}
+
+	function isDisabled(control: HTMLElement): boolean {
+		return (control as HTMLInputElement).disabled === true || control.getAttribute("aria-disabled") === "true";
+	}
+
+	function alertText(): string {
+		return [...document.querySelectorAll("[role=\"alert\"]")].map((alert) => alert.textContent ?? "").join(" ");
+	}
+
+	function putsTo(url: string) {
+		return mockedAxios.put.mock.calls.filter(([calledUrl]) => calledUrl === url);
+	}
+
+	function stateOf(overrides: Partial<SessionState>): SessionState {
+		return {
+			sessionId: SESSION_ID,
+			status: "live",
+			currentQuestionId: q1.id,
+			questionPhase: "open",
+			answerRevealed: false,
+			resultsShown: false,
+			updatedAt: "2026-11-17T10:01:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
+			...overrides,
+		};
+	}
+
+	function withQuestionOnScreen(overrides: Record<string, unknown> = {}) {
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, ...overrides }) } });
+	}
+
+	describe("Open presenter view", () => {
+		test("while live, opens the session's presenter view in a window of its own", async () => {
+			await openPage();
+
+			const control = presenterControl();
+			expect(control).not.toBeNull();
+			if (control instanceof HTMLAnchorElement) {
+				expect(new URL(control.href, window.location.origin).pathname).toBe(PRESENTER_PATH);
+				expect(control.target).not.toBe("");
+				expect(["_self", "_parent", "_top"]).not.toContain(control.target);
+			} else {
+				const open = vi.spyOn(window, "open").mockReturnValue(null);
+				try {
+					await click(control!);
+					expect(open).toHaveBeenCalledTimes(1);
+					const [url, target] = open.mock.calls[0];
+					expect(new URL(String(url), window.location.origin).pathname).toBe(PRESENTER_PATH);
+					expect(target).toBeTruthy();
+					expect(["_self", "_parent", "_top"]).not.toContain(target);
+				} finally {
+					open.mockRestore();
+				}
+			}
+		});
+
+		test("an ended session offers no presenter view", async () => {
+			sessionReply = async () => ({ status: 200, data: { session: sessionOf({ status: "ended", endedAt: "2026-11-17T11:00:00.000Z", updatedAt: "2026-11-17T11:00:00.000Z" }) } });
+			await openPage();
+
+			expect(presenterControl()).toBeNull();
+		});
+
+		test("a session that ends while the page is open loses it", async () => {
+			await openPage();
+			expect(presenterControl()).not.toBeNull();
+
+			lastWatch().handlers.onState(stateOf({ status: "ended", currentQuestionId: null, questionPhase: null, updatedAt: "2026-11-17T10:02:00.000Z" }));
+			await settle();
+
+			expect(presenterControl()).toBeNull();
+		});
+	});
+
+	describe("Show results on the projector", () => {
+		test("with no question on screen there is no switch", async () => {
+			await openPage();
+
+			expect(resultsSwitch()).toBeNull();
+		});
+
+		test("an open question's controls have the switch, off while the session's results are hidden, and reachable by keyboard", async () => {
+			withQuestionOnScreen();
+			await openPage();
+
+			const control = theSwitch();
+			expect(isOn(control)).toBe(false);
+			expect(isDisabled(control)).toBe(false);
+			expect(control.tabIndex).toBeGreaterThanOrEqual(0);
+			expect(control.closest("li")?.textContent).toContain(q1.prompt);
+		});
+
+		test("the switch is on when the session loads with results shown, and stays there once the question closes", async () => {
+			withQuestionOnScreen({ questionPhase: "closed", resultsShown: true });
+			await openPage();
+
+			expect(isOn(theSwitch())).toBe(true);
+		});
+
+		test("turning it on puts the question on screen and true as JSON, and the switch follows the returned session", async () => {
+			withQuestionOnScreen();
+			mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, resultsShown: true, updatedAt: "2026-11-17T10:01:00.000Z" }) } });
+			await openPage();
+
+			await click(theSwitch());
+
+			expect(putsTo(RESULTS_SHOWN)).toEqual([[RESULTS_SHOWN, { questionId: q1.id, shown: true }, jsonBody]]);
+			expect(isOn(theSwitch())).toBe(true);
+		});
+
+		test("turning it off puts false, while the question is closed too", async () => {
+			withQuestionOnScreen({ questionPhase: "closed", resultsShown: true });
+			mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, questionPhase: "closed", resultsShown: false, updatedAt: "2026-11-17T10:01:00.000Z" }) } });
+			await openPage();
+
+			await click(theSwitch());
+
+			expect(putsTo(RESULTS_SHOWN)).toEqual([[RESULTS_SHOWN, { questionId: q1.id, shown: false }, jsonBody]]);
+			expect(isOn(theSwitch())).toBe(false);
+		});
+
+		test("the switch is disabled while its request is in flight, so a second press sends nothing", async () => {
+			withQuestionOnScreen();
+			const pending = deferred();
+			mockedAxios.put.mockImplementationOnce(() => pending.promise);
+			await openPage();
+
+			await click(theSwitch());
+			expect(isDisabled(theSwitch())).toBe(true);
+			theSwitch().click();
+			await settle();
+			expect(putsTo(RESULTS_SHOWN)).toHaveLength(1);
+
+			pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: q1.id, resultsShown: true, updatedAt: "2026-11-17T10:01:00.000Z" }) } });
+			await settle();
+			expect(isDisabled(theSwitch())).toBe(false);
+			expect(isOn(theSwitch())).toBe(true);
+		});
+
+		test("a 409 for a question no longer on screen shows the API's sentence and puts the switch back", async () => {
+			withQuestionOnScreen();
+			mockedAxios.put.mockRejectedValueOnce(httpError(409, { error: NOT_ON_SCREEN }, RESULTS_SHOWN));
+			await openPage();
+
+			await click(theSwitch());
+
+			expect(putsTo(RESULTS_SHOWN)).toHaveLength(1);
+			expect(alertText()).toContain(NOT_ON_SCREEN);
+			expect(isOn(theSwitch())).toBe(false);
+			expect(isDisabled(theSwitch())).toBe(false);
+		});
+
+		test("any other failure also shows its message and puts the switch back", async () => {
+			withQuestionOnScreen({ questionPhase: "closed", resultsShown: true });
+			mockedAxios.put.mockRejectedValueOnce(httpError(503, { error: "The service is temporarily unavailable." }, RESULTS_SHOWN));
+			await openPage();
+
+			await click(theSwitch());
+
+			expect(alertText()).toContain("The service is temporarily unavailable.");
+			expect(isOn(theSwitch())).toBe(true);
+		});
+
+		test("a toggle from another tab shows in the switch", async () => {
+			withQuestionOnScreen();
+			await openPage();
+
+			lastWatch().handlers.onState(stateOf({ resultsShown: true, updatedAt: "2026-11-17T10:01:00.000Z" }));
+			await settle();
+			expect(isOn(theSwitch())).toBe(true);
+
+			lastWatch().handlers.onState(stateOf({ resultsShown: false, updatedAt: "2026-11-17T10:02:00.000Z" }));
+			await settle();
+			expect(isOn(theSwitch())).toBe(false);
+		});
+
+		test("another question opened elsewhere shows the switch off, in that question's controls", async () => {
+			withQuestionOnScreen({ resultsShown: true });
+			await openPage();
+			expect(isOn(theSwitch())).toBe(true);
+
+			lastWatch().handlers.onState(stateOf({ currentQuestionId: q2.id, resultsShown: false, updatedAt: "2026-11-17T10:02:00.000Z" }));
+			await settle();
+
+			const control = theSwitch();
+			expect(control.closest("li")?.textContent).toContain(q2.prompt);
+			expect(isOn(control)).toBe(false);
+		});
+
+		test("opening another question from this page shows the switch off", async () => {
+			withQuestionOnScreen({ questionPhase: "closed", resultsShown: true });
+			mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ currentQuestionId: q2.id, resultsShown: false, updatedAt: "2026-11-17T10:02:00.000Z" }) } });
+			await openPage();
+			expect(isOn(theSwitch())).toBe(true);
+
+			await click(`open-question-${q2.id}`);
+
+			const control = theSwitch();
+			expect(control.closest("li")?.textContent).toContain(q2.prompt);
+			expect(isOn(control)).toBe(false);
+		});
+	});
+});
+
 describe("session page: questions from students (F18)", () => {
 	const slot = { ...mcqQuestion(3, { prompt: "What would you like to ask about week three?" }), type: QA_TYPE, content: {} };
 	const askedIn = (n: number, text: string, questionId: string | null) => ({ id: uuid(7200 + n), text, askedAt: "2026-11-17T10:00:30.000Z", questionId });
@@ -825,6 +1070,7 @@ describe("session page: questions from students (F18)", () => {
 		currentQuestionId: null,
 		questionPhase: null,
 		answerRevealed: false,
+		resultsShown: false,
 		updatedAt: "2026-11-17T10:01:00.000Z",
 		qa: { open: false, slot: false, perMinute: 5 },
 		...overrides,

@@ -8,7 +8,7 @@
  * Live updates come over Socket.IO instead: see `@/realtime/sessionSocket`.
  */
 
-import { type CloseQuestionRequest, type PresenterScreen, presenterScreenResponseSchema, type QaQuestion, type QuestionResultsResponse, questionResultsResponseSchema, type Session, type SessionHistoryResponse, sessionHistoryResponseSchema, type SessionPin, sessionPinsResponseSchema, type SessionQuestion, sessionQuestionsResponseSchema, sessionQaResponseSchema, sessionResponseSchema, type SetAnswerRevealedRequest, type SetCurrentQuestionRequest, type SetSessionQaRequest } from "@engageed/shared";
+import { type CloseQuestionRequest, type PresenterScreen, presenterScreenResponseSchema, type QaQuestion, type QuestionResultsResponse, questionResultsResponseSchema, type Session, type SessionHistoryResponse, sessionHistoryResponseSchema, type SessionPin, sessionPinsResponseSchema, type SessionQuestion, sessionQuestionsResponseSchema, sessionQaResponseSchema, sessionResponseSchema, type SetAnswerRevealedRequest, type SetCurrentQuestionRequest, type SetResultsShownRequest, type SetSessionQaRequest } from "@engageed/shared";
 import axios from "axios";
 import { JSON_READ, JSON_REQUEST } from "./client";
 import { collectionUrl } from "./collections";
@@ -76,6 +76,13 @@ export async function closeQuestion(sessionId: string, questionId: string): Prom
 export async function setAnswerRevealed(sessionId: string, questionId: string, revealed: boolean): Promise<Session> {
 	const body: SetAnswerRevealedRequest = { questionId, revealed };
 	const response = await axios.put(`${sessionUrl(sessionId)}/answer-revealed`, body, JSON_REQUEST);
+	return sessionResponseSchema.parse(response.data).session;
+}
+
+/** `PUT …/results-shown`: shows or hides the results of the question on screen on the projector (F19). A 409 means that question is no longer on screen. */
+export async function setResultsShown(sessionId: string, questionId: string, shown: boolean): Promise<Session> {
+	const body: SetResultsShownRequest = { questionId, shown };
+	const response = await axios.put(`${sessionUrl(sessionId)}/results-shown`, body, JSON_REQUEST);
 	return sessionResponseSchema.parse(response.data).session;
 }
 
