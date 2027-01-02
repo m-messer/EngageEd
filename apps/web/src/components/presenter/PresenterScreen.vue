@@ -39,6 +39,9 @@ const props = defineProps<{
   reconnecting: boolean
 }>();
 
+/** The answer component's id prefix: it names itself by the prompt, `<prefix>-prompt`, as the student shell's does. */
+const ANSWER_ID_PREFIX = "presenter-answer";
+
 /** At most this many groups of typed answers show, so a stray answer is not put in front of the room. */
 const PRESENTER_GROUP_LIMIT = 5;
 
@@ -264,14 +267,14 @@ onBeforeUnmount(() => {
     <div v-else class="d-flex ga-6 flex-grow-1">
       <div class="flex-grow-1 text-break">
         <h1 class="text-h4 mb-2">Question {{ question.number }}</h1>
-        <RichText :source="shown?.kind === 'note' ? shown.prompt : (shown?.question.prompt ?? '')" class="text-h5 mb-4"></RichText>
+        <RichText :id="`${ANSWER_ID_PREFIX}-prompt`" :source="shown?.kind === 'note' ? shown.prompt : (shown?.question.prompt ?? '')" class="text-h5 mb-4"></RichText>
 
         <p v-if="shown?.kind === 'note'" class="text-body-1 mb-4">{{ shown.note }}</p>
         <template v-else-if="content">
           <p v-if="content.kind === 'fallback'" class="text-body-1 mb-4">Results show here once the answer is revealed.</p>
           <p v-else-if="content.failed" class="text-body-1 mb-4">{{ QUESTION_TYPE_FAILED_NOTE }}</p>
           <p v-else-if="!content.component" class="text-body-1 mb-4">{{ LOADING_NOTE }}</p>
-          <component :is="content.component" v-else-if="content.kind === 'answer'" :question="content.parsed.question" :model-value="emptyAnswer" id-prefix="presenter-answer" :disabled="true"></component>
+          <component :is="content.component" v-else-if="content.kind === 'answer'" :question="content.parsed.question" :model-value="emptyAnswer" :id-prefix="ANSWER_ID_PREFIX" :disabled="true"></component>
           <component :is="content.component" v-else-if="content.kind === 'results'" :question="content.parsed.question" :results="content.results" id-prefix="presenter-results" :show-correct="question.answerRevealed" :group-limit="PRESENTER_GROUP_LIMIT"></component>
           <component :is="content.component" v-else :question="content.parsed.question" id-prefix="presenter-summary"></component>
         </template>
