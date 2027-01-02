@@ -202,6 +202,7 @@ describe.skipIf(!reachable)("presenter sockets against live Postgres and two rep
 						answerRevealed: false,
 						resultsShown: false,
 						updatedAt: opened.updatedAt,
+						qa: { open: false, slot: false, perMinute: 5 },
 					},
 				},
 			]);

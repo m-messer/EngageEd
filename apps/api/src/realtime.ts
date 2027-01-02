@@ -14,6 +14,7 @@ import {
 	sessionRoom,
 	watchSessionRequestSchema,
 	type SessionClientToServerEvents,
+	type SessionQaState,
 	type SessionServerToClientEvents,
 	type SessionState,
 	type WatchSessionAck,
@@ -141,6 +142,9 @@ const presenterRowRoom = (presenterId: string) => `presenter:${presenterId.toLow
  * Valkey, and the id itself is a bearer secret.
  */
 const authRoom = (authSessionId: string) => `auth:${createHash("sha256").update(authSessionId).digest("hex")}`;
+
+/** Exactly the contract's Q&A state, whatever else the value given carries, since students see it. */
+const exactQaState = ({ open, slot, perMinute }: SessionQaState): SessionQaState => ({ open, slot, perMinute });
 
 /**
  * Whether a handshake's Origin header is the request's own origin: the
@@ -419,8 +423,11 @@ export function createRealtime({
 						return;
 					}
 					// Exactly the contract's state: no join code or title.
-					const { status, currentQuestionId, questionPhase, answerRevealed, resultsShown, updatedAt } = session;
-					ack({ ok: true, state: { sessionId: session.sessionId, status, currentQuestionId, questionPhase, answerRevealed, resultsShown, updatedAt } });
+					const { status, currentQuestionId, questionPhase, answerRevealed, resultsShown, updatedAt, qa } = session;
+					ack({
+						ok: true,
+						state: { sessionId: session.sessionId, status, currentQuestionId, questionPhase, answerRevealed, resultsShown, updatedAt, qa: exactQaState(qa) },
+					});
 				})
 				.catch((error: unknown) => ack({ ok: false, error: failure("student:watch", error) }));
 		}) as unknown as SessionClientToServerEvents["student:watch"]);
@@ -512,7 +519,7 @@ export function createRealtime({
 
 		sessionChanged(state: SessionState) {
 			// Exactly the contract's fields, whatever the caller passed.
-			const { sessionId, status, currentQuestionId, questionPhase, answerRevealed, resultsShown, updatedAt } = state;
+			const { sessionId, status, currentQuestionId, questionPhase, answerRevealed, resultsShown, updatedAt, qa } = state;
 			// Once to each socket in either room: a projector sees what students see (ADR-017).
 			io.to([sessionRoom(sessionId), sessionPresenterRoom(sessionId)]).emit("session:state", {
 				sessionId,
@@ -522,6 +529,7 @@ export function createRealtime({
 				answerRevealed,
 				resultsShown,
 				updatedAt,
+				qa: exactQaState(qa),
 			});
 		},
 

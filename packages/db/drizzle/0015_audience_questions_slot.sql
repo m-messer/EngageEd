@@ -1,0 +1,1 @@
+ALTER TABLE "audience_questions" ADD CONSTRAINT "audience_questions_session_id_question_id_session_questions_fk" FOREIGN KEY ("session_id","question_id") REFERENCES "public"."session_questions"("session_id","question_id") ON DELETE no action ON UPDATE no action;

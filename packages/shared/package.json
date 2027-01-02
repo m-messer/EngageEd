@@ -11,6 +11,10 @@
 		".": {
 			"types": "./dist/index.d.ts",
 			"default": "./dist/index.js"
+		},
+		"./qa-groups": {
+			"types": "./dist/qa-groups.d.ts",
+			"default": "./dist/qa-groups.js"
 		}
 	},
 	"files": [

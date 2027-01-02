@@ -1,9 +1,9 @@
 import { WEB_PLUGINS } from "@engageed/plugins/web";
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { preloadInstructorComponents, preloadQuestionTypes, questionType, refreshInstalledPlugins } from "../../../src/question-types";
+import { preloadInstructorComponents, preloadQuestionTypes, questionType, questionTypes, refreshInstalledPlugins, registerQuestionType } from "../../../src/question-types";
 import { bundledRegistry, heldEntry } from "../../bundledEntries";
-import { heldLoads } from "../../fakePlugins";
+import { fakeWebPlugin, heldLoads } from "../../fakePlugins";
 import type { MockedAxios } from "../../questions";
 import { deferred, httpError } from "../../utils";
 
@@ -119,6 +119,26 @@ describe("loadQuestionTypes", () => {
 		expect(questionType("org.example.described")).toBeUndefined();
 		expect(questionType("org.example.disguised")).toBeUndefined();
 		expect(bundledRegistry().questionTypeFailed("org.example.described")).toBe(true);
+	});
+});
+
+describe("questionTypes", () => {
+	test("keeps bundled types in their entries' order, then the installed ones, however their loads finish", async () => {
+		const first = heldEntry("org.example.first", "First");
+		const second = heldEntry("org.example.second", "Second");
+		register(first.entry);
+		register(second.entry);
+		unregister.push(registerQuestionType(fakeWebPlugin("org.example.installed", {}, "Installed")));
+		const ours = () => questionTypes().map((plugin) => plugin.type).filter((type) => type.startsWith("org.example."));
+
+		const loading = bundledRegistry().loadQuestionTypes(["org.example.first", "org.example.second"]);
+		second.succeed();
+		await vi.waitFor(() => expect(questionType("org.example.second")).toBeDefined());
+		expect(ours(), "a later entry that loads first still follows the bundled ones before it, ahead of the installed").toEqual(["org.example.second", "org.example.installed"]);
+		first.succeed();
+		await loading;
+
+		expect(ours()).toEqual(["org.example.first", "org.example.second", "org.example.installed"]);
 	});
 });
 
