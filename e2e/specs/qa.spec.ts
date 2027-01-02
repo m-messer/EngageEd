@@ -9,9 +9,11 @@ import { expect, expectAccessible, mcq, test, uniqueTitle } from "../fixtures.js
 // ask; the second asks the first one's question in other case, and Alice sees
 // it once, asked by 2, live. A student asks another question and withdraws
 // it, and it goes from Alice's list. Then Alice switches Q&A off and opens the
-// slot: the students see its prompt and the Q&A panel up front, one asks, and
-// the question shows in the slot's results. Every page reached passes axe,
-// the students' at 360px.
+// slot (F18b): the students see its prompt and the Q&A panel and no Submit
+// button, Alice's item for it says "Q&A open now" and offers only Clear, one
+// student asks, and the question shows in "Questions from students" labelled
+// "Asked during: <prompt>". Every page reached passes axe, the students' at
+// 360px.
 
 const PHONE = { width: 360, height: 740 };
 const MCQ_PROMPT = "Which planet is largest?";
@@ -74,7 +76,7 @@ async function ask(student: Page, text: string) {
 /** The list item of a group in a list, by its text. */
 const group = (scope: Locator, text: string) => scope.getByRole("listitem").filter({ hasText: text });
 
-test("an instructor switches Q&A on, sees two students' questions grouped live, sees a withdrawal go, and sees a question asked in a Q&A slot in its results", async ({ alice, browser }, testInfo) => {
+test("an instructor switches Q&A on, sees two students' questions grouped live, sees a withdrawal go, and sees a question asked in a Q&A slot in her list of questions, labelled by the slot", async ({ alice, browser }, testInfo) => {
 	// Authoring, two phones and several live changes: longer than the default 30 seconds.
 	test.setTimeout(120_000);
 	const { page } = alice;
@@ -139,13 +141,22 @@ test("an instructor switches Q&A on, sees two students' questions grouped live, 
 		await expect(group(studentQuestions(page), SKY)).toHaveCount(1);
 		await expectAccessible(page);
 
-		// Alice switches Q&A off and opens the slot: the students see its prompt and the panel up front.
+		// Alice switches Q&A off and opens the slot: the students see its prompt and the panel, and no Submit button.
 		await qaSwitch(page).click();
 		await expect(qaSwitch(page)).not.toBeChecked();
 		await page.getByRole("button", { name: "Open question 2" }).click();
-		await expect(button(page, "Close question")).toBeVisible();
-		const results = page.getByRole("region", { name: "Results" });
-		await expect(results).toBeVisible();
+
+		// Her item for it says Q&A is open and offers only Clear: no Close question, Reveal answer or results.
+		const slotItem = page.getByRole("listitem").filter({ hasText: SLOT_PROMPT });
+		await expect(slotItem).toContainText("Q&A open now");
+		await expect(slotItem.getByRole("button")).toHaveCount(1);
+		await expect(slotItem.getByRole("button", { name: "Clear question" })).toBeVisible();
+		await expect(button(page, "Close question")).toHaveCount(0);
+		await expect(button(page, "Reveal answer")).toHaveCount(0);
+		await expect(page.getByRole("region", { name: "Results" })).toHaveCount(0);
+		// The switch is off and now disabled, with its note, while the slot is on screen.
+		await expect(qaSwitch(page)).toBeDisabled();
+		await expect(qaSwitch(page)).toHaveAccessibleDescription("Q&A is open for the slot on screen. Questions asked now belong to it.");
 		await expectAccessible(page);
 
 		for (const student of [first, second]) {
@@ -155,10 +166,21 @@ test("an instructor switches Q&A on, sees two students' questions grouped live, 
 		}
 		await expectPhoneReady(second, "the open Q&A slot");
 
-		// The second student asks in the slot: the question shows in the slot's results, and only there its group.
+		// The second student asks in the slot: the question joins Alice's one list, labelled by where it was asked.
 		await ask(second, IN_SLOT);
-		await expect(group(results, IN_SLOT)).toHaveCount(1, LIVE);
-		await expect(results).not.toContainText(SKY);
+		const asked = group(studentQuestions(page), IN_SLOT);
+		await expect(asked).toHaveCount(1, LIVE);
+		await expect(asked).toContainText(`Asked during: ${SLOT_PROMPT}`);
+		await expect(group(studentQuestions(page), SKY)).toHaveCount(1);
+		await expect(group(studentQuestions(page), SKY)).not.toContainText("Asked during");
+		await expectAccessible(page);
+
+		// She clears the slot: the switch comes back as saved, and the question stays in her list.
+		await button(page, "Clear question").click();
+		await expect(qaSwitch(page)).toBeEnabled();
+		await expect(qaSwitch(page)).not.toBeChecked();
+		await expect(group(studentQuestions(page), IN_SLOT)).toContainText(`Asked during: ${SLOT_PROMPT}`);
+		await expect(page.getByRole("region", { name: "Results" })).toHaveCount(0);
 		await expectAccessible(page);
 	} finally {
 		await firstContext.close();

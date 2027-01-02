@@ -10,6 +10,12 @@
  * page. A failed save shows the API's message in an alert and puts the
  * controls back to what is saved. Once the session has ended both are
  * disabled and show what it had.
+ *
+ * While a Q&A slot is on screen (`slotOnScreen`) Q&A is open for the slot, so
+ * the switch is disabled and a visible note says why, tied to it with
+ * `aria-describedby`; the limit applies to slots too and stays editable, and
+ * saves with the switch as saved. When the slot goes the switch is enabled
+ * again on its saved value and the note goes.
  */
 import {errorMessage} from "@/api/client";
 import {setSessionQa} from "@/api/sessions";
@@ -22,6 +28,8 @@ const props = defineProps<{
   /** The settings as saved. */
   settings: SessionQaSettings
   disabled: boolean
+  /** Whether a Q&A slot is on screen, which Q&A is then open for. */
+  slotOnScreen?: boolean
 }>();
 
 const emit = defineEmits<{ saved: [session: Session] }>();
@@ -109,13 +117,15 @@ function focusLimit(focused: boolean) {
       id="session-qa-enabled"
       :model-value="enabled"
       label="Let students ask questions"
-      :disabled="disabled"
+      :disabled="disabled || slotOnScreen"
+      :aria-describedby="slotOnScreen ? 'session-qa-slot-note' : undefined"
       color="primary"
       inset
       hide-details
-      class="mb-3"
+      :class="slotOnScreen ? 'mb-1' : 'mb-3'"
       @update:model-value="toggle"
     ></v-switch>
+    <p v-if="slotOnScreen" id="session-qa-slot-note" class="text-body-2 mb-3">Q&amp;A is open for the slot on screen. Questions asked now belong to it.</p>
     <v-text-field
       id="session-qa-per-minute"
       v-model="limitText"

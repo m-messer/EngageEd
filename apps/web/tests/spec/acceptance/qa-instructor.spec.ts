@@ -8,7 +8,7 @@ import { defineComponent, h } from "vue";
 import { registerQuestionType } from "../../../src/question-types";
 import { resetAuth, setUser } from "../../../src/stores/auth";
 import { fakeWebPlugin, instructorComponents } from "../../fakePlugins";
-import { accessibleName, click, mcqQuestion, type MockedAxios, mountRoute, settle, stubVisualViewport, type, uuid, week3 } from "../../questions";
+import { accessibleName, click, description, mcqQuestion, type MockedAxios, mountRoute, settle, stubVisualViewport, type, uuid, week3 } from "../../questions";
 import { deferred, httpError, instructor } from "../../utils";
 
 // Acceptance tests for F18 "Q&A, audience questions", slice web-instructor:
@@ -36,9 +36,9 @@ import { deferred, httpError, instructor } from "../../utils";
 //   more than one student asked it, "Asked by N students". Inside it, one
 //   status region whose text is the total, "N questions" ("1 question"),
 //   which is how new questions are announced: a burst changes one count.
-// - A slot's results (the live page's "Results" region, and the slot's panel
-//   on the review page) show that slot's groups as list items, in the same
-//   words, in place of the plugin's results view.
+// - A slot's panel on the review page shows that slot's groups as list items,
+//   in the same words, in place of the plugin's results view. (The live page
+//   has no results for a slot: see the F18b describes below.)
 
 global.ResizeObserver = require("resize-observer-polyfill");
 stubVisualViewport();
@@ -1047,69 +1047,8 @@ describe("the live session page: the questions from students (criterion 7)", () 
 	});
 });
 
-describe("the live session page: a Q&A slot's results (criteria 3 and 7)", () => {
+describe("the live session page: the results of a question that is not a slot (criteria 3 and 7)", () => {
 	const slotQuestions = [...sessionWide, inSlotFirst, inSlotSecond, inSlotOther];
-
-	test("the bundled slot on screen shows its own questions, grouped, in its results in place of the plugin's view", async () => {
-		await openPage(newServer({
-			session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }),
-			qa: slotQuestions,
-		}));
-
-		const results = region(RESULTS_REGION);
-		expectGroups(itemsIn(results), [
-			{ text: "Can we go over question four?", count: 2 },
-			{ text: "Will the slides be online?", count: 1 },
-		]);
-		expect(squash(results.textContent)).not.toContain("Why is the sky blue?");
-		expect(squash(results.textContent)).not.toContain(BUNDLED_SLOT_RESULTS);
-	});
-
-	test("a question asked in the slot arrives in its results live", async () => {
-		await openPage(newServer({
-			session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }),
-			qa: slotQuestions,
-		}));
-
-		await studentAsks(asked(60, "Will the slides be online", 60, slot.id));
-		await studentAsks(asked(61, "A question for the whole session", 61));
-
-		const results = region(RESULTS_REGION);
-		expectGroups(itemsIn(results), [
-			{ text: "Can we go over question four?", count: 2 },
-			{ text: "Will the slides be online?", count: 2 },
-		]);
-		expect(squash(results.textContent)).not.toContain("A question for the whole session");
-	});
-
-	test("opening the slot from the page shows its questions in its results", async () => {
-		await openPage(newServer({ qa: slotQuestions }));
-
-		await changeElsewhere({ currentQuestionId: slot.id, questionPhase: "open" });
-
-		expectGroups(itemsIn(region(RESULTS_REGION)), [
-			{ text: "Can we go over question four?", count: 2 },
-			{ text: "Will the slides be online?", count: 1 },
-		]);
-	});
-
-	test("a slot of a third-party type is known by its plugin, not its type, and shows its questions the same way", async () => {
-		const unregister = registerThirdPartySlot();
-		try {
-			await openPage(newServer({
-				session: liveSession({ currentQuestionId: thirdPartySlot.id, questionPhase: "open" }),
-				questions: [mcq, slot, thirdPartySlot],
-				qa: [...slotQuestions, inThirdParty],
-			}));
-
-			const results = region(RESULTS_REGION);
-			expectGroups(itemsIn(results), [{ text: "What does the second theorem say?", count: 1 }]);
-			expect(squash(results.textContent)).not.toContain(THIRD_PARTY_RESULTS);
-			expect(squash(results.textContent)).not.toContain("Can we go over question four?");
-		} finally {
-			unregister();
-		}
-	});
 
 	test("a question that is not a slot keeps its type's own results", async () => {
 		await openPage(newServer({
@@ -1121,19 +1060,351 @@ describe("the live session page: a Q&A slot's results (criteria 3 and 7)", () =>
 		expect(results).toContain("Right 1");
 		expect(results).not.toContain("Can we go over question four?");
 	});
+});
 
-	test("markup and maths asked in a slot show literally in its results (criterion 9)", async () => {
+// F18b: a Q&A slot works like session Q&A, not as a question. The names and
+// sentences this slice settles:
+// - The slot's item in the "Questions" region says "Q&A open now" while the
+//   slot is on screen and offers one button, whose name starts with "Clear".
+//   The live page shows no "Results" region for a slot, live or cleared.
+// - "Questions from students" lists every audience question of the session,
+//   slot ones too, and each group asked in a slot says "Asked during: <the
+//   slot's prompt>" in plain text, naming each slot it was asked in.
+// - While a slot is on screen the Q&A switch is disabled and described by
+//   SLOT_NOTE; the limit stays editable.
+const QUESTIONS_REGION = "Questions";
+const SLOT_OPEN_NOW = "Q&A open now";
+const SLOT_NOTE = "Q&A is open for the slot on screen. Questions asked now belong to it.";
+const askedDuring = (prompt: string) => `Asked during: ${prompt}`;
+
+/** The items of the page's own list of questions, in order. */
+function questionItems(): HTMLElement[] {
+	return [...region(QUESTIONS_REGION).querySelectorAll<HTMLElement>("li")];
+}
+
+/** The item of the collection's question with this prompt. */
+function questionItem(prompt: string): HTMLElement {
+	const found = questionItems().filter((item) => squash(item.textContent).includes(prompt));
+	expect(found, `one item for "${prompt}"`).toHaveLength(1);
+	return found[0];
+}
+
+/** The accessible names of an item's buttons. */
+function buttonNamesIn(scope: HTMLElement): string[] {
+	return [...scope.querySelectorAll<HTMLElement>("button")].filter((button) => !isHidden(button)).map((button) => nameOf(button));
+}
+
+/** Every button on the page, by accessible name. */
+function pageButtonNames(): string[] {
+	return buttonNamesIn(document.body);
+}
+
+describe("the live session page: a Q&A slot's item offers only Clear and has no results (criterion 4)", () => {
+	const slotQuestions = [...sessionWide, inSlotFirst, inSlotSecond, inSlotOther];
+
+	test("the slot on screen says Q&A open now and offers only Clear", async () => {
+		await openPage(newServer({ session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }), qa: slotQuestions }));
+
+		const item = questionItem(slot.prompt);
+		expect(squash(item.textContent)).toContain(SLOT_OPEN_NOW);
+		expect(squash(item.textContent)).not.toContain("Closed");
+		const names = buttonNamesIn(item);
+		expect(names, `the slot's buttons: ${JSON.stringify(names)}`).toHaveLength(1);
+		expect(names[0].startsWith("Clear")).toBe(true);
+	});
+
+	test("no Close question, Reveal answer, Hide answer or Open button is offered for the slot", async () => {
+		await openPage(newServer({ session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }), qa: slotQuestions }));
+
+		const names = pageButtonNames();
+		expect(names).not.toContain("Close question");
+		expect(names).not.toContain("Reveal answer");
+		expect(names).not.toContain("Hide answer");
+		expect(names).not.toContain("Open question 2");
+	});
+
+	test("a slot of a third-party type is known by its plugin and is offered the same", async () => {
+		const unregister = registerThirdPartySlot();
+		try {
+			await openPage(newServer({
+				session: liveSession({ currentQuestionId: thirdPartySlot.id, questionPhase: "open" }),
+				questions: [mcq, slot, thirdPartySlot],
+				qa: [...slotQuestions, inThirdParty],
+			}));
+
+			const item = questionItem(thirdPartySlot.prompt);
+			expect(squash(item.textContent)).toContain(SLOT_OPEN_NOW);
+			expect(buttonNamesIn(item).map((name) => name.startsWith("Clear"))).toStrictEqual([true]);
+			expect(pageButtonNames()).not.toContain("Close question");
+			expect(regionsNamed(RESULTS_REGION)).toHaveLength(0);
+		} finally {
+			unregister();
+		}
+	});
+
+	test("the other questions keep their Open button beside a slot on screen", async () => {
+		await openPage(newServer({ session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }) }));
+
+		expect(pageButtonNames()).toContain("Open question 1");
+	});
+
+	test("a question that is not a slot keeps Close question, and says Open now, not Q&A open now", async () => {
+		await openPage(newServer({ session: liveSession({ currentQuestionId: mcq.id, questionPhase: "open" }) }));
+
+		const item = questionItem(mcq.prompt);
+		expect(buttonNamesIn(item)).toContain("Close question");
+		expect(squash(item.textContent)).not.toContain(SLOT_OPEN_NOW);
+	});
+
+	test("no Results region shows for a slot on screen", async () => {
+		await openPage(newServer({ session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }), qa: slotQuestions }));
+
+		expect(regionsNamed(RESULTS_REGION)).toHaveLength(0);
+	});
+
+	test("opening the slot from elsewhere shows no results for it, and clearing it shows none either", async () => {
+		await openPage(newServer({ qa: slotQuestions }));
+
+		await changeElsewhere({ currentQuestionId: slot.id, questionPhase: "open" });
+		expect(regionsNamed(RESULTS_REGION)).toHaveLength(0);
+		expect(squash(questionItem(slot.prompt).textContent)).toContain(SLOT_OPEN_NOW);
+
+		await changeElsewhere({ currentQuestionId: null, questionPhase: null });
+		expect(regionsNamed(RESULTS_REGION)).toHaveLength(0);
+		expect(squash(questionItem(slot.prompt).textContent)).not.toContain(SLOT_OPEN_NOW);
+		expect(buttonNamesIn(questionItem(slot.prompt))).toContain("Open question 2");
+	});
+
+	test("a reload with the slot on screen shows the same: Q&A open now, Clear only, no results", async () => {
+		await openPage(newServer({ session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }), qa: slotQuestions }));
+
+		await reload();
+
+		expect(squash(questionItem(slot.prompt).textContent)).toContain(SLOT_OPEN_NOW);
+		expect(buttonNamesIn(questionItem(slot.prompt)).map((name) => name.startsWith("Clear"))).toStrictEqual([true]);
+		expect(regionsNamed(RESULTS_REGION)).toHaveLength(0);
+	});
+
+	test("moving from a question to the slot takes its results away, and moving back brings the next question's", async () => {
+		await openPage(newServer({ session: liveSession({ currentQuestionId: mcq.id, questionPhase: "open" }), qa: slotQuestions }));
+		expect(regionsNamed(RESULTS_REGION)).toHaveLength(1);
+
+		await changeElsewhere({ currentQuestionId: slot.id, questionPhase: "open" });
+		expect(regionsNamed(RESULTS_REGION)).toHaveLength(0);
+
+		await changeElsewhere({ currentQuestionId: mcq.id, questionPhase: "open" });
+		expect(squash(region(RESULTS_REGION).textContent)).toContain("Right 1");
+	});
+});
+
+describe("the live session page: the one list of questions from students (criterion 5)", () => {
+	const allQuestions = [...sessionWide, inSlotFirst, inSlotSecond, inSlotOther];
+
+	test("with a slot on screen the list holds the session-wide and the slot's questions together, grouped as one", async () => {
+		await openPage(newServer({ session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }), qa: allQuestions }));
+
+		expectGroups(listItems(), [
+			{ text: "Why is the sky blue?", count: 3 },
+			{ text: "Is there homework?", count: 2 },
+			{ text: "Can we go over question four?", count: 2 },
+			{ text: "What is on the exam?", count: 1 },
+			{ text: "Will the slides be online?", count: 1 },
+		]);
+		expect(announcedCount()).toBe("9 questions");
+	});
+
+	test("each group asked in the slot says Asked during and the slot's prompt, and the others say no such thing", async () => {
+		await openPage(newServer({ session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }), qa: allQuestions }));
+
+		const items = listItems();
+		const labelled = items.filter((item) => item.includes(askedDuring(slot.prompt)));
+		expect(labelled, "the two groups asked in the slot").toHaveLength(2);
+		expect(labelled.some((item) => item.includes("Can we go over question four?"))).toBe(true);
+		expect(labelled.some((item) => item.includes("Will the slides be online?"))).toBe(true);
+		expect(items.filter((item) => item.includes("Asked during"))).toHaveLength(2);
+	});
+
+	test("the label stays on the group once the slot has gone, and the old Asked during Q&A slots heading is gone", async () => {
+		await openPage(newServer({ session: liveSession({ currentQuestionId: mcq.id, questionPhase: "open" }), qa: allQuestions }));
+
+		expectGroups(listItems(), [
+			{ text: "Why is the sky blue?", count: 3 },
+			{ text: "Is there homework?", count: 2 },
+			{ text: "Can we go over question four?", count: 2 },
+			{ text: "What is on the exam?", count: 1 },
+			{ text: "Will the slides be online?", count: 1 },
+		]);
+		expect(listItems().filter((item) => item.includes(askedDuring(slot.prompt)))).toHaveLength(2);
+		expect(pageText()).not.toContain("Asked during Q&A slots");
+		expect(announcedCount()).toBe("9 questions");
+	});
+
+	test("a question asked in the slot arrives in the list live, labelled, beside the session-wide ones", async () => {
+		await openPage(newServer({ session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }), qa: sessionWide }));
+
+		await studentAsks(asked(60, "Will the slides be online", 60, slot.id));
+		await studentAsks(asked(61, "A question for the whole session", 61));
+
+		const items = listItems();
+		const inSlot = items.filter((item) => item.includes("Will the slides be online"));
+		const sessionWideItem = items.filter((item) => item.includes("A question for the whole session"));
+		expect(inSlot, "the slot's question is listed once").toHaveLength(1);
+		expect(inSlot[0]).toContain(askedDuring(slot.prompt));
+		expect(sessionWideItem, "the session-wide question is listed once").toHaveLength(1);
+		expect(sessionWideItem[0]).not.toContain("Asked during");
+		expect(announcedCount()).toBe("8 questions");
+	});
+
+	test("the same text asked in two slots is one group that names each slot, and one asked session-wide joins it", async () => {
+		const unregister = registerThirdPartySlot();
+		try {
+			await openPage(newServer({
+				session: liveSession({ currentQuestionId: mcq.id, questionPhase: "open" }),
+				questions: [mcq, slot, thirdPartySlot],
+				qa: [asked(90, "Why is the sky blue?", 1, slot.id), asked(91, "why is the sky blue", 2, thirdPartySlot.id), asked(92, "Why is the sky blue?", 3)],
+			}));
+
+			const items = listItems();
+			expect(items).toHaveLength(1);
+			expect(items[0]).toContain("Asked by 3 students");
+			expect(items[0]).toContain("Asked during");
+			expect(items[0]).toContain(slot.prompt);
+			expect(items[0]).toContain(thirdPartySlot.prompt);
+		} finally {
+			unregister();
+		}
+	});
+
+	test("the slot's prompt in the label is plain text: markup and maths show literally", async () => {
+		const markupSlot = { ...slot, id: uuid(8801), position: 4, prompt: MARKUP };
+		const mathsSlot = { ...slot, id: uuid(8800), position: 5, prompt: MATHS };
 		await openPage(newServer({
-			session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }),
-			qa: [asked(70, MARKUP, 70, slot.id), asked(71, MATHS, 71, slot.id)],
+			session: liveSession({ currentQuestionId: mcq.id, questionPhase: "open" }),
+			questions: [mcq, markupSlot, mathsSlot],
+			qa: [asked(95, "First thing", 1, markupSlot.id), asked(96, "Second thing", 2, mathsSlot.id)],
 		}));
 
-		const results = region(RESULTS_REGION);
-		const items = itemsIn(results);
-		expect(items.some((item) => item.includes(MARKUP))).toBe(true);
-		expect(items.some((item) => item.includes(MATHS))).toBe(true);
-		expect(results.querySelector("img")).toBeNull();
-		expect(results.querySelector(".katex, math")).toBeNull();
+		const list = region(LIST_REGION);
+		expect(listItems().some((item) => item.includes(askedDuring(MARKUP)))).toBe(true);
+		expect(listItems().some((item) => item.includes(askedDuring(MATHS)))).toBe(true);
+		expect(list.querySelector("img"), "no element is made from the markup").toBeNull();
+		expect(list.querySelector(".katex, math"), "the maths is not typeset").toBeNull();
+	});
+
+	test("the list shows while a slot is on screen, with Q&A never on and nothing asked, and stays once the slot goes", async () => {
+		await openPage(newServer({ session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }) }));
+
+		expect(regionsNamed(LIST_REGION)).toHaveLength(1);
+		expect(announcedCount()).toBe("0 questions");
+
+		await changeElsewhere({ currentQuestionId: null, questionPhase: null });
+
+		expect(regionsNamed(LIST_REGION)).toHaveLength(1);
+	});
+
+	test("the list shows once a slot is opened from elsewhere, though it was hidden before", async () => {
+		await openPage(newServer());
+		expect(regionsNamed(LIST_REGION)).toHaveLength(0);
+
+		await changeElsewhere({ currentQuestionId: slot.id, questionPhase: "open" });
+
+		expect(regionsNamed(LIST_REGION)).toHaveLength(1);
+	});
+
+	test("a failed read of the list shows its alert with a slot on screen, and there is no results region to carry it", async () => {
+		await openPage(newServer({
+			session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }),
+			qaFailure: httpError(503, { error: "Service temporarily unavailable. Try again shortly." }, QA_URL),
+		}));
+
+		expect(alertTexts().some((text) => text.includes("Service temporarily unavailable. Try again shortly."))).toBe(true);
+		expect(region(LIST_REGION).textContent).toContain("Service temporarily unavailable. Try again shortly.");
+		expect(regionsNamed(RESULTS_REGION)).toHaveLength(0);
+	});
+});
+
+describe("the live session page: the Q&A switch while a slot is on screen (criterion 5a)", () => {
+	test("the switch is disabled and described by the note, and the note is shown", async () => {
+		await openPage(newServer({ session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }) }));
+
+		expect(qaSwitch().disabled).toBe(true);
+		expect(squash(description(qaSwitch()))).toBe(SLOT_NOTE);
+		expect(region(QA_REGION).textContent).toContain(SLOT_NOTE);
+	});
+
+	test("the limit stays editable and saves with the switch as it is saved", async () => {
+		await openPage(newServer({ session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }) }));
+
+		expect(limitField().disabled).toBe(false);
+		await enterLimit("12");
+
+		expect(qaPuts().map(([, body]) => body)).toStrictEqual([{ enabled: false, perMinute: 12 }]);
+		expect(qaSwitch().disabled).toBe(true);
+	});
+
+	test("clicking the disabled switch sends nothing", async () => {
+		await openPage(newServer({ session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }) }));
+
+		await click(qaSwitch());
+
+		expect(qaPuts()).toHaveLength(0);
+	});
+
+	test("a third-party slot on screen disables the switch the same way", async () => {
+		const unregister = registerThirdPartySlot();
+		try {
+			await openPage(newServer({
+				session: liveSession({ currentQuestionId: thirdPartySlot.id, questionPhase: "open" }),
+				questions: [mcq, slot, thirdPartySlot],
+			}));
+
+			expect(qaSwitch().disabled).toBe(true);
+			expect(squash(description(qaSwitch()))).toBe(SLOT_NOTE);
+		} finally {
+			unregister();
+		}
+	});
+
+	test("with no slot on screen the switch is enabled and there is no note", async () => {
+		await openPage(newServer({ session: liveSession({ currentQuestionId: mcq.id, questionPhase: "open" }) }));
+
+		expect(qaSwitch().disabled).toBe(false);
+		expect(squash(description(qaSwitch()))).not.toContain(SLOT_NOTE);
+		expect(pageText()).not.toContain(SLOT_NOTE);
+	});
+
+	test("a slot opened from elsewhere disables the switch, and clearing it enables it as saved: off stays off", async () => {
+		await openPage(newServer());
+		expect(qaSwitch().disabled).toBe(false);
+
+		await changeElsewhere({ currentQuestionId: slot.id, questionPhase: "open" });
+		expect(qaSwitch().disabled).toBe(true);
+		expect(squash(description(qaSwitch()))).toBe(SLOT_NOTE);
+
+		await changeElsewhere({ currentQuestionId: null, questionPhase: null });
+		expect(qaSwitch().disabled).toBe(false);
+		expect(isOn(qaSwitch())).toBe(false);
+		expect(pageText()).not.toContain(SLOT_NOTE);
+	});
+
+	test("with Q&A saved on, the switch is on again once the slot goes, and moving to another question also enables it", async () => {
+		await openPage(newServer({ session: liveSession({ qa: { enabled: true, perMinute: 5 }, currentQuestionId: slot.id, questionPhase: "open" }) }));
+		expect(qaSwitch().disabled).toBe(true);
+
+		await changeElsewhere({ currentQuestionId: mcq.id, questionPhase: "open" });
+
+		expect(qaSwitch().disabled).toBe(false);
+		expect(isOn(qaSwitch())).toBe(true);
+		expect(squash(description(qaSwitch()))).not.toContain(SLOT_NOTE);
+	});
+
+	test("a reload with the slot on screen shows the switch disabled with its note", async () => {
+		await openPage(newServer({ session: liveSession({ currentQuestionId: slot.id, questionPhase: "open" }) }));
+
+		await reload();
+
+		expect(qaSwitch().disabled).toBe(true);
+		expect(squash(description(qaSwitch()))).toBe(SLOT_NOTE);
 	});
 });
 

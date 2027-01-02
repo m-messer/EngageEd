@@ -2,6 +2,7 @@ import { QA_TYPE } from "@engageed/plugin-qa/descriptor";
 import type { VueWrapper } from "@vue/test-utils";
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { preloadQuestionTypes, questionType, registerQuestionType } from "../../../../src/question-types";
 import type { SessionWatchHandlers } from "../../../../src/realtime/sessionSocket";
 import { resetAuth, setUser } from "../../../../src/stores/auth";
 import { accessibleName, byId, click, mcqQuestion, type MockedAxios, mountRoute, openDialog, router, settle, stubVisualViewport, uuid, week3 } from "../../../questions";
@@ -233,6 +234,16 @@ describe("session page: focus", () => {
 		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ updatedAt: "2026-11-17T10:03:00.000Z" }) } });
 		await click(buttonNamed("Clear question"));
 		expect(activeId()).toBe(`open-question-${q2.id}`);
+	});
+
+	test("opening a Q&A slot moves focus to Clear question, the slot's only control", async () => {
+		const slot = { ...mcqQuestion(3, { prompt: "What would you like to ask?" }), type: QA_TYPE, content: {} };
+		questionsReply = async () => ({ status: 200, data: { questions: [q1, q2, slot] } });
+		mockedAxios.put.mockResolvedValueOnce({ status: 200, data: { session: sessionOf({ currentQuestionId: slot.id, updatedAt: "2026-11-17T10:01:00.000Z" }) } });
+		await openPage();
+
+		await click(`open-question-${slot.id}`);
+		expect(activeId()).toBe("clear-question");
 	});
 
 	test("controls are disabled while a change is in flight", async () => {
@@ -831,34 +842,133 @@ describe("session page: questions from students (F18)", () => {
 		return found[0];
 	}
 
-	test("after moving off a slot, its questions are listed under Questions from students, in a group named by its prompt", async () => {
+	test("a slot's questions are listed with the session-wide ones, each group asked in the slot labelled by its prompt", async () => {
 		questionsReply = async () => ({ status: 200, data: { questions: [q1, q2, slot] } });
 		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: slot.id, questionPhase: "open" }) } });
 		qaReply = async () => ({ status: 200, data: { questions: [askedIn(1, "Is there homework?", null), askedIn(2, "Can we go over question four?", slot.id)] } });
 		await openPage();
 		lastWatch().handlers.onWatched?.();
 		await settle();
-		expect(sectionText("Questions from students")).not.toContain("Can we go over question four?");
+
+		const onScreen = sectionText("Questions from students");
+		expect(onScreen).toContain("Is there homework?");
+		expect(onScreen).toContain("Can we go over question four?");
+		expect(onScreen).toContain("Asked during: What would you like to ask about week three?");
 
 		lastWatch().handlers.onState(stateOf({ currentQuestionId: q1.id, questionPhase: "open" }));
 		await settle();
 
 		const listed = sectionText("Questions from students");
 		expect(listed).toContain("Is there homework?");
-		expect(listed).toContain("Asked during Q&A slots");
-		expect(listed).toContain("What would you like to ask about week three?");
+		expect(listed).toContain("Asked during: What would you like to ask about week three?");
 		expect(listed).toContain("Can we go over question four?");
+		expect(listed).not.toContain("Asked during Q&A slots");
 	});
 
-	test("the questions of a slot no longer in the collection are listed in a group named A Q&A slot", async () => {
-		qaReply = async () => ({ status: 200, data: { questions: [askedIn(3, "Will the slides be online?", uuid(6999))] } });
+	test("with a slot on screen a failed read shows in the list with Try again, and there is no Results section", async () => {
+		questionsReply = async () => ({ status: 200, data: { questions: [q1, q2, slot] } });
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: slot.id, questionPhase: "open" }) } });
+		qaReply = () => Promise.reject(httpError(503, { error: "The service is temporarily unavailable." }));
 		await openPage();
 		lastWatch().handlers.onWatched?.();
 		await settle();
 
-		const listed = sectionText("Questions from students");
-		expect(listed).toContain("A Q&A slot");
-		expect(listed).toContain("Will the slides be online?");
+		expect(sectionHeaded("Results"), "a slot has no results").toBeUndefined();
+		const section = sectionHeaded("Questions from students");
+		expect(section, "the list shows to say the read failed").toBeDefined();
+		expect(section!.textContent).toContain("The service is temporarily unavailable.");
+
+		qaReply = async () => ({ status: 200, data: { questions: [askedIn(5, "Can we go over question four?", slot.id)] } });
+		buttonIn(section!, "Try again").click();
+		await settle();
+		expect(sectionText("Questions from students")).toContain("Can we go over question four?");
+		expect(sectionText("Questions from students")).toContain("Asked during: What would you like to ask about week three?");
+	});
+
+	test("a save answered with the change a slot's state already brought is taken, so the switch shows saved on", async () => {
+		questionsReply = async () => ({ status: 200, data: { questions: [q1, q2, slot] } });
+		await openPage();
+		const qaSwitch = () => [...document.querySelectorAll("input")].find((input) => accessibleName(input) === "Let students ask questions") as HTMLInputElement;
+		const saved = deferred<unknown>();
+		mockedAxios.put.mockReturnValueOnce(saved.promise);
+
+		qaSwitch().click();
+		await settle();
+		expect(mockedAxios.put).toHaveBeenCalledTimes(1);
+
+		// The slot's own state says nothing of whether Q&A is on, and comes first.
+		const slotUpdatedAt = "2026-11-17T10:01:00.000Z";
+		lastWatch().handlers.onState(stateOf({ currentQuestionId: slot.id, questionPhase: "open", updatedAt: slotUpdatedAt, qa: { open: true, slot: true, perMinute: 5 } }));
+		await settle();
+		expect(qaSwitch().disabled).toBe(true);
+
+		saved.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: slot.id, questionPhase: "open", updatedAt: slotUpdatedAt, qa: { enabled: true, perMinute: 5 } }) } });
+		await settle();
+		expect(qaSwitch().checked, "saved on, shown while the slot is on screen").toBe(true);
+
+		// A refused save puts back what the page holds as saved, which shows whether it took the response's qa.
+		mockedAxios.put.mockRejectedValueOnce(httpError(503, { error: "The service is temporarily unavailable." }));
+		const limit = [...document.querySelectorAll("input")].find((input) => accessibleName(input) === "Questions a minute per student") as HTMLInputElement;
+		limit.focus();
+		limit.value = "9";
+		limit.dispatchEvent(new Event("input", { bubbles: true }));
+		limit.blur();
+		await settle();
+		expect(qaSwitch().checked, "the page holds Q&A as saved on").toBe(true);
+
+		lastWatch().handlers.onState(stateOf({ currentQuestionId: null, questionPhase: null, updatedAt: "2026-11-17T10:02:00.000Z", qa: { open: true, slot: false, perMinute: 5 } }));
+		await settle();
+		expect(qaSwitch().disabled).toBe(false);
+		expect(qaSwitch().checked).toBe(true);
+	});
+
+	test("the page knows a slot by its registered type without loading any type's instructor components", async () => {
+		await preloadQuestionTypes();
+		const probeType = "org.example.probe-slot";
+		const probeSlot = { ...slot, type: probeType };
+		questionsReply = async () => ({ status: 200, data: { questions: [q1, q2, probeSlot] } });
+		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: probeSlot.id, questionPhase: "open" }) } });
+		await openPage();
+		const qaPlugin = questionType(QA_TYPE)!;
+		const loadInstructor = vi.fn(qaPlugin.web.loadInstructorComponents);
+		const unregister = registerQuestionType({ ...qaPlugin, type: probeType, web: { ...qaPlugin.web, loadInstructorComponents: loadInstructor } } as never);
+		try {
+			await settle();
+
+			expect(document.getElementById("clear-question"), "recognised as a slot once registered").not.toBeNull();
+			expect(document.getElementById("close-question")).toBeNull();
+			expect(loadInstructor).not.toHaveBeenCalled();
+		} finally {
+			unregister();
+		}
+	});
+
+	describe("a slot whose type this page has not registered", () => {
+		const unregisteredSlot = { ...mcqQuestion(4, { prompt: "Ask us anything." }), type: "not-installed-here", content: {} };
+		const NOTE = "Q&A is open for the slot on screen. Questions asked now belong to it.";
+		const qaSwitch = () => [...document.querySelectorAll("input")].find((input) => accessibleName(input) === "Let students ask questions")!;
+
+		test("the state says it is a slot: the switch is disabled with its note, and there is no Close question and no Results", async () => {
+			questionsReply = async () => ({ status: 200, data: { questions: [q1, q2, unregisteredSlot] } });
+			sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: unregisteredSlot.id, questionPhase: "open" }) } });
+			await openPage();
+			expect(qaSwitch().disabled, "before any state the registry alone decides").toBe(false);
+
+			// The watch's ack carries the same stamp as the session read.
+			lastWatch().handlers.onState(stateOf({ currentQuestionId: unregisteredSlot.id, questionPhase: "open", updatedAt: "2026-11-17T10:00:00.000Z", qa: { open: true, slot: true, perMinute: 5 } }));
+			await settle();
+
+			expect(qaSwitch().disabled).toBe(true);
+			expect(text()).toContain(NOTE);
+			expect(document.getElementById("close-question")).toBeNull();
+			expect(document.getElementById("clear-question")).not.toBeNull();
+			expect(sectionHeaded("Results")).toBeUndefined();
+
+			lastWatch().handlers.onState(stateOf({ currentQuestionId: null, questionPhase: null, updatedAt: "2026-11-17T10:02:00.000Z" }));
+			await settle();
+			expect(qaSwitch().disabled).toBe(false);
+			expect(text()).not.toContain(NOTE);
+		});
 	});
 
 	test("a failed read shows with Try again even with Q&A off and nothing held", async () => {
@@ -876,44 +986,5 @@ describe("session page: questions from students (F18)", () => {
 		await settle();
 		expect(sectionText("Questions from students")).toContain("Is there homework?");
 		expect(sectionText("Questions from students")).not.toContain("The service is temporarily unavailable.");
-	});
-
-	test("a slot's results offer Try again beside a failed read of its questions", async () => {
-		questionsReply = async () => ({ status: 200, data: { questions: [q1, q2, slot] } });
-		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: slot.id, questionPhase: "open" }) } });
-		qaReply = () => Promise.reject(httpError(503, { error: "The service is temporarily unavailable." }));
-		await openPage();
-		lastWatch().handlers.onWatched?.();
-		await settle();
-
-		const results = sectionHeaded("Results");
-		expect(results, "the slot's results").toBeDefined();
-		expect(results!.textContent).toContain("The service is temporarily unavailable.");
-
-		qaReply = async () => ({ status: 200, data: { questions: [askedIn(5, "Can we go over question four?", slot.id)] } });
-		buttonIn(results!, "Try again").click();
-		await settle();
-		expect(results!.textContent).toContain("Can we go over question four?");
-	});
-
-	test("with a slot on screen, a PUT whose session:state arrives first, with the same updatedAt, still turns Q&A on", async () => {
-		questionsReply = async () => ({ status: 200, data: { questions: [q1, q2, slot] } });
-		sessionReply = async () => ({ status: 200, data: { session: sessionOf({ currentQuestionId: slot.id, questionPhase: "closed" }) } });
-		await openPage();
-		expect(sectionHeaded("Questions from students"), "Q&A was never on").toBeUndefined();
-
-		const pending = deferred<unknown>();
-		mockedAxios.put.mockImplementationOnce(() => pending.promise);
-		const toggle = [...document.querySelectorAll<HTMLInputElement>("input")].find((input) => accessibleName(input) === "Let students ask questions");
-		toggle!.click();
-		await settle();
-
-		const savedAt = "2026-11-17T10:01:00.000Z";
-		lastWatch().handlers.onState(stateOf({ currentQuestionId: slot.id, questionPhase: "closed", updatedAt: savedAt, qa: { open: true, slot: true, perMinute: 5 } }));
-		await settle();
-		pending.resolve({ status: 200, data: { session: sessionOf({ currentQuestionId: slot.id, questionPhase: "closed", updatedAt: savedAt, qa: { enabled: true, perMinute: 5 } }) } });
-		await settle();
-
-		expect(sectionHeaded("Questions from students"), "Q&A is on, so the list shows").toBeDefined();
 	});
 });
