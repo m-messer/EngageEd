@@ -40,6 +40,7 @@ type State = {
 	answerRevealed: boolean
 	resultsShown: boolean
 	updatedAt: string
+	qa: { open: boolean; slot: boolean; perMinute: number }
 };
 
 /**
@@ -101,6 +102,7 @@ const realtime = vi.hoisted(() => {
 			answerRevealed: boolean
 			resultsShown: boolean
 			updatedAt: string
+			qa: { open: boolean; slot: boolean; perMinute: number }
 		}>(),
 		/** Every session:watch payload received, in order, with whether the socket was connected. */
 		watches: [] as unknown[],
@@ -113,6 +115,7 @@ const realtime = vi.hoisted(() => {
 			answerRevealed: boolean
 			resultsShown: boolean
 			updatedAt: string
+			qa: { open: boolean; slot: boolean; perMinute: number }
 		}) {
 			server.states.set(state.sessionId, state);
 			for (const socket of server.sockets) {
@@ -271,6 +274,7 @@ type SessionFixture = {
 	startedAt: string
 	endedAt: string | null
 	updatedAt: string
+	qa: { enabled: boolean; perMinute: number }
 };
 
 const SESSION_ID = "5d9c1b2e-7a3f-4e61-9b0c-2f4a6d8e1c35";
@@ -300,6 +304,7 @@ function liveSession(overrides: Partial<SessionFixture> = {}): SessionFixture {
 		startedAt: "2026-11-17T10:00:00.000Z",
 		endedAt: null,
 		updatedAt: "2026-11-17T10:00:00.000Z",
+		qa: { enabled: false, perMinute: 5 },
 		...overrides,
 	};
 }
@@ -312,6 +317,7 @@ const stateOf = (s: SessionFixture): State => ({
 	answerRevealed: s.answerRevealed,
 	resultsShown: s.resultsShown,
 	updatedAt: s.updatedAt,
+	qa: { open: false, slot: false, perMinute: 5 },
 });
 
 /** As the API does on every change: moves updatedAt forward. */
@@ -774,6 +780,7 @@ describe("rule 27: live updates over Socket.IO", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:05:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		await settle();
 		expect(openNowItems()).toEqual([q2.prompt]);
@@ -786,6 +793,7 @@ describe("rule 27: live updates over Socket.IO", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:06:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		await settle();
 		expect(mainText()).toContain("This session has ended.");
@@ -824,6 +832,7 @@ describe("rule 27: live updates over Socket.IO", () => {
 			answerRevealed: false,
 			resultsShown: false,
 			updatedAt: "2026-11-17T10:06:00.000Z",
+			qa: { open: false, slot: false, perMinute: 5 },
 		});
 		await settle();
 		expect(openNowItems()).toEqual([q1.prompt]);

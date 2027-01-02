@@ -25,6 +25,10 @@ export type ParticipantsRouterOptions = {
 	resultsQueue?: ResultsQueue;
 	/** F13: createAnswerPreviewService(...), for POST /me/preview. */
 	answerPreviews?: object;
+	/** F18: createQaStore(db), for POST, GET and DELETE /me/qa (see tests/support/qa.ts). */
+	qa?: object;
+	/** F18: told of each question asked or withdrawn; the realtime, whose toInstructors reaches the instructor room. */
+	events?: { toInstructors(sessionId: string, event: string, ...args: unknown[]): void };
 };
 
 export type ParticipantSeams = {

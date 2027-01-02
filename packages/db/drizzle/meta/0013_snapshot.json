@@ -1,5 +1,5 @@
 {
-  "id": "d143eaf6-22dc-4de6-8cb6-2a843d04a8ce",
+  "id": "c590a949-92f2-46c0-bf63-5fa81043216a",
   "prevId": "52a8d2db-571b-48a9-87e2-26c11541c570",
   "version": "7",
   "dialect": "postgresql",
@@ -1042,12 +1042,19 @@
           "notNull": true,
           "default": false
         },
-        "results_shown": {
-          "name": "results_shown",
+        "qa_enabled": {
+          "name": "qa_enabled",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "qa_per_minute": {
+          "name": "qa_per_minute",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 5
         },
         "started_at": {
           "name": "started_at",
@@ -1228,6 +1235,10 @@
         "sessions_answer_revealed_closed": {
           "name": "sessions_answer_revealed_closed",
           "value": "not \"sessions\".\"answer_revealed\" or \"sessions\".\"question_closed\""
+        },
+        "sessions_qa_per_minute_range": {
+          "name": "sessions_qa_per_minute_range",
+          "value": "\"sessions\".\"qa_per_minute\" between 1 and 30"
         }
       },
       "isRLSEnabled": false

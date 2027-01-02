@@ -31,6 +31,19 @@
  * Pins: while live, the session's pins are fetched on load and whenever the
  * open question changes, and a question edited since the session pinned it
  * says beside its Open button what reopening shows (see `useSessionPins`).
+ *
+ * Q&A (F18): the Q&A region switches Q&A on and sets its limit (see
+ * `SessionQaControls`), live or ended, disabled once ended. While no Q&A slot
+ * is on screen, `session:state` says whether Q&A is on, so the controls
+ * follow it; while one is, `qa.open` is the slot's and only the limit is
+ * taken. The audience questions are read after every watch (on load once
+ * ended), with the instructor room's pushes laid over them (see `useLiveQa`).
+ * "Questions from students" lists those asked outside any slot, and, grouped
+ * by slot, those asked in a slot that is not the question whose results are
+ * shown (see `QaSlotGroups`); the results question's own show in its
+ * results. The list shows once Q&A has been on in this page's lifetime, when
+ * there are questions to show, or when they could not be read, and stays
+ * after Q&A is switched off.
  */
 import {signInUrl} from "@/api/auth";
 import {errorMessage as toErrorMessage, errorStatus} from "@/api/client";
@@ -38,8 +51,12 @@ import {listQuestions} from "@/api/questions";
 import {closeQuestion, endSession, getSession, isNewer, setAnswerRevealed, setCurrentQuestion} from "@/api/sessions";
 import InstructorLayout from "@/components/InstructorLayout.vue";
 import OnScreenQuestionControls from "@/components/OnScreenQuestionControls.vue";
+import QaQuestionList from "@/components/QaQuestionList.vue";
+import QaSlotGroups from "@/components/QaSlotGroups.vue";
 import QuestionResults from "@/components/QuestionResults.vue";
 import RichText from "@/components/RichText.vue";
+import SessionQaControls from "@/components/SessionQaControls.vue";
+import {useLiveQa} from "@/realtime/liveQa";
 import {useLiveResults} from "@/realtime/liveResults";
 import {useSessionPins} from "@/realtime/sessionPins";
 import {type LiveUpdatesStop, watchSession} from "@/realtime/sessionSocket";
@@ -82,6 +99,9 @@ const questionsHeading = ref<HTMLElement | null>(null);
 const liveResults = useLiveResults(() => session.value?.id ?? null);
 const {results: shownResults, loading: resultsLoading, error: resultsError} = liveResults;
 const sessionPins = useSessionPins(() => session.value?.id ?? null);
+const liveQa = useLiveQa(() => session.value?.id ?? null);
+/** Q&A has been on at some point while this page was open: the list stays from then on. */
+const qaEverOn = ref(false);
 
 let latestLoad = 0;
 let stopWatching: (() => void) | null = null;
@@ -104,6 +124,8 @@ async function load() {
   questions.value = [];
   liveResults.reset();
   sessionPins.reset();
+  liveQa.reset();
+  qaEverOn.value = false;
   try {
     const loaded = await getSession(id);
     if (thisLoad !== latestLoad) {
@@ -111,6 +133,10 @@ async function load() {
     }
     session.value = loaded;
     setPageTitle(`Session: ${loaded.collectionTitle}`);
+    // A live session's questions are read once watched, since pushes only arrive from then on.
+    if (loaded.status !== "live") {
+      void liveQa.refetch();
+    }
     await loadQuestions(thisLoad);
     if (thisLoad !== latestLoad) {
       return;
@@ -179,20 +205,38 @@ function applyState(state: SessionState) {
     questionPhase: state.questionPhase,
     answerRevealed: state.answerRevealed,
     updatedAt: state.updatedAt,
+    qa: qaFromState(current.qa, state),
   };
+}
+
+/**
+ * The Q&A settings a state implies. While a slot is on screen `open` is the
+ * slot's, and once ended it is always false, so then only the limit is taken.
+ */
+function qaFromState(held: Session["qa"], state: SessionState): Session["qa"] {
+  if (state.qa.slot || state.status !== "live") {
+    return { enabled: held.enabled, perMinute: state.qa.perMinute };
+  }
+  return { enabled: state.qa.open, perMinute: state.qa.perMinute };
 }
 
 /**
  * Takes a session from a response. An older one keeps the state held, but its
  * collection title is still the title as of that response: titles are not
- * ordered by the session's `updatedAt`.
+ * ordered by the session's `updatedAt`. One of the same change as the state
+ * held gives its `qa` too: while a slot is on screen that change's
+ * `session:state` says nothing of whether Q&A is on, and may arrive first.
  */
 function applySession(updated: Session) {
   const current = session.value;
   if (!current || current.id !== updated.id || supersedes(current, updated.status, updated.updatedAt)) {
     session.value = updated;
-  } else if (current.collectionTitle !== updated.collectionTitle) {
-    session.value = { ...current, collectionTitle: updated.collectionTitle };
+    return;
+  }
+  const sameChange = current.status === updated.status && Date.parse(current.updatedAt) === Date.parse(updated.updatedAt);
+  const qa = sameChange ? updated.qa : current.qa;
+  if (current.collectionTitle !== updated.collectionTitle || qa.enabled !== current.qa.enabled || qa.perMinute !== current.qa.perMinute) {
+    session.value = { ...current, collectionTitle: updated.collectionTitle, qa };
   }
 }
 
@@ -234,8 +278,13 @@ function startLiveUpdates(sessionId: string, thisLoad: number) {
       }
     },
     onReconnect: () => void refresh(thisLoad),
-    onWatched: () => void liveResults.refetch(),
+    onWatched: () => {
+      void liveResults.refetch();
+      void liveQa.refetch();
+    },
     onResults: liveResults.take,
+    onQaAsked: liveQa.takeAsked,
+    onQaWithdrawn: (withdrawn) => liveQa.takeWithdrawn(withdrawn.id),
     onStopped: (stop) => {
       connection.value = "stopped";
       liveStop.value = stop;
@@ -250,6 +299,7 @@ onBeforeUnmount(() => {
   stopLiveUpdates();
   liveResults.reset();
   sessionPins.reset();
+  liveQa.reset();
 });
 
 // A question opening shows its results; closing or clearing it leaves them shown.
@@ -274,6 +324,38 @@ const resultsQuestion = computed(() => {
 });
 
 const isLive = computed(() => session.value?.status === "live");
+
+watch(() => session.value?.qa.enabled, (enabled) => {
+  if (enabled) {
+    qaEverOn.value = true;
+  }
+}, { immediate: true });
+
+/** The audience questions asked outside any slot. */
+const sessionWideQa = computed(() => liveQa.questions.value.filter((question) => question.questionId === null));
+
+/** The audience questions asked in a slot other than the question whose results are shown, which lists its own. */
+const qaInOtherSlots = computed(() => {
+  const resultsId = resultsQuestion.value?.question.id ?? null;
+  return liveQa.questions.value.filter((question) => question.questionId !== null && question.questionId !== resultsId);
+});
+
+/** The collection's prompts, which name the slots in `QaSlotGroups`. */
+const promptsById = computed(() => new Map(questions.value.map((question) => [question.id, question.prompt])));
+
+/**
+ * With Q&A never on and nothing to list the page says nothing of a feature
+ * not in use, unless the read failed, which could be hiding questions.
+ */
+const showQaList = computed(() => qaEverOn.value
+  || sessionWideQa.value.length > 0
+  || qaInOtherSlots.value.length > 0
+  || liveQa.error.value !== "");
+
+/** Takes the session a Q&A save answers with. */
+function takeQaSaved(updated: Session) {
+  applySession(updated);
+}
 
 /** The question on students' screens, while live. */
 function isOnScreen(question: Question): boolean {
@@ -632,6 +714,28 @@ async function confirmEnd() {
         >End session</v-btn>
       </div>
 
+      <SessionQaControls
+        class="mb-6"
+        :session-id="session.id"
+        :settings="session.qa"
+        :disabled="!isLive"
+        @saved="takeQaSaved"
+      ></SessionQaControls>
+
+      <section v-if="showQaList" id="session-qa-questions" class="mb-6" aria-labelledby="session-qa-questions-heading">
+        <h2 id="session-qa-questions-heading" class="text-h5 mb-2">Questions from students</h2>
+        <v-alert v-if="liveQa.error.value" id="session-qa-questions-error" type="error" class="mb-3">{{ liveQa.error.value }}</v-alert>
+        <div v-if="!liveQa.loaded.value && liveQa.loading.value" role="status">
+          <p class="d-sr-only">Loading the questions from students…</p>
+          <v-progress-linear indeterminate aria-hidden="true"></v-progress-linear>
+        </div>
+        <template v-else-if="liveQa.loaded.value || sessionWideQa.length > 0 || qaInOtherSlots.length > 0">
+          <QaQuestionList :questions="sessionWideQa" announce id-prefix="session-qa"></QaQuestionList>
+          <QaSlotGroups :questions="qaInOtherSlots" :prompts="promptsById" id-prefix="session-qa-slot"></QaSlotGroups>
+        </template>
+        <v-btn v-if="liveQa.error.value" id="session-qa-questions-retry" variant="outlined" @click="liveQa.refetch()">Try again</v-btn>
+      </section>
+
       <QuestionResults
         v-if="resultsQuestion"
         class="mb-6"
@@ -641,7 +745,10 @@ async function confirmEnd() {
         :results="shownResults"
         :loading="resultsLoading"
         :error="resultsError"
+        :qa-questions="liveQa.questions.value"
+        :qa-error="liveQa.error.value"
         @retry="liveResults.refetch()"
+        @retry-qa="liveQa.refetch()"
       ></QuestionResults>
 
       <section id="session-questions" aria-labelledby="session-questions-heading">

@@ -45,7 +45,7 @@ describe("WEB_PLUGINS (M1)", () => {
 		const web = await webPlugins();
 
 		expect(web.map((plugin) => plugin.manifest.id)).toEqual(serverPlugins().map((plugin) => plugin.manifest.id));
-		expect(web.map((plugin) => plugin.type)).toEqual(["io.github.m-messer.engageed.mcq", "io.github.m-messer.engageed.maths-expression", "io.github.m-messer.engageed.stack", "io.github.m-messer.engageed.short-answer"]);
+		expect(web.map((plugin) => plugin.type)).toEqual(["io.github.m-messer.engageed.mcq", "io.github.m-messer.engageed.maths-expression", "io.github.m-messer.engageed.stack", "io.github.m-messer.engageed.short-answer", "io.github.m-messer.engageed.qa"]);
 	});
 
 	it("gives each entry a web part", async () => {
@@ -66,6 +66,26 @@ describe("WEB_PLUGINS (M1)", () => {
 		})) as Record<string, unknown>;
 
 		expect(web[0]).toBe(mcqPackage.mcqWebPlugin);
+	});
+
+	it("has the Q&A slot's descriptor, labelled Q&A, at the place PLUGINS has it (F18)", async () => {
+		const entries = await webEntries();
+		const place = serverPlugins().findIndex((plugin) => plugin.type === "io.github.m-messer.engageed.qa");
+
+		expect(place, "PLUGINS lists the Q&A slot").toBeGreaterThanOrEqual(0);
+		expect(entries[place]?.descriptor).toEqual({ type: "io.github.m-messer.engageed.qa", label: "Q&A" });
+	});
+
+	it("loads the Q&A slot's web part through its entry, held to its descriptor (F18)", async () => {
+		const entry = (await webEntries()).find((listed) => listed.descriptor.type === "io.github.m-messer.engageed.qa");
+		expect(entry, "WEB_PLUGINS has a Q&A entry").toBeDefined();
+
+		const plugin = await loadBundledWebPlugin(entry as BundledWebPlugin);
+
+		expect(plugin.type).toBe("io.github.m-messer.engageed.qa");
+		expect(plugin.web.label).toBe("Q&A");
+		expect(typeof plugin.web.loadStudentComponents).toBe("function");
+		expect(typeof plugin.web.loadInstructorComponents).toBe("function");
 	});
 
 	it("passes checkBundledWebPlugins, with the types in the order of PLUGINS", async () => {
