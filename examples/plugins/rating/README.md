@@ -53,7 +53,7 @@ Styles of your components end up in one `web.css`, which the browser loads befor
 
 The presenter view (ADR-017) can show a question's results on the room's projector before the instructor reveals the answer. Since plugin contract 1.2.0 your `results` component may take two more props, both optional:
 
-- `showCorrect`: absent means true. When it is false, nothing may say which answer is correct: no text, no text for screen readers only, no `aria-label` or `title`, no icon or chip, and no style that sets the correct answer apart.
+- `showCorrect`: absent means true. When it is false, nothing may say which answer is correct: no text, no text for screen readers only, no `aria-label` or `title`, no icon or chip, and no style that sets the correct answer apart. A type that groups what students typed must also not draw any answer no student gave, correct or not: results may hold the accepted answers as groups of no answers before anyone gives them, and leaving out only the correct ones would say which they are. A type with fixed options, such as this one, still shows every option, which students already see.
 - `groupLimit`: absent means every group. When it is given, a type that groups what students typed shows at most the smaller of it and the question's own number of groups, the largest first, folds the rest into Other, and offers no field to change the number. A type with fixed options, such as this one, ignores it.
 
 Declare `showCorrect` with a default of true (`withDefaults`, or a default in the props object), since Vue turns an absent boolean prop into false.

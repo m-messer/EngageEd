@@ -31,7 +31,10 @@ export interface InstructorComponents {
 	 * `question`, `results`, `idPrefix`, and two that are optional since
 	 * contract 1.2.0 (ADR-017). `showCorrect`, absent meaning true: when false,
 	 * nothing says which answer is correct, in text, to a screen reader or by
-	 * style. `groupLimit`, absent meaning every group: when given, a type that
+	 * style, and a type that groups what students typed draws no group that
+	 * no student gave, correct or not, since its results may hold the
+	 * accepted answers as groups of no answers (a type with fixed options
+	 * still shows every option, which students already see). `groupLimit`, absent meaning every group: when given, a type that
 	 * groups what students typed shows at most the smaller of it and the
 	 * question's own number of groups, the largest first, folds the rest into
 	 * Other and offers no field to change it; a type with fixed options
