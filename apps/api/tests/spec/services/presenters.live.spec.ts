@@ -1,8 +1,9 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import type { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { collections, databaseNow, sessionPresenters, sessions, users } from "@engageed/db";
+import { collections, databaseNow, schema, sessionPresenters, sessions, users } from "@engageed/db";
 import { PRESENTER_CODE_ALPHABET, PRESENTER_CODE_LENGTH, PRESENTER_CODE_TTL_SECONDS } from "@engageed/shared";
 import { DependencyUnavailableError } from "../../../src/services/errors";
 import { SessionEndedError, SessionNotFoundError } from "../../../src/services/live-sessions";
@@ -36,6 +37,20 @@ describe("createPresenterStore when its services are unreachable", () => {
 		try {
 			const error = await store.createCode(randomUUID(), randomUUID()).catch((failure: unknown) => failure);
 			expect(error).toBeInstanceOf(DependencyUnavailableError);
+		} finally {
+			await postgres.close();
+		}
+	});
+
+	it("throws DependencyUnavailableError from disconnect and count when Postgres is down", async () => {
+		const postgres = createPostgres(`postgres://u:p@127.0.0.1:${await closedPort()}/db`);
+		const store = createPresenterStore(postgres.db, { redis: brokenRedis() });
+		try {
+			for (const call of [store.disconnect(randomUUID(), randomUUID()), store.count(randomUUID(), randomUUID())]) {
+				const error = await call.catch((failure: unknown) => failure);
+				expect(error).toBeInstanceOf(DependencyUnavailableError);
+				expect((error as DependencyUnavailableError).dependency).toBe("postgres");
+			}
 		} finally {
 			await postgres.close();
 		}
@@ -257,6 +272,186 @@ describe.skipIf(!reachable && !servicesRequired)("createPresenterStore against l
 
 			const [row] = await postgres.db.select().from(sessionPresenters).where(eq(sessionPresenters.id, first?.presenterId ?? ""));
 			expect(row.revokedAt).toEqual(revokedAt);
+		});
+	});
+
+	/** Pairs `howMany` projectors with the owner's session through codes, and gives their row ids. */
+	async function pairMany(ownerId: string, sessionId: string, howMany: number) {
+		const presenters = store();
+		const ids: string[] = [];
+		for (let index = 0; index < howMany; index++) {
+			const { code } = await presenters.createCode(ownerId, sessionId);
+			const claims = await presenters.pair(code);
+			ids.push(claims?.presenterId ?? "");
+		}
+		return ids;
+	}
+
+	const revokedAtOf = async (sessionId: string) =>
+		Object.fromEntries(
+			(await postgres.db.select().from(sessionPresenters).where(eq(sessionPresenters.sessionId, sessionId))).map((row) => [
+				row.id,
+				row.revokedAt?.getTime() ?? null,
+			]),
+		);
+
+	describe("disconnect", () => {
+		it("revokes every unrevoked row of the owner's session and gives their ids, leaving another session's rows alone", async () => {
+			const { ownerId, sessionId } = await session();
+			const neighbour = await session();
+			const ids = await pairMany(ownerId, sessionId, 2);
+			const [neighbourId] = await pairMany(neighbour.ownerId, neighbour.sessionId, 1);
+
+			const revoked = await store().disconnect(ownerId, sessionId);
+
+			expect([...revoked].sort()).toEqual([...ids].sort());
+			expect(Object.values(await revokedAtOf(sessionId)).every((time) => time !== null)).toBe(true);
+			expect(await revokedAtOf(neighbour.sessionId)).toEqual({ [neighbourId]: null });
+		});
+
+		it("keeps the time of a row already revoked and gives only the rows it revoked; a second call gives none", async () => {
+			const { ownerId, sessionId } = await session();
+			const [earlier, later] = await pairMany(ownerId, sessionId, 2);
+			const long = new Date("2026-06-01T09:00:00.000Z");
+			await postgres.db.update(sessionPresenters).set({ revokedAt: long }).where(eq(sessionPresenters.id, earlier));
+
+			expect(await store().disconnect(ownerId, sessionId)).toEqual([later]);
+			const after = await revokedAtOf(sessionId);
+			expect(after[earlier]).toBe(long.getTime());
+			expect(after[later]).not.toBeNull();
+
+			expect(await store().disconnect(ownerId, sessionId)).toEqual([]);
+			expect(await revokedAtOf(sessionId)).toEqual(after);
+		});
+
+		it("gives none for the owner's session with no projectors, and allows an ended session", async () => {
+			const { ownerId, sessionId } = await session();
+			const [presenterId] = await pairMany(ownerId, sessionId, 1);
+			await postgres.db.update(sessions).set({ status: "ended", endedAt: databaseNow() }).where(eq(sessions.id, sessionId));
+			const empty = await session("ended");
+
+			expect(await store().disconnect(ownerId, sessionId)).toEqual([presenterId]);
+			expect(await store().disconnect(empty.ownerId, empty.sessionId)).toEqual([]);
+		});
+
+		it("throws SessionNotFoundError for another instructor's session, an unknown one, a non-UUID and a draft, revoking nothing", async () => {
+			const { ownerId, sessionId } = await session();
+			const [presenterId] = await pairMany(ownerId, sessionId, 1);
+			const { ownerId: draftOwner, sessionId: draft } = await session("draft");
+			const { ownerId: stranger } = await session();
+
+			for (const [caller, id] of [
+				[stranger, sessionId],
+				[stranger, randomUUID()],
+				[stranger, "not-a-uuid"],
+				[draftOwner, draft],
+			]) {
+				await expect(store().disconnect(caller, id)).rejects.toBeInstanceOf(SessionNotFoundError);
+			}
+			expect(await revokedAtOf(sessionId)).toEqual({ [presenterId]: null });
+		});
+		it("deletes the session's unused codes and its list of them, so none pairs after; another session's codes still pair", async () => {
+			const { ownerId, sessionId } = await session();
+			const neighbour = await session();
+			const presenters = store();
+			const { code: used } = await presenters.createCode(ownerId, sessionId);
+			const { code: unused } = await presenters.createCode(ownerId, sessionId);
+			const { code: neighbours } = await presenters.createCode(neighbour.ownerId, neighbour.sessionId);
+			expect(await presenters.pair(used)).toBeDefined();
+
+			await presenters.disconnect(ownerId, sessionId);
+
+			expect(await redis.exists(`${keyPrefix}presenter:code:${sha256Hex(unused)}`)).toBe(0);
+			expect(await redis.exists(`${keyPrefix}presenter:codes:${sessionId}`)).toBe(0);
+			expect(await presenters.pair(unused)).toBeUndefined();
+			expect(await presenters.pair(neighbours)).toBeDefined();
+		});
+
+		it("keeps the revocation and throws DependencyUnavailableError when Valkey fails as the codes are deleted", async () => {
+			const { ownerId, sessionId } = await session();
+			const [presenterId] = await pairMany(ownerId, sessionId, 1);
+			const failingEval = new Proxy(redis, {
+				get: (target, property, receiver) =>
+					property === "eval" ? () => Promise.reject(new Error("valkey is down")) : Reflect.get(target, property, receiver),
+			});
+			const presenters = createPresenterStore(postgres.db, { redis: failingEval, keyPrefix });
+
+			const error = await presenters.disconnect(ownerId, sessionId).catch((failure: unknown) => failure);
+
+			expect(error).toBeInstanceOf(DependencyUnavailableError);
+			expect((error as DependencyUnavailableError).dependency).toBe("valkey");
+			expect((await revokedAtOf(sessionId))[presenterId]).not.toBeNull();
+		});
+
+		it("waits for a pairing that holds the session row, then revokes the row it inserted", async () => {
+			const { ownerId, sessionId } = await session();
+			const pairing = await postgres.db.$client.connect();
+			const pairingDb = drizzle(pairing, { schema });
+			try {
+				// What pair does once it has used up a code, held open across the
+				// disconnect below, so it cannot be a db.transaction callback.
+				await pairingDb.execute(sql`begin`);
+				await pairingDb.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).for("share");
+				let settled = false;
+				const disconnecting = store()
+					.disconnect(ownerId, sessionId)
+					.finally(() => {
+						settled = true;
+					});
+				// Let the disconnect reach the session row the pairing holds.
+				await new Promise((resolve) => setTimeout(resolve, 200));
+				expect(settled).toBe(false);
+				const [inserted] = await pairingDb.insert(sessionPresenters).values({ sessionId }).returning({ id: sessionPresenters.id });
+				await pairingDb.execute(sql`commit`);
+
+				expect(await disconnecting).toEqual([inserted.id]);
+				const unrevoked = await postgres.db
+					.select({ id: sessionPresenters.id })
+					.from(sessionPresenters)
+					.where(and(eq(sessionPresenters.sessionId, sessionId), isNull(sessionPresenters.revokedAt)));
+				expect(unrevoked).toEqual([]);
+			} finally {
+				// Never hand the pool a connection still holding the session row, had an expectation failed before the commit.
+				await pairingDb.execute(sql`rollback`).catch(() => undefined);
+				pairing.release();
+			}
+		});
+	});
+
+	describe("count", () => {
+		it("counts the unrevoked rows of the owner's session only: 0, then 2, then 1 once one is revoked", async () => {
+			const { ownerId, sessionId } = await session();
+			const neighbour = await session();
+			expect(await store().count(ownerId, sessionId)).toBe(0);
+			const [first] = await pairMany(ownerId, sessionId, 2);
+			await pairMany(neighbour.ownerId, neighbour.sessionId, 1);
+
+			expect(await store().count(ownerId, sessionId)).toBe(2);
+			await postgres.db.update(sessionPresenters).set({ revokedAt: new Date() }).where(eq(sessionPresenters.id, first));
+			expect(await store().count(ownerId, sessionId)).toBe(1);
+		});
+
+		it("counts an ended session's rows", async () => {
+			const { ownerId, sessionId } = await session();
+			await pairMany(ownerId, sessionId, 1);
+			await postgres.db.update(sessions).set({ status: "ended", endedAt: databaseNow() }).where(eq(sessions.id, sessionId));
+
+			expect(await store().count(ownerId, sessionId)).toBe(1);
+		});
+
+		it("throws SessionNotFoundError for another instructor's session, an unknown one, a non-UUID and a draft", async () => {
+			const { sessionId } = await session();
+			const { ownerId: draftOwner, sessionId: draft } = await session("draft");
+			const { ownerId: stranger } = await session();
+
+			for (const [caller, id] of [
+				[stranger, sessionId],
+				[stranger, randomUUID()],
+				[stranger, "not-a-uuid"],
+				[draftOwner, draft],
+			]) {
+				await expect(store().count(caller, id)).rejects.toBeInstanceOf(SessionNotFoundError);
+			}
 		});
 	});
 });
